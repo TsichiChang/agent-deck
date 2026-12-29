@@ -575,6 +575,14 @@ public final class HarnessOnboardingController: ObservableObject {
         report?.harnesses.filter { $0.status == .installed }.count ?? 0
     }
 
+    func restorePendingRestarts(_ saved: [DeckHarness]) {
+        guard !saved.isEmpty else { return }
+        for harness in saved where !pendingRestartHarnesses.contains(harness) {
+            pendingRestartHarnesses.append(harness)
+        }
+        if let report { prunePendingRestarts(against: report.harnesses) }
+    }
+
     /// Feeds live `DeckSurfaceSnapshot` updates into onboarding projection and auto-clears any
     /// pending Host-restart reminders once `agent-monitor` captures an active session for that Harness.
     public func observe(snapshot: DeckSurfaceSnapshot) {
@@ -622,6 +630,12 @@ public final class HarnessOnboardingController: ObservableObject {
 
     /// Prepares a dry-run setup preview plan for explicit confirmation before writing.
     public func previewSetup(for harnesses: [DeckHarness] = []) async {
+        guard !isBusy else { return }
+        presentPreview(await setupConfirmation(for: harnesses))
+    }
+
+    // Welcome and Settings use the same dry run, but each owns its own presentation.
+    func setupConfirmation(for harnesses: [DeckHarness]) async -> HarnessPreviewConfirmation? {
         await loadPreview(for: harnesses) { service in
             try await service.planSetup(harnesses: harnesses, sync: false)
         }
@@ -629,38 +643,41 @@ public final class HarnessOnboardingController: ObservableObject {
 
     /// Prepares a dry-run uninstall preview plan for explicit confirmation before writing.
     public func previewUninstall(for harnesses: [DeckHarness] = []) async {
-        await loadPreview(for: harnesses) { service in
+        guard !isBusy else { return }
+        presentPreview(await loadPreview(for: harnesses) { service in
             try await service.planUninstall(harnesses: harnesses)
-        }
+        })
+    }
+
+    private func presentPreview(_ confirmation: HarnessPreviewConfirmation?) {
+        activePreviewHarnesses = confirmation?.targetHarnesses ?? []
+        activePreviewPlan = confirmation?.plan
+        activePreviewConfirmation = confirmation
     }
 
     private func loadPreview(
         for harnesses: [DeckHarness],
         fetchPlan: (any AgentMonitorSetupServing) async throws -> HarnessOperationPlan
-    ) async {
-        guard !isBusy else { return }
+    ) async -> HarnessPreviewConfirmation? {
+        guard !isBusy else { return nil }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
             let plan = try await fetchPlan(service)
-            activePreviewHarnesses = harnesses
-            activePreviewPlan = plan
-            activePreviewConfirmation = HarnessPreviewConfirmation(
+            return HarnessPreviewConfirmation(
                 plan: plan,
                 targetHarnesses: harnesses,
                 harnessCatalog: harnessCatalog
             )
         } catch {
-            dismissPreview()
             errorMessage = error.localizedDescription
+            return nil
         }
     }
 
     public func dismissPreview() {
-        activePreviewPlan = nil
-        activePreviewHarnesses = []
-        activePreviewConfirmation = nil
+        presentPreview(nil)
     }
 
     @discardableResult

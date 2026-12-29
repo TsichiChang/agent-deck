@@ -120,6 +120,8 @@ public final class DeckStore: ObservableObject {
     public var didUpdate: (() -> Void)?
     public var didTransition: ((DeckSession) -> Void)?
     public var preferencesChanged: (() -> Void)?
+    private var menuBarLightPreview: AmbientStateKey?
+    private var menuBarPreviewTask: Task<Void, Never>?
     public var ambientPreviewRequested: ((AmbientPreviewRequest) -> Void)?
     var discoverProjectsOverride: (@Sendable () async -> [DeckProject])?
     var hostVisitPollBaseInterval: Duration = .seconds(1)
@@ -382,6 +384,7 @@ public final class DeckStore: ObservableObject {
             menuBarIconEnabled: preferences.menuBarIconEnabled,
             menuBarStyle: preferences.menuBarStyle,
             menuBarLightEnabled: preferences.menuBarLightEnabled,
+            menuBarLightPreview: menuBarLightPreview,
             menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
             ambientEnabled: preferences.ambientEnabled,
             nativeAmbientEnabled: preferences.nativeAmbient,
@@ -637,6 +640,18 @@ public final class DeckStore: ObservableObject {
     public var hostCounts: [DeckHostKind: Int] { boardState.hostCounts }
     public var harnessCounts: [DeckHarness: Int] { boardState.harnessCounts }
     public var selection: DeckSession? { boardState.selection }
+    public func previewMenuBarLight(_ state: AmbientStateKey, duration: Duration = .seconds(3)) {
+        menuBarPreviewTask?.cancel()
+        menuBarLightPreview = state
+        refreshSurfaceSnapshot(broadcast: true)
+        menuBarPreviewTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard let self, !Task.isCancelled else { return }
+            self.menuBarLightPreview = nil
+            self.refreshSurfaceSnapshot(broadcast: true)
+        }
+    }
+
     public func previewAmbient(_ request: AmbientPreviewRequest) {
         ambientPreviewRequested?(request)
     }

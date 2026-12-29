@@ -210,7 +210,23 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     }
 }
 
+public struct OnboardingPreferences: Codable, Equatable, Sendable {
+    public enum Welcome: String, Codable, Sendable {
+        case new, skipped, completed
+    }
+
+    public var welcome: Welcome
+    public var quickStartDismissed = false
+    public var firstCloseHintShown = false
+    public var pendingRestarts: [DeckHarness] = []
+
+    public init(welcome: Welcome = .new) {
+        self.welcome = welcome
+    }
+}
+
 public struct DeckPreferences: Codable, Equatable, Sendable {
+    public var onboarding = OnboardingPreferences()
     public var projects: [DeckProject]
     /// `nil` = auto-detect local T3 installation; `true` / `false` = manual user override.
     public var t3IntegrationEnabled: Bool? = nil
@@ -294,6 +310,7 @@ extension DeckPreferences {
         case anchors
         case notifications
         case nativeAmbient
+        case onboarding
         case menuBarIconEnabled
         case menuBarStyle
         case menuBarLightEnabled
@@ -332,6 +349,9 @@ extension DeckPreferences {
         anchors = try values.decodeIfPresent([DeckAnchor].self, forKey: .anchors) ?? []
         notifications = try values.decodeIfPresent(Bool.self, forKey: .notifications) ?? false
         nativeAmbient = try values.decodeIfPresent(Bool.self, forKey: .nativeAmbient) ?? false
+        // Missing in pre-onboarding files. Only a fresh preference store starts at .new.
+        onboarding = try values.decodeIfPresent(OnboardingPreferences.self, forKey: .onboarding)
+            ?? OnboardingPreferences(welcome: .completed)
         menuBarIconEnabled = try values.decodeIfPresent(Bool.self, forKey: .menuBarIconEnabled) ?? true
         let rawMenuBarStyle = try values.decodeIfPresent(String.self, forKey: .menuBarStyle)
         if let rawMenuBarStyle {
@@ -373,6 +393,7 @@ extension DeckPreferences {
         try container.encode(anchors, forKey: .anchors)
         try container.encode(notifications, forKey: .notifications)
         try container.encode(nativeAmbient, forKey: .nativeAmbient)
+        try container.encode(onboarding, forKey: .onboarding)
         try container.encode(menuBarIconEnabled, forKey: .menuBarIconEnabled)
         try container.encode(menuBarStyle, forKey: .menuBarStyle)
         try container.encode(menuBarLightEnabled, forKey: .menuBarLightEnabled)
@@ -396,6 +417,7 @@ public enum PreferenceEdit {
     case setAttentionIndicatorMode(DeckKeyIndicatorMode)
     case upsertAnchor(DeckAnchor), removeAnchor(UUID), clearAnchors
     case clearAllHotkeys
+    case onboarding(OnboardingPreferences)
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
@@ -761,6 +783,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             }
         case .notifications(let value): next.notifications = value
         case .nativeAmbient(let value): next.nativeAmbient = value
+        case .onboarding(let value): next.onboarding = value
         case .menuBarIconEnabled(let value): next.menuBarIconEnabled = value
         case .menuBarStyle(let style): next.menuBarStyle = style
         case .menuBarLightEnabled(let value): next.menuBarLightEnabled = value

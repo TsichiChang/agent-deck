@@ -671,7 +671,7 @@ final class ColdStartOnboardingTests: XCTestCase {
     }
 }
 
-private final class StaticHostResolver: SessionHostResolving, @unchecked Sendable {
+final class StaticHostResolver: SessionHostResolving, @unchecked Sendable {
     let hostBySessionID: [String: DeckHost]
 
     init(hostBySessionID: [String: DeckHost]) {
@@ -689,7 +689,7 @@ private final class StaticHostResolver: SessionHostResolving, @unchecked Sendabl
     }
 }
 
-private final class StubSetupService: AgentMonitorSetupServing, @unchecked Sendable {
+final class StubSetupService: AgentMonitorSetupServing, @unchecked Sendable {
     private let lock = NSLock()
     private var harnesses: [HarnessInspection]
     private var _planSetupCalls: [[DeckHarness]] = []
