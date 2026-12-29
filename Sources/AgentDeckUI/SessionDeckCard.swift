@@ -28,8 +28,8 @@ struct SessionDeckCard: View {
     }
 
     private var statusBarFill: Color {
-        if isNearWhiteLED && scheme == .light {
-            return Color(red: 0.72, green: 0.77, blue: 0.85)
+        if session.state == .idle || session.state == .stale || (isNearWhiteLED && scheme == .light) {
+            return DeckPalette.statusIdleDot
         }
         return ledColor
     }
@@ -42,7 +42,7 @@ struct SessionDeckCard: View {
                     KeycapBadge(
                         text: item.harnessLabel,
                         highlighted: selected,
-                        accent: DeckPalette.accent,
+                        accent: DeckPalette.accentFill,
                         fontSize: 10
                     )
 
@@ -63,7 +63,7 @@ struct SessionDeckCard: View {
 
                     if let rel = DeckTimeFormatter.shortRelative(session.updatedAt) {
                         Text(rel)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium, design: .monospaced))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
 
@@ -93,7 +93,7 @@ struct SessionDeckCard: View {
 
                     if let blocking = item.blockingSummary {
                         Text(blocking)
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(
                                 session.state == .error
                                     ? DeckPalette.signalRed
@@ -112,18 +112,24 @@ struct SessionDeckCard: View {
                         QuietStatusLabel(title: signal.compactLabel, dotColor: signal.dotColor, textColor: signal.textColor)
                     } else {
                         Text(signal.compactLabel)
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
 
                     Spacer(minLength: 2)
 
                     if (isHovered || selected) && session.host.supportsJump {
-                        Button(action: onOpenHost) {
+                        DeckIconButton(
+                            accessibilityLabel: "在 \(session.host.shortLabel) 中打开「\(session.title)」",
+                            help: "在 \(session.host.shortLabel) 中打开",
+                            focusCornerRadius: 6,
+                            onHoverChanged: { openHovered = $0 },
+                            action: onOpenHost
+                        ) {
                             Image(systemName: "arrow.up.right")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(openHovered ? DeckPalette.accent : DeckPalette.textSecondary)
-                                .frame(width: 22, height: 22)
+                                .frame(width: 24, height: 24)
                                 .background(
                                     openHovered ? DeckPalette.accentSoft : DeckPalette.surfaceRecessed.opacity(0.85),
                                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -133,12 +139,9 @@ struct SessionDeckCard: View {
                                         .strokeBorder(openHovered ? DeckPalette.accent.opacity(0.35) : DeckPalette.border, lineWidth: 0.75)
                                 )
                         }
-                        .buttonStyle(.plain)
-                        .onHover { openHovered = $0 }
-                        .help("在 \(session.host.shortLabel) 中打开")
                         .transition(.opacity)
                     } else {
-                        Color.clear.frame(width: 22, height: 22)
+                        Color.clear.frame(width: DeckHitTarget.minimumSize, height: DeckHitTarget.minimumSize)
                     }
                 }
 

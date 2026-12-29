@@ -380,63 +380,8 @@ private final class AtomicBox<T>: @unchecked Sendable {
     func mutate(_ body: (inout T) -> Void) { lock.withLock { body(&value) } }
 }
 
-/// Hosts a SwiftUI view inside an offscreen `NSWindow` backed by `NSHostingController`
-/// so real SwiftUI state invalidation, layout, and rendered output can be verified deterministically.
-@MainActor
-private final class OffscreenViewHost<Content: View> {
-    let window: NSWindow
-    let controller: NSHostingController<Content>
-
-    init(rootView: Content, size: NSSize = NSSize(width: 960, height: 680)) {
-        let app = NSApplication.shared
-        if app.activationPolicy() == .regular {
-            app.setActivationPolicy(.prohibited)
-        }
-        let hosting = NSHostingController(rootView: rootView)
-        let win = NSWindow(
-            contentRect: NSRect(x: -16_000, y: -16_000, width: size.width, height: size.height),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        win.isReleasedWhenClosed = false
-        win.contentViewController = hosting
-        win.setContentSize(size)
-        win.orderBack(nil)
-        self.window = win
-        self.controller = hosting
-        pumpLayout()
-    }
-
-    func pumpLayout(duration: TimeInterval = 0.04) {
-        let size = window.contentLayoutRect.size
-        if controller.view.frame.size != size {
-            controller.view.frame = NSRect(origin: .zero, size: size)
-        }
-        controller.view.needsLayout = true
-        controller.view.layoutSubtreeIfNeeded()
-        window.layoutIfNeeded()
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: duration))
-        controller.view.layoutSubtreeIfNeeded()
-        window.layoutIfNeeded()
-    }
-
-    func renderSnapshotData() -> Data {
-        pumpLayout(duration: 0.05)
-        let bounds = controller.view.bounds
-        guard bounds.width > 0, bounds.height > 0,
-              let rep = controller.view.bitmapImageRepForCachingDisplay(in: bounds) else {
-            return Data()
-        }
-        controller.view.cacheDisplay(in: bounds, to: rep)
-        return rep.representation(using: .png, properties: [:]) ?? Data()
-    }
-
-    func teardown() {
-        window.orderOut(nil)
-        window.close()
-    }
-}
+// `OffscreenViewHost` now lives in `Tests/AgentDeckTests/TestSupport/OffscreenUITestSupport.swift`
+// so all UI & accessibility contract suites share one deterministic offscreen host.
 
 // MARK: - Interactive End-to-End Functional Parity Test Suite
 

@@ -174,7 +174,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                                             .font(.system(size: 12.5, weight: .semibold))
                                             .foregroundStyle(DeckPalette.textPrimary)
                                         Text(project.path)
-                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                             .foregroundStyle(DeckPalette.textTertiary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
@@ -189,6 +189,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                                     }
                                     .buttonStyle(DeckSecondaryButtonStyle(compact: true, destructive: true))
                                     .help("从列表移除，保留本地文件")
+                                    .accessibilityLabel("移除工作区「\(project.name)」")
                                 }
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 8)
@@ -475,6 +476,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .help("打开此入口")
+                .accessibilityLabel("打开快捷入口「\(anchor.label)」")
 
                 Button {
                     if store.edit(.removeAnchor(anchor.id)) {
@@ -486,6 +488,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true, destructive: true))
                 .help("移除快捷入口")
+                .accessibilityLabel("移除快捷入口「\(anchor.label)」")
             }
 
             if let issue {
@@ -582,7 +585,7 @@ private struct SettingsAnchorLiveSummary: View {
 
         HStack(spacing: 9) {
             Circle()
-                .fill(Color(deckHex: dotHex))
+                .fill(DeckPalette.resolvedStatusDot(hex: dotHex, state: primary?.state))
                 .frame(width: 7.5, height: 7.5)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -593,18 +596,18 @@ private struct SettingsAnchorLiveSummary: View {
 
                     if let primary {
                         Text("\(primary.title) · \(primary.state.title)")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                             .foregroundStyle(DeckPalette.textSecondary)
                             .lineLimit(1)
                     } else {
                         Text("暂无活跃会话")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                 }
 
                 Text(anchor.targetSummary)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)

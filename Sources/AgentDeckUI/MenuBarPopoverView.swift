@@ -210,16 +210,17 @@ struct MenuBarPopoverView: View {
                 onOpenUpdates(false)
             }
             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-            Button {
+            DeckIconButton(
+                accessibilityLabel: "忽略此版本提醒",
+                help: "忽略此版本提醒",
+                focusCornerRadius: 12
+            ) {
                 updater.skipAvailableVersion()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(DeckPalette.textTertiary)
-                    .frame(width: 18, height: 18)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(DeckPalette.textSecondary)
             }
-            .buttonStyle(.plain)
-            .help("忽略此版本提醒")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -586,7 +587,7 @@ struct MenuBarPopoverView: View {
                                 ? "↩ 打开会话 · ⌘K 指令 · Esc 返回"
                                 : "↩ 打开会话 · Esc 返回"
                             Text(hint)
-                                .font(.system(size: 10))
+                                .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textTertiary)
                         }
                         Spacer()

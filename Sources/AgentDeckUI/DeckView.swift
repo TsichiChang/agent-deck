@@ -283,6 +283,7 @@ package struct DeckView: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("外观：\(appearance.title)（点击切换）")
+            .accessibilityLabel("切换外观，当前为\(appearance.title)")
 
             // Refresh trigger
             Button {
@@ -296,6 +297,7 @@ package struct DeckView: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("刷新会话和工作区（⌘R）")
+            .accessibilityLabel("刷新会话和工作区")
 
             // Dedicated Settings Window button (⌘,)
             Button {
@@ -314,6 +316,7 @@ package struct DeckView: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help(missingPermissionCount > 0 ? "打开设置（有 \(missingPermissionCount) 项权限待处理 · ⌘,）" : "设置（⌘,）")
+            .accessibilityLabel(missingPermissionCount > 0 ? "打开设置，有 \(missingPermissionCount) 项权限待处理" : "打开设置")
         }
     }
 
@@ -432,14 +435,18 @@ private struct DeckToastOverlay: View {
                                 .textSelection(.enabled)
                                 .lineLimit(2)
                             Spacer(minLength: 8)
-                            Button(action: onDismissMessage) {
+                            DeckIconButton(
+                                accessibilityLabel: "关闭提示",
+                                help: "关闭提示",
+                                focusCornerRadius: 12,
+                                action: onDismissMessage
+                            ) {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(DeckPalette.textSecondary)
-                                    .frame(width: 20, height: 20)
+                                    .frame(width: 22, height: 22)
                                     .background(DeckPalette.surfaceRecessed, in: Circle())
                             }
-                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -455,7 +462,7 @@ private struct DeckToastOverlay: View {
                         HStack(spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 13))
-                                .foregroundStyle(Color.orange)
+                                .foregroundStyle(DeckPalette.signalAmber)
                             Text(monitorStatusSlice.errors.joined(separator: "  ·  "))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(DeckPalette.textPrimary)
@@ -468,7 +475,7 @@ private struct DeckToastOverlay: View {
                         .background(DeckPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Color.orange.opacity(0.40), lineWidth: 1)
+                                .strokeBorder(DeckPalette.signalAmber.opacity(0.45), lineWidth: 1)
                         )
                         .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
                     }
@@ -567,7 +574,7 @@ private struct DeckStatusBar: View {
                     .fill(dotColor)
                     .frame(width: 5.5, height: 5.5)
                 Text(label)
-                    .font(.system(size: 10.5, weight: prominent ? .medium : .regular))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: prominent ? .medium : .regular))
                     .foregroundStyle(prominent ? DeckPalette.textPrimary : DeckPalette.textSecondary)
             }
             .padding(.horizontal, prominent ? 7.5 : 4)

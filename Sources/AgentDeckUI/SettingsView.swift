@@ -156,15 +156,17 @@ struct SettingsWindowView: View {
                             .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
-                    Button {
+                    DeckIconButton(
+                        accessibilityLabel: "清空设置搜索",
+                        help: "清空搜索（Esc）",
+                        focusCornerRadius: 12
+                    ) {
                         navigation.searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
-                    .buttonStyle(.plain)
-                    .help("清空搜索（Esc）")
                 } else if !searchFocused {
                     Text("⌘F")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
@@ -207,12 +209,12 @@ struct SettingsWindowView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(DeckPalette.textSecondary)
                 Text("v\(appVersion)")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
                 if !permissions.signingStatus.isStable {
                     Text("临时签名")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                         .foregroundStyle(DeckPalette.textTertiary)
                 }
             }
@@ -409,10 +411,10 @@ struct SettingsWindowView: View {
                                     .foregroundStyle(DeckPalette.textPrimary)
                                     .lineLimit(1)
                                 Text(entry.pane.title)
-                                    .font(.system(size: 10, weight: .medium))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                                     .foregroundStyle(DeckPalette.textTertiary)
                                 Text(entry.subtitle)
-                                    .font(.system(size: 10.5))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize))
                                     .foregroundStyle(DeckPalette.textSecondary)
                                     .lineLimit(2)
                             }
@@ -459,17 +461,22 @@ struct SettingsWindowView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 12.5))
-                        .foregroundStyle(Color(deckHex: "22C55E"))
+                        .foregroundStyle(DeckPalette.signalGreen)
                     Text(notice)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(DeckPalette.textPrimary)
                     Spacer(minLength: 4)
-                    Button { navigation.inlineNotice = nil } label: {
+                    DeckIconButton(
+                        accessibilityLabel: "关闭通知",
+                        help: "关闭通知",
+                        focusCornerRadius: 12
+                    ) {
+                        navigation.inlineNotice = nil
+                    } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(DeckPalette.textSecondary)
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8.5)
@@ -539,7 +546,7 @@ struct SettingsWindowView: View {
             let enabled = preferencesSlice.preferences.menuBarLightEnabled
             QuietStatusLabel(
                 title: enabled ? "已开启" : "未开启",
-                dotColor: enabled ? DeckPalette.signalGreen : DeckPalette.textTertiary.opacity(0.5),
+                dotColor: enabled ? DeckPalette.signalGreen : DeckPalette.statusIdleDot,
                 textColor: enabled ? DeckPalette.textSecondary : DeckPalette.textTertiary
             )
             .padding(.horizontal, 9)

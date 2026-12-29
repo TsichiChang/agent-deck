@@ -78,7 +78,7 @@ struct SettingsHarnessesPane: View {
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(DeckPalette.textPrimary)
                                 Text(backupDir)
-                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                     .foregroundStyle(DeckPalette.textSecondary)
                                     .textSelection(.enabled)
                             }
@@ -266,7 +266,7 @@ struct SettingsHarnessesPane: View {
                     }
                     if item.usesCLI != false && item.executablePath == nil {
                         Text("未找到命令行工具，可先配置接入。")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textSecondary)
                     }
                 }
@@ -348,7 +348,7 @@ struct SettingsHarnessesPane: View {
                             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                         }
                     }
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textSecondary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -358,7 +358,7 @@ struct SettingsHarnessesPane: View {
 
             ForEach(item.manualGuidance, id: \.self) { guidance in
                 Text(guidance)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.signalAmber)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -395,7 +395,7 @@ struct SettingsHarnessesPane: View {
 
             if plan.needsBackup {
                 Text("备份位置  \(plan.backupDir)")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textSecondary)
                     .textSelection(.enabled)
             }
@@ -410,14 +410,14 @@ struct SettingsHarnessesPane: View {
                             .padding(.vertical, 2)
                             .background(DeckPalette.surface, in: Capsule())
                         Text(file.path)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                             .foregroundStyle(DeckPalette.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
                         if let summary = file.summary ?? file.reason {
                             Text(summary)
-                                .font(.system(size: 10.5))
+                                .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textSecondary)
                         }
                         if file.content != nil {
@@ -428,7 +428,7 @@ struct SettingsHarnessesPane: View {
                                     expandedPreviewPaths.insert(file.id)
                                 }
                             }
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                             .foregroundStyle(DeckPalette.accent)
                             .buttonStyle(.plain)
                         }
@@ -436,7 +436,7 @@ struct SettingsHarnessesPane: View {
                     if let content = file.content, expandedPreviewPaths.contains(file.id) {
                         ScrollView(.horizontal, showsIndicators: true) {
                             Text(content)
-                                .font(.system(size: 10, design: .monospaced))
+                                .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                 .foregroundStyle(DeckPalette.textSecondary)
                                 .textSelection(.enabled)
                                 .padding(8)

@@ -106,7 +106,7 @@ struct SettingsProfilesPane: View {
                                         }
                                     }
                                     Text("\(profile.commands.count) 个命令 · 亮度 \(Int((cfg.brightness * 100).rounded()))%")
-                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                         .foregroundStyle(DeckPalette.textTertiary)
                                 }
                                 Spacer()
@@ -134,6 +134,7 @@ struct SettingsProfilesPane: View {
                                 }
                                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                                 .help("删除「\(profile.name)」")
+                                .accessibilityLabel("删除配置方案「\(profile.name)」")
                             }
                             .padding(.horizontal, 11)
                             .padding(.vertical, 9)
@@ -340,7 +341,7 @@ struct SettingsPermissionsPane: View {
     private func permissionRow(_ req: DeckPermissionRequirement) -> some View {
         let dotColor: Color = req.status.isGranted
             ? DeckPalette.signalGreen
-            : (req.needsAttention ? DeckPalette.signalAmber : DeckPalette.textTertiary.opacity(0.5))
+            : (req.needsAttention ? DeckPalette.signalAmber : DeckPalette.statusIdleDot)
         let statusColor: Color = req.needsAttention ? DeckPalette.signalAmber : DeckPalette.textSecondary
 
         return HStack(spacing: 0) {
@@ -373,7 +374,7 @@ struct SettingsPermissionsPane: View {
 
                         if req.needsAttention {
                             Text("· \(req.reasonBadge)")
-                                .font(.system(size: 10.5))
+                                .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textTertiary)
                                 .lineLimit(1)
                         }
@@ -395,7 +396,7 @@ struct SettingsPermissionsPane: View {
                     } label: {
                         Text(req.primaryActionTitle)
                     }
-                    .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accent, compact: true))
+                    .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accentFill, compact: true))
                     .help(req.kind.settingsPathHint)
                 } else {
                     Button {

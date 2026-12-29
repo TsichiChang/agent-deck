@@ -21,7 +21,7 @@ struct SettingsHardwareStatusBadge: View {
     let help: String
 
     private var dotColor: Color {
-        active ? DeckPalette.signalGreen : (enabled ? DeckPalette.signalAmber : DeckPalette.textTertiary.opacity(0.45))
+        active ? DeckPalette.signalGreen : (enabled ? DeckPalette.signalAmber : DeckPalette.statusIdleDot)
     }
 
     var body: some View {
@@ -177,22 +177,24 @@ struct ShortcutRecorderButton: View {
                 .accessibilityValue(currentShortcut?.displayString ?? "未绑定")
 
                 if currentShortcut != nil && !isRecording {
-                    Button {
+                    DeckIconButton(
+                        accessibilityLabel: "解除「\(hotkeyCenter.title(for: target))」快捷键",
+                        help: "解除快捷键绑定",
+                        focusCornerRadius: 12
+                    ) {
                         let outcome = hotkeyCenter.bind(nil, to: target)
                         onNotice(hotkeyCenter.noticeMessage(for: outcome, target: target))
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 12))
+                            .font(.system(size: 13))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
-                    .buttonStyle(.plain)
-                    .help("解除快捷键绑定")
                 }
             }
 
             if let rejectionMessage {
                 Text(rejectionMessage)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                     .foregroundStyle(DeckPalette.signalAmber)
                     .lineLimit(2)
             }

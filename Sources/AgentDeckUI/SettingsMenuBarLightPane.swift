@@ -321,15 +321,15 @@ struct SettingsMenuBarLightPane: View {
 
                 HStack(spacing: 5) {
                     Text(display.resolutionText)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                         .foregroundStyle(DeckPalette.textTertiary)
                     if ineligibleSecondary {
                         Text("· 无独立菜单栏")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.signalAmber)
                     } else if !display.hasMenuBar {
                         Text("· 菜单栏当前隐藏")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                 }
@@ -349,13 +349,15 @@ struct SettingsMenuBarLightPane: View {
                         .foregroundStyle(DeckPalette.signalGreen)
                 }
             } else {
-                Toggle("", isOn: Binding(
-                    get: { displayTarget.displayIDs.contains(display.id) },
-                    set: { checked in toggleDisplay(display, selected: checked) }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+                StudioSwitch(
+                    label: "在「\(display.name)」展示顶部灯带",
+                    help: "控制是否在「\(display.name)」显示 Mac 顶部灯带",
+                    isOn: Binding(
+                        get: { displayTarget.displayIDs.contains(display.id) },
+                        set: { checked in toggleDisplay(display, selected: checked) }
+                    ),
+                    mini: true
+                )
             }
         }
         .padding(.horizontal, 10)
@@ -396,7 +398,7 @@ struct SettingsMenuBarLightPane: View {
                         .background(DeckPalette.surfaceRecessed, in: Capsule())
                 }
                 Text("重新接入该显示器后将自动展示顶部灯带")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.textTertiary)
             }
 
