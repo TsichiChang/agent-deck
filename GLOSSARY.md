@@ -7,7 +7,7 @@
 ### Observation & Routing
 
 **Harness**:
-被观测与调度的 AI Coding Agent 工具或运行形态，其会话生命周期、推理执行与权限确认由原工具自身维护。
+被观测与调度的 AI Agent 工具或运行形态，其会话生命周期、推理执行与权限确认由原工具自身维护。
 _Avoid_: backend, provider, agent CLI, engine
 
 **Host**:
