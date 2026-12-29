@@ -458,11 +458,31 @@ struct SettingsWindowView: View {
             VStack(spacing: 0) {
                 detailHeader
                 StudioDivider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 13) {
-                        paneContent
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 13) {
+                            paneContent
+                        }
+                        .padding(18)
                     }
-                    .padding(18)
+                    .onAppear {
+                        if let entryID = navigation.highlightedEntryID {
+                            DispatchQueue.main.async {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    proxy.scrollTo(entryID, anchor: .center)
+                                }
+                            }
+                        }
+                    }
+                    .onChange(of: navigation.highlightedEntryID) { _, nextID in
+                        if let nextID {
+                            DispatchQueue.main.async {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    proxy.scrollTo(nextID, anchor: .center)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .background(DeckPalette.canvas)
