@@ -666,8 +666,14 @@ public struct SessionStateEngine: Sendable {
             if let existingIndex, !(projected[existingIndex].isStale && aggregate.aggregatedState != .stale) {
                 continue
             }
-            let usesProcessHost = harnessCatalog[aggregate.harness]?.processHost ?? aggregate.harness.usesProcessHost
-            let host = hosts.hostsBySessionID[id] ?? .statusOnly(kind: usesProcessHost ? .unknownTerminal : .observer)
+            let hostPolicy = harnessCatalog[aggregate.harness]?.processHostPolicy
+                ?? aggregate.harness.hostMetadata.processHostPolicy
+            let fallbackHostKind: DeckHostKind = switch hostPolicy {
+            case .observerOnly: .observer
+            case .flexible: .unknownTerminal
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint != nil ? .unknownTerminal : .observer
+            }
+            let host = hosts.hostsBySessionID[id] ?? .statusOnly(kind: fallbackHostKind)
             let (session, reconciledWatermark) = Self.projectAndReconcile(
                 aggregate: aggregate,
                 projectIndex: projectIndex,
