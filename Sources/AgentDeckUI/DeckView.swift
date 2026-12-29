@@ -55,9 +55,24 @@ public enum DeckTab: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
+private struct DeckOnboardingContent<Content: View>: View {
+    @ObservedObject var coordinator: OnboardingCoordinator
+    @ViewBuilder let workspace: (Bool) -> Content
+
+    var body: some View {
+        if coordinator.welcomeStep != nil {
+            OnboardingWelcomeView(coordinator: coordinator)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            workspace(coordinator.monitorPhase == .ready)
+        }
+    }
+}
+
 package struct DeckView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
+    let onboarding: OnboardingCoordinator?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject var ui: DeckViewState
@@ -70,6 +85,7 @@ package struct DeckView: View {
 
     @MainActor package init(
         store: DeckStore,
+        onboarding: OnboardingCoordinator? = nil,
         ui: DeckViewState? = nil,
         visibility: DeckWindowVisibility? = nil,
         permissions: DeckPermissionsMonitor? = nil,
@@ -77,6 +93,7 @@ package struct DeckView: View {
         onOpenSettings: @escaping (SettingsPane?) -> Void = { _ in }
     ) {
         self.store = store
+        self.onboarding = onboarding
         self.preferencesSlice = store.preferencesSlice
         self.commandGateSlice = store.commandGateSlice
         if let ui {
@@ -111,40 +128,13 @@ package struct DeckView: View {
             DeckPalette.canvas
                 .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                topBar
-                    .zIndex(10)
-                StudioDivider()
-                    .zIndex(10)
-
-                ZStack(alignment: .bottom) {
-                    activeTabContent
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .clipped()
-
-                    DeckToastOverlay(
-                        feedbackBannerSlice: store.feedbackBannerSlice,
-                        monitorStatusSlice: store.monitorStatusSlice,
-                        onDismissMessage: { store.message = nil }
-                    )
+            if let onboarding {
+                DeckOnboardingContent(coordinator: onboarding) { ready in
+                    workspace(monitorReady: ready)
                 }
-                .clipped()
-
-                DeckStatusBar(
-                    surface: store.dashboardSurface,
-                    monitorStatusSlice: store.monitorStatusSlice,
-                    feedbackBannerSlice: store.feedbackBannerSlice,
-                    missingPermissionCount: missingPermissionCount,
-                    onRefresh: { store.input(.refresh) },
-                    onOpenPermissions: { onOpenSettings(.permissions) },
-                    onOpenLighting: {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            ui.openLighting(surface: .made90)
-                        }
-                    }
-                )
+            } else {
+                workspace(monitorReady: true)
             }
-            .ignoresSafeArea(.container, edges: .top)
         }
         .frame(
             minWidth: DeckWindowLayout.minimumContentSize.width,
@@ -166,10 +156,47 @@ package struct DeckView: View {
         }
     }
 
+    private func workspace(monitorReady: Bool) -> some View {
+        VStack(spacing: 0) {
+            topBar
+                .zIndex(10)
+            StudioDivider()
+                .zIndex(10)
+
+            ZStack(alignment: .bottom) {
+                activeTabContent(monitorReady: monitorReady)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+
+                DeckToastOverlay(
+                    feedbackBannerSlice: store.feedbackBannerSlice,
+                    monitorStatusSlice: store.monitorStatusSlice,
+                    onDismissMessage: { store.message = nil }
+                )
+            }
+            .clipped()
+
+            DeckStatusBar(
+                surface: store.dashboardSurface,
+                monitorStatusSlice: store.monitorStatusSlice,
+                feedbackBannerSlice: store.feedbackBannerSlice,
+                missingPermissionCount: missingPermissionCount,
+                onRefresh: { store.input(.refresh) },
+                onOpenPermissions: { onOpenSettings(.permissions) },
+                onOpenLighting: {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        ui.openLighting(surface: .made90)
+                    }
+                }
+            )
+        }
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
     // MARK: - Active Tab Content
 
     @ViewBuilder
-    private var activeTabContent: some View {
+    private func activeTabContent(monitorReady: Bool) -> some View {
         let requested = DeckTab(rawValue: ui.tab) ?? .dashboard
         let effective = (!preferencesSlice.isT3Enabled && requested == .commands) ? .dashboard : requested
         switch effective {
@@ -179,7 +206,9 @@ package struct DeckView: View {
                 ui: ui,
                 editCommands: { withAnimation(.easeInOut(duration: 0.16)) { ui.tab = DeckTab.commands.rawValue } },
                 openWorkspacesSettings: { onOpenSettings(.workspaces) },
-                openHarnessesSettings: { onOpenSettings(.harnesses) }
+                openHarnessesSettings: { onOpenSettings(.harnesses) },
+                onboarding: onboarding,
+                monitorReady: monitorReady
             )
         case .commands:
             CommandsView(store: store)
