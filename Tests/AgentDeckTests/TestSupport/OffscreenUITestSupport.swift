@@ -1,6 +1,11 @@
+import AgentDeckUI
 import AppKit
 import SwiftUI
 import XCTest
+
+extension DeckWindowLayout {
+    static let onboardingTestSizes = [minimumContentSize, defaultContentSize, NSSize(width: 1040, height: 740)]
+}
 
 // MARK: - Offscreen SwiftUI Host Window
 
@@ -185,6 +190,7 @@ final class OffscreenViewHost<Content: View> {
             defer: false
         )
         win.isReleasedWhenClosed = false
+        win.animationBehavior = .none // Avoid queuing AppKit window animations for every offscreen layout.
         if let appearance, let resolved = NSAppearance(named: appearance) {
             win.appearance = resolved
             hosting.view.appearance = resolved

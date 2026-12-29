@@ -67,16 +67,22 @@ public enum Made90AmbientSource: Equatable, Sendable {
 /// Bridges hardware detection from `AgentDeckRuntime` into `DeckStore` / `DeckSurfaceSnapshot`
 /// without opening HID handles or exposing `Made90Lighting` to `AgentDeckUI`.
 public struct Made90PresenceProbe: Sendable {
-    public let detect: @Sendable () -> Bool
+    let candidateCount: @Sendable () -> Int
+
+    public init(candidateCount: @escaping @Sendable () -> Int) {
+        self.candidateCount = candidateCount
+    }
 
     public init(detect: @escaping @Sendable () -> Bool) {
-        self.detect = detect
+        candidateCount = { detect() ? 1 : 0 }
     }
+
+    public func detect() -> Bool { candidateCount() > 0 }
 
     /// Production read-only HID presence probe (`IOHIDManagerCopyDevices` + property reads only;
     /// zero device opens, zero TCC prompts).
     public static let live = Made90PresenceProbe {
-        Made90HIDDiagnostics.diagnose().candidateCount > 0
+        Made90HIDDiagnostics.diagnose().candidateCount
     }
 
     /// Deterministic offline probe for unit and offscreen UI tests.
@@ -303,6 +309,7 @@ public final class Made90LightingAdapter: DisplaySurface {
     }
 
     private func refreshStatusAndLiveMirror(from snap: Made90LightingController.Snapshot, forceLive: Bool) {
+        if snap.candidateCount > 0 { boundStore?.updateMade90Conflict(candidateCount: snap.candidateCount) }
         if lighting == .off || lighting == .invalidColor {
             let reason = lighting == .off ? "灯效已关闭" : "颜色格式无效"
             let state = snap.active ? "正在恢复原厂灯效" : "使用原厂灯效"

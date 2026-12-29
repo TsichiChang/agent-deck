@@ -28,6 +28,7 @@ public final class DeckStore: ObservableObject {
     @Published public private(set) var preferences: DeckPreferences
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
     @Published public private(set) var made90Detected: Bool
+    @Published private(set) var made90Conflict: Bool
     @Published public private(set) var discoveredProjects: [DeckProject] = []
     @Published public private(set) var boardState: SessionBoardState = .empty
     @Published public private(set) var surfaceSnapshot: DeckSurfaceSnapshot = .empty
@@ -111,6 +112,7 @@ public final class DeckStore: ObservableObject {
     private var made90DetectionGeneration: UInt64 = 0
     private var monitoringRequested = false
     private var ambientHardwareCancellable: AnyCancellable?
+    var onSetupRefreshRequested: (() -> Void)?
     private weak var harnessOnboarding: HarnessOnboardingController?
     private var onboardingProjectionCancellable: AnyCancellable?
     private var lastDesktopWarning: String?
@@ -120,6 +122,8 @@ public final class DeckStore: ObservableObject {
     public var didUpdate: (() -> Void)?
     public var didTransition: ((DeckSession) -> Void)?
     public var preferencesChanged: (() -> Void)?
+    private var menuBarLightPreview: AmbientStateKey?
+    private var menuBarPreviewTask: Task<Void, Never>?
     public var ambientPreviewRequested: ((AmbientPreviewRequest) -> Void)?
     var discoverProjectsOverride: (@Sendable () async -> [DeckProject])?
     var hostVisitPollBaseInterval: Duration = .seconds(1)
@@ -152,7 +156,9 @@ public final class DeckStore: ObservableObject {
         self.made90PresenceProbe = made90PresenceProbe
         let initialT3Availability = t3Host.detectAvailability()
         self.t3Availability = initialT3Availability
-        let initialMade90Detected = made90PresenceProbe.detect()
+        let candidateCount = made90PresenceProbe.candidateCount()
+        let initialMade90Detected = candidateCount > 0
+        self.made90Conflict = candidateCount > 1
         self.probedMade90Detected = initialMade90Detected
         self.made90Detected = initialMade90Detected
         let loaded = persistence.load(defaultProject: defaultProject)
@@ -382,6 +388,7 @@ public final class DeckStore: ObservableObject {
             menuBarIconEnabled: preferences.menuBarIconEnabled,
             menuBarStyle: preferences.menuBarStyle,
             menuBarLightEnabled: preferences.menuBarLightEnabled,
+            menuBarLightPreview: menuBarLightPreview,
             menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
             ambientEnabled: preferences.ambientEnabled,
             nativeAmbientEnabled: preferences.nativeAmbient,
@@ -398,8 +405,7 @@ public final class DeckStore: ObservableObject {
         )
     }
 
-    /// Attaches the shared `HarnessOnboardingController` so live monitor snapshots flow into
-    /// onboarding readiness / Host-restart heartbeat clearing and mirror into `onboardingSlice`.
+    /// Mirrors onboarding readiness into the shared slice for all surfaces.
     public func attachHarnessOnboarding(_ controller: HarnessOnboardingController) {
         harnessOnboarding = controller
         onboardingProjectionCancellable?.cancel()
@@ -497,14 +503,21 @@ public final class DeckStore: ObservableObject {
         await performRefreshMade90Detection(generation: generation)
     }
 
+    func updateMade90Conflict(candidateCount: Int) {
+        let conflict = candidateCount > 1
+        if made90Conflict != conflict { made90Conflict = conflict }
+    }
+
     private func performRefreshMade90Detection(generation: UInt64) async {
         let probe = made90PresenceProbe
-        guard let detected = await HostBackgroundExecutor.run({
-            probe.detect()
+        guard let count = await HostBackgroundExecutor.run({
+            probe.candidateCount()
         }) else {
             return
         }
         guard !Task.isCancelled, made90DetectionGeneration == generation else { return }
+        updateMade90Conflict(candidateCount: count)
+        let detected = count > 0
         probedMade90Detected = detected
         let effectiveDetected = detected || isAmbientHardwareActive
         guard made90Detected != effectiveDetected else { return }
@@ -637,6 +650,18 @@ public final class DeckStore: ObservableObject {
     public var hostCounts: [DeckHostKind: Int] { boardState.hostCounts }
     public var harnessCounts: [DeckHarness: Int] { boardState.harnessCounts }
     public var selection: DeckSession? { boardState.selection }
+    public func previewMenuBarLight(_ state: AmbientStateKey, duration: Duration = .seconds(3)) {
+        menuBarPreviewTask?.cancel()
+        menuBarLightPreview = state
+        refreshSurfaceSnapshot(broadcast: true)
+        menuBarPreviewTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard let self, !Task.isCancelled else { return }
+            self.menuBarLightPreview = nil
+            self.refreshSurfaceSnapshot(broadcast: true)
+        }
+    }
+
     public func previewAmbient(_ request: AmbientPreviewRequest) {
         ambientPreviewRequested?(request)
     }
@@ -853,6 +878,7 @@ public final class DeckStore: ObservableObject {
             autoSort: true
         )
         handleIngestionUpdate(update, isFirstSnapshot: isFirstSnapshot)
+        harnessOnboarding?.observeHeartbeats(in: snapshot)
     }
 
     private func reapplyEngineContext(reResolveHosts: Bool) {
@@ -1037,6 +1063,7 @@ public final class DeckStore: ObservableObject {
                 prepareSend(preferences.commands[index].prompt)
             }
         case .refresh:
+            onSetupRefreshRequested?()
             refreshT3Availability()
             refreshMade90Detection()
             if !errors.isEmpty || (monitoringRequested && (!isMonitorConnected || monitorTask == nil)) {

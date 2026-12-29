@@ -48,12 +48,16 @@ package struct HarnessSetupPreviewSheet: View {
         if confirmation.plan.hasErrors {
             return "存在损坏配置，需先修复后再写入"
         }
+        if confirmation.plan.hasConflicts {
+            if count == 0 { return "存在配置冲突，本次不会写入或移除任何文件" }
+            return "将跳过配置冲突的文件，仅修改其余 \(count) 个文件"
+        }
         if count == 0 {
             return confirmation.isUninstall ? "当前没有需要移除的托管配置" : "所有目标配置已是最新，无需写入"
         }
         return confirmation.isUninstall
             ? "将更新或移除 \(count) 个配置文件，取消不会执行任何改动"
-            : "将写入 \(count) 个只读配置文件，取消不会执行任何改动"
+            : "将在 \(count) 个文件中写入只读监控配置，取消不会改动文件"
     }
 
     private var orderedFiles: [HarnessPlannedFile] {
@@ -187,15 +191,15 @@ package struct HarnessSetupPreviewSheet: View {
     }
 
     private var restartRequiredBanner: some View {
-        let names = confirmation.restartRequiredHarnesses
-            .map { catalog.shortLabel(for: $0) }
-            .joined(separator: "、")
+        let instructions = confirmation.restartRequiredHarnesses
+            .map { catalog.restartGuidance(for: $0) }
+            .joined(separator: "\n")
         return HStack(alignment: .top, spacing: 8) {
             Image(systemName: "arrow.clockwise.circle.fill")
                 .font(.system(size: 12.5))
                 .foregroundStyle(DeckPalette.signalAmber)
                 .padding(.top, 1)
-            Text("写入后需重启 \(names) 对应 Host 才会生效；接入页会持续提示并在收到活跃会话后自动转为已连通。")
+            Text("写入后需重启对应工具并打开会话。\n\(instructions)")
                 .font(.system(size: 11.5))
                 .foregroundStyle(DeckPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -233,6 +237,7 @@ package struct HarnessSetupPreviewSheet: View {
                 Text(file.action.title)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(actionTint(for: file.action))
+                    .fixedSize()
                     .padding(.horizontal, 6.5)
                     .padding(.vertical, 2)
                     .background(DeckPalette.surface, in: Capsule())
@@ -241,12 +246,12 @@ package struct HarnessSetupPreviewSheet: View {
                 Text(catalog.shortLabel(for: file.harness))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isChanged ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                    .fixedSize()
 
                 Text(file.path)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(isChanged ? DeckPalette.textPrimary : DeckPalette.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
 
                 Spacer(minLength: 4)
@@ -259,13 +264,12 @@ package struct HarnessSetupPreviewSheet: View {
                             expandedFileIDs.insert(file.id)
                         }
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(DeckPalette.accent)
-                    .buttonStyle(.plain)
+                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                    .fixedSize()
                 }
             }
 
-            if let detail = file.reason ?? file.summary {
+            if let detail = file.previewDetail {
                 Text(detail)
                     .font(.system(size: 11))
                     .foregroundStyle(file.action == .skip ? DeckPalette.signalRed : DeckPalette.textSecondary)

@@ -210,7 +210,45 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     }
 }
 
+public struct PendingHostRestart: Codable, Equatable, Sendable {
+    public let harness: DeckHarness
+    public let writtenAt: Date?
+
+    public init(harness: DeckHarness, writtenAt: Date) {
+        self.harness = harness
+        self.writtenAt = writtenAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        // Earlier onboarding builds stored only the Harness ID.
+        if let legacy = try? decoder.singleValueContainer().decode(DeckHarness.self) {
+            harness = legacy
+            writtenAt = nil
+        } else {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            harness = try values.decode(DeckHarness.self, forKey: .harness)
+            writtenAt = try values.decodeIfPresent(Date.self, forKey: .writtenAt)
+        }
+    }
+}
+
+public struct OnboardingPreferences: Codable, Equatable, Sendable {
+    public enum Welcome: String, Codable, Sendable {
+        case new, skipped, completed
+    }
+
+    public var welcome: Welcome
+    public var quickStartDismissed = false
+    public var firstCloseHintShown = false
+    public var pendingRestarts: [PendingHostRestart] = []
+
+    public init(welcome: Welcome = .new) {
+        self.welcome = welcome
+    }
+}
+
 public struct DeckPreferences: Codable, Equatable, Sendable {
+    public var onboarding = OnboardingPreferences()
     public var projects: [DeckProject]
     /// `nil` = auto-detect local T3 installation; `true` / `false` = manual user override.
     public var t3IntegrationEnabled: Bool? = nil
@@ -294,6 +332,7 @@ extension DeckPreferences {
         case anchors
         case notifications
         case nativeAmbient
+        case onboarding
         case menuBarIconEnabled
         case menuBarStyle
         case menuBarLightEnabled
@@ -332,6 +371,9 @@ extension DeckPreferences {
         anchors = try values.decodeIfPresent([DeckAnchor].self, forKey: .anchors) ?? []
         notifications = try values.decodeIfPresent(Bool.self, forKey: .notifications) ?? false
         nativeAmbient = try values.decodeIfPresent(Bool.self, forKey: .nativeAmbient) ?? false
+        // Missing in pre-onboarding files. Only a fresh preference store starts at .new.
+        onboarding = try values.decodeIfPresent(OnboardingPreferences.self, forKey: .onboarding)
+            ?? OnboardingPreferences(welcome: .completed)
         menuBarIconEnabled = try values.decodeIfPresent(Bool.self, forKey: .menuBarIconEnabled) ?? true
         let rawMenuBarStyle = try values.decodeIfPresent(String.self, forKey: .menuBarStyle)
         if let rawMenuBarStyle {
@@ -373,6 +415,7 @@ extension DeckPreferences {
         try container.encode(anchors, forKey: .anchors)
         try container.encode(notifications, forKey: .notifications)
         try container.encode(nativeAmbient, forKey: .nativeAmbient)
+        try container.encode(onboarding, forKey: .onboarding)
         try container.encode(menuBarIconEnabled, forKey: .menuBarIconEnabled)
         try container.encode(menuBarStyle, forKey: .menuBarStyle)
         try container.encode(menuBarLightEnabled, forKey: .menuBarLightEnabled)
@@ -396,6 +439,7 @@ public enum PreferenceEdit {
     case setAttentionIndicatorMode(DeckKeyIndicatorMode)
     case upsertAnchor(DeckAnchor), removeAnchor(UUID), clearAnchors
     case clearAllHotkeys
+    case onboarding(OnboardingPreferences)
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
@@ -635,10 +679,16 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             writer.recordVerifiedStampFromDisk()
             return LoadedPreferences(value: decoded)
         } catch {
-            let missing = Self.isMissing(error)
+            let missing = Self.isMissing(error) && (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil
             writer.clearVerifiedStamp()
+            var fallback = Self.normalize(.initial(project: defaultProject))
+            // Users who kept all defaults can have read history but no preferences file.
+            let history = FileSessionReadStateStore(preferencesURL: url)
+            if !missing || FileManager.default.fileExists(atPath: history.url.path) {
+                fallback.onboarding.welcome = .completed
+            }
             return LoadedPreferences(
-                value: Self.normalize(.initial(project: defaultProject)),
+                value: fallback,
                 warning: missing ? nil : "配置读取失败，已使用默认值。修改前请先备份或修复原文件。"
             )
         }
@@ -761,6 +811,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             }
         case .notifications(let value): next.notifications = value
         case .nativeAmbient(let value): next.nativeAmbient = value
+        case .onboarding(let value): next.onboarding = value
         case .menuBarIconEnabled(let value): next.menuBarIconEnabled = value
         case .menuBarStyle(let style): next.menuBarStyle = style
         case .menuBarLightEnabled(let value): next.menuBarLightEnabled = value

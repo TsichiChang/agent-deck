@@ -224,6 +224,15 @@ public struct HarnessPlannedFile: Codable, Equatable, Identifiable, Sendable {
     public let reason: String?
     public let manualGuidance: String?
 
+    // The Node bridge deliberately strips parser messages that can contain private data.
+    public var previewDetail: String? {
+        switch status {
+        case "conflict": "配置冲突。请检查现有插件或手动修改的接入项后重试。"
+        case "invalid_config": "无法安全读取配置。请检查文件格式和权限后重试。"
+        default: reason ?? summary
+        }
+    }
+
     public init(
         harness: DeckHarness,
         role: String,
@@ -254,6 +263,7 @@ public struct HarnessOperationPlan: Codable, Equatable, Sendable {
     public let homeDir: String
     public let repoDir: String
     public let backupDir: String
+    public let previewToken: String?
     public let files: [HarnessPlannedFile]
     public let hasChanges: Bool
     public let needsBackup: Bool
@@ -265,6 +275,7 @@ public struct HarnessOperationPlan: Codable, Equatable, Sendable {
         homeDir: String,
         repoDir: String,
         backupDir: String,
+        previewToken: String? = nil,
         files: [HarnessPlannedFile],
         hasChanges: Bool,
         needsBackup: Bool,
@@ -274,6 +285,7 @@ public struct HarnessOperationPlan: Codable, Equatable, Sendable {
         self.operation = operation
         self.homeDir = homeDir
         self.repoDir = repoDir
+        self.previewToken = previewToken
         self.backupDir = backupDir
         self.files = files
         self.hasChanges = hasChanges
@@ -344,6 +356,8 @@ public struct HarnessPreviewConfirmation: Identifiable, Equatable, Sendable {
     public static let defaultUninstallBoundaryNote =
         "仅移除 AgentDeck 托管的只读 Hook / 插件条目，保留你的其他自定义配置并在修改前自动备份原文件。"
 
+    public enum Operation: String, Sendable { case setup, uninstall }
+    public let operation: Operation?
     public let id: UUID
     public let plan: HarnessOperationPlan
     public let targetHarnesses: [DeckHarness]
@@ -359,7 +373,8 @@ public struct HarnessPreviewConfirmation: Identifiable, Equatable, Sendable {
         self.id = id
         self.plan = plan
         self.targetHarnesses = targetHarnesses
-        let isUninstall = (plan.operation == "uninstall")
+        self.operation = Operation(rawValue: plan.operation)
+        let isUninstall = operation == .uninstall
         self.readOnlyBoundaryNote = isUninstall ? Self.defaultUninstallBoundaryNote : Self.defaultReadOnlyBoundaryNote
         if isUninstall {
             self.restartRequiredHarnesses = []
@@ -376,16 +391,17 @@ public struct HarnessPreviewConfirmation: Identifiable, Equatable, Sendable {
         }
     }
 
-    public var isUninstall: Bool { plan.operation == "uninstall" }
+    public var isUninstall: Bool { operation == .uninstall }
     public var backupDirectory: String { plan.backupDir }
     public var changingFiles: [HarnessPlannedFile] {
         plan.files.filter { $0.action == .create || $0.action == .update || $0.action == .delete }
     }
-    public var canConfirm: Bool { plan.hasChanges && !plan.hasErrors }
+    public var canConfirm: Bool { operation != nil && plan.hasChanges && !plan.hasErrors }
 }
 
 public protocol AgentMonitorSetupServing: Sendable {
     var harnessCatalog: HarnessCatalog { get }
+    func apply(_ confirmation: HarnessPreviewConfirmation) async throws -> HarnessApplyOutcome
     func inspect(harnesses: [DeckHarness]) async throws -> HarnessEnvironmentReport
     func planSetup(harnesses: [DeckHarness], sync: Bool) async throws -> HarnessOperationPlan
     func applySetup(harnesses: [DeckHarness], sync: Bool) async throws -> HarnessApplyOutcome
@@ -395,6 +411,10 @@ public protocol AgentMonitorSetupServing: Sendable {
 
 public extension AgentMonitorSetupServing {
     var harnessCatalog: HarnessCatalog { .bundledDefault }
+}
+
+private struct StalePreview: LocalizedError {
+    let errorDescription: String?
 }
 
 public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
@@ -433,6 +453,8 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
         let runtime: String
         let sync: Bool
         let isolateEnv: Bool
+        let previewToken: String?
+        let backupDir: String?
     }
 
     private let runtime: AgentMonitorRuntime
@@ -467,7 +489,7 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
     }
 
     public func planSetup(harnesses: [DeckHarness] = [], sync: Bool = false) async throws -> HarnessOperationPlan {
-        try await invokeRPC(action: "plan-setup", harnesses: harnesses, sync: sync)
+        try await invokeRPC(action: "preview-setup", harnesses: harnesses, sync: sync)
     }
 
     public func applySetup(harnesses: [DeckHarness] = [], sync: Bool = false) async throws -> HarnessApplyOutcome {
@@ -475,17 +497,28 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
     }
 
     public func planUninstall(harnesses: [DeckHarness] = []) async throws -> HarnessOperationPlan {
-        try await invokeRPC(action: "plan-uninstall", harnesses: harnesses, sync: false)
+        try await invokeRPC(action: "preview-uninstall", harnesses: harnesses, sync: false)
     }
 
     public func applyUninstall(harnesses: [DeckHarness] = []) async throws -> HarnessApplyOutcome {
         try await invokeRPC(action: "apply-uninstall", harnesses: harnesses, sync: false)
     }
 
+    public func apply(_ confirmation: HarnessPreviewConfirmation) async throws -> HarnessApplyOutcome {
+        guard confirmation.canConfirm, let operation = confirmation.operation, confirmation.plan.previewToken != nil else {
+            throw AgentMonitorRuntimeError(message: "预览已失效，请重新预览。")
+        }
+        return try await invokeRPC(
+            action: "confirm-\(operation.rawValue)", harnesses: confirmation.targetHarnesses,
+            sync: false, preview: confirmation.plan
+        )
+    }
+
     private func invokeRPC<Response: Decodable & Sendable>(
         action: String,
         harnesses: [DeckHarness],
-        sync: Bool
+        sync: Bool,
+        preview: HarnessOperationPlan? = nil
     ) async throws -> Response {
         try Task.checkCancellation()
         let prepared = try await runtime.prepareAsync()
@@ -503,7 +536,9 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
             harnesses: harnesses.map(\.rawValue),
             runtime: "node",
             sync: sync,
-            isolateEnv: options.isolateEnvironment
+            isolateEnv: options.isolateEnvironment,
+            previewToken: preview?.previewToken,
+            backupDir: preview?.backupDir
         )
         let requestData = try JSONEncoder().encode(payload)
         let hostScript = prepared.runtimeDirectory.appendingPathComponent("agentdeck-monitor-host.mjs").path
@@ -537,6 +572,7 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
         }
         if output.exitCode != 0 {
             let errText = output.stderrString.trimmingCharacters(in: .whitespacesAndNewlines)
+            if preview != nil && output.exitCode == 75 { throw StalePreview(errorDescription: errText) }
             throw AgentMonitorRuntimeError(
                 message: errText.isEmpty ? "接入配置失败（退出码 \(output.exitCode)）。" : errText
             )
@@ -545,13 +581,25 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
     }
 }
 
+private extension PendingHostRestart {
+    func isAcknowledged(by session: MonitorSessionAggregate) -> Bool {
+        guard session.harness == harness, session.aggregatedState != .stale, let writtenAt else { return false }
+        return session.instances.contains { instance in
+            guard instance.harness == harness, instance.lifecycle == .alive, instance.primaryState != .stale,
+                  let seen = RFC3339DateParser.parse(instance.lastSeenAt) else { return false }
+            return seen > writtenAt
+        }
+    }
+}
+
 @MainActor
 public final class HarnessOnboardingController: ObservableObject {
     @Published public private(set) var report: HarnessEnvironmentReport?
-    @Published public private(set) var activePreviewPlan: HarnessOperationPlan?
-    @Published public private(set) var activePreviewHarnesses: [DeckHarness] = []
+    public var activePreviewPlan: HarnessOperationPlan? { activePreviewConfirmation?.plan }
+    public var activePreviewHarnesses: [DeckHarness] { activePreviewConfirmation?.targetHarnesses ?? [] }
     @Published public private(set) var activePreviewConfirmation: HarnessPreviewConfirmation?
-    @Published public private(set) var pendingRestartHarnesses: [DeckHarness] = []
+    @Published private(set) var pendingRestarts: [PendingHostRestart] = []
+    public var pendingRestartHarnesses: [DeckHarness] { pendingRestarts.map(\.harness) }
     @Published public private(set) var projection: HarnessOnboardingProjection = .empty
     @Published public private(set) var lastBackupDirectory: String?
     @Published public private(set) var lastBackups: [HarnessBackupRecord] = []
@@ -575,8 +623,30 @@ public final class HarnessOnboardingController: ObservableObject {
         report?.harnesses.filter { $0.status == .installed }.count ?? 0
     }
 
-    /// Feeds live `DeckSurfaceSnapshot` updates into onboarding projection and auto-clears any
-    /// pending Host-restart reminders once `agent-monitor` captures an active session for that Harness.
+    func restorePendingRestarts(_ saved: [PendingHostRestart]) {
+        guard !saved.isEmpty else { return }
+        var seen = Set(pendingRestartHarnesses)
+        // Legacy reminders have no write time. Wait for a live observation after restore.
+        let restoredAt = Date()
+        pendingRestarts += saved.compactMap { restart in
+            guard seen.insert(restart.harness).inserted else { return nil }
+            return PendingHostRestart(harness: restart.harness, writtenAt: restart.writtenAt ?? restoredAt)
+        }
+        if let report { prunePendingRestarts(against: report.harnesses) }
+    }
+
+    // Only the monitor can acknowledge a restart. Display updates can replay old sessions,
+    // and even a newly captured monitor snapshot can contain pre-setup observations.
+    func observeHeartbeats(in snapshot: MonitorSnapshot) {
+        guard !pendingRestarts.isEmpty else { return }
+        let remaining = pendingRestarts.filter { restart in
+            !snapshot.sessions.contains { restart.isAcknowledged(by: $0) }
+        }
+        guard remaining != pendingRestarts else { return }
+        pendingRestarts = remaining
+        rebuildProjection()
+    }
+
     public func observe(snapshot: DeckSurfaceSnapshot) {
         observeActiveSessions(
             snapshot.sessions,
@@ -594,13 +664,6 @@ public final class HarnessOnboardingController: ObservableObject {
         observedMonitorConnected = isMonitorConnected
         if let harnessCatalog {
             observedHarnessCatalog = harnessCatalog
-        }
-        let liveHarnesses = Set(sessions.lazy.filter { !$0.isStale }.map(\.harness))
-        if !liveHarnesses.isEmpty && !pendingRestartHarnesses.isEmpty {
-            let remaining = pendingRestartHarnesses.filter { !liveHarnesses.contains($0) }
-            if remaining != pendingRestartHarnesses {
-                pendingRestartHarnesses = remaining
-            }
         }
         rebuildProjection()
     }
@@ -622,6 +685,12 @@ public final class HarnessOnboardingController: ObservableObject {
 
     /// Prepares a dry-run setup preview plan for explicit confirmation before writing.
     public func previewSetup(for harnesses: [DeckHarness] = []) async {
+        guard !isBusy else { return }
+        activePreviewConfirmation = await setupConfirmation(for: harnesses)
+    }
+
+    // Welcome and Settings use the same dry run, but each owns its own presentation.
+    func setupConfirmation(for harnesses: [DeckHarness]) async -> HarnessPreviewConfirmation? {
         await loadPreview(for: harnesses) { service in
             try await service.planSetup(harnesses: harnesses, sync: false)
         }
@@ -629,7 +698,8 @@ public final class HarnessOnboardingController: ObservableObject {
 
     /// Prepares a dry-run uninstall preview plan for explicit confirmation before writing.
     public func previewUninstall(for harnesses: [DeckHarness] = []) async {
-        await loadPreview(for: harnesses) { service in
+        guard !isBusy else { return }
+        activePreviewConfirmation = await loadPreview(for: harnesses) { service in
             try await service.planUninstall(harnesses: harnesses)
         }
     }
@@ -637,46 +707,62 @@ public final class HarnessOnboardingController: ObservableObject {
     private func loadPreview(
         for harnesses: [DeckHarness],
         fetchPlan: (any AgentMonitorSetupServing) async throws -> HarnessOperationPlan
-    ) async {
-        guard !isBusy else { return }
+    ) async -> HarnessPreviewConfirmation? {
+        guard !isBusy else { return nil }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
             let plan = try await fetchPlan(service)
-            activePreviewHarnesses = harnesses
-            activePreviewPlan = plan
-            activePreviewConfirmation = HarnessPreviewConfirmation(
+            return HarnessPreviewConfirmation(
                 plan: plan,
                 targetHarnesses: harnesses,
                 harnessCatalog: harnessCatalog
             )
         } catch {
-            dismissPreview()
             errorMessage = error.localizedDescription
+            return nil
         }
     }
 
     public func dismissPreview() {
-        activePreviewPlan = nil
-        activePreviewHarnesses = []
         activePreviewConfirmation = nil
     }
 
     @discardableResult
     public func confirmActivePreview() async -> Bool {
-        guard let plan = activePreviewPlan else { return false }
-        guard plan.hasChanges && !plan.hasErrors else {
+        guard let confirmation = activePreviewConfirmation, !isBusy else { return false }
+        guard confirmation.canConfirm else {
             dismissPreview()
             return false
         }
-        let targets = activePreviewHarnesses
-        if plan.operation == "uninstall" {
-            await applyUninstall(for: targets)
-        } else {
-            await applySetup(for: targets)
-        }
+        let replacement = await apply(confirmation)
+        if activePreviewConfirmation == confirmation { activePreviewConfirmation = replacement }
         return errorMessage == nil
+    }
+
+    // Only a stale preview can be replaced automatically. The new plan still
+    // requires a separate confirmation and belongs to the originating view.
+    func apply(_ confirmation: HarnessPreviewConfirmation) async -> HarnessPreviewConfirmation? {
+        guard confirmation.canConfirm, !isBusy else { return nil }
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            do {
+                finish(try await service.apply(confirmation))
+            } catch let stale as StalePreview {
+                errorMessage = stale.localizedDescription
+                let targets = confirmation.targetHarnesses
+                let plan = confirmation.isUninstall
+                    ? try await service.planUninstall(harnesses: targets)
+                    : try await service.planSetup(harnesses: targets, sync: false)
+                return HarnessPreviewConfirmation(plan: plan, targetHarnesses: targets, harnessCatalog: harnessCatalog)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        return nil
     }
 
     public func applySetup(for harnesses: [DeckHarness] = []) async {
@@ -720,50 +806,34 @@ public final class HarnessOnboardingController: ObservableObject {
         rebuildProjection()
         if !outcome.applied.skipped.isEmpty {
             errorMessage = outcome.applied.skipped.map {
-                "\($0.harness.displayName(in: harnessCatalog)) 已跳过。\($0.reason ?? "请检查配置。")"
+                "\($0.harness.displayName(in: harnessCatalog)) 已跳过。\($0.previewDetail ?? "请检查配置。")"
             }.joined(separator: "\n")
         }
     }
 
     private func updatePendingRestarts(after outcome: HarnessApplyOutcome, mergedHarnesses: [HarnessInspection]) {
-        var next = pendingRestartHarnesses
+        var next = pendingRestarts
         if outcome.applied.operation == "uninstall" {
             let removed = Set(outcome.applied.deleted.map(\.harness))
-            next.removeAll { removed.contains($0) }
+            next.removeAll { removed.contains($0.harness) }
         } else {
             let written = Set((outcome.applied.created + outcome.applied.updated).map(\.harness))
+            let writtenAt = Date()
             for item in mergedHarnesses where written.contains(item.harness) {
-                if (item.hasManagedConfig || item.status == .installed),
-                   item.harness.requiresHostRestartAfterSetup(in: harnessCatalog),
-                   !next.contains(item.harness) {
-                    next.append(item.harness)
-                }
+                guard item.harness.requiresHostRestartAfterSetup(in: harnessCatalog) else { continue }
+                next.removeAll { $0.harness == item.harness }
+                next.append(PendingHostRestart(harness: item.harness, writtenAt: writtenAt))
             }
         }
-        let managedByHarness = Dictionary(
-            mergedHarnesses.map { ($0.harness, $0.hasManagedConfig || $0.status == .installed) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-        next.removeAll { harness in
-            managedByHarness[harness] == false
-        }
-        if next != pendingRestartHarnesses {
-            pendingRestartHarnesses = next
-        }
+        prunePendingRestarts(against: mergedHarnesses, candidates: next)
     }
 
-    private func prunePendingRestarts(against harnesses: [HarnessInspection]) {
-        guard !pendingRestartHarnesses.isEmpty else { return }
-        let managedByHarness = Dictionary(
-            harnesses.map { ($0.harness, $0.hasManagedConfig || $0.status == .installed) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-        let pruned = pendingRestartHarnesses.filter { harness in
-            managedByHarness[harness] ?? true
+    private func prunePendingRestarts(against harnesses: [HarnessInspection], candidates: [PendingHostRestart]? = nil) {
+        let next = (candidates ?? pendingRestarts).filter { restart in
+            guard let row = harnesses.first(where: { $0.harness == restart.harness }) else { return true }
+            return row.hasManagedConfig || row.status == .installed
         }
-        if pruned != pendingRestartHarnesses {
-            pendingRestartHarnesses = pruned
-        }
+        if next != pendingRestarts { pendingRestarts = next }
     }
 
     private func rebuildProjection() {

@@ -277,7 +277,10 @@ final class SettingsNavigationState: ObservableObject {
 final class LaunchAtLoginManager: ObservableObject {
     @Published private(set) var isEnabled: Bool = false
     @Published private(set) var requiresApproval: Bool = false
-    @Published private(set) var statusNote: String?
+    @Published private var registrationError: String?
+    var statusNote: String? {
+        registrationError ?? (requiresApproval ? "请在「系统设置 → 通用 → 登录项」中允许 AgentDeck。" : nil)
+    }
 
     private let statusProvider: () -> SMAppService.Status
 
@@ -300,6 +303,7 @@ final class LaunchAtLoginManager: ObservableObject {
             nextEnabled = false
             nextRequiresApproval = false
         }
+        if isEnabled != nextEnabled || requiresApproval != nextRequiresApproval { registrationError = nil }
         if isEnabled != nextEnabled {
             isEnabled = nextEnabled
         }
@@ -309,7 +313,7 @@ final class LaunchAtLoginManager: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
-        statusNote = nil
+        registrationError = nil
         do {
             if enabled {
                 try SMAppService.mainApp.register()
@@ -317,12 +321,9 @@ final class LaunchAtLoginManager: ObservableObject {
                 try SMAppService.mainApp.unregister()
             }
             refresh()
-            if requiresApproval {
-                statusNote = "请在「系统设置 → 通用 → 登录项」中允许 AgentDeck。"
-            }
         } catch {
             refresh()
-            statusNote = "未能修改登录项：\(error.localizedDescription)（请确认 AgentDeck.app 位于「应用程序」目录后重试）"
+            registrationError = "未能修改登录项：\(error.localizedDescription)（请确认 AgentDeck.app 位于「应用程序」目录后重试）"
         }
     }
 
@@ -330,6 +331,8 @@ final class LaunchAtLoginManager: ObservableObject {
         SMAppService.openSystemSettingsLoginItems()
     }
 }
+
+extension LaunchAtLoginManager: OnboardingLoginManaging {}
 
 @MainActor
 package final class SettingsWindowController: NSObject, NSWindowDelegate {
@@ -408,6 +411,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     package var isVisible: Bool { visibility.isVisible }
+
+    package func bindLoginManager(to coordinator: OnboardingCoordinator) {
+        coordinator.bindLoginManager(loginManager)
+    }
 
     package func open(pane: SettingsPane? = nil, highlight entryID: String? = nil) {
         if let pane {

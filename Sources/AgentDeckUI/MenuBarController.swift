@@ -122,6 +122,19 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             lighting: snapshot.menuBarLighting,
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
+        // A brief trial overrides only the strip, even if regular lighting is off.
+        if let state = snapshot.menuBarLightPreview {
+            let liveColor = lightBar?.rule.color
+            // A working session may already be showing the trial color. Try the
+            // user's other state first, even if both custom colors are identical.
+            let candidates = [
+                MenuBarLight(state: state, lighting: snapshot.menuBarLighting),
+                MenuBarLight(state: .waitingInput, lighting: snapshot.menuBarLighting),
+                MenuBarLight(state: state, lighting: .standard),
+                MenuBarLight(state: .waitingInput, lighting: .standard)
+            ]
+            lightBar = candidates.compactMap { $0 }.first { $0.rule.color != liveColor && $0.brightness > 0 }
+        }
     }
 }
 
@@ -246,6 +259,32 @@ public enum StatusBarIconSurface {
     }
 }
 
+struct FirstCloseHint: View {
+    static let title = "AgentDeck 仍在顶部菜单栏运行"
+    static let guidance = "点击菜单栏图标，选择「控制台」即可重新打开。"
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "command.square")
+                .font(.title2)
+                .foregroundStyle(DeckPalette.textPrimary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(Self.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textPrimary)
+                Text(Self.guidance)
+                    .font(.system(size: 12))
+                    .foregroundStyle(DeckPalette.textSecondary)
+            }
+        }
+        .fixedSize()
+        .padding(14)
+        .background(DeckPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(DeckPalette.border))
+    }
+}
+
 private final class TopAnchoredHostingController<Content: View>: NSHostingController<Content> {
     var onLayoutSizeChange: ((NSSize) -> Void)?
     private var lastReportedSize: NSSize = .zero
@@ -267,6 +306,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
 
     package struct Actions {
         package let openDashboard: () -> Void
+        package let openWelcome: () -> Void
         package let openQuickSwitcher: () -> Void
         package let inspectSession: (DeckSession) -> Void
         package let prepareCommand: (DeckSession, String) -> Void
@@ -277,6 +317,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
 
         package init(
             openDashboard: @escaping () -> Void,
+            openWelcome: @escaping () -> Void = {},
             openQuickSwitcher: @escaping () -> Void,
             inspectSession: @escaping (DeckSession) -> Void,
             prepareCommand: @escaping (DeckSession, String) -> Void,
@@ -286,6 +327,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             quit: @escaping () -> Void
         ) {
             self.openDashboard = openDashboard
+            self.openWelcome = openWelcome
             self.openQuickSwitcher = openQuickSwitcher
             self.inspectSession = inspectSession
             self.prepareCommand = prepareCommand
@@ -301,6 +343,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     private let updater: AppUpdater
     private let actions: Actions
     private let statusItem: NSStatusItem
+    private var firstCloseHint: NonActivatingFloatingPanel?
     private let lightBar = MenuBarLightController()
     private let interaction = PopoverInteractionModel()
     private let panelHost: FloatingPanelHost<TopAnchoredHostingController<MenuBarPopoverView>>
@@ -382,6 +425,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
 
         if statusItem.isVisible != signature.iconEnabled {
             if !signature.iconEnabled {
+                hideFirstCloseHint()
                 closePanel()
             }
             statusItem.isVisible = signature.iconEnabled
@@ -405,6 +449,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     }
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
+        hideFirstCloseHint()
         let event = NSApp.currentEvent
         let isContextClick = event?.type == .rightMouseUp
             || (event?.modifierFlags.contains(.control) == true)
@@ -471,7 +516,34 @@ package final class MenuBarController: NSObject, DisplaySurface {
         }
     }
 
+    package func showFirstCloseHint() {
+        guard statusItem.isVisible, let button = statusItem.button else { return }
+        let content = NSHostingController(rootView: FirstCloseHint())
+        let frame = anchoredFrame(for: content.view.fittingSize, relativeTo: button)
+        let hint = NonActivatingFloatingPanel(contentRect: frame, configuration: .menuBarPopover)
+        hint.ignoresMouseEvents = true
+        hint.contentViewController = content
+        hint.setFrame(frame, display: false)
+        firstCloseHint = hint
+        hint.orderFrontRegardless()
+        NSAccessibility.post(
+            element: hint, notification: .announcementRequested,
+            userInfo: [.announcement: FirstCloseHint.title + "。" + FirstCloseHint.guidance,
+                       .priority: NSAccessibilityPriorityLevel.medium.rawValue]
+        )
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.hideFirstCloseHint()
+        }
+    }
+
+    package func hideFirstCloseHint() {
+        firstCloseHint?.orderOut(nil)
+        firstCloseHint = nil
+    }
+
     package func shutdown() {
+        hideFirstCloseHint()
         closePanel()
         lightBar.update(nil)
         NSStatusBar.system.removeStatusItem(statusItem)
@@ -741,6 +813,8 @@ package final class MenuBarController: NSObject, DisplaySurface {
         openItem.target = self
         menu.addItem(openItem)
 
+        menu.addItem(withTitle: "显示快速开始引导…", action: #selector(contextOpenWelcome), keyEquivalent: "").target = self
+
         let quickSwitchItem = NSMenuItem(title: "搜索会话…", action: #selector(contextOpenQuickSwitcher), keyEquivalent: "")
         quickSwitchItem.target = self
         menu.addItem(quickSwitchItem)
@@ -806,6 +880,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     }
 
     @objc private func contextOpenDashboard() { actions.openDashboard() }
+    @objc private func contextOpenWelcome() { actions.openWelcome() }
     @objc private func contextOpenQuickSwitcher() { actions.openQuickSwitcher() }
     @objc private func contextRefresh() { store.input(.refresh) }
     @objc private func contextTogglePin() {
