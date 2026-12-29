@@ -343,6 +343,72 @@ package struct DeckView: View {
 
 // MARK: - Narrowly Observed Top-Bar Telemetry, Toast & Status Bar
 
+package struct DeckTopBarTelemetryPill: Equatable, Identifiable, Sendable {
+    package enum Kind: String, Equatable, Sendable {
+        case error
+        case waitingInput
+        case working
+    }
+
+    package let kind: Kind
+    package let label: String
+    package let count: Int
+    package let tooltip: String
+    package var id: String { kind.rawValue }
+}
+
+package enum DeckTopBarTelemetryModel {
+    package static func pills(
+        errorCount: Int,
+        waitingInputCount: Int,
+        workingCount: Int
+    ) -> [DeckTopBarTelemetryPill] {
+        var items: [DeckTopBarTelemetryPill] = []
+        if errorCount > 0 {
+            items.append(DeckTopBarTelemetryPill(
+                kind: .error,
+                label: "异常",
+                count: errorCount,
+                tooltip: "\(errorCount) 个未查看的异常会话（点击定位）"
+            ))
+        }
+        if waitingInputCount > 0 {
+            items.append(DeckTopBarTelemetryPill(
+                kind: .waitingInput,
+                label: "等待回复",
+                count: waitingInputCount,
+                tooltip: "\(waitingInputCount) 个等待回复会话（点击定位）"
+            ))
+        }
+        if workingCount > 0 {
+            items.append(DeckTopBarTelemetryPill(
+                kind: .working,
+                label: "工作中",
+                count: workingCount,
+                tooltip: "\(workingCount) 个工作中会话（点击定位）"
+            ))
+        }
+        return items
+    }
+
+    @MainActor
+    package static func pills(for surface: DashboardSurfaceModel) -> [DeckTopBarTelemetryPill] {
+        pills(
+            errorCount: surface.errorCount,
+            waitingInputCount: surface.pendingCount,
+            workingCount: surface.runningCount
+        )
+    }
+
+    package static func pills(for snapshot: DeckSurfaceSnapshot) -> [DeckTopBarTelemetryPill] {
+        pills(
+            errorCount: snapshot.unseenErrorCount,
+            waitingInputCount: snapshot.waitingInputCount,
+            workingCount: snapshot.workingCount
+        )
+    }
+}
+
 private struct DeckTopBarTelemetry: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var surface: DashboardSurfaceModel
@@ -351,39 +417,43 @@ private struct DeckTopBarTelemetry: View {
     let onSelectRunning: () -> Void
 
     var body: some View {
+        let pills = DeckTopBarTelemetryModel.pills(for: surface)
         HStack(spacing: 5) {
-            if surface.errorCount > 0 {
+            ForEach(pills) { pill in
                 telemetryCounter(
-                    label: "失败",
-                    dotColor: DeckPalette.signalRed,
-                    count: surface.errorCount,
-                    tooltip: "\(surface.errorCount) 个未查看的失败会话（点击定位）",
-                    action: onSelectError
-                )
-            }
-            if surface.pendingCount > 0 {
-                telemetryCounter(
-                    label: "待处理",
-                    dotColor: DeckPalette.signalAmber,
-                    count: surface.pendingCount,
-                    tooltip: "\(surface.pendingCount) 个等待输入会话（点击定位）",
-                    action: onSelectPending
-                )
-            }
-            if surface.runningCount > 0 {
-                telemetryCounter(
-                    label: "工作中",
-                    dotColor: DeckPalette.signalBlue,
-                    count: surface.runningCount,
-                    tooltip: "\(surface.runningCount) 个运行中会话（点击定位）",
-                    action: onSelectRunning
+                    label: pill.label,
+                    dotColor: dotColor(for: pill.kind),
+                    count: pill.count,
+                    tooltip: pill.tooltip,
+                    action: action(for: pill.kind)
                 )
             }
         }
     }
 
+    private func dotColor(for kind: DeckTopBarTelemetryPill.Kind) -> Color {
+        switch kind {
+        case .error: DeckPalette.signalRed
+        case .waitingInput: DeckPalette.signalAmber
+        case .working: DeckPalette.signalBlue
+        }
+    }
+
+    private func action(for kind: DeckTopBarTelemetryPill.Kind) -> () -> Void {
+        switch kind {
+        case .error: onSelectError
+        case .waitingInput: onSelectPending
+        case .working: onSelectRunning
+        }
+    }
+
     private func telemetryCounter(label: String, dotColor: Color, count: Int, tooltip: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        DeckIconButton(
+            accessibilityLabel: tooltip,
+            help: tooltip,
+            focusCornerRadius: 12,
+            action: action
+        ) {
             HStack(spacing: 4.5) {
                 Circle()
                     .fill(dotColor)
@@ -391,11 +461,14 @@ private struct DeckTopBarTelemetry: View {
                 Text(label)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(DeckPalette.textSecondary)
+                    .lineLimit(1)
                 Text("\(count)")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .contentTransition(.numericText())
                     .foregroundStyle(DeckPalette.textPrimary)
+                    .lineLimit(1)
             }
+            .fixedSize()
             .padding(.horizontal, 8.5)
             .padding(.vertical, 4.5)
             .background(
@@ -410,9 +483,7 @@ private struct DeckTopBarTelemetry: View {
             )
             .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.45), radius: 1, x: 0, y: 0.8)
         }
-        .buttonStyle(TactilePadStyle(scale: 0.96))
-        .help(tooltip)
-        .accessibilityLabel(tooltip)
+        .fixedSize()
     }
 }
 

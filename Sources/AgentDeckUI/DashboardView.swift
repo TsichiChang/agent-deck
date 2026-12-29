@@ -2,6 +2,14 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
+package struct DashboardHarnessPillFramesKey: PreferenceKey {
+    package static let defaultValue: [String: CGRect] = [:]
+
+    package static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 struct DashboardView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
@@ -142,6 +150,7 @@ struct DashboardView: View {
                     isSending: commandGateSlice.isSending,
                     onToggleFavorite: { store.toggleFavorite($0) },
                     onOpenSelection: { store.openSelection() },
+                    onAcknowledge: { store.acknowledgeSession($0) },
                     onOpenNewSessionInHost: { path in
                         Task {
                             await store.openNewSessionInHost(workspacePath: path, preferredHost: .t3)
@@ -165,140 +174,185 @@ struct DashboardView: View {
     // MARK: - Top Filter, Attention Queue & Sort Row
 
     private var toolbarRow: some View {
+        let showHostFilter = surface.activeHostKinds.count > 1 || surface.hostFilter != nil
+        let showHarnessFilter = surface.activeHarnesses.count > 1 || surface.harnessFilter != nil
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                workspaceFilterMenu
+                if showHostFilter {
+                    hostFilterMenu
+                }
+                if showHarnessFilter {
+                    harnessFilterBar
+                }
+                Spacer(minLength: 6)
+                attentionAndSortGroup
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    workspaceFilterMenu
+                    if showHostFilter {
+                        hostFilterMenu
+                    }
+                    Spacer(minLength: 6)
+                    attentionAndSortGroup
+                }
+
+                if showHarnessFilter {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        harnessFilterBar
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(name: "dashboardToolbar")
+    }
+
+    private var workspaceFilterMenu: some View {
         let count = surface.visibleSessions.count
         let total = surface.snapshot.sessions.count
-        return HStack(spacing: 10) {
-            Menu {
-                Button {
-                    store.filter = nil
-                } label: {
-                    HStack {
-                        Text("全部工作区")
-                        if surface.projectFilter == nil { Image(systemName: "checkmark") }
-                    }
-                }
-                if !allProjects.isEmpty {
-                    Divider()
-                    ForEach(allProjects) { project in
-                        Button {
-                            store.filter = project.id
-                        } label: {
-                            HStack {
-                                Text(project.name)
-                                if surface.projectFilter == project.id { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
+        return Menu {
+            Button {
+                store.filter = nil
             } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(DeckPalette.textSecondary)
-                    Text(activeProjectName)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(DeckPalette.textPrimary)
-                        .lineLimit(1)
-                    Text(count == total ? "\(count)" : "\(count)/\(total)")
-                        .help("显示 \(count) 个会话，共 \(total) 个")
-                        .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(DeckPalette.textSecondary)
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(DeckPalette.surfaceRecessed, in: Capsule())
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(DeckPalette.textTertiary)
+                HStack {
+                    Text("全部工作区")
+                    if surface.projectFilter == nil { Image(systemName: "checkmark") }
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6.5)
-                .background(
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(DeckPalette.surfaceElevated)
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
-                    }
-                )
-                .overlay(SpecularRimBorder(cornerRadius: 9, lineWidth: 0.9, emphasis: 1.15))
-                .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.5), radius: 1, x: 0, y: 0.8)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-
-            if surface.activeHostKinds.count > 1 || surface.hostFilter != nil {
-                Menu {
+            if !allProjects.isEmpty {
+                Divider()
+                ForEach(allProjects) { project in
                     Button {
-                        store.hostFilter = nil
+                        store.filter = project.id
                     } label: {
                         HStack {
-                            Text("全部来源")
-                            if surface.hostFilter == nil { Image(systemName: "checkmark") }
+                            Text(project.name)
+                            if surface.projectFilter == project.id { Image(systemName: "checkmark") }
                         }
                     }
-                    Divider()
-                    ForEach(surface.activeHostKinds) { hostKind in
-                        Button {
-                            store.hostFilter = hostKind
-                        } label: {
-                            HStack {
-                                Text(hostKind.displayName)
-                                if surface.hostFilter == hostKind { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                Text(activeProjectName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 118, alignment: .leading)
+                Text(count == total ? "\(count)" : "\(count)/\(total)")
+                    .help("显示 \(count) 个会话，共 \(total) 个")
+                    .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(DeckPalette.surfaceRecessed, in: Capsule())
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textTertiary)
+            }
+            .padding(.horizontal, 9.5)
+            .padding(.vertical, 6)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(DeckPalette.surfaceElevated)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
+                }
+            )
+            .overlay(SpecularRimBorder(cornerRadius: 9, lineWidth: 0.9, emphasis: 1.15))
+            .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.5), radius: 1, x: 0, y: 0.8)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var hostFilterMenu: some View {
+        Menu {
+            Button {
+                store.hostFilter = nil
+            } label: {
+                HStack {
+                    Text("全部来源")
+                    if surface.hostFilter == nil { Image(systemName: "checkmark") }
+                }
+            }
+            Divider()
+            ForEach(surface.activeHostKinds) { hostKind in
+                Button {
+                    store.hostFilter = hostKind
                 } label: {
-                    HStack(spacing: 6.5) {
-                        Image(systemName: "macwindow")
-                            .font(.system(size: 11))
-                            .foregroundStyle(DeckPalette.textSecondary)
-                        Text(surface.hostFilter?.displayName ?? "全部来源")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(DeckPalette.textPrimary)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(DeckPalette.textTertiary)
-                    }
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6.5)
-                    .background(
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(DeckPalette.surfaceElevated)
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
-                        }
-                    )
-                    .overlay(SpecularRimBorder(cornerRadius: 9, lineWidth: 0.9, emphasis: 1.15))
-                    .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.5), radius: 1, x: 0, y: 0.8)
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            }
-
-            if surface.activeHarnesses.count > 1 || surface.harnessFilter != nil {
-                SegmentedPillBar(style: .surface, spacing: 3, padding: 2.5, cornerRadius: 8.5) {
-                    harnessFilterPill(title: "全部", selected: surface.harnessFilter == nil) {
-                        store.harnessFilter = nil
-                    }
-                    ForEach(surface.activeHarnesses) { harness in
-                        harnessFilterPill(
-                            title: surface.snapshot.harnessCatalog.shortLabel(for: harness),
-                            selected: surface.harnessFilter == harness
-                        ) {
-                            store.harnessFilter = (surface.harnessFilter == harness) ? nil : harness
-                        }
+                    HStack {
+                        Text(hostKind.displayName)
+                        if surface.hostFilter == hostKind { Image(systemName: "checkmark") }
                     }
                 }
             }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "macwindow")
+                    .font(.system(size: 11))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                Text(surface.hostFilter?.displayName ?? "全部来源")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 96, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textTertiary)
+            }
+            .padding(.horizontal, 9.5)
+            .padding(.vertical, 6)
+            .background(
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(DeckPalette.surfaceElevated)
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
+                }
+            )
+            .overlay(SpecularRimBorder(cornerRadius: 9, lineWidth: 0.9, emphasis: 1.15))
+            .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.5), radius: 1, x: 0, y: 0.8)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+    }
 
-            Spacer()
+    private var harnessFilterBar: some View {
+        SegmentedPillBar(style: .surface, spacing: 2.5, padding: 2.5, cornerRadius: 8.5) {
+            harnessFilterPill(id: "all", title: "全部", selected: surface.harnessFilter == nil) {
+                store.harnessFilter = nil
+            }
+            ForEach(surface.activeHarnesses) { harness in
+                harnessFilterPill(
+                    id: harness.rawValue,
+                    title: surface.snapshot.harnessCatalog.shortLabel(for: harness),
+                    selected: surface.harnessFilter == harness
+                ) {
+                    store.harnessFilter = (surface.harnessFilter == harness) ? nil : harness
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
 
+    private var attentionAndSortGroup: some View {
+        HStack(spacing: 7) {
             if !surface.snapshot.attentionQueue.isEmpty {
                 Button {
                     _ = store.activateNextAttentionSession()
@@ -308,39 +362,62 @@ struct DashboardView: View {
                             .fill(surface.snapshot.unseenErrorCount > 0 ? DeckPalette.signalRed : DeckPalette.signalAmber)
                             .frame(width: 5.5, height: 5.5)
                         Text("下一条待处理 (\(surface.snapshot.attentionQueue.count))")
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                .fixedSize(horizontal: true, vertical: false)
                 .help("打开下一条待处理会话")
             }
 
             Button {
                 store.prioritize()
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 4.5) {
                     Image(systemName: "arrow.up.arrow.down")
                         .font(.system(size: 10.5, weight: .semibold))
-                    Text("按优先级排序")
+                    Text("排序")
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+            .fixedSize(horizontal: true, vertical: false)
             .help("按置顶、待处理与工作中优先级重新排列")
+            .accessibilityLabel("按优先级排序")
         }
+        .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func harnessFilterPill(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func harnessFilterPill(id: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        DeckIconButton(
+            accessibilityLabel: "筛选 Harness：\(title)",
+            help: "按 \(title) 筛选会话",
+            focusCornerRadius: 6,
+            action: action
+        ) {
             Text(title)
-                .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
+                .font(.system(size: DeckTypography.minimumMetadataSize, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textSecondary)
-                .padding(.horizontal, 7.5)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: DashboardHarnessPillFramesKey.self,
+                            value: [id: proxy.frame(in: .named("dashboardToolbar"))]
+                        )
+                    }
+                )
+                .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
                     selected ? DeckPalette.surfaceElevated : Color.clear,
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                 )
         }
-        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var activeProjectName: String {
@@ -377,9 +454,11 @@ struct DashboardView: View {
                             selected: selected,
                             onSelect: {
                                 ui.newMode = false
-                                store.selectSession(item.id, acknowledge: true)
+                                store.selectSession(item.id, acknowledge: false)
                             },
                             onOpenHost: {
+                                ui.newMode = false
+                                store.selectSession(item.id, acknowledge: false)
                                 store.openSession(item.session)
                             }
                         )

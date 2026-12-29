@@ -105,13 +105,13 @@ import SwiftUI
                 openQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
                 inspectSession: { [weak self] targetSession in
                     guard let self, let appSession = self.session else { return }
-                    appSession.store.selectSession(targetSession.id)
+                    appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
                     self.showDashboard(tab: .dashboard)
                 },
                 prepareCommand: { [weak self] targetSession, prompt in
                     guard let self, let appSession = self.session else { return }
-                    appSession.store.selectSession(targetSession.id)
+                    appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
                     appSession.store.prepareSend(prompt)
                     self.showDashboard(tab: .dashboard)

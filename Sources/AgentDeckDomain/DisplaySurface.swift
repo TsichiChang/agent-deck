@@ -417,7 +417,18 @@ public struct DeckSurfaceSessionItem: Equatable, Identifiable, Sendable {
         self.workspaceName = workspaceName
         self.workspacePath = workspacePath
         let branch = session.branchLabel
-        let workspace = workspacePath == DeckProject.unspecifiedPath || workspaceName == session.title ? nil : workspaceName
+        let trimmedWorkspace = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchesHarness = !trimmedWorkspace.isEmpty && (
+            trimmedWorkspace.caseInsensitiveCompare(harnessLabel) == .orderedSame
+                || trimmedWorkspace.caseInsensitiveCompare(harness.rawValue) == .orderedSame
+                || trimmedWorkspace.caseInsensitiveCompare(harness.displayName) == .orderedSame
+        )
+        let workspace: String? = (
+            workspacePath == DeckProject.unspecifiedPath
+                || trimmedWorkspace.isEmpty
+                || trimmedWorkspace == session.title
+                || matchesHarness
+        ) ? nil : trimmedWorkspace
         let host = showHost ? session.host.shortLabel : nil
         var combined = ""
         if let branch {

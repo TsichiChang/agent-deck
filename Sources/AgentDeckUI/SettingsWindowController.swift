@@ -125,7 +125,7 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "global-hotkeys", pane: .automation, title: "全局快捷键", subtitle: "打开控制台或下一条待处理会话", keywords: ["hotkey", "shortcut", "global", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "attention", "quick switcher", "快捷键", "热键", "录制", "待处理", "速切", "attention queue", "anchor", "组合键", "单键"]),
             SettingsSearchEntry(id: "quick-switcher", pane: .automation, title: "搜索会话", subtitle: "用快捷键打开搜索，按回车跳转", keywords: ["quick", "switcher", "panel", "search", "jump", "速切", "浮窗", "检索", "跳转", "速切浮窗", "quick switcher"]),
             SettingsSearchEntry(id: "t3-sidebar-hotkeys", pane: .automation, title: "T3 快捷键", subtitle: "切换侧边栏会话或使用快捷命令", keywords: ["t3", "cmd", "1", "9", "sidebar", "host action", "侧边栏", "转发", "快切", "预设"], requiresT3: true),
-            SettingsSearchEntry(id: "notifications", pane: .automation, title: "系统通知", subtitle: "在需要回复、完成或失败时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅"]),
+            SettingsSearchEntry(id: "notifications", pane: .automation, title: "系统通知", subtitle: "在需要回复、完成或异常时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅", "异常"]),
 
             // Profiles
             SettingsSearchEntry(id: "profiles-save", pane: .profiles, title: "配置方案", subtitle: "保存或切换命令、配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),

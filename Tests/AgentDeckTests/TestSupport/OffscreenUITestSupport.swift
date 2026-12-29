@@ -145,6 +145,38 @@ final class OffscreenViewHost<Content: View> {
         view.convert(view.bounds, to: controller.view)
     }
 
+    func sendClick(to control: NSControl, clickCount: Int = 1) {
+        let centerInControl = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
+        let locationInWindow = control.convert(centerInControl, to: nil)
+        guard let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: locationInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: clickCount,
+            pressure: 1
+        ),
+        let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: locationInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime + 0.01,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: clickCount,
+            pressure: 0
+        ) else {
+            return
+        }
+        control.mouseDown(with: down)
+        control.mouseUp(with: up)
+        pumpLayout()
+    }
+
     func teardown() {
         window.orderOut(nil)
         window.close()
