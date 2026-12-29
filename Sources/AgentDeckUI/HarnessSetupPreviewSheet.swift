@@ -48,6 +48,10 @@ package struct HarnessSetupPreviewSheet: View {
         if confirmation.plan.hasErrors {
             return "存在损坏配置，需先修复后再写入"
         }
+        if confirmation.plan.hasConflicts {
+            if count == 0 { return "存在配置冲突，本次不会写入或移除任何文件" }
+            return "将跳过配置冲突的文件，仅修改其余 \(count) 个文件"
+        }
         if count == 0 {
             return confirmation.isUninstall ? "当前没有需要移除的托管配置" : "所有目标配置已是最新，无需写入"
         }
@@ -265,7 +269,7 @@ package struct HarnessSetupPreviewSheet: View {
                 }
             }
 
-            if let detail = file.reason ?? file.summary {
+            if let detail = file.previewDetail {
                 Text(detail)
                     .font(.system(size: 11))
                     .foregroundStyle(file.action == .skip ? DeckPalette.signalRed : DeckPalette.textSecondary)

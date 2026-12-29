@@ -112,6 +112,7 @@ public final class DeckStore: ObservableObject {
     private var made90DetectionGeneration: UInt64 = 0
     private var monitoringRequested = false
     private var ambientHardwareCancellable: AnyCancellable?
+    var onSetupRefreshRequested: (() -> Void)?
     private weak var harnessOnboarding: HarnessOnboardingController?
     private var onboardingProjectionCancellable: AnyCancellable?
     private var lastDesktopWarning: String?
@@ -404,8 +405,7 @@ public final class DeckStore: ObservableObject {
         )
     }
 
-    /// Attaches the shared `HarnessOnboardingController` so live monitor snapshots flow into
-    /// onboarding readiness / Host-restart heartbeat clearing and mirror into `onboardingSlice`.
+    /// Mirrors onboarding readiness into the shared slice for all surfaces.
     public func attachHarnessOnboarding(_ controller: HarnessOnboardingController) {
         harnessOnboarding = controller
         onboardingProjectionCancellable?.cancel()
@@ -878,6 +878,7 @@ public final class DeckStore: ObservableObject {
             autoSort: true
         )
         handleIngestionUpdate(update, isFirstSnapshot: isFirstSnapshot)
+        harnessOnboarding?.observeHeartbeats(in: snapshot)
     }
 
     private func reapplyEngineContext(reResolveHosts: Bool) {
@@ -1062,6 +1063,7 @@ public final class DeckStore: ObservableObject {
                 prepareSend(preferences.commands[index].prompt)
             }
         case .refresh:
+            onSetupRefreshRequested?()
             refreshT3Availability()
             refreshMade90Detection()
             if !errors.isEmpty || (monitoringRequested && (!isMonitorConnected || monitorTask == nil)) {

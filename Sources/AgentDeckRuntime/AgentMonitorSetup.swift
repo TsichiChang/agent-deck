@@ -224,6 +224,15 @@ public struct HarnessPlannedFile: Codable, Equatable, Identifiable, Sendable {
     public let reason: String?
     public let manualGuidance: String?
 
+    // The Node bridge deliberately strips parser messages that can contain private data.
+    public var previewDetail: String? {
+        switch status {
+        case "conflict": "配置冲突。请检查现有插件或手动修改的接入项后重试。"
+        case "invalid_config": "无法安全读取配置。请检查文件格式和权限后重试。"
+        default: reason ?? summary
+        }
+    }
+
     public init(
         harness: DeckHarness,
         role: String,
@@ -572,13 +581,25 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
     }
 }
 
+private extension PendingHostRestart {
+    func isAcknowledged(by session: MonitorSessionAggregate) -> Bool {
+        guard session.harness == harness, session.aggregatedState != .stale, let writtenAt else { return false }
+        return session.instances.contains { instance in
+            guard instance.harness == harness, instance.lifecycle == .alive, instance.primaryState != .stale,
+                  let seen = RFC3339DateParser.parse(instance.lastSeenAt) else { return false }
+            return seen > writtenAt
+        }
+    }
+}
+
 @MainActor
 public final class HarnessOnboardingController: ObservableObject {
     @Published public private(set) var report: HarnessEnvironmentReport?
-    @Published public private(set) var activePreviewPlan: HarnessOperationPlan?
-    @Published public private(set) var activePreviewHarnesses: [DeckHarness] = []
+    public var activePreviewPlan: HarnessOperationPlan? { activePreviewConfirmation?.plan }
+    public var activePreviewHarnesses: [DeckHarness] { activePreviewConfirmation?.targetHarnesses ?? [] }
     @Published public private(set) var activePreviewConfirmation: HarnessPreviewConfirmation?
-    @Published public private(set) var pendingRestartHarnesses: [DeckHarness] = []
+    @Published private(set) var pendingRestarts: [PendingHostRestart] = []
+    public var pendingRestartHarnesses: [DeckHarness] { pendingRestarts.map(\.harness) }
     @Published public private(set) var projection: HarnessOnboardingProjection = .empty
     @Published public private(set) var lastBackupDirectory: String?
     @Published public private(set) var lastBackups: [HarnessBackupRecord] = []
@@ -602,16 +623,30 @@ public final class HarnessOnboardingController: ObservableObject {
         report?.harnesses.filter { $0.status == .installed }.count ?? 0
     }
 
-    func restorePendingRestarts(_ saved: [DeckHarness]) {
+    func restorePendingRestarts(_ saved: [PendingHostRestart]) {
         guard !saved.isEmpty else { return }
-        for harness in saved where !pendingRestartHarnesses.contains(harness) {
-            pendingRestartHarnesses.append(harness)
+        var seen = Set(pendingRestartHarnesses)
+        // Legacy reminders have no write time. Wait for a live observation after restore.
+        let restoredAt = Date()
+        pendingRestarts += saved.compactMap { restart in
+            guard seen.insert(restart.harness).inserted else { return nil }
+            return PendingHostRestart(harness: restart.harness, writtenAt: restart.writtenAt ?? restoredAt)
         }
         if let report { prunePendingRestarts(against: report.harnesses) }
     }
 
-    /// Feeds live `DeckSurfaceSnapshot` updates into onboarding projection and auto-clears any
-    /// pending Host-restart reminders once `agent-monitor` captures an active session for that Harness.
+    // Only the monitor can acknowledge a restart. Display updates can replay old sessions,
+    // and even a newly captured monitor snapshot can contain pre-setup observations.
+    func observeHeartbeats(in snapshot: MonitorSnapshot) {
+        guard !pendingRestarts.isEmpty else { return }
+        let remaining = pendingRestarts.filter { restart in
+            !snapshot.sessions.contains { restart.isAcknowledged(by: $0) }
+        }
+        guard remaining != pendingRestarts else { return }
+        pendingRestarts = remaining
+        rebuildProjection()
+    }
+
     public func observe(snapshot: DeckSurfaceSnapshot) {
         observeActiveSessions(
             snapshot.sessions,
@@ -629,13 +664,6 @@ public final class HarnessOnboardingController: ObservableObject {
         observedMonitorConnected = isMonitorConnected
         if let harnessCatalog {
             observedHarnessCatalog = harnessCatalog
-        }
-        let liveHarnesses = Set(sessions.lazy.filter { !$0.isStale }.map(\.harness))
-        if !liveHarnesses.isEmpty && !pendingRestartHarnesses.isEmpty {
-            let remaining = pendingRestartHarnesses.filter { !liveHarnesses.contains($0) }
-            if remaining != pendingRestartHarnesses {
-                pendingRestartHarnesses = remaining
-            }
         }
         rebuildProjection()
     }
@@ -658,7 +686,7 @@ public final class HarnessOnboardingController: ObservableObject {
     /// Prepares a dry-run setup preview plan for explicit confirmation before writing.
     public func previewSetup(for harnesses: [DeckHarness] = []) async {
         guard !isBusy else { return }
-        presentPreview(await setupConfirmation(for: harnesses))
+        activePreviewConfirmation = await setupConfirmation(for: harnesses)
     }
 
     // Welcome and Settings use the same dry run, but each owns its own presentation.
@@ -671,15 +699,9 @@ public final class HarnessOnboardingController: ObservableObject {
     /// Prepares a dry-run uninstall preview plan for explicit confirmation before writing.
     public func previewUninstall(for harnesses: [DeckHarness] = []) async {
         guard !isBusy else { return }
-        presentPreview(await loadPreview(for: harnesses) { service in
+        activePreviewConfirmation = await loadPreview(for: harnesses) { service in
             try await service.planUninstall(harnesses: harnesses)
-        })
-    }
-
-    private func presentPreview(_ confirmation: HarnessPreviewConfirmation?) {
-        activePreviewHarnesses = confirmation?.targetHarnesses ?? []
-        activePreviewPlan = confirmation?.plan
-        activePreviewConfirmation = confirmation
+        }
     }
 
     private func loadPreview(
@@ -704,7 +726,7 @@ public final class HarnessOnboardingController: ObservableObject {
     }
 
     public func dismissPreview() {
-        presentPreview(nil)
+        activePreviewConfirmation = nil
     }
 
     @discardableResult
@@ -715,7 +737,7 @@ public final class HarnessOnboardingController: ObservableObject {
             return false
         }
         let replacement = await apply(confirmation)
-        if activePreviewConfirmation == confirmation { presentPreview(replacement) }
+        if activePreviewConfirmation == confirmation { activePreviewConfirmation = replacement }
         return errorMessage == nil
     }
 
@@ -784,50 +806,34 @@ public final class HarnessOnboardingController: ObservableObject {
         rebuildProjection()
         if !outcome.applied.skipped.isEmpty {
             errorMessage = outcome.applied.skipped.map {
-                "\($0.harness.displayName(in: harnessCatalog)) 已跳过。\($0.reason ?? "请检查配置。")"
+                "\($0.harness.displayName(in: harnessCatalog)) 已跳过。\($0.previewDetail ?? "请检查配置。")"
             }.joined(separator: "\n")
         }
     }
 
     private func updatePendingRestarts(after outcome: HarnessApplyOutcome, mergedHarnesses: [HarnessInspection]) {
-        var next = pendingRestartHarnesses
+        var next = pendingRestarts
         if outcome.applied.operation == "uninstall" {
             let removed = Set(outcome.applied.deleted.map(\.harness))
-            next.removeAll { removed.contains($0) }
+            next.removeAll { removed.contains($0.harness) }
         } else {
             let written = Set((outcome.applied.created + outcome.applied.updated).map(\.harness))
+            let writtenAt = Date()
             for item in mergedHarnesses where written.contains(item.harness) {
-                if (item.hasManagedConfig || item.status == .installed),
-                   item.harness.requiresHostRestartAfterSetup(in: harnessCatalog),
-                   !next.contains(item.harness) {
-                    next.append(item.harness)
-                }
+                guard item.harness.requiresHostRestartAfterSetup(in: harnessCatalog) else { continue }
+                next.removeAll { $0.harness == item.harness }
+                next.append(PendingHostRestart(harness: item.harness, writtenAt: writtenAt))
             }
         }
-        let managedByHarness = Dictionary(
-            mergedHarnesses.map { ($0.harness, $0.hasManagedConfig || $0.status == .installed) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-        next.removeAll { harness in
-            managedByHarness[harness] == false
-        }
-        if next != pendingRestartHarnesses {
-            pendingRestartHarnesses = next
-        }
+        prunePendingRestarts(against: mergedHarnesses, candidates: next)
     }
 
-    private func prunePendingRestarts(against harnesses: [HarnessInspection]) {
-        guard !pendingRestartHarnesses.isEmpty else { return }
-        let managedByHarness = Dictionary(
-            harnesses.map { ($0.harness, $0.hasManagedConfig || $0.status == .installed) },
-            uniquingKeysWith: { _, latest in latest }
-        )
-        let pruned = pendingRestartHarnesses.filter { harness in
-            managedByHarness[harness] ?? true
+    private func prunePendingRestarts(against harnesses: [HarnessInspection], candidates: [PendingHostRestart]? = nil) {
+        let next = (candidates ?? pendingRestarts).filter { restart in
+            guard let row = harnesses.first(where: { $0.harness == restart.harness }) else { return true }
+            return row.hasManagedConfig || row.status == .installed
         }
-        if pruned != pendingRestartHarnesses {
-            pendingRestartHarnesses = pruned
-        }
+        if next != pendingRestarts { pendingRestarts = next }
     }
 
     private func rebuildProjection() {

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const host = fileURLToPath(new URL('../../Vendor/agent-monitor/agentdeck-monitor-host.mjs', import.meta.url))
 
-async function fixture(t) {
+async function fixture(t, harnesses = ['claude']) {
   const home = await mkdtemp('/tmp/agentdeck-confirm-')
   t.after(() => rm(home, { recursive: true, force: true }))
   await mkdir(home + '/.claude')
@@ -16,7 +16,7 @@ async function fixture(t) {
       env: { HOME: home, PATH: '' },
       encoding: 'utf8',
       input: JSON.stringify({
-        action, homeDir: home, isolateEnv: true, harnesses: ['claude'],
+        action, homeDir: home, isolateEnv: true, harnesses,
         previewToken: preview?.previewToken, backupDir: preview?.backupDir,
       }),
     })
@@ -70,4 +70,31 @@ test('changed update contents require another preview and removal uses the same 
   const { applied } = rpc('confirm-uninstall', removal)
   assert.equal(applied.backupDir, removal.backupDir)
   assert.deepEqual(JSON.parse(await readFile(path)), { theme: 'PRIVATE_VALUE' })
+})
+
+test('DSH conflict stays visible without disclosing the profile or changing it during batch setup', async t => {
+  for (const harnesses of [['dsh'], ['dsh', 'claude']]) {
+    const { home, rpc } = await fixture(t, harnesses)
+    const dir = home + '/.dsh/profiles/web'
+    await mkdir(dir, { recursive: true })
+    const file = dir + '/cordis.patch.yml'
+    const original = '- insert:\n  - id: agent-monitor-dsh\n    name: PRIVATE_VALUE\n'
+    await writeFile(file, original)
+    const preview = rpc('preview-setup')
+    assert.equal(preview.hasConflicts, true)
+    assert.equal(preview.hasChanges, harnesses.length === 2)
+    const conflict = preview.files.find(row => row.path === file)
+    assert.equal(conflict.status, 'conflict')
+    assert.equal(conflict.action, 'skip')
+    assert.equal(conflict.reason, undefined)
+    assert.equal(conflict.content, undefined)
+    if (preview.hasChanges) {
+      const { applied } = rpc('confirm-setup', preview)
+      assert.deepEqual(applied.skipped.map(row => row.path), [file])
+      assert.deepEqual(applied.created.map(row => row.harness), ['claude'])
+    } else {
+      rpc('confirm-setup', preview, 75)
+    }
+    assert.equal(await readFile(file, 'utf8'), original)
+  }
 })

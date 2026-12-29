@@ -140,7 +140,7 @@ extension OnboardingWelcomeTests {
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "需重启").isEmpty)
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "完全退出并重新打开 DSH Desktop").isEmpty)
         store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T07:06:00.000Z", sessions: [
-            TestSupport.aggregate(id: "dsh-desktop:live", harness: dsh, state: .working, cwd: "/tmp", title: "DSH")
+            TestSupport.aggregate(id: "dsh-desktop:live", harness: dsh, state: .working, cwd: "/tmp", title: "DSH", updatedAt: Date().addingTimeInterval(2).ISO8601Format())
         ]))
         host.pumpLayout()
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "已连通").isEmpty)
@@ -459,6 +459,7 @@ extension OnboardingWelcomeTests {
             bundleURL: URL(fileURLWithPath: "/Users/test/Downloads/AgentDeck.app"), reduceTransparency: { false }
         )
         await flow.prepare { .bundledDefault }
+        flow.bindLoginManager(Login())
         let steps: [(OnboardingCoordinator.Step, [String])] = [
             (.harnesses, ["重新检测", "Claude Code", "跳过", "稍后接入", "预览改动"]),
             (.lighting, ["Mac 顶部灯带", "试灯", "同步到 MADE90 键盘", "跳过", "上一步", "下一步"]),
@@ -490,6 +491,59 @@ extension OnboardingWelcomeTests {
                 host.window.selectPreviousKeyView(nil)
                 XCTAssertTrue(try hasFocus(label), label)
             }
+        }
+    }
+}
+
+extension OnboardingWelcomeTests {
+    func testLightingStepDetectsKeyboardOnEntryAndUnplugWhileVisible() async throws {
+        let count = OSAllocatedUnfairLock(initialState: 0)
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            made90PresenceProbe: Made90PresenceProbe(candidateCount: { count.withLock { $0 } })
+        )
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController())
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow))
+        defer { host.teardown() }
+        count.withLock { $0 = 1 }
+        flow.showStep(.lighting)
+        host.pumpLayout()
+        await TestSupport.waitUntil { flow.made90Detected }
+        host.pumpLayout()
+        XCTAssertNotNil(host.findControl(exactLabel: "同步到 MADE90 键盘"))
+        count.withLock { $0 = 0 }
+        await TestSupport.waitUntil { !flow.made90Detected }
+        host.pumpLayout()
+        XCTAssertNil(host.findControl(exactLabel: "同步到 MADE90 键盘"))
+    }
+
+    func testConflictPreviewExplainsSkippedFileForSingleAndMixedPlans() throws {
+        let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
+        let conflict = HarnessPlannedFile(
+            harness: dsh, role: "web", path: "/tmp/cordis.patch.yml", exists: true,
+            action: .skip, status: "conflict"
+        )
+        let create = HarnessPlannedFile(
+            harness: .claude, role: "config", path: "/tmp/settings.json", exists: false,
+            action: .create, status: "planned"
+        )
+        for files in [[conflict], [create, conflict]] {
+            let mixed = files.count > 1
+            let plan = HarnessOperationPlan(
+                operation: "setup", homeDir: "/tmp", repoDir: "/tmp", backupDir: "/tmp/backups",
+                files: files, hasChanges: mixed, needsBackup: false, hasConflicts: true, hasErrors: false
+            )
+            let confirmation = HarnessPreviewConfirmation(plan: plan, targetHarnesses: files.map(\.harness))
+            let host = OffscreenViewHost(rootView: HarnessSetupPreviewSheet(
+                confirmation: confirmation, catalog: .bundledDefault, isBusy: false, errorMessage: nil,
+                onCancel: {}, onConfirm: {}
+            ), size: NSSize(width: 540, height: 680))
+            defer { host.teardown() }
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "所有目标配置已是最新").isEmpty)
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: "配置冲突").isEmpty)
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: "请检查").isEmpty)
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: mixed ? "1 个文件" : "不会写入").isEmpty)
+            XCTAssertEqual(confirmation.canConfirm, mixed)
         }
     }
 }

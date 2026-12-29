@@ -100,7 +100,7 @@ extension FirstRunOnboardingTests {
         XCTAssertEqual(flow.projection.pendingRestartHarnesses.map(\.harness), [dsh])
         XCTAssertEqual(flow.projection.unconfiguredHarnesses.map(\.harness), [.claude])
         store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T07:06:00.000Z", sessions: [
-            TestSupport.aggregate(id: "dsh-desktop:live", harness: dsh, state: .working, cwd: "/tmp/alpha", title: "DSH")
+            TestSupport.aggregate(id: "dsh-desktop:live", harness: dsh, state: .working, cwd: "/tmp/alpha", title: "DSH", updatedAt: Date().addingTimeInterval(2).ISO8601Format())
         ]))
         XCTAssertTrue(flow.projection.pendingRestartHarnesses.isEmpty)
         XCTAssertTrue(flow.projection.status(for: dsh)?.hasLiveHeartbeat == true)
@@ -249,16 +249,17 @@ extension FirstRunOnboardingTests {
         let flow = coordinator(InMemoryPreferenceStore())
         let previous = flow.remaining
         flow.bindLoginManager(manager)
-        XCTAssertFalse(flow.loginEnabled)
-        flow.setLoginEnabled(true)
-        XCTAssertTrue(flow.loginEnabled)
-        XCTAssertTrue(flow.loginRequiresApproval)
-        XCTAssertEqual(flow.loginStatusNote, "待批准")
-        flow.openLoginItemsSettings()
+        XCTAssertTrue(flow.loginManager === manager)
+        XCTAssertFalse(manager.isEnabled)
+        manager.setEnabled(true)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertTrue(manager.requiresApproval)
+        XCTAssertEqual(manager.statusNote, "待批准")
+        manager.openLoginItemsSettings()
         XCTAssertTrue(manager.openedSettings)
         manager.approved = true
-        flow.refreshLogin()
-        XCTAssertFalse(flow.loginRequiresApproval)
+        manager.refresh()
+        XCTAssertFalse(manager.requiresApproval)
         XCTAssertEqual(flow.remaining, previous)
     }
 
@@ -389,5 +390,151 @@ extension FirstRunOnboardingTests {
         XCTAssertNotNil(result.warning)
         XCTAssertNil(coordinator(InMemoryPreferenceStore(initial: result.value)).welcomeStep)
         XCTAssertEqual(try Data(contentsOf: url), broken)
+    }
+}
+
+extension FirstRunOnboardingTests {
+    func testExistingReadStateWithoutPreferencesSkipsWelcome() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("preferences.json")
+        let store = PreferenceStore(url: url)
+        XCTAssertEqual(store.load(defaultProject: nil).value.onboarding.welcome, .new)
+        try FileSessionReadStateStore(preferencesURL: url).save([:])
+        let loaded = store.load(defaultProject: nil)
+        XCTAssertNil(loaded.warning)
+        XCTAssertEqual(loaded.value.onboarding.welcome, .completed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testExternalSetupRefreshesChecklistAndManualStepsWithoutAutoAdvancing() async throws {
+        let missing = HarnessInspection(harness: .claude, defaultSelected: true)
+        let installed = HarnessInspection(harness: .claude, status: .installed)
+        let stub = StubSetupService(initialHarnesses: [missing])
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController(service: stub))
+        await flow.prepare { .bundledDefault }
+        flow.skipWelcome()
+        stub.setHarnesses([installed])
+        await flow.refreshExternalSetup()
+        XCTAssertFalse(flow.remaining.contains(.connect(.claude)))
+        XCTAssertNil(flow.welcomeStep)
+
+        stub.setHarnesses([missing])
+        store.input(.refresh)
+        await TestSupport.waitUntil { flow.remaining.contains(.connect(.claude)) }
+        XCTAssertTrue(flow.remaining.contains(.connect(.claude)))
+        flow.reopenWelcome()
+        await flow.previewSetup()
+        let preview = try XCTUnwrap(flow.setupPreview)
+        stub.setHarnesses([installed])
+        store.input(.refresh)
+        await flow.refreshExternalSetup()
+        await Task.yield()
+        XCTAssertEqual(flow.setupPreview, preview)
+        flow.dismissSetupPreview()
+        await flow.refreshExternalSetup()
+        XCTAssertEqual(flow.welcomeStep, .harnesses)
+        XCTAssertTrue(flow.projection.unconfiguredHarnesses.isEmpty)
+
+        await flow.harnesses.previewUninstall(for: [.claude])
+        let settingsPreview = try XCTUnwrap(flow.harnesses.activePreviewConfirmation)
+        stub.setHarnesses([missing])
+        await flow.refreshExternalSetup()
+        XCTAssertEqual(flow.harnesses.activePreviewConfirmation, settingsPreview)
+        XCTAssertTrue(flow.projection.unconfiguredHarnesses.isEmpty)
+        flow.harnesses.dismissPreview()
+        await flow.refreshExternalSetup()
+        XCTAssertTrue(flow.remaining.contains(.connect(.claude)))
+    }
+
+    func testLegacyRestartIDsKeepWelcomeHistoryAndWaitForFreshHeartbeat() throws {
+        let data = Data(#"""
+        {"projects":[],"onboarding":{"welcome":"skipped","quickStartDismissed":false,
+        "firstCloseHintShown":true,"pendingRestarts":["dsh","dsh"]}}
+        """#.utf8)
+        let saved = try JSONDecoder().decode(DeckPreferences.self, from: data)
+        let store = DeckStore(persistence: InMemoryPreferenceStore(initial: saved), defaultProject: nil)
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController())
+        let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
+        XCTAssertNil(flow.welcomeStep)
+        XCTAssertFalse(flow.consumeFirstCloseHint())
+        XCTAssertEqual(flow.harnesses.pendingRestartHarnesses, [dsh])
+        XCTAssertNotNil(store.preferences.onboarding.pendingRestarts.first?.writtenAt)
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2020-01-01T00:00:00Z", sessions: [
+            TestSupport.aggregate(id: "dsh:old", harness: dsh, state: .idle, cwd: "/tmp", title: "Old",
+                                  updatedAt: "2020-01-01T00:00:00Z")
+        ]))
+        XCTAssertTrue(flow.remaining.contains(.restart(dsh)))
+    }
+
+    func testRemovingRestoredDSHConfigurationDoesNotEarnRestartCredit() async throws {
+        let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
+        let preferences = InMemoryPreferenceStore()
+        let service = StubSetupService(initialHarnesses: [HarnessInspection(harness: dsh, hasConfigDir: true)])
+        let store = DeckStore(persistence: preferences, defaultProject: nil)
+        let controller = HarnessOnboardingController(service: service)
+        let setup = OnboardingCoordinator(store: store, harnesses: controller)
+        await setup.prepare { .bundledDefault }
+        await controller.applySetup(for: [dsh])
+        setup.skipWelcome()
+        XCTAssertEqual(controller.pendingRestartHarnesses, [dsh])
+        service.setHarnesses([HarnessInspection(harness: dsh, hasConfigDir: true)])
+        for _ in 0..<2 {
+            let flow = OnboardingCoordinator(
+                store: DeckStore(persistence: preferences, defaultProject: nil),
+                harnesses: HarnessOnboardingController(service: service),
+                bundleURL: URL(fileURLWithPath: "/tmp/.build/debug/AgentDeck")
+            )
+            await flow.prepare { .bundledDefault }
+            XCTAssertEqual(flow.remaining, [.connect(dsh), .lighting])
+            XCTAssertEqual(flow.completedCount, 0)
+            XCTAssertEqual(flow.totalCount, 2)
+        }
+    }
+
+    func testOnlyPostSetupHeartbeatClearsDSHRestartAcrossDisplayUpdatesAndRelaunch() async throws {
+        let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
+        let service = StubSetupService(initialHarnesses: [
+            HarnessInspection(harness: dsh, hasConfigDir: true, defaultSelected: true, status: .outdated)
+        ])
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        let flow = OnboardingCoordinator(
+            store: store, harnesses: HarnessOnboardingController(service: service), reduceTransparency: { false }
+        )
+        func snapshot(seenAt: String, state: DeckState = .working) -> MonitorSnapshot {
+            MonitorSnapshot(capturedAt: seenAt, sessions: [
+                TestSupport.aggregate(id: "dsh:existing", harness: dsh, state: state, cwd: "/tmp", title: "DSH", updatedAt: seenAt)
+            ])
+        }
+        let old = snapshot(seenAt: "2020-01-01T00:00:00.000Z")
+        store.ingestSnapshot(old)
+        await flow.prepare { .bundledDefault }
+        await flow.previewSetup()
+        let confirmation = try XCTUnwrap(flow.setupPreview)
+        let applied = await flow.confirmSetup(confirmation)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(flow.harnesses.pendingRestartHarnesses, [dsh])
+        let saved = try JSONEncoder().encode(store.preferences)
+        flow.showStep(.lighting)
+        flow.previewLighting(.mac)
+        flow.setLighting(.mac, enabled: true)
+        XCTAssertEqual(flow.harnesses.pendingRestartHarnesses, [dsh])
+        XCTAssertFalse(store.preferences.onboarding.pendingRestarts.isEmpty)
+
+        let reloaded = try JSONDecoder().decode(DeckPreferences.self, from: saved)
+        let next = DeckStore(persistence: InMemoryPreferenceStore(initial: reloaded), defaultProject: nil)
+        let resumed = OnboardingCoordinator(store: next, harnesses: HarnessOnboardingController(service: service))
+        await resumed.prepare { .bundledDefault }
+        let fresh = Date().addingTimeInterval(2).ISO8601Format()
+        var replay = old
+        replay.capturedAt = fresh
+        next.ingestSnapshot(replay)
+        XCTAssertTrue(resumed.remaining.contains(.restart(dsh)))
+        next.ingestSnapshot(snapshot(seenAt: fresh, state: .stale))
+        XCTAssertTrue(resumed.remaining.contains(.restart(dsh)))
+        next.ingestSnapshot(snapshot(seenAt: fresh))
+        XCTAssertFalse(resumed.remaining.contains(.restart(dsh)))
+        XCTAssertTrue(next.preferences.onboarding.pendingRestarts.isEmpty)
     }
 }

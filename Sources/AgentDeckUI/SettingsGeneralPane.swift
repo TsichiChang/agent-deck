@@ -3,6 +3,46 @@ import AgentDeckRuntime
 import AppKit
 import SwiftUI
 
+extension OnboardingLoginManaging {
+    // Erase the concrete manager type at the Runtime / SwiftUI boundary only.
+    func welcomeLoginControls() -> AnyView {
+        AnyView(LaunchAtLoginControls(manager: self, subtitle: "登录 Mac 后自动开始监控会话。"))
+    }
+}
+
+struct LaunchAtLoginControls<Manager: OnboardingLoginManaging>: View {
+    @ObservedObject var manager: Manager
+    var subtitle: String? = nil
+
+    var body: some View {
+        StudioToggleRow(
+            title: "登录时自动启动",
+            subtitle: subtitle,
+            isOn: Binding(get: { manager.isEnabled }, set: manager.setEnabled)
+        )
+        .onAppear { manager.refresh() }
+
+        if manager.requiresApproval || manager.statusNote != nil {
+            HStack(spacing: 8) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(DeckPalette.accent)
+                Text(manager.statusNote ?? "请在系统设置的「登录项」中允许 AgentDeck。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if manager.requiresApproval {
+                    Button("打开登录项", action: manager.openLoginItemsSettings)
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                }
+            }
+            .padding(10)
+            .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+    }
+}
+
 // MARK: - Pane 1: General, Notifications & Updates
 
 struct SettingsGeneralPane: View {
@@ -111,33 +151,7 @@ struct SettingsGeneralPane: View {
 
                     StudioDivider()
 
-                    StudioToggleRow(
-                        title: "登录时自动启动",
-                        subtitle: nil,
-                        isOn: Binding(
-                            get: { loginManager.isEnabled },
-                            set: { value in loginManager.setEnabled(value) }
-                        )
-                    )
-
-                    if let note = loginManager.statusNote {
-                        HStack(spacing: 8) {
-                            Image(systemName: "info.circle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(DeckPalette.accent)
-                            Text(note)
-                                .font(.system(size: 11))
-                                .foregroundStyle(DeckPalette.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 4)
-                            if loginManager.requiresApproval {
-                                Button("打开登录项") { loginManager.openLoginItemsSettings() }
-                                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                            }
-                        }
-                        .padding(10)
-                        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    }
+                    LaunchAtLoginControls(manager: loginManager)
                 }
             }
             .settingsSearchHighlight(["launch-window", "login-item"], highlightedID: navigation.highlightedEntryID)

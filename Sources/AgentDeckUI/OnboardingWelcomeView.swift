@@ -32,6 +32,14 @@ package struct OnboardingWelcomeView: View {
             .shadow(color: DeckPalette.cardShadow(for: scheme), radius: 18, y: 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(DeckPalette.canvas.ignoresSafeArea())
+            .task(id: step) {
+                guard step == .lighting else { return }
+                // The lighting adapter is idle until the user opts in. Probe only while this step is visible.
+                while !Task.isCancelled {
+                    coordinator.refreshKeyboard()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
             .sheet(item: Binding(
                 get: { coordinator.setupPreview },
                 set: { if $0 == nil { coordinator.dismissSetupPreview() } }
@@ -80,7 +88,7 @@ package struct OnboardingWelcomeView: View {
             case .lighting:
                 lighting
             case .installation:
-                installation.onAppear { coordinator.refreshLogin() }
+                installation
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,6 +193,8 @@ package struct OnboardingWelcomeView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(DeckPalette.signalAmber)
                 .fixedSize(horizontal: false, vertical: true)
+        } else if item.inspectionStatus == .conflict || item.inspectionStatus == .invalidConfig {
+            Text(item.inspectionStatus.title).foregroundStyle(DeckPalette.signalRed)
         } else if item.isUnconfiguredLocally {
             if coordinator.selectedHarnesses.contains(item.harness) {
                 Label("待接入", systemImage: "checkmark").foregroundStyle(DeckPalette.accent)
@@ -324,21 +334,8 @@ package struct OnboardingWelcomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 12))
             }
-            StudioToggleRow(
-                title: "登录时自动启动",
-                subtitle: "登录 Mac 后自动开始监控会话。",
-                isOn: Binding(get: { coordinator.loginEnabled }, set: coordinator.setLoginEnabled)
-            )
-            if coordinator.loginRequiresApproval {
-                HStack {
-                    Text(coordinator.loginStatusNote ?? "请在系统设置的「登录项」中允许 AgentDeck。")
-                        .foregroundStyle(DeckPalette.textSecondary)
-                    Spacer()
-                    Button("打开登录项", action: coordinator.openLoginItemsSettings)
-                        .buttonStyle(DeckSecondaryButtonStyle())
-                }
-            } else if let note = coordinator.loginStatusNote {
-                Text(note).foregroundStyle(DeckPalette.textSecondary)
+            if let manager = coordinator.loginManager {
+                manager.welcomeLoginControls()
             }
         }
     }

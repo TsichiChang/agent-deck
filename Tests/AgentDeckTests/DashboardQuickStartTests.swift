@@ -43,18 +43,18 @@ final class DashboardQuickStartTests: XCTestCase {
             loginManager: manager
         )
         settings.bindLoginManager(to: flow)
-        XCTAssertTrue(flow.loginEnabled)
-        XCTAssertTrue(flow.loginRequiresApproval)
+        XCTAssertTrue(flow.loginManager === manager)
+        XCTAssertTrue(manager.isEnabled)
+        XCTAssertTrue(manager.requiresApproval)
         flow.showStep(.installation)
         let host = try makeHost(store: store, flow: flow)
         defer { host.teardown() }
         XCTAssertTrue(manager.statusNote?.contains("登录项") == true)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "打开登录项"))
         approved = true
-        flow.refreshLogin()
+        manager.refresh()
         XCTAssertTrue(manager.isEnabled)
         XCTAssertFalse(manager.requiresApproval)
-        XCTAssertFalse(flow.loginRequiresApproval)
         host.pumpLayout()
         XCTAssertNil(manager.statusNote)
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "登录项").isEmpty)
@@ -142,7 +142,7 @@ extension DashboardQuickStartTests {
             for size in DeckWindowLayout.onboardingTestSizes {
                 let store = makeStore()
                 var state = store.preferences.onboarding
-                state.pendingRestarts = [dsh]
+                state.pendingRestarts = [PendingHostRestart(harness: dsh, writtenAt: Date())]
                 store.edit(.onboarding(state))
                 let service = StubSetupService(initialHarnesses: [
                     HarnessInspection(harness: .claude, hasConfigDir: true),

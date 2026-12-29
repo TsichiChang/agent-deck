@@ -58,22 +58,23 @@ struct DashboardQuickStart: View {
             .foregroundStyle(DeckPalette.textSecondary)
             .fixedSize()
         HStack(spacing: 7) {
-            let connect = coordinator.projection.unconfiguredHarnesses.map(\.shortLabel)
-            let restart = coordinator.projection.pendingRestartHarnesses.map(\.shortLabel)
+            let tasks = coordinator.checklist
+            let connect = tasks.connections.map(\.shortLabel)
+            let restart = tasks.restarts.map(\.shortLabel)
             if let first = connect.first {
                 action(connect.count == 1 && first.count <= 14 ? "接入 \(first)" : "接入 \(connect.count) 个本机工具", step: .harnesses)
                     .help("预览并接入 " + connect.joined(separator: "、"))
             }
             if let first = restart.first {
                 action(restart.count == 1 && first.count <= 14 ? "\(first) 待重启" : "\(restart.count) 个工具待重启", step: .harnesses)
-                    .help(coordinator.projection.pendingRestartHarnesses.map {
+                    .help(tasks.restarts.map {
                         coordinator.harnesses.harnessCatalog.restartGuidance(for: $0.harness)
                     }.joined(separator: "\n"))
             }
-            if coordinator.remaining.contains(.lighting) {
+            if tasks.needsLighting {
                 action(coordinator.made90Detected ? "开启灯带或 MADE90" : "开启 Mac 顶部灯带", step: .lighting)
             }
-            if coordinator.remaining.contains(.moveToApplications) {
+            if tasks.needsRelocation {
                 action("移入应用程序", step: .installation)
             }
         }

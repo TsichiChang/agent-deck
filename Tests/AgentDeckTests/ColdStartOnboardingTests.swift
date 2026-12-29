@@ -200,11 +200,15 @@ final class ColdStartOnboardingTests: XCTestCase {
         await onboarding.previewSetup(for: [.claude])
         let singleConfirmation = try XCTUnwrap(onboarding.activePreviewConfirmation)
         XCTAssertEqual(singleConfirmation.targetHarnesses, [.claude])
+        XCTAssertEqual(onboarding.activePreviewHarnesses, singleConfirmation.targetHarnesses)
+        XCTAssertEqual(onboarding.activePreviewPlan, singleConfirmation.plan)
         XCTAssertEqual(singleConfirmation.changingFiles.map(\.harness), [.claude])
         XCTAssertTrue(singleConfirmation.restartRequiredHarnesses.isEmpty)
         XCTAssertEqual(stub.applySetupCalls.count, 0)
 
         onboarding.dismissPreview()
+        XCTAssertTrue(onboarding.activePreviewHarnesses.isEmpty)
+        XCTAssertNil(onboarding.activePreviewPlan)
         XCTAssertEqual(stub.applySetupCalls.count, 0)
 
         await onboarding.previewSetup(for: [.claude])
@@ -256,7 +260,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         store.ingestSnapshot(MonitorSnapshot(
             capturedAt: "2026-12-29T07:05:00.000Z",
             sessions: [
-                TestSupport.aggregate(id: "dsh-desktop:old", harness: dshDesktop, state: .stale, cwd: "/tmp/alpha", title: "Old Stale")
+                TestSupport.aggregate(id: "dsh-desktop:old", harness: dshDesktop, state: .stale, cwd: "/tmp/alpha", title: "Old Stale", updatedAt: Date().addingTimeInterval(2).ISO8601Format())
             ]
         ))
         XCTAssertEqual(store.onboardingSlice.projection.pendingRestartHarnesses.map(\.harness), [dsh, dshDesktop])
@@ -265,7 +269,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         store.ingestSnapshot(MonitorSnapshot(
             capturedAt: "2026-12-29T07:06:00.000Z",
             sessions: [
-                TestSupport.aggregate(id: "dsh-desktop:live-1", harness: dshDesktop, state: .working, cwd: "/tmp/alpha", title: "Live DSH Desktop")
+                TestSupport.aggregate(id: "dsh-desktop:live-1", harness: dshDesktop, state: .working, cwd: "/tmp/alpha", title: "Live DSH Desktop", updatedAt: Date().addingTimeInterval(2).ISO8601Format())
             ]
         ))
         let afterHeartbeat = store.onboardingSlice.projection

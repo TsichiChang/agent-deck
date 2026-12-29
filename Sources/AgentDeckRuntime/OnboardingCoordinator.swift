@@ -62,8 +62,7 @@ public final class OnboardingCoordinator: ObservableObject {
     @Published public private(set) var projection: HarnessOnboardingProjection = .empty
     @Published public private(set) var selectedHarnesses: Set<DeckHarness> = []
     @Published public private(set) var setupPreview: HarnessPreviewConfirmation?
-    private var loginManager: (any OnboardingLoginManaging)?
-    private var loginChanges: AnyCancellable?
+    @Published public private(set) var loginManager: (any OnboardingLoginManaging)?
     private var subscriptions = Set<AnyCancellable>()
     private var isPreparing = false
     private var mayAutoAdvance = true
@@ -143,7 +142,10 @@ public final class OnboardingCoordinator: ObservableObject {
         }.store(in: &subscriptions)
         harnesses.restorePendingRestarts(store.preferences.onboarding.pendingRestarts)
         store.attachHarnessOnboarding(harnesses)
-        harnesses.$pendingRestartHarnesses.sink { [weak store] pending in
+        store.onSetupRefreshRequested = { [weak self] in
+            Task { [weak self] in await self?.refreshExternalSetup() }
+        }
+        harnesses.$pendingRestarts.sink { [weak store] pending in
             guard let store, store.preferences.onboarding.pendingRestarts != pending else { return }
             var state = store.preferences.onboarding
             state.pendingRestarts = pending
@@ -161,6 +163,10 @@ public final class OnboardingCoordinator: ObservableObject {
         store.onboardingSlice.$projection.sink { [weak self] projection in
             guard let self else { return }
             self.projection = projection
+            if projection.hasInspectionReport {
+                let managed = projection.items.filter { $0.hasManagedConfig || $0.inspectionStatus == .installed }
+                self.restartSteps.formIntersection(managed.map(\.harness))
+            }
             self.restartSteps.formUnion(projection.pendingRestartHarnesses.map(\.harness))
             self.updateQuickStart()
             if self.mayAutoAdvance, self.welcomeStep == .harnesses, self.setupPreview == nil,
@@ -171,13 +177,31 @@ public final class OnboardingCoordinator: ObservableObject {
         }.store(in: &subscriptions)
     }
 
-    public var remaining: [Item] {
-        var items = projection.unconfiguredHarnesses.map { Item.connect($0.harness) }
-        items += projection.pendingRestartHarnesses.map { Item.restart($0.harness) }
-        if !macLightEnabled && !canPreviewKeyboard { items.append(.lighting) }
-        if installation == .relocate { items.append(.moveToApplications) }
-        return items
+    public struct Checklist {
+        public let connections: [HarnessLiveStatus]
+        public let restarts: [HarnessLiveStatus]
+        public let needsLighting: Bool
+        public let needsRelocation: Bool
+
+        public var remaining: [Item] {
+            var items = connections.map { Item.connect($0.harness) }
+            items += restarts.map { Item.restart($0.harness) }
+            if needsLighting { items.append(.lighting) }
+            if needsRelocation { items.append(.moveToApplications) }
+            return items
+        }
     }
+
+    public var checklist: Checklist {
+        Checklist(
+            connections: projection.unconfiguredHarnesses,
+            restarts: projection.pendingRestartHarnesses,
+            needsLighting: !macLightEnabled && !canPreviewKeyboard,
+            needsRelocation: installation == .relocate
+        )
+    }
+
+    public var remaining: [Item] { checklist.remaining }
 
     public var completedCount: Int {
         totalCount - remaining.count
@@ -261,16 +285,15 @@ public final class OnboardingCoordinator: ObservableObject {
     }
 
     public func refreshExternalSetup() async {
-        guard mayAutoAdvance, welcomeStep == .harnesses, monitorPhase == .ready,
+        guard monitorPhase == .ready, !harnesses.isBusy,
               setupPreview == nil, harnesses.activePreviewConfirmation == nil else { return }
         await harnesses.refresh()
     }
 
     public func refreshDiscovery() async {
-        guard monitorPhase == .ready, !harnesses.isBusy, setupPreview == nil else { return }
         store.refreshT3Availability()
         store.refreshMade90Detection()
-        await harnesses.refresh()
+        await refreshExternalSetup()
     }
 
     public func retry() async {
@@ -383,28 +406,8 @@ extension OnboardingCoordinator {
 }
 
 extension OnboardingCoordinator {
-    public var loginEnabled: Bool { loginManager?.isEnabled ?? false }
-    public var loginRequiresApproval: Bool { loginManager?.requiresApproval ?? false }
-    public var loginStatusNote: String? { loginManager?.statusNote }
-
     public func bindLoginManager(_ manager: any OnboardingLoginManaging) {
-        loginManager = manager
-        loginChanges = manager.objectWillChange.sink { [weak self] in
-            self?.objectWillChange.send()
-        }
         manager.refresh()
-        objectWillChange.send()
-    }
-
-    public func refreshLogin() {
-        loginManager?.refresh()
-    }
-
-    public func setLoginEnabled(_ enabled: Bool) {
-        loginManager?.setEnabled(enabled)
-    }
-
-    public func openLoginItemsSettings() {
-        loginManager?.openLoginItemsSettings()
+        loginManager = manager
     }
 }

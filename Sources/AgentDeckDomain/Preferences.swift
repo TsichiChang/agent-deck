@@ -210,6 +210,28 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     }
 }
 
+public struct PendingHostRestart: Codable, Equatable, Sendable {
+    public let harness: DeckHarness
+    public let writtenAt: Date?
+
+    public init(harness: DeckHarness, writtenAt: Date) {
+        self.harness = harness
+        self.writtenAt = writtenAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        // Earlier onboarding builds stored only the Harness ID.
+        if let legacy = try? decoder.singleValueContainer().decode(DeckHarness.self) {
+            harness = legacy
+            writtenAt = nil
+        } else {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            harness = try values.decode(DeckHarness.self, forKey: .harness)
+            writtenAt = try values.decodeIfPresent(Date.self, forKey: .writtenAt)
+        }
+    }
+}
+
 public struct OnboardingPreferences: Codable, Equatable, Sendable {
     public enum Welcome: String, Codable, Sendable {
         case new, skipped, completed
@@ -218,7 +240,7 @@ public struct OnboardingPreferences: Codable, Equatable, Sendable {
     public var welcome: Welcome
     public var quickStartDismissed = false
     public var firstCloseHintShown = false
-    public var pendingRestarts: [DeckHarness] = []
+    public var pendingRestarts: [PendingHostRestart] = []
 
     public init(welcome: Welcome = .new) {
         self.welcome = welcome
@@ -660,7 +682,11 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             let missing = Self.isMissing(error) && (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil
             writer.clearVerifiedStamp()
             var fallback = Self.normalize(.initial(project: defaultProject))
-            if !missing { fallback.onboarding.welcome = .completed }
+            // Users who kept all defaults can have read history but no preferences file.
+            let history = FileSessionReadStateStore(preferencesURL: url)
+            if !missing || FileManager.default.fileExists(atPath: history.url.path) {
+                fallback.onboarding.welcome = .completed
+            }
             return LoadedPreferences(
                 value: fallback,
                 warning: missing ? nil : "配置读取失败，已使用默认值。修改前请先备份或修复原文件。"

@@ -304,7 +304,7 @@ import SwiftUI
     func applicationDidBecomeActive(_ notification: Notification) {
         permissions.refresh()
         session?.store.refreshMade90Detection()
-        session?.onboarding.refreshLogin()
+        session?.onboarding.loginManager?.refresh()
         Task { [weak self] in await self?.session?.onboarding.refreshExternalSetup() }
     }
 
