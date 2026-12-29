@@ -9,6 +9,28 @@ import SwiftUI
 @MainActor
 public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
     public let surfaceID: String = "quick-switcher"
+    public static let panelWidth: CGFloat = 596
+    public static let minPanelHeight: CGFloat = 260
+    public static let maxPanelHeight: CGFloat = 428
+
+    public static func preferredPanelHeight(
+        resultCount: Int,
+        hasStatusHint: Bool = false
+    ) -> CGFloat {
+        let chromeHeight: CGFloat = 98 + (hasStatusHint ? 32 : 0)
+        let clampedCount = max(0, resultCount)
+        let rowHeight: CGFloat = 54
+        let rowSpacing: CGFloat = 4
+        let contentHeight: CGFloat = clampedCount == 0
+            ? 0
+            : CGFloat(clampedCount) * rowHeight + CGFloat(clampedCount - 1) * rowSpacing
+        let raw = chromeHeight + contentHeight
+        return min(maxPanelHeight, max(minPanelHeight, raw.rounded()))
+    }
+
+    static func statusDotToken(for item: Item) -> DeckAdaptiveColor {
+        DeckPalette.resolvedStatusDotToken(hex: item.projected.stateColorHex, state: item.session.state)
+    }
 
     public enum Scope: String, CaseIterable, Identifiable, Sendable {
         case all
@@ -50,7 +72,8 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
     @Published public var query: String = "" {
         didSet {
             statusHint = nil
-            rebuildResults()
+            let clearedToEmpty = isQueryEmpty && !oldValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            rebuildResults(resetSelection: clearedToEmpty)
         }
     }
     @Published public var scope: Scope = .all {
@@ -89,10 +112,36 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         rebuildResults()
     }
 
+    public static func defaultSelectionID(
+        in items: [Item],
+        preferJumpable: Bool = true
+    ) -> String? {
+        if preferJumpable,
+           let firstJumpable = items.first(where: { $0.session.host.supportsJump }) {
+            return firstJumpable.id
+        }
+        return items.first?.id
+    }
+
+    private var isQueryEmpty: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var preferredPanelHeight: CGFloat {
+        Self.preferredPanelHeight(
+            resultCount: results.count,
+            hasStatusHint: statusHint != nil
+        )
+    }
+
     public var selectedItem: Item? {
         guard !results.isEmpty else { return nil }
         if let id = selectedSessionID, let match = results.first(where: { $0.id == id }) {
             return match
+        }
+        if let fallbackID = Self.defaultSelectionID(in: results, preferJumpable: isQueryEmpty),
+           let fallback = results.first(where: { $0.id == fallbackID }) {
+            return fallback
         }
         return results.first
     }
@@ -105,9 +154,9 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         if query != "" {
             query = ""
         } else {
-            rebuildResults()
+            rebuildResults(resetSelection: true)
         }
-        selectedSessionID = results.first?.id
+        selectedSessionID = Self.defaultSelectionID(in: results, preferJumpable: true)
         focusTrigger &+= 1
     }
 
@@ -159,7 +208,10 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
 
     // MARK: - Search & Ranking
 
-    private func rebuildResults(anchors overrideAnchors: [DeckAnchor]? = nil) {
+    private func rebuildResults(
+        anchors overrideAnchors: [DeckAnchor]? = nil,
+        resetSelection: Bool = false
+    ) {
         let anchors = overrideAnchors ?? store.preferencesSlice.preferences.anchors
         let matcher = DeckAnchorMatcher()
         let tokens = query
@@ -223,11 +275,15 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         }
 
         results = matchedItems
-        if let current = selectedSessionID,
+        if !resetSelection,
+           let current = selectedSessionID,
            results.contains(where: { $0.id == current }) {
             // Preserve current selection
         } else {
-            selectedSessionID = results.first?.id
+            selectedSessionID = Self.defaultSelectionID(
+                in: results,
+                preferJumpable: tokens.isEmpty
+            )
         }
     }
 
@@ -298,6 +354,37 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
 package final class QuickSwitcherPanelController: NSObject {
     package let model: QuickSwitcherModel
     private let panelHost: FloatingPanelHost<NSHostingController<QuickSwitcherView>>
+    private var layoutCancellable: AnyCancellable?
+
+    var hasActiveLayoutObserver: Bool {
+        layoutCancellable != nil
+    }
+
+    var currentPanelFrame: NSRect? {
+        panelHost.panel?.frame
+    }
+
+    package static func topAnchoredFrame(
+        currentFrame: NSRect,
+        targetHeight: CGFloat,
+        visibleScreenFrame: NSRect?
+    ) -> NSRect {
+        let clampedHeight = min(
+            QuickSwitcherModel.maxPanelHeight,
+            max(QuickSwitcherModel.minPanelHeight, targetHeight.rounded())
+        )
+        let topEdge = currentFrame.maxY
+        var nextY = topEdge - clampedHeight
+        if let visible = visibleScreenFrame {
+            nextY = max(visible.minY + 24, min(visible.maxY - clampedHeight - 24, nextY))
+        }
+        return NSRect(
+            x: currentFrame.origin.x,
+            y: nextY.rounded(),
+            width: currentFrame.width,
+            height: clampedHeight
+        )
+    }
 
     package var onVisibilityChanged: ((Bool) -> Void)? {
         get { panelHost.onVisibilityChanged }
@@ -346,20 +433,61 @@ package final class QuickSwitcherPanelController: NSObject {
         ensurePanel()
         model.resetForPresentation()
 
-        let size = NSSize(width: 596, height: 428)
+        let size = NSSize(
+            width: QuickSwitcherModel.panelWidth,
+            height: model.preferredPanelHeight
+        )
         // Show without calling NSApp.activate so the active Host app stays active underneath!
         panelHost.show(frame: centeredTopThirdFrame(size: size))
+        installLayoutObserver()
         installMonitors()
     }
 
     package func close() {
+        layoutCancellable = nil
         panelHost.close()
     }
 
     private func ensurePanel() {
-        panelHost.ensurePanel(initialRect: NSRect(x: 0, y: 0, width: 596, height: 428)) {
+        panelHost.ensurePanel(
+            initialRect: NSRect(
+                x: 0,
+                y: 0,
+                width: QuickSwitcherModel.panelWidth,
+                height: model.preferredPanelHeight
+            )
+        ) {
             NSHostingController(rootView: makeView())
         }
+    }
+
+    private func installLayoutObserver() {
+        layoutCancellable = Publishers.CombineLatest(
+            model.$results.map(\.count).removeDuplicates(),
+            model.$statusHint.map { $0 != nil }.removeDuplicates()
+        )
+        .dropFirst()
+        .sink { [weak self] count, hasHint in
+            self?.resizePanelToPreferredHeight(
+                QuickSwitcherModel.preferredPanelHeight(
+                    resultCount: count,
+                    hasStatusHint: hasHint
+                )
+            )
+        }
+    }
+
+    private func resizePanelToPreferredHeight(_ targetHeight: CGFloat) {
+        guard isVisible || panelHost.visibility.isVisible,
+              let panel = panelHost.panel else { return }
+        guard abs(panel.frame.height - targetHeight) > 0.5 else { return }
+        let visibleFrame = (panel.screen ?? FloatingPanelHost<NSHostingController<QuickSwitcherView>>.activeScreen())?.visibleFrame
+        let nextFrame = Self.topAnchoredFrame(
+            currentFrame: panel.frame,
+            targetHeight: targetHeight,
+            visibleScreenFrame: visibleFrame
+        )
+        panel.setFrame(nextFrame, display: true)
     }
 
     private func makeView() -> QuickSwitcherView {
@@ -574,7 +702,7 @@ struct QuickSwitcherView: View {
                 .frame(height: 1)
             footerHints
         }
-        .frame(width: 596, height: 428)
+        .frame(width: QuickSwitcherModel.panelWidth, height: model.preferredPanelHeight)
         .frostedPanelChrome(
             cornerRadius: 16,
             darkTintOpacity: 0.82,
@@ -659,6 +787,16 @@ struct QuickSwitcherView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                     }
+                    .onAppear {
+                        if let currentID = model.selectedSessionID {
+                            proxy.scrollTo(currentID, anchor: .center)
+                        }
+                    }
+                    .onChange(of: model.focusTrigger) { _, _ in
+                        if let currentID = model.selectedSessionID {
+                            proxy.scrollTo(currentID, anchor: .center)
+                        }
+                    }
                     .onChange(of: model.selectedSessionID) { _, nextID in
                         if let nextID {
                             withAnimation(.easeOut(duration: 0.1)) {
@@ -682,7 +820,7 @@ struct QuickSwitcherView: View {
         } label: {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(DeckPalette.resolvedStatusDot(hex: item.projected.stateColorHex, state: session.state))
+                    .fill(QuickSwitcherModel.statusDotToken(for: item).color)
                     .frame(width: 7.5, height: 7.5)
 
                 KeycapBadge(

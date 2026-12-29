@@ -2,6 +2,39 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
+// MARK: - Pure Global Hotkeys Status Presentation
+
+/// Single source of truth for the Global Hotkeys toggle subtitle and paused-with-bindings cue
+/// inside `SettingsHotkeysSectionView`. Guarantees accurate zero-binding guidance copy whenever
+/// 0 shortcuts are configured (never misleadingly claiming "原有绑定已保留").
+public struct GlobalHotkeysStatusPresentation: Equatable, Sendable {
+    public let activeBindingCount: Int
+    public let subtitle: String
+    public let pausedBannerMessage: String?
+
+    public init(
+        globalHotkeysEnabled: Bool,
+        activeBindingCount: Int,
+        runtimeMessage: String?
+    ) {
+        self.activeBindingCount = activeBindingCount
+        if let runtimeMessage, !runtimeMessage.isEmpty {
+            self.subtitle = runtimeMessage
+        } else {
+            self.subtitle = HotkeyCenter.statusMessage(
+                globalHotkeysEnabled: globalHotkeysEnabled,
+                configuredBindingCount: activeBindingCount,
+                activeCount: globalHotkeysEnabled ? activeBindingCount : 0
+            )
+        }
+        if !globalHotkeysEnabled && activeBindingCount > 0 {
+            self.pausedBannerMessage = "全局快捷键已关闭，已保留 \(activeBindingCount) 条绑定暂未生效。"
+        } else {
+            self.pausedBannerMessage = nil
+        }
+    }
+}
+
 // MARK: - Merged Hotkeys Sections (Inside Workspaces & Hotkeys Pane)
 
 struct SettingsHotkeysSectionView: View {
@@ -36,8 +69,18 @@ struct SettingsHotkeysSectionView: View {
         preferencesSlice.preferences
     }
 
+    private var statusPresentation: GlobalHotkeysStatusPresentation {
+        let activeCount = preferences.configuredShortcuts(includeT3: preferencesSlice.isT3Enabled).count
+        return GlobalHotkeysStatusPresentation(
+            globalHotkeysEnabled: preferences.globalHotkeys,
+            activeBindingCount: activeCount,
+            runtimeMessage: feedbackBannerSlice.hotkeyMessage
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let status = statusPresentation
+        return VStack(alignment: .leading, spacing: 14) {
             StudioSectionCard(
                 "全局快捷键",
                 subtitle: "支持组合键、功能键和数字小键盘。MADE90 改键建议使用 F13–F20。",
@@ -54,7 +97,7 @@ struct SettingsHotkeysSectionView: View {
                 VStack(alignment: .leading, spacing: 11) {
                     StudioToggleRow(
                         title: "启用全局快捷键",
-                        subtitle: feedbackBannerSlice.hotkeyMessage ?? "关闭后保留已录制的快捷键。",
+                        subtitle: status.subtitle,
                         isOn: Binding(
                             get: { preferences.globalHotkeys },
                             set: { value in
@@ -62,6 +105,30 @@ struct SettingsHotkeysSectionView: View {
                             }
                         )
                     )
+
+                    if let pausedMessage = status.pausedBannerMessage {
+                        HStack(spacing: 8) {
+                            Image(systemName: "pause.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DeckPalette.signalAmber)
+                            Text(pausedMessage)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(DeckPalette.textPrimary)
+                            Spacer(minLength: 6)
+                            Button("立即开启") {
+                                _ = store.edit(.hotkeys(true))
+                                navigation.showNotice("已启用全局快捷键")
+                            }
+                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                            .accessibilityLabel("立即开启")
+                        }
+                        .padding(9.5)
+                        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(DeckPalette.border, lineWidth: 0.75)
+                        )
+                    }
 
                     StudioDivider()
 
@@ -111,6 +178,7 @@ struct SettingsHotkeysSectionView: View {
                     )
                 }
             }
+            .id("global-hotkeys")
             .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
 
             if preferencesSlice.isT3Enabled {
@@ -221,6 +289,7 @@ struct SettingsHotkeysSectionView: View {
                 }
             }
         }
+        .id("t3-sidebar-hotkeys")
         .settingsSearchHighlight(["t3-sidebar-hotkeys"], highlightedID: navigation.highlightedEntryID)
     }
 }

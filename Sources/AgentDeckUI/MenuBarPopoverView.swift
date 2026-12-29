@@ -3,6 +3,48 @@ import AgentDeckRuntime
 import AppKit
 import SwiftUI
 
+/// Single source of truth for the Menu Bar Popover bottom "快捷键" control tile.
+/// When 0 shortcuts are configured, communicates the zero-binding state and routes clicks
+/// directly to Settings → Workspaces & Hotkeys (`global-hotkeys`) instead of toggling an
+/// empty master switch.
+public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
+    public enum TapAction: Equatable, Sendable {
+        case openHotkeySettings
+        case toggleGlobalHotkeys(nextEnabled: Bool)
+    }
+
+    public let configuredBindingCount: Int
+    public let isActive: Bool
+    public let subtitle: String
+    public let accessibilityLabel: String
+    public let helpText: String
+    public let tapAction: TapAction
+
+    public init(preferences: DeckPreferences, isT3Enabled: Bool) {
+        let count = preferences.configuredShortcuts(includeT3: isT3Enabled).count
+        self.configuredBindingCount = count
+        if count == 0 {
+            self.isActive = false
+            self.subtitle = "未录制"
+            self.accessibilityLabel = "快捷键，尚未录制，前往录制首个快捷键"
+            self.helpText = "尚未录制快捷键，点击前往「工作区与快捷键」录制首个快捷键"
+            self.tapAction = .openHotkeySettings
+        } else if preferences.globalHotkeys {
+            self.isActive = true
+            self.subtitle = "已开启"
+            self.accessibilityLabel = "快捷键，已开启，共 \(count) 条绑定"
+            self.helpText = "关闭全局快捷键（已保留 \(count) 条绑定）"
+            self.tapAction = .toggleGlobalHotkeys(nextEnabled: false)
+        } else {
+            self.isActive = false
+            self.subtitle = "已关闭"
+            self.accessibilityLabel = "快捷键，已关闭，共 \(count) 条绑定"
+            self.helpText = "开启全局快捷键（\(count) 条绑定）"
+            self.tapAction = .toggleGlobalHotkeys(nextEnabled: true)
+        }
+    }
+}
+
 struct MenuBarPopoverView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
@@ -21,6 +63,7 @@ struct MenuBarPopoverView: View {
     let onInspectSession: (DeckSession) -> Void
     let onPrepareCommand: (DeckSession, String) -> Void
     let onOpenSettings: (SettingsPane?) -> Void
+    let onOpenSettingsEntry: ((SettingsPane, String?) -> Void)?
     let onOpenUpdates: (Bool) -> Void
     let onOpenLighting: () -> Void
     let onOpenLightingSurface: ((LightingStudioSurface) -> Void)?
@@ -39,6 +82,7 @@ struct MenuBarPopoverView: View {
         onInspectSession: @escaping (DeckSession) -> Void,
         onPrepareCommand: @escaping (DeckSession, String) -> Void,
         onOpenSettings: @escaping (SettingsPane?) -> Void,
+        onOpenSettingsEntry: ((SettingsPane, String?) -> Void)? = nil,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
         onOpenLighting: @escaping () -> Void,
         onOpenLightingSurface: ((LightingStudioSurface) -> Void)? = nil,
@@ -59,6 +103,7 @@ struct MenuBarPopoverView: View {
         self.onInspectSession = onInspectSession
         self.onPrepareCommand = onPrepareCommand
         self.onOpenSettings = onOpenSettings
+        self.onOpenSettingsEntry = onOpenSettingsEntry
         self.onOpenUpdates = onOpenUpdates
         self.onOpenLighting = onOpenLighting
         self.onOpenLightingSurface = onOpenLightingSurface
@@ -118,6 +163,21 @@ struct MenuBarPopoverView: View {
 
     private var lightingTile: PopoverLightingTilePresentation {
         PopoverLightingTilePresentation(preferences: preferences)
+    }
+
+    private var hotkeysTile: PopoverHotkeysTilePresentation {
+        PopoverHotkeysTilePresentation(
+            preferences: preferences,
+            isT3Enabled: preferencesSlice.isT3Enabled
+        )
+    }
+
+    private func openHotkeySettings() {
+        if let onOpenSettingsEntry {
+            onOpenSettingsEntry(.workspaces, "global-hotkeys")
+        } else {
+            onOpenSettings(.workspaces)
+        }
     }
 
     private func openLighting(surface: LightingStudioSurface) {
@@ -835,18 +895,26 @@ struct MenuBarPopoverView: View {
                 .menuIndicator(.hidden)
                 .accessibilityLabel("灯效，\(tile.subtitle)")
 
+                let hotkeys = hotkeysTile
                 Button {
-                    store.edit(.hotkeys(!preferences.globalHotkeys))
+                    switch hotkeys.tapAction {
+                    case .openHotkeySettings:
+                        openHotkeySettings()
+                    case .toggleGlobalHotkeys(let nextEnabled):
+                        _ = store.edit(.hotkeys(nextEnabled))
+                    }
                 } label: {
                     controlCenterModule(
                         icon: "command",
                         title: "快捷键",
-                        value: preferences.globalHotkeys ? "已开启" : "已关闭",
-                        active: preferences.globalHotkeys,
+                        value: hotkeys.subtitle,
+                        active: hotkeys.isActive,
                         hasChevron: false
                     )
                 }
                 .buttonStyle(TactilePadStyle(scale: 0.97))
+                .help(hotkeys.helpText)
+                .accessibilityLabel(hotkeys.accessibilityLabel)
 
                 Button {
                     store.edit(.notifications(!preferences.notifications))

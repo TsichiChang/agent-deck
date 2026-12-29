@@ -401,6 +401,7 @@ public final class HotkeyCenter: ObservableObject {
     @Published public private(set) var issuesByTarget: [DeckHotkeyTarget: HotkeyConflictKind] = [:]
     @Published public private(set) var activeTargetsByToken: [HotkeyRegistrationToken: DeckHotkeyTarget] = [:]
     @Published public private(set) var lastFeedback: String?
+    @Published public private(set) var lastBindAutoEnabledGlobalHotkeys: Bool = false
     @Published public private(set) var isRecordingSuspended: Bool = false
     @Published public private(set) var activeRecordingTarget: DeckHotkeyTarget? = nil
     @Published public private(set) var recordingRejection: HotkeyRecordingRejection? = nil
@@ -457,15 +458,51 @@ public final class HotkeyCenter: ObservableObject {
         return rejection.message
     }
 
-    public func noticeMessage(for outcome: HotkeyBindOutcome, target: DeckHotkeyTarget) -> String {
+    public func noticeMessage(
+        for outcome: HotkeyBindOutcome,
+        target: DeckHotkeyTarget,
+        autoEnabledGlobalHotkeys: Bool = false
+    ) -> String {
         switch outcome {
         case .bound(let bound):
+            if autoEnabledGlobalHotkeys {
+                return "已绑定 \(bound.displayString) → \(title(for: target))，并自动启用全局快捷键"
+            }
             return "已绑定 \(bound.displayString) → \(title(for: target))"
         case .unbound:
             return "已解除「\(title(for: target))」快捷键"
         case .rejected(let conflict):
             return conflict.message
         }
+    }
+
+    public func latestNoticeMessage(for outcome: HotkeyBindOutcome, target: DeckHotkeyTarget) -> String {
+        noticeMessage(
+            for: outcome,
+            target: target,
+            autoEnabledGlobalHotkeys: lastBindAutoEnabledGlobalHotkeys
+        )
+    }
+
+    public nonisolated static func statusMessage(
+        globalHotkeysEnabled: Bool,
+        configuredBindingCount: Int,
+        activeCount: Int = 0,
+        firstIssue: HotkeyConflictKind? = nil
+    ) -> String {
+        guard globalHotkeysEnabled else {
+            if configuredBindingCount == 0 {
+                return "尚未录制快捷键，录制任意快捷键后将自动启用。"
+            }
+            return "全局快捷键已暂停，已保留 \(configuredBindingCount) 条绑定。"
+        }
+        if configuredBindingCount == 0 {
+            return "尚未录制快捷键，录制任意快捷键后立即生效。"
+        }
+        if let firstIssue {
+            return firstIssue.message
+        }
+        return "已有 \(activeCount) 个快捷键生效。"
     }
 
     /// Starts an interactive shortcut recording session for `target`.
@@ -671,6 +708,7 @@ public final class HotkeyCenter: ObservableObject {
         }
 
         guard let shortcut else {
+            lastBindAutoEnabledGlobalHotkeys = false
             issuesByTarget.removeValue(forKey: target)
             withSuppressedSync {
                 applyShortcutInPreferences(nil, for: target)
@@ -683,6 +721,7 @@ public final class HotkeyCenter: ObservableObject {
         }
 
         if let conflict = validateLayers1And2(shortcut, for: target) {
+            lastBindAutoEnabledGlobalHotkeys = false
             issuesByTarget[target] = conflict
             lastFeedback = conflict.message
             store.hotkeyMessage = conflict.message
@@ -690,8 +729,10 @@ public final class HotkeyCenter: ObservableObject {
         }
 
         let previousShortcut = currentShortcut(for: target)
+        let previousGlobalHotkeys = store.preferences.globalHotkeys
+        let didAutoEnableGlobalHotkeys = !previousGlobalHotkeys
         withSuppressedSync {
-            if !store.preferences.globalHotkeys {
+            if !previousGlobalHotkeys {
                 _ = store.edit(.hotkeys(true))
             }
             applyShortcutInPreferences(shortcut, for: target)
@@ -700,9 +741,14 @@ public final class HotkeyCenter: ObservableObject {
         sync()
 
         if let registrationIssue = issuesByTarget[target] {
-            // Revert un-registrable binding so failed shortcut isn't persisted as active, while retaining the error badge
+            // Revert un-registrable binding and any speculative globalHotkeys auto-enable so failed
+            // shortcut isn't persisted as active, while retaining the error badge.
+            lastBindAutoEnabledGlobalHotkeys = false
             withSuppressedSync {
                 applyShortcutInPreferences(previousShortcut, for: target)
+                if didAutoEnableGlobalHotkeys {
+                    _ = store.edit(.hotkeys(false))
+                }
             }
             sync(preservingIssueFor: target, issue: registrationIssue)
             lastFeedback = registrationIssue.message
@@ -710,7 +756,10 @@ public final class HotkeyCenter: ObservableObject {
             return .rejected(registrationIssue)
         }
 
-        let msg = "已将「\(targetTitle)」绑定为 \(shortcut.displayString)。"
+        lastBindAutoEnabledGlobalHotkeys = didAutoEnableGlobalHotkeys
+        let msg = didAutoEnableGlobalHotkeys
+            ? "已绑定 \(shortcut.displayString) → \(targetTitle)，并自动启用全局快捷键。"
+            : "已将「\(targetTitle)」绑定为 \(shortcut.displayString)。"
         lastFeedback = msg
         store.hotkeyMessage = msg
         return .bound(shortcut)
@@ -742,7 +791,11 @@ public final class HotkeyCenter: ObservableObject {
                 preserved[preservedTarget] = preservedIssue
             }
             issuesByTarget = preserved
-            store.hotkeyMessage = preservedIssue?.message ?? "快捷键已暂停，原有绑定已保留。"
+            let configuredCount = allConfiguredBindings(includingDisabledT3: false).count
+            store.hotkeyMessage = preservedIssue?.message ?? Self.statusMessage(
+                globalHotkeysEnabled: false,
+                configuredBindingCount: configuredCount
+            )
             return
         }
 
@@ -823,14 +876,12 @@ public final class HotkeyCenter: ObservableObject {
     }
 
     private func updateSummaryMessage(desiredCount: Int) {
-        let activeCount = activeTargetsByToken.count
-        if desiredCount == 0 {
-            store.hotkeyMessage = "尚未绑定快捷键。"
-        } else if issuesByTarget.isEmpty {
-            store.hotkeyMessage = "已有 \(activeCount) 个快捷键生效。"
-        } else if let firstIssue = issuesByTarget.values.first {
-            store.hotkeyMessage = firstIssue.message
-        }
+        store.hotkeyMessage = Self.statusMessage(
+            globalHotkeysEnabled: true,
+            configuredBindingCount: desiredCount,
+            activeCount: activeTargetsByToken.count,
+            firstIssue: issuesByTarget.values.first
+        )
     }
 
     private func handlePressed(token: HotkeyRegistrationToken) {

@@ -284,7 +284,7 @@ struct ShortcutRecorderButton: View {
                         hotkeyCenter.endRecording(for: target)
                     } else {
                         hotkeyCenter.beginRecording(for: target) { _, outcome in
-                            onNotice(hotkeyCenter.noticeMessage(for: outcome, target: target))
+                            onNotice(hotkeyCenter.latestNoticeMessage(for: outcome, target: target))
                         }
                     }
                 } label: {

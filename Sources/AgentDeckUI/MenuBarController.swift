@@ -271,6 +271,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         package let inspectSession: (DeckSession) -> Void
         package let prepareCommand: (DeckSession, String) -> Void
         package let openSettings: (SettingsPane?) -> Void
+        package let openSettingsEntry: ((SettingsPane, String?) -> Void)?
         package let openUpdates: (Bool) -> Void
         package let openLighting: () -> Void
         package let openLightingSurface: ((LightingStudioSurface) -> Void)?
@@ -282,6 +283,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             inspectSession: @escaping (DeckSession) -> Void,
             prepareCommand: @escaping (DeckSession, String) -> Void,
             openSettings: @escaping (SettingsPane?) -> Void,
+            openSettingsEntry: ((SettingsPane, String?) -> Void)? = nil,
             openUpdates: @escaping (Bool) -> Void,
             openLighting: @escaping () -> Void,
             openLightingSurface: ((LightingStudioSurface) -> Void)? = nil,
@@ -292,6 +294,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             self.inspectSession = inspectSession
             self.prepareCommand = prepareCommand
             self.openSettings = openSettings
+            self.openSettingsEntry = openSettingsEntry
             self.openUpdates = openUpdates
             self.openLighting = openLighting
             self.openLightingSurface = openLightingSurface
@@ -513,6 +516,14 @@ package final class MenuBarController: NSObject, DisplaySurface {
             onOpenSettings: { [weak self] pane in
                 self?.closePanel()
                 self?.actions.openSettings(pane)
+            },
+            onOpenSettingsEntry: { [weak self] pane, entryID in
+                self?.closePanel()
+                if let openEntry = self?.actions.openSettingsEntry {
+                    openEntry(pane, entryID)
+                } else {
+                    self?.actions.openSettings(pane)
+                }
             },
             onOpenUpdates: { [weak self] triggerCheck in
                 self?.closePanel()

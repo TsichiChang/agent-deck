@@ -118,6 +118,9 @@ import SwiftUI
                     self.showDashboard(tab: .dashboard)
                 },
                 openSettings: { [weak self] pane in self?.openSettings(pane: pane) },
+                openSettingsEntry: { [weak self] pane, entryID in
+                    self?.session?.settingsWindow.open(pane: pane, highlight: entryID)
+                },
                 openUpdates: { [weak self] triggerCheck in self?.openUpdates(triggerCheck: triggerCheck) },
                 openLighting: { [weak self] in self?.showDashboard(tab: .lighting) },
                 openLightingSurface: { [weak self] surface in
