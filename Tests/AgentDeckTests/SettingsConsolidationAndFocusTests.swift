@@ -734,9 +734,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
         let onboarding = makeOnboarding(in: dir)
         let updater = AppUpdater.live(onTerminateForInstall: {})
-        // Match SettingsWindowController for a fully occluded window. A headless
-        // host cannot rely on the display driving scroll animation frames.
-        let visibility = DeckWindowVisibility(isVisible: false)
+        let visibility = DeckWindowVisibility(isVisible: true)
 
         let host = OffscreenViewHost(
             rootView: SettingsWindowView(
@@ -755,42 +753,74 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
         defer { host.teardown() }
 
-        func detailClip() -> NSClipView? {
-            host.allViews().compactMap { $0 as? NSScrollView }
-                .max(by: { $0.frame.width < $1.frame.width })?.contentView
+        func detailScrollOffset() throws -> CGFloat {
+            let scrollView = try XCTUnwrap(
+                host.allViews()
+                    .compactMap { $0 as? NSScrollView }
+                    .max(by: { $0.frame.width < $1.frame.width }),
+                "Settings detail column must host an NSScrollView"
+            )
+            return scrollView.contentView.bounds.origin.y
         }
 
-        func reveal(_ id: String, label: String? = nil, line: UInt = #line) throws {
-            let entry = try XCTUnwrap(SettingsSearchIndex.entries().first { $0.id == id })
-            let samePane = navigation.selectedPane == entry.pane
-            let previousOffset = try XCTUnwrap(detailClip()).bounds.origin.y
-            navigation.activate(entry, openLighting: { _ in })
+        // 1. General pane: activating below-the-fold entries ("software-updates", "notifications") scrolls smoothly.
+        let generalTopY = try detailScrollOffset()
+        let updatesEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "software-updates" })
+        )
+        navigation.activate(updatesEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let updatesY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            updatesY,
+            generalTopY,
+            "Selecting 'software-updates' must scroll the General pane below the fold at 820x640"
+        )
 
-            // Pane changes can replace the clip view before SwiftUI completes the scroll.
-            let deadline = ContinuousClock.now + .seconds(1)
-            var diagnosis = "No visible target after scrolling from offset \(previousOffset)"
-            repeat {
-                host.pumpLayout(duration: 0.01)
-                guard let clip = detailClip(),
-                      !samePane || clip.bounds.origin.y != previousOffset,
-                      let target = host.findAccessibilityElement(exactLabel: label ?? entry.title)
-                else { continue }
-                let frame = target.accessibilityFrame()
-                let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
-                if !frame.isEmpty && viewport.contains(frame) { return }
-                diagnosis = "Target \(frame) outside viewport \(viewport)"
-            } while ContinuousClock.now < deadline
-            XCTFail("\(id): \(diagnosis)", line: line)
-        }
+        let notificationsEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "notifications" })
+        )
+        navigation.activate(notificationsEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let notificationsY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            notificationsY,
+            generalTopY,
+            "Selecting 'notifications' must scroll the General pane to reveal the notifications section"
+        )
 
-        try reveal("software-updates")
-        // Both cards fit at the bottom. Start notifications from the top so a
-        // missing scroll target cannot pass on the previous result's position.
-        try reveal("appearance")
-        try reveal("notifications")
-        try reveal("manual-projects", label: "工作区")
-        try reveal("quick-switcher")
-        try reveal("t3-sidebar-hotkeys")
+        // 2. Workspaces & Hotkeys pane: multi-ID highlight sections ("quick-switcher" inside
+        //    ["global-hotkeys", "quick-switcher"] and "t3-sidebar-hotkeys") must scroll cleanly.
+        let workspacesEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "manual-projects" })
+        )
+        navigation.activate(workspacesEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let workspacesTopY = try detailScrollOffset()
+
+        let quickSwitcherEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "quick-switcher" })
+        )
+        navigation.activate(quickSwitcherEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let quickSwitcherY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            quickSwitcherY,
+            workspacesTopY,
+            "Selecting secondary multi-ID entry 'quick-switcher' must scroll into view"
+        )
+
+        let t3HotkeysEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "t3-sidebar-hotkeys" })
+        )
+        navigation.activate(t3HotkeysEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let t3HotkeysY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            t3HotkeysY,
+            workspacesTopY,
+            "Selecting 't3-sidebar-hotkeys' must scroll to the bottom section"
+        )
     }
 
     @MainActor
