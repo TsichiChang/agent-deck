@@ -186,10 +186,20 @@ struct SettingsSearchTextField: NSViewRepresentable {
 extension View {
     func settingsSearchHighlight(_ entryIDs: [String], highlightedID: String?, cornerRadius: CGFloat = 14) -> some View {
         let active = highlightedID.map { entryIDs.contains($0) } ?? false
-        return overlay(
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(active ? DeckPalette.accent.opacity(0.65) : .clear, lineWidth: 2)
-        )
+        return self
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(active ? DeckPalette.accent.opacity(0.65) : .clear, lineWidth: 2)
+            )
+            .background(
+                ZStack {
+                    ForEach(entryIDs, id: \.self) { entryID in
+                        Color.clear.id(entryID)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            )
     }
 }
 

@@ -123,7 +123,7 @@ struct SettingsProfilesPane: View {
                                         navigation.showNotice("已切换至「\(profile.name)」")
                                     }
                                 }
-                                .buttonStyle(DeckProminentButtonStyle(compact: true))
+                                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                                 .disabled(isCurrentMatch)
 
                                 Button {
@@ -190,10 +190,6 @@ struct SettingsPermissionsPane: View {
             signingIsStable: permissions.signingStatus.isStable,
             highlightedEntryID: navigation.highlightedEntryID
         )
-    }
-
-    private var isResetHighlighted: Bool {
-        navigation.highlightedEntryID == "perm-tcc-reset"
     }
 
     var body: some View {
@@ -316,15 +312,9 @@ struct SettingsPermissionsPane: View {
                 }
             )
             .overlay(
-                Group {
-                    if isResetHighlighted {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(DeckPalette.accent.opacity(0.65), lineWidth: 2)
-                    } else {
-                        SpecularRimBorder(cornerRadius: 14, lineWidth: 0.9, emphasis: 1.0)
-                    }
-                }
+                SpecularRimBorder(cornerRadius: 14, lineWidth: 0.9, emphasis: 1.0)
             )
+            .settingsSearchHighlight(["perm-tcc-reset"], highlightedID: navigation.highlightedEntryID)
             .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.55), radius: 1, x: 0, y: 0.5)
             .shadow(color: DeckPalette.cardShadow(for: scheme), radius: scheme == .dark ? 8 : 5, x: 0, y: 2)
         }
@@ -396,7 +386,7 @@ struct SettingsPermissionsPane: View {
                     } label: {
                         Text(req.primaryActionTitle)
                     }
-                    .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accentFill, compact: true))
+                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     .help(req.kind.settingsPathHint)
                 } else {
                     Button {

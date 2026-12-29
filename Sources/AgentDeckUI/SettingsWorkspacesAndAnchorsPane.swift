@@ -229,7 +229,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                                     navigation.showNotice("已添加工作区")
                                 }
                             }
-                            .buttonStyle(DeckProminentButtonStyle(compact: true))
+                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                             .disabled(projectPath.nonEmptyTrimmed == nil)
 
                             Button("选择文件夹…") {

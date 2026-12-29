@@ -620,45 +620,30 @@ public final class HarnessOnboardingController: ObservableObject {
         }
     }
 
-    /// High-trust entry point for both batch onboarding and single-row onboarding:
-    /// always prepares a dry-run preview plan for explicit confirmation before writing.
-    public func requestSetupConfirmation(for harnesses: [DeckHarness] = []) async {
-        await previewSetup(for: harnesses)
-    }
-
-    public func requestUninstallConfirmation(for harnesses: [DeckHarness] = []) async {
-        await previewUninstall(for: harnesses)
-    }
-
+    /// Prepares a dry-run setup preview plan for explicit confirmation before writing.
     public func previewSetup(for harnesses: [DeckHarness] = []) async {
-        guard !isBusy else { return }
-        isBusy = true
-        errorMessage = nil
-        defer { isBusy = false }
-        do {
-            let plan = try await service.planSetup(harnesses: harnesses, sync: false)
-            activePreviewHarnesses = harnesses
-            activePreviewPlan = plan
-            activePreviewConfirmation = HarnessPreviewConfirmation(
-                plan: plan,
-                targetHarnesses: harnesses,
-                harnessCatalog: harnessCatalog
-            )
-        } catch {
-            activePreviewHarnesses = []
-            activePreviewPlan = nil
-            activePreviewConfirmation = nil
-            errorMessage = error.localizedDescription
+        await loadPreview(for: harnesses) { service in
+            try await service.planSetup(harnesses: harnesses, sync: false)
         }
     }
 
+    /// Prepares a dry-run uninstall preview plan for explicit confirmation before writing.
     public func previewUninstall(for harnesses: [DeckHarness] = []) async {
+        await loadPreview(for: harnesses) { service in
+            try await service.planUninstall(harnesses: harnesses)
+        }
+    }
+
+    private func loadPreview(
+        for harnesses: [DeckHarness],
+        fetchPlan: (any AgentMonitorSetupServing) async throws -> HarnessOperationPlan
+    ) async {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
         do {
-            let plan = try await service.planUninstall(harnesses: harnesses)
+            let plan = try await fetchPlan(service)
             activePreviewHarnesses = harnesses
             activePreviewPlan = plan
             activePreviewConfirmation = HarnessPreviewConfirmation(
@@ -667,15 +652,9 @@ public final class HarnessOnboardingController: ObservableObject {
                 harnessCatalog: harnessCatalog
             )
         } catch {
-            activePreviewHarnesses = []
-            activePreviewPlan = nil
-            activePreviewConfirmation = nil
+            dismissPreview()
             errorMessage = error.localizedDescription
         }
-    }
-
-    public func cancelActivePreview() {
-        dismissPreview()
     }
 
     public func dismissPreview() {

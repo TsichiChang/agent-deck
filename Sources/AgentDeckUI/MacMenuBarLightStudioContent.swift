@@ -2,7 +2,6 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - Mac Menu Bar Light Strip Studio Content
 
@@ -12,8 +11,6 @@ struct MacMenuBarLightStudioContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
-    let highlightedEntryID: String?
-    let onNotice: ((String) -> Void)?
     let cardSpacing: CGFloat
 
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
@@ -26,14 +23,10 @@ struct MacMenuBarLightStudioContent: View {
     @MainActor
     init(
         store: DeckStore,
-        highlightedEntryID: String? = nil,
-        onNotice: ((String) -> Void)? = nil,
         cardSpacing: CGFloat = 13
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
-        self.highlightedEntryID = highlightedEntryID
-        self.onNotice = onNotice
         self.cardSpacing = cardSpacing
         _lightingDraft = StateObject(wrappedValue: DebouncedPreferenceDraft(
             initialValue: store.preferencesSlice.preferences.menuBarLighting,
@@ -68,16 +61,9 @@ struct MacMenuBarLightStudioContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: cardSpacing) {
             masterAndPreviewCard
-                .settingsSearchHighlight(["menubar-light"], highlightedID: highlightedEntryID)
-
             displayTargetCard
-                .settingsSearchHighlight(["menubar-light-displays"], highlightedID: highlightedEntryID)
-
             stateRulesCard
-                .settingsSearchHighlight(["menubar-light-rules"], highlightedID: highlightedEntryID)
-
             transitionCard
-                .settingsSearchHighlight(["menubar-light-transition"], highlightedID: highlightedEntryID)
         }
         .onAppear {
             lightingDraft.syncExternal(preferences.menuBarLighting)
@@ -104,7 +90,6 @@ struct MacMenuBarLightStudioContent: View {
                     lightingDraft.discard()
                     if store.edit(.resetMenuBarLighting) {
                         lightingDraft.reset(to: preferencesSlice.preferences.menuBarLighting)
-                        onNotice?("已恢复 Mac 顶部灯带默认设置")
                     }
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
@@ -127,9 +112,7 @@ struct MacMenuBarLightStudioContent: View {
                     isOn: Binding(
                         get: { isEnabled },
                         set: { enabled in
-                            if store.edit(.menuBarLightEnabled(enabled)) {
-                                onNotice?(enabled ? "已开启 Mac 顶部灯带" : "已关闭 Mac 顶部灯带")
-                            }
+                            _ = store.edit(.menuBarLightEnabled(enabled))
                         }
                     )
                 )
@@ -459,9 +442,7 @@ struct MacMenuBarLightStudioContent: View {
                 next.displayNames[primary.id] = primary.displayLabel
             }
         }
-        if store.edit(.menuBarLightDisplayTarget(next)) {
-            onNotice?(mode == .all ? "Mac 顶部灯带将在所有屏幕上展示" : "已切换为指定屏幕展示")
-        }
+        _ = store.edit(.menuBarLightDisplayTarget(next))
     }
 
     private func focusSingleDisplay(_ display: ConnectedDisplayInfo) {
@@ -470,9 +451,7 @@ struct MacMenuBarLightStudioContent: View {
             displayIDs: [display.id],
             displayNames: [display.id: display.displayLabel]
         )
-        if store.edit(.menuBarLightDisplayTarget(next)) {
-            onNotice?("Mac 顶部灯带将仅在「\(display.displayLabel)」展示")
-        }
+        _ = store.edit(.menuBarLightDisplayTarget(next))
     }
 
     private func toggleDisplay(_ display: ConnectedDisplayInfo, selected: Bool) {
@@ -534,7 +513,6 @@ struct MacMenuBarLightStudioContent: View {
             lightingDraft.discard()
             if store.edit(.applyMenuBarLightingPreset(preset)) {
                 lightingDraft.reset(to: preferencesSlice.preferences.menuBarLighting)
-                onNotice?("已应用 Mac 顶部灯带「\(title)」预设")
             }
         } content: {
             VStack(alignment: .leading, spacing: 3) {
@@ -582,23 +560,13 @@ struct MacMenuBarLightStudioContent: View {
                         showDragHandle: true,
                         isDropTargeted: dropTargetStateKey == key && draggingStateKey != key
                     )
-                    .onDrag {
-                        draggingStateKey = key
-                        return NSItemProvider(object: key.rawValue as NSString)
+                    .ambientPriorityReorderable(
+                        key: key,
+                        draggingKey: $draggingStateKey,
+                        dropTargetKey: $dropTargetStateKey
+                    ) { source, target in
+                        mutateLighting { $0.movePriority(source, toTarget: target, activeOnly: true) }
                     }
-                    .onDrop(
-                        of: [UTType.plainText],
-                        delegate: AmbientPriorityDropDelegate(
-                            targetKey: key,
-                            draggingKey: $draggingStateKey,
-                            dropTargetKey: $dropTargetStateKey,
-                            onReorder: { source, target in
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
-                                    mutateLighting { $0.movePriority(source, toTarget: target, activeOnly: true) }
-                                }
-                            }
-                        )
-                    )
                 }
             }
         }

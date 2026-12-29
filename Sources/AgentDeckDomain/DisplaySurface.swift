@@ -61,7 +61,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
     public let ambientEnabled: Bool
     public let nativeAmbientEnabled: Bool
     public let ambientHardwareActive: Bool
-    public let made90Detected: Bool
+    public let ambientHardwareDetected: Bool
     public let lighting: AmbientLightingConfig
     public let menuBarLighting: AmbientLightingConfig
     public var keyMatrixEnabled: Bool { lighting.keyMatrixEnabled }
@@ -100,7 +100,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
-        made90Detected: Bool = false,
+        ambientHardwareDetected: Bool = false,
         lighting: AmbientLightingConfig = .standard,
         menuBarLighting: AmbientLightingConfig? = nil,
         colorOverrides: [String: String] = [:],
@@ -125,7 +125,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             ambientEnabled: ambientEnabled,
             nativeAmbientEnabled: nativeAmbientEnabled,
             ambientHardwareActive: ambientHardwareActive,
-            made90Detected: made90Detected,
+            ambientHardwareDetected: ambientHardwareDetected,
             lighting: lighting,
             menuBarLighting: menuBarLighting,
             colorOverrides: colorOverrides,
@@ -153,7 +153,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
-        made90Detected: Bool = false,
+        ambientHardwareDetected: Bool = false,
         lighting: AmbientLightingConfig = .standard,
         menuBarLighting: AmbientLightingConfig? = nil,
         colorOverrides: [String: String] = [:],
@@ -245,7 +245,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         self.ambientEnabled = ambientEnabled
         self.nativeAmbientEnabled = nativeAmbientEnabled
         self.ambientHardwareActive = ambientHardwareActive
-        self.made90Detected = made90Detected || ambientHardwareActive
+        self.ambientHardwareDetected = ambientHardwareDetected || ambientHardwareActive
         self.lighting = normalizedLighting
         self.menuBarLighting = normalizedMenuBarLighting
         self.stateColors = resolvedStateColors
@@ -276,7 +276,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
               lhs.ambientEnabled == rhs.ambientEnabled,
               lhs.nativeAmbientEnabled == rhs.nativeAmbientEnabled,
               lhs.ambientHardwareActive == rhs.ambientHardwareActive,
-              lhs.made90Detected == rhs.made90Detected,
+              lhs.ambientHardwareDetected == rhs.ambientHardwareDetected,
               lhs.macroState == rhs.macroState,
               lhs.macroColorHex == rhs.macroColorHex,
               lhs.monitorErrors == rhs.monitorErrors,

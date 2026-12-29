@@ -830,8 +830,7 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         let interaction = PopoverInteractionModel()
         let updater = AppUpdater.live(onTerminateForInstall: {})
 
-        var openedEntries: [(SettingsPane, String?)] = []
-        var openedFallbackPanes: [SettingsPane?] = []
+        var openedEntries: [(SettingsPane?, String?)] = []
 
         let hostWithEntry = OffscreenViewHost(
             rootView: MenuBarPopoverView(
@@ -843,9 +842,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
-                onOpenSettings: { openedFallbackPanes.append($0) },
-                onOpenSettingsEntry: { pane, entryID in openedEntries.append((pane, entryID)) },
-                onOpenLighting: {},
+                onOpenSettings: { pane, entryID in openedEntries.append((pane, entryID)) },
+                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),
@@ -865,35 +863,6 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         XCTAssertEqual(openedEntries.count, 1)
         XCTAssertEqual(openedEntries.first?.0, .workspaces)
         XCTAssertEqual(openedEntries.first?.1, "global-hotkeys")
-        XCTAssertTrue(openedFallbackPanes.isEmpty)
-
-        // Fallback callback without onOpenSettingsEntry still routes to SettingsPane.workspaces.
-        let hostFallback = OffscreenViewHost(
-            rootView: MenuBarPopoverView(
-                store: store,
-                visibility: visibility,
-                permissions: permissions,
-                interaction: interaction,
-                updater: updater,
-                onOpenDashboard: {},
-                onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
-                onOpenSettings: { openedFallbackPanes.append($0) },
-                onOpenLighting: {},
-                onDismissIfUnpinned: {},
-                onQuit: {}
-            ),
-            size: NSSize(width: 376, height: 520),
-            appearance: .aqua
-        )
-        defer { hostFallback.teardown() }
-
-        let fallbackTile = try XCTUnwrap(
-            hostFallback.findAccessibilityElement(exactLabel: "快捷键，尚未录制，前往录制首个快捷键", role: .button)
-        )
-        XCTAssertTrue(fallbackTile.accessibilityPerformPress())
-        hostFallback.pumpLayout()
-        XCTAssertEqual(openedFallbackPanes, [.workspaces])
 
         // Once a shortcut is bound, clicking the tile toggles globalHotkeys instead of opening Settings.
         XCTAssertTrue(store.edit(.setHotkey(.attentionQueue, f13)))

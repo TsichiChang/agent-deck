@@ -559,7 +559,7 @@ final class Ticket4SeamsTests: XCTestCase {
         XCTAssertEqual(StatusBarIconSurface.badgeTitle(for: menuSignature), " 1")
         let tip = StatusBarIconSurface.tooltip(for: menuSignature)
         XCTAssertTrue(tip.contains("1 个异常"))
-        XCTAssertTrue(tip.contains("2 个等待处理"))
+        XCTAssertTrue(tip.contains("2 个等待回复"))
         XCTAssertTrue(tip.contains("5 个工作中"))
 
         // 2. Menu Bar Popover DisplaySurface renders ALL 12 sessions (4 attention + 8 secondary), zero 6-item cap!

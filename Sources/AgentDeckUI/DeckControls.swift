@@ -629,40 +629,69 @@ struct DeckSecondaryButtonStyle: ButtonStyle {
     }
 }
 
-/// Native AppKit `NSControl` backing `StudioSwitch` / `StudioToggleRow` so macOS VoiceOver,
-/// Full Keyboard Navigation, exterior focus rings, and offscreen accessibility contract tests
-/// all observe authentic native switch semantics (`AXCheckBox` / `AXSwitch`).
+/// Shared AppKit `NSControl` base providing press-tracking, optional hover `NSTrackingArea`,
+/// Full Keyboard Navigation focus-ring drawing, Space/Return activation, and VoiceOver press hooks.
 @MainActor
-final class StudioSwitchControl: NSControl {
-    var isOn: Bool = false {
-        didSet {
-            guard oldValue != isOn else { return }
-            NSAccessibility.post(element: self, notification: .valueChanged)
-        }
-    }
-    var capsuleSize: CGSize = CGSize(width: 36, height: 20)
-    var onToggle: (() -> Void)?
+class DeckInteractiveNSControl: NSControl {
+    var focusCornerRadius: CGFloat = 6
+    var onHoverChanged: ((Bool) -> Void)?
     var onFocusChanged: ((Bool) -> Void)?
+    var onPressedChanged: ((Bool) -> Void)?
+
     private var isTrackingPress = false
+    private var trackedClickCount = 0
+    private var hoverTrackingArea: NSTrackingArea?
+
+    var tracksHover: Bool { true }
+    var focusRingCornerRadius: CGFloat { focusCornerRadius }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        focusRingType = .exterior
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override var acceptsFirstResponder: Bool { isEnabled }
     override var canBecomeKeyView: Bool { isEnabled }
-
-    override var focusRingMaskBounds: NSRect {
-        let w = min(bounds.width, capsuleSize.width)
-        let h = min(bounds.height, capsuleSize.height)
-        return NSRect(
-            x: (bounds.width - w) * 0.5,
-            y: (bounds.height - h) * 0.5,
-            width: w,
-            height: h
-        )
-    }
+    override var focusRingMaskBounds: NSRect { bounds }
 
     override func drawFocusRingMask() {
         let rect = focusRingMaskBounds
-        let radius = rect.height * 0.5
+        let radius = focusRingCornerRadius
         NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+            self.hoverTrackingArea = nil
+        }
+        guard tracksHover else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        if isEnabled {
+            onHoverChanged?(true)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onHoverChanged?(false)
     }
 
     override func becomeFirstResponder() -> Bool {
@@ -684,15 +713,26 @@ final class StudioSwitchControl: NSControl {
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
         isTrackingPress = true
+        trackedClickCount = event.clickCount
+        onPressedChanged?(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        onPressedChanged?(inside)
     }
 
     override func mouseUp(with event: NSEvent) {
         guard isTrackingPress else { return }
         isTrackingPress = false
+        let clickCount = trackedClickCount
+        trackedClickCount = 0
+        onPressedChanged?(false)
         guard isEnabled else { return }
         let location = convert(event.locationInWindow, from: nil)
         if bounds.contains(location) {
-            onToggle?()
+            handleClick(clickCount: clickCount)
         }
     }
 
@@ -701,24 +741,68 @@ final class StudioSwitchControl: NSControl {
             super.keyDown(with: event)
             return
         }
-        if event.characters == " " || event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
-            onToggle?()
+        if event.characters == " " || event.keyCode == 49 {
+            handleSpaceKey()
+        } else if event.keyCode == 36 || event.keyCode == 76 {
+            handleReturnKey()
         } else {
             super.keyDown(with: event)
         }
     }
 
+    func handleClick(clickCount: Int) {}
+    func handleSpaceKey() { handleClick(clickCount: 1) }
+    func handleReturnKey() { handleClick(clickCount: 1) }
+    func handleAccessibilityPress() { handleClick(clickCount: 1) }
+
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
-    override func accessibilitySubrole() -> NSAccessibility.Subrole? { .switch }
-    override func accessibilityValue() -> Any? { NSNumber(value: isOn ? 1 : 0) }
     override func isAccessibilityEnabled() -> Bool { isEnabled }
 
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
-        onToggle?()
+        handleAccessibilityPress()
         return true
     }
+}
+
+/// Native AppKit `NSControl` backing `StudioSwitch` / `StudioToggleRow` so macOS VoiceOver,
+/// Full Keyboard Navigation, exterior focus rings, and offscreen accessibility contract tests
+/// all observe authentic native switch semantics (`AXCheckBox` / `AXSwitch`).
+@MainActor
+final class StudioSwitchControl: DeckInteractiveNSControl {
+    var isOn: Bool = false {
+        didSet {
+            guard oldValue != isOn else { return }
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
+    var capsuleSize: CGSize = CGSize(width: 36, height: 20)
+    var onToggle: (() -> Void)?
+
+    override var tracksHover: Bool { false }
+
+    override var focusRingMaskBounds: NSRect {
+        let w = min(bounds.width, capsuleSize.width)
+        let h = min(bounds.height, capsuleSize.height)
+        return NSRect(
+            x: (bounds.width - w) * 0.5,
+            y: (bounds.height - h) * 0.5,
+            width: w,
+            height: h
+        )
+    }
+
+    override var focusRingCornerRadius: CGFloat {
+        focusRingMaskBounds.height * 0.5
+    }
+
+    override func handleClick(clickCount: Int) {
+        onToggle?()
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
+    override func accessibilitySubrole() -> NSAccessibility.Subrole? { .switch }
+    override func accessibilityValue() -> Any? { NSNumber(value: isOn ? 1 : 0) }
 
     override func accessibilityPerformIncrement() -> Bool {
         guard isEnabled, !isOn else { return false }
@@ -966,111 +1050,14 @@ struct StudioToggleRow: View {
 /// `>= 24×24 pt` interactive hit area, explicit VoiceOver button semantics, native exterior
 /// focus rings, and keyboard Space/Return activation.
 @MainActor
-final class DeckIconButtonControl: NSControl {
-    var focusCornerRadius: CGFloat = 6
+final class DeckIconButtonControl: DeckInteractiveNSControl {
     var onAction: (() -> Void)?
-    var onHoverChanged: ((Bool) -> Void)?
-    var onFocusChanged: ((Bool) -> Void)?
-    var onPressedChanged: ((Bool) -> Void)?
 
-    private var isTrackingPress = false
-    private var hoverTrackingArea: NSTrackingArea?
-
-    override var acceptsFirstResponder: Bool { isEnabled }
-    override var canBecomeKeyView: Bool { isEnabled }
-    override var focusRingMaskBounds: NSRect { bounds }
-
-    override func drawFocusRingMask() {
-        NSBezierPath(roundedRect: bounds, xRadius: focusCornerRadius, yRadius: focusCornerRadius).fill()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverTrackingArea {
-            removeTrackingArea(hoverTrackingArea)
-        }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        hoverTrackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        if isEnabled {
-            onHoverChanged?(true)
-        }
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        onHoverChanged?(false)
-    }
-
-    override func becomeFirstResponder() -> Bool {
-        let accepted = super.becomeFirstResponder()
-        if accepted {
-            onFocusChanged?(true)
-        }
-        return accepted
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned {
-            onFocusChanged?(false)
-        }
-        return resigned
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        guard isEnabled else { return }
-        isTrackingPress = true
-        onPressedChanged?(true)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isTrackingPress else { return }
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-        onPressedChanged?(inside)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isTrackingPress else { return }
-        isTrackingPress = false
-        onPressedChanged?(false)
-        guard isEnabled else { return }
-        let location = convert(event.locationInWindow, from: nil)
-        if bounds.contains(location) {
-            onAction?()
-        }
-    }
-
-    override func keyDown(with event: NSEvent) {
-        guard isEnabled else {
-            super.keyDown(with: event)
-            return
-        }
-        if event.characters == " " || event.keyCode == 49 || event.keyCode == 36 || event.keyCode == 76 {
-            onAction?()
-        } else {
-            super.keyDown(with: event)
-        }
-    }
-
-    override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-    override func isAccessibilityEnabled() -> Bool { isEnabled }
-
-    override func accessibilityPerformPress() -> Bool {
-        guard isEnabled else { return false }
+    override func handleClick(clickCount: Int) {
         onAction?()
-        return true
     }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
 }
 
 private struct DeckIconButtonBridge: NSViewRepresentable {

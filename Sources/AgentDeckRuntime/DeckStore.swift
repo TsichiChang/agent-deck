@@ -386,7 +386,7 @@ public final class DeckStore: ObservableObject {
             ambientEnabled: preferences.ambientEnabled,
             nativeAmbientEnabled: preferences.nativeAmbient,
             ambientHardwareActive: ambientHardwareActive ?? isAmbientHardwareActive,
-            made90Detected: made90Detected || (ambientHardwareActive ?? isAmbientHardwareActive),
+            ambientHardwareDetected: made90Detected || (ambientHardwareActive ?? isAmbientHardwareActive),
             lighting: preferences.lighting,
             menuBarLighting: preferences.menuBarLighting,
             colorOverrides: preferences.colors,

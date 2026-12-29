@@ -46,6 +46,21 @@ final class DisplayCopyTests: XCTestCase {
         XCTAssertEqual(DeckState.stale.title, "状态未知")
     }
 
+    func testStatusBarTooltipDistinguishesWaitingReplyFromZeroAttentionCopy() {
+        let waiting = DeckSession(sessionId: "claude:wait", state: .waitingInput, title: "Confirm")
+        let waitingSnap = DeckSurfaceSnapshot(
+            sessions: [waiting],
+            attentionQueue: [waiting],
+            waitingInputCount: 1
+        )
+        let waitingTip = StatusBarIconSurface.tooltip(for: MenuBarStatusSignature(snapshot: waitingSnap))
+        XCTAssertTrue(waitingTip.contains("1 个等待回复"))
+        XCTAssertFalse(waitingTip.contains("等待处理"))
+
+        let emptyTip = StatusBarIconSurface.tooltip(for: MenuBarStatusSignature(snapshot: .empty))
+        XCTAssertTrue(emptyTip.contains("暂无待处理会话"))
+    }
+
     func testListShowsWorkspaceOnlyOnceAndSourceOnlyWhenItDistinguishesSessions() {
         let host = DeckHost.t3(.init(threadId: "one"))
         let untitled = DeckSession(sessionId: "one", state: .working, cwd: "/tmp/deck", host: host)

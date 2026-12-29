@@ -178,7 +178,6 @@ struct SettingsHotkeysSectionView: View {
                     )
                 }
             }
-            .id("global-hotkeys")
             .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
 
             if preferencesSlice.isT3Enabled {
@@ -232,7 +231,7 @@ struct SettingsHotkeysSectionView: View {
                         Button("立即授权") {
                             navigation.navigate(to: .permissions, highlight: "perm-accessibility")
                         }
-                        .buttonStyle(DeckProminentButtonStyle(compact: true))
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
                     .padding(10)
                     .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -289,7 +288,6 @@ struct SettingsHotkeysSectionView: View {
                 }
             }
         }
-        .id("t3-sidebar-hotkeys")
         .settingsSearchHighlight(["t3-sidebar-hotkeys"], highlightedID: navigation.highlightedEntryID)
     }
 }

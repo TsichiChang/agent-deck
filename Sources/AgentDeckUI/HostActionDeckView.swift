@@ -7,9 +7,9 @@ import SwiftUI
 package enum HostActionDeckPresentationMode: Equatable, Sendable {
     /// T3 integration is globally disabled; the Host Action dock is omitted entirely.
     case hidden
-    /// T3 integration is enabled, but the current selection/mode cannot accept write commands
+    /// T3 integration is enabled, but the current selection/mode cannot accept Host Actions
     /// (read-only Host, stale session, new-session mode, or no selection).
-    /// Displays a slim, fixed-height read-only strip with zero write controls (ADR-0002).
+    /// Displays a slim, fixed-height read-only strip with zero Host Action controls (ADR-0002).
     case readOnlyUnavailable(reason: String)
     /// Write-capable T3 session selected and dock is collapsed (default).
     case collapsed

@@ -816,8 +816,8 @@ final class InteractiveFunctionalTests: XCTestCase {
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
-                onOpenSettings: { _ in },
-                onOpenLighting: {},
+                onOpenSettings: { _, _ in },
+                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),
@@ -1760,9 +1760,9 @@ final class InteractiveFunctionalTests: XCTestCase {
                 prepareCommand: { session, prompt in
                     preparedCommands.append((session.id, prompt))
                 },
-                openSettings: { _ in },
+                openSettings: { _, _ in },
                 openUpdates: { _ in },
-                openLighting: {},
+                openLighting: { _ in },
                 quit: {}
             ),
             monitorBackend: backend

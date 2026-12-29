@@ -108,7 +108,7 @@ package struct HarnessSetupPreviewSheet: View {
                         Text(confirmation.isUninstall ? "确认移除" : "确认写入")
                     }
                 }
-                .buttonStyle(DeckProminentButtonStyle(tint: confirmation.isUninstall ? DeckPalette.signalRed : DeckPalette.accentFill))
+                .buttonStyle(DeckProminentButtonStyle(tint: confirmation.isUninstall ? DeckPalette.signalRedFill : DeckPalette.accentFill))
                 .disabled(!confirmation.canConfirm || isBusy)
             }
         }
