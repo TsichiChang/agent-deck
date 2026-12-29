@@ -368,11 +368,9 @@ final class Wave2LightingPrimitivesTests: XCTestCase {
             persistence: PreferenceStore(url: dir.appendingPathComponent("preferences.json")),
             defaultProject: nil
         )
-        let navigation = SettingsNavigationState()
-
         // Verify exact source-compatible view initializers compile and instantiate cleanly.
         _ = LightingView(store: store)
-        _ = SettingsMenuBarLightPane(store: store, navigation: navigation)
+        _ = MacMenuBarLightStudioContent(store: store)
         _ = CommandsView(store: store)
 
         // Verify redundant syncExternal does not emit objectWillChange.

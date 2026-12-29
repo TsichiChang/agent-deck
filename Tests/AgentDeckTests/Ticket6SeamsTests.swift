@@ -584,9 +584,9 @@ final class Ticket6SeamsTests: XCTestCase {
         // 6. Escape signals immediate panel dismissal & SettingsSearchIndex exposes Ticket #6 entries while retiring 6-slot entries
         XCTAssertEqual(switcher.handleEscape(), .shouldDismiss)
         XCTAssertTrue(SettingsSearchIndex.search("anchor").contains { $0.id == "anchors" && $0.pane == .workspaces })
-        XCTAssertTrue(SettingsSearchIndex.search("f13").contains { $0.id == "global-hotkeys" && $0.pane == .automation })
-        XCTAssertTrue(SettingsSearchIndex.search("速切").contains { $0.id == "quick-switcher" && $0.pane == .automation })
-        XCTAssertTrue(SettingsSearchIndex.search("侧边栏").contains { $0.id == "t3-sidebar-hotkeys" && $0.pane == .automation })
+        XCTAssertTrue(SettingsSearchIndex.search("f13").contains { $0.id == "global-hotkeys" && $0.pane == .workspaces })
+        XCTAssertTrue(SettingsSearchIndex.search("速切").contains { $0.id == "quick-switcher" && $0.pane == .workspaces })
+        XCTAssertTrue(SettingsSearchIndex.search("侧边栏").contains { $0.id == "t3-sidebar-hotkeys" && $0.pane == .workspaces })
         let allIDs = Set(SettingsSearchIndex.all.map(\.id))
         XCTAssertFalse(allIDs.contains("slot-bindings"))
         XCTAssertFalse(allIDs.contains("live-slot-order"))

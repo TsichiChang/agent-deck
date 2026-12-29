@@ -270,7 +270,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         package let openQuickSwitcher: () -> Void
         package let inspectSession: (DeckSession) -> Void
         package let prepareCommand: (DeckSession, String) -> Void
-        package let openSettings: (SettingsPane) -> Void
+        package let openSettings: (SettingsPane?) -> Void
         package let openUpdates: (Bool) -> Void
         package let openLighting: () -> Void
         package let openLightingSurface: ((LightingStudioSurface) -> Void)?
@@ -281,7 +281,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             openQuickSwitcher: @escaping () -> Void,
             inspectSession: @escaping (DeckSession) -> Void,
             prepareCommand: @escaping (DeckSession, String) -> Void,
-            openSettings: @escaping (SettingsPane) -> Void,
+            openSettings: @escaping (SettingsPane?) -> Void,
             openUpdates: @escaping (Bool) -> Void,
             openLighting: @escaping () -> Void,
             openLightingSurface: ((LightingStudioSurface) -> Void)? = nil,
@@ -641,7 +641,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
                         switch event.charactersIgnoringModifiers?.lowercased() {
                         case ",":
                             self.closePanel()
-                            self.actions.openSettings(.general)
+                            self.actions.openSettings(nil)
                             return nil
                         case "r":
                             self.store.input(.refresh)
@@ -828,7 +828,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         UserDefaults.standard.set(raw, forKey: DeckAppearance.storageKey)
     }
     @objc private func contextCheckForUpdates() { actions.openUpdates(true) }
-    @objc private func contextOpenSettings() { actions.openSettings(.general) }
+    @objc private func contextOpenSettings() { actions.openSettings(nil) }
     @objc private func contextQuit() { actions.quit() }
     @objc private func contextApplyProfile(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID else { return }

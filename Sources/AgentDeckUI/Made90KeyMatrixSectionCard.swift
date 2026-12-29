@@ -20,7 +20,7 @@ struct Made90KeyboardLightSubtitleView: View {
     }
 }
 
-/// Shared MADE90 97-key matrix status light card used by both `LightingView` and `SettingsHardwarePane`.
+/// MADE90 97-key matrix status light card displayed in the unified `LightingView`.
 struct Made90KeyMatrixSectionCard: View {
     static let backgroundPresets: [(title: String, hex: String)] = [
         ("纯黑", "000000"),

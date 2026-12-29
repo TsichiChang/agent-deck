@@ -20,7 +20,7 @@ struct MenuBarPopoverView: View {
     let onOpenQuickSwitcher: () -> Void
     let onInspectSession: (DeckSession) -> Void
     let onPrepareCommand: (DeckSession, String) -> Void
-    let onOpenSettings: (SettingsPane) -> Void
+    let onOpenSettings: (SettingsPane?) -> Void
     let onOpenUpdates: (Bool) -> Void
     let onOpenLighting: () -> Void
     let onOpenLightingSurface: ((LightingStudioSurface) -> Void)?
@@ -38,7 +38,7 @@ struct MenuBarPopoverView: View {
         onOpenQuickSwitcher: @escaping () -> Void = {},
         onInspectSession: @escaping (DeckSession) -> Void,
         onPrepareCommand: @escaping (DeckSession, String) -> Void,
-        onOpenSettings: @escaping (SettingsPane) -> Void,
+        onOpenSettings: @escaping (SettingsPane?) -> Void,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
         onOpenLighting: @escaping () -> Void,
         onOpenLightingSurface: ((LightingStudioSurface) -> Void)? = nil,
@@ -987,7 +987,7 @@ struct MenuBarPopoverView: View {
             PopoverFooterButton(title: "控制台", shortcut: "⌘O", icon: "square.grid.2x2", action: onOpenDashboard)
             Spacer()
             PopoverFooterButton(title: "设置…", shortcut: "⌘,", icon: "gearshape", badgeDot: missingPermissionCount > 0) {
-                onOpenSettings(missingPermissionCount > 0 ? .permissions : .general)
+                onOpenSettings(nil)
             }
             PopoverFooterButton(title: "退出", shortcut: "⌘Q", icon: nil, action: onQuit)
         }
@@ -1095,6 +1095,7 @@ private struct PopoverFooterButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .onHover { hovered = $0 }
     }
 }

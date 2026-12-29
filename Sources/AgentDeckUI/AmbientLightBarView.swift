@@ -400,7 +400,7 @@ struct AmbientLivePreviewHeader: View {
     }
 }
 
-/// Narrow surface-observing wrapper so parent views (`LightingView`, `SettingsHardwarePane`)
+/// Narrow surface-observing wrapper so parent views (`LightingView`)
 /// do not need to observe broad `DeckStore` or `DashboardSurfaceModel` just to feed live
 /// session activity into `AmbientLightBarView`.
 struct SurfaceDrivenAmbientLightBar: View {

@@ -2,9 +2,9 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
-// MARK: - Pane 5: Automation (Global Hotkeys, T3 Hotkeys & Notifications)
+// MARK: - Merged Hotkeys Sections (Inside Workspaces & Hotkeys Pane)
 
-struct SettingsAutomationPane: View {
+struct SettingsHotkeysSectionView: View {
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var feedbackBannerSlice: FeedbackBannerSlice
@@ -72,13 +72,20 @@ struct SettingsAutomationPane: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) },
                         extraControl: {
-                            Made90PhysicalKeyPicker(
-                                mode: preferences.hotkeyBindings.attentionQueueIndicatorMode,
-                                inferredKey: preferences.hotkeyBindings.attentionQueue?.inferredKeyCode,
-                                onSelectMode: { mode in
-                                    _ = store.edit(.setAttentionIndicatorMode(mode))
-                                }
-                            )
+                            if Made90IndicatorPickerVisibility.shouldShow(
+                                made90Detected: preferencesSlice.made90Detected,
+                                keyMatrixEnabled: preferences.lighting.keyMatrixEnabled,
+                                indicatorMode: preferences.hotkeyBindings.attentionQueueIndicatorMode
+                            ) {
+                                Made90PhysicalKeyPicker(
+                                    mode: preferences.hotkeyBindings.attentionQueueIndicatorMode,
+                                    inferredKey: preferences.hotkeyBindings.attentionQueue?.inferredKeyCode,
+                                    accessibilityLabelText: "「下一条待处理」MADE90 指示键",
+                                    onSelectMode: { mode in
+                                        _ = store.edit(.setAttentionIndicatorMode(mode))
+                                    }
+                                )
+                            }
                         }
                     )
 
@@ -102,22 +109,6 @@ struct SettingsAutomationPane: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) }
                     )
-
-                    HStack(spacing: 8) {
-                        Image(systemName: "pin.square")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(DeckPalette.accent)
-                        Text(preferences.anchors.isEmpty ? "工作区和会话快捷入口" : "快捷入口 · \(preferences.anchors.count) 个")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(DeckPalette.textSecondary)
-                        Spacer()
-                        Button("管理入口…") {
-                            navigation.navigate(to: .workspaces, highlight: "anchors")
-                        }
-                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                    }
-                    .padding(10)
-                    .background(DeckPalette.surfaceRecessed.opacity(0.55), in: RoundedRectangle(cornerRadius: 9.5, style: .continuous))
                 }
             }
             .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
@@ -141,52 +132,6 @@ struct SettingsAutomationPane: View {
                     }
                 }
             }
-
-            StudioSectionCard(
-                "系统通知",
-                icon: "bell.badge.fill",
-                trailing: {
-                    if preferences.notifications && permissions.snapshot.notifications.isGranted {
-                        Button("测试通知") {
-                            permissions.sendTestNotification { feedback in
-                                navigation.showNotice(feedback)
-                            }
-                        }
-                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                    }
-                }
-            ) {
-                VStack(alignment: .leading, spacing: 10) {
-                    StudioToggleRow(
-                        title: "接收会话通知",
-                        subtitle: "在需要回复、完成或失败时提醒。通知不含会话标题。",
-                        isOn: Binding(
-                            get: { preferences.notifications },
-                            set: { value in store.edit(.notifications(value)) }
-                        )
-                    )
-
-                    if preferences.notifications && !permissions.snapshot.notifications.isGranted {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(DeckPalette.signalAmber)
-                            Text("请允许 AgentDeck 发送通知。")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(DeckPalette.textSecondary)
-                            Spacer()
-                            Button("前往授权") {
-                                navigation.navigate(to: .permissions, highlight: "perm-notifications")
-                            }
-                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                        }
-                        .padding(10)
-                        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
-                    }
-                }
-            }
-            .settingsSearchHighlight(["notifications"], highlightedID: navigation.highlightedEntryID)
         }
         .alert("清空全局快捷键", isPresented: $confirmClearHotkeys) {
             Button("取消", role: .cancel) {}

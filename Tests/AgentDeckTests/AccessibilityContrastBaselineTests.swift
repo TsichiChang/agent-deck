@@ -665,7 +665,7 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                 harnessOnboarding: onboarding,
                 updater: updater,
                 visibility: visibility,
-                openLighting: {}
+                openLighting: { _ in }
             ),
             size: NSSize(width: 840, height: 660)
         )

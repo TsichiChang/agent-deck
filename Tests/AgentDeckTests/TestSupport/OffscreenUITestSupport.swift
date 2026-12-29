@@ -141,6 +141,64 @@ final class OffscreenViewHost<Content: View> {
         }
     }
 
+    func allAccessibilityElements() -> [any NSAccessibilityProtocol] {
+        var result: [any NSAccessibilityProtocol] = []
+        var visited: Set<ObjectIdentifier> = []
+        func visit(_ object: AnyObject) {
+            let id = ObjectIdentifier(object)
+            guard visited.insert(id).inserted else { return }
+            if let element = object as? any NSAccessibilityProtocol {
+                result.append(element)
+                if let children = element.accessibilityChildren() {
+                    for child in children {
+                        visit(child as AnyObject)
+                    }
+                }
+            }
+            if let view = object as? NSView {
+                for subview in view.subviews {
+                    visit(subview)
+                }
+            }
+        }
+        visit(controller.view)
+        return result
+    }
+
+    func findAccessibilityElements(
+        role: NSAccessibility.Role? = nil,
+        subrole: NSAccessibility.Subrole? = nil,
+        labelContains: String? = nil
+    ) -> [any NSAccessibilityProtocol] {
+        allAccessibilityElements().filter { element in
+            guard element.isAccessibilityElement() else { return false }
+            if let role, element.accessibilityRole() != role {
+                return false
+            }
+            if let subrole, element.accessibilitySubrole() != subrole {
+                return false
+            }
+            if let labelContains {
+                let label = element.accessibilityLabel() ?? ""
+                let title = element.accessibilityTitle() ?? ""
+                if !label.contains(labelContains) && !title.contains(labelContains) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
+    func findAccessibilityElement(
+        exactLabel: String,
+        role: NSAccessibility.Role? = nil,
+        subrole: NSAccessibility.Subrole? = nil
+    ) -> (any NSAccessibilityProtocol)? {
+        findAccessibilityElements(role: role, subrole: subrole).first { element in
+            element.accessibilityLabel() == exactLabel || element.accessibilityTitle() == exactLabel
+        }
+    }
+
     func frameInHost(_ view: NSView) -> NSRect {
         view.convert(view.bounds, to: controller.view)
     }
