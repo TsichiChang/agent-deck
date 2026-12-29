@@ -75,9 +75,13 @@ final class OpenClawLocalTuiSeamsTests: XCTestCase {
         XCTAssertTrue(setupConfirmation.canConfirm)
         XCTAssertEqual(setupConfirmation.restartRequiredHarnesses, [.openclaw])
         XCTAssertTrue(setupConfirmation.plan.needsBackup)
-        XCTAssertEqual(setupConfirmation.plan.files.count, 1)
-        XCTAssertEqual(setupConfirmation.plan.files[0].action, .update)
-        XCTAssertNil(setupConfirmation.plan.files[0].content, "openclaw.json content must stay redacted")
+        XCTAssertEqual(setupConfirmation.plan.files.count, 2)
+        let configPlanned = try XCTUnwrap(setupConfirmation.plan.files.first { $0.role == "config" })
+        let observerPlanned = try XCTUnwrap(setupConfirmation.plan.files.first { $0.role == "gateway-observer" })
+        XCTAssertEqual(configPlanned.action, .update)
+        XCTAssertEqual(observerPlanned.action, .create)
+        XCTAssertNil(configPlanned.content, "openclaw.json content must stay redacted")
+        XCTAssertNil(observerPlanned.content, "gateway-observer.json content must stay redacted")
         XCTAssertEqual(try String(contentsOf: openclawConfigURL, encoding: .utf8), originalJSON5)
 
         // 2. Confirm setup: writes managed plugin directory, preserves comments & secrets, creates backup, sets 0600

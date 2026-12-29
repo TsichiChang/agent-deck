@@ -171,7 +171,7 @@ public final class OnboardingCoordinator: ObservableObject {
             self.updateQuickStart()
             if self.mayAutoAdvance, self.welcomeStep == .harnesses, self.setupPreview == nil,
                projection.hasInspectionReport, projection.detectedCount > 0,
-               !projection.hasUnconfiguredLocalHarnesses {
+               !projection.hasUnconfiguredLocalHarnesses, !projection.hasManualGuidance {
                 self.showStep(.lighting)
             }
         }.store(in: &subscriptions)

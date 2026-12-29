@@ -21,6 +21,7 @@ async function fixture(t, harnesses = ['claude']) {
       }),
     })
     assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_VALUE/)
+    assert.doesNotMatch(result.stdout + result.stderr, /BEGIN PRIVATE KEY/)
     assert.equal(result.status, expectedCode, result.stderr)
     if (expectedCode) {
       assert.match(result.stderr, /重新预览/)
@@ -124,6 +125,7 @@ test('Hermes reviewed setup respects HERMES_HOME, leaves config.yaml & profiles 
       }),
     })
     assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_VALUE/)
+    assert.doesNotMatch(result.stdout + result.stderr, /BEGIN PRIVATE KEY/)
     assert.equal(result.status, expectedCode, result.stderr)
     if (expectedCode) {
       assert.match(result.stderr, /重新预览/)
@@ -199,12 +201,18 @@ test('OpenClaw confirmed setup preserves JSON5 comments and secrets, backs up or
 }\n`
   await writeFile(file, original, { mode: 0o644 })
 
+  const observerFile = home + '/.agent-monitor/openclaw/gateway-observer.json'
+  const statusFile = home + '/.agent-monitor/openclaw/gateway-status.json'
+
   const preview = rpc('preview-setup')
   assert.equal(preview.hasChanges, true)
   assert.equal(preview.needsBackup, true)
-  assert.equal(preview.files[0].action, 'update')
-  assert.equal(preview.files[0].content, undefined)
+  assert.equal(preview.files.length, 2)
+  assert.equal(preview.files.find(f => f.role === 'config')?.action, 'update')
+  assert.equal(preview.files.find(f => f.role === 'gateway-observer')?.action, 'create')
+  assert.ok(preview.files.every(f => f.content === undefined))
   assert.equal(await readFile(file, 'utf8'), original)
+  await assert.rejects(stat(observerFile), { code: 'ENOENT' })
 
   // Stale preview rejected if openclaw.json changes before confirm
   await writeFile(file, original.replace('/custom/plugin', '/custom/changed'), { mode: 0o644 })
@@ -216,15 +224,37 @@ test('OpenClaw confirmed setup preserves JSON5 comments and secrets, backs up or
   assert.equal(applied.backupDir, fresh.backupDir)
   assert.equal(await readFile(fresh.backupDir + '/.openclaw/openclaw.json', 'utf8'), original)
   assert.equal((await stat(file)).mode & 0o777, 0o600)
+  assert.equal((await stat(observerFile)).mode & 0o777, 0o600)
   assert.equal(inspection.harnesses[0].status, 'installed')
   assert.match(await readFile(file, 'utf8'), /\/\/ Keep this comment/)
   assert.match(await readFile(file, 'utf8'), /src\/adapters\/openclaw-plugin/)
+  const observerContent = await readFile(observerFile, 'utf8')
+  assert.doesNotMatch(observerContent, /PRIVATE_VALUE/)
+  assert.match(observerContent, /BEGIN PRIVATE KEY/)
+
+  // Pairing-required diagnostic surfaces openclaw devices approve via setup-rpc inspect without secret leakage
+  await writeFile(statusFile, JSON.stringify({
+    schemaVersion: 1,
+    status: 'pairing_required',
+    requestId: 'req-reviewed-7',
+    updatedAt: '2026-12-29T12:00:00.000Z',
+  }), { mode: 0o600 })
+  const inspectResult = rpc('inspect')
+  assert.ok(
+    inspectResult.harnesses[0].manualGuidance.some(g => g.includes('openclaw devices approve req-reviewed-7')),
+    'setup-rpc inspect must surface OpenClaw pairing guidance',
+  )
 
   const removal = rpc('preview-uninstall')
-  assert.equal(removal.files[0].action, 'update')
+  assert.equal(removal.files.find(f => f.role === 'config')?.action, 'update')
+  assert.equal(removal.files.find(f => f.role === 'gateway-observer')?.action, 'delete')
   const removed = rpc('confirm-uninstall', removal)
   assert.equal(removed.inspection.harnesses[0].status, 'not_installed')
+  assert.deepEqual(removed.inspection.harnesses[0].manualGuidance, [])
   assert.equal(await readFile(file, 'utf8'), original)
+  await assert.rejects(stat(observerFile), { code: 'ENOENT' })
+  await assert.rejects(stat(statusFile), { code: 'ENOENT' })
+  await assert.rejects(stat(home + '/.agent-monitor/openclaw'), { code: 'ENOENT' })
 })
 
 test('OpenClaw corrupted JSON5, symlink, and conflict skip safely without leaking secrets or blocking batch setup', async t => {
@@ -278,7 +308,11 @@ test('OpenClaw corrupted JSON5, symlink, and conflict skip safely without leakin
 
       if (preview.hasChanges) {
         const { applied } = rpc('confirm-setup', preview)
-        assert.deepEqual(applied.skipped.map(row => row.path), [file], scenario.name)
+        assert.deepEqual(
+          applied.skipped.map(row => row.path),
+          [file, home + '/.agent-monitor/openclaw/gateway-observer.json'],
+          scenario.name,
+        )
         assert.deepEqual(applied.created.map(row => row.harness), ['claude'], scenario.name)
       } else {
         rpc('confirm-setup', preview, 75)

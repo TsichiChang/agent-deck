@@ -32,6 +32,35 @@ public struct HarnessLiveStatus: Equatable, Identifiable, Sendable {
     public let isPendingHostRestart: Bool
     public let setupHint: String?
     public let activeSessionCount: Int
+    public let manualGuidance: [String]
+
+    public init(
+        harness: DeckHarness,
+        displayName: String,
+        shortLabel: String,
+        inspectionStatus: HarnessHealthStatus,
+        detectionState: HarnessDetectionState,
+        isDetectedLocally: Bool,
+        hasManagedConfig: Bool,
+        requiresHostRestartAfterSetup: Bool,
+        isPendingHostRestart: Bool,
+        setupHint: String?,
+        activeSessionCount: Int,
+        manualGuidance: [String] = []
+    ) {
+        self.harness = harness
+        self.displayName = displayName
+        self.shortLabel = shortLabel
+        self.inspectionStatus = inspectionStatus
+        self.detectionState = detectionState
+        self.isDetectedLocally = isDetectedLocally
+        self.hasManagedConfig = hasManagedConfig
+        self.requiresHostRestartAfterSetup = requiresHostRestartAfterSetup
+        self.isPendingHostRestart = isPendingHostRestart
+        self.setupHint = setupHint
+        self.activeSessionCount = activeSessionCount
+        self.manualGuidance = manualGuidance
+    }
 
     /// True once `agent-monitor` reports at least one live (non-stale) session for this Harness.
     public var hasLiveHeartbeat: Bool {
@@ -41,6 +70,11 @@ public struct HarnessLiveStatus: Equatable, Identifiable, Sendable {
     /// True when the Harness is detected locally (CLI or config dir) but not yet fully installed.
     public var isUnconfiguredLocally: Bool {
         isDetectedLocally && inspectionStatus != .installed
+    }
+
+    /// True when setup inspection surfaced actionable manual follow-up (for example OpenClaw device pairing).
+    public var hasManualGuidance: Bool {
+        !manualGuidance.isEmpty
     }
 }
 
@@ -101,14 +135,24 @@ public struct HarnessOnboardingProjection: Equatable, Sendable {
         !pendingRestartHarnesses.isEmpty
     }
 
-    /// True when the user has actionable onboarding or Host-restart follow-up.
+    /// Harnesses with actionable manual follow-up guidance (such as OpenClaw `pairing required`).
+    public var harnessesWithManualGuidance: [HarnessLiveStatus] {
+        items.filter(\.hasManualGuidance)
+    }
+
+    /// True when any inspected Harness surfaced actionable manual follow-up guidance.
+    public var hasManualGuidance: Bool {
+        !harnessesWithManualGuidance.isEmpty
+    }
+
+    /// True when the user has actionable onboarding, Host-restart, or manual-guidance follow-up.
     public var needsOnboardingAttention: Bool {
-        hasUnconfiguredLocalHarnesses || hasPendingHostRestarts
+        hasUnconfiguredLocalHarnesses || hasPendingHostRestarts || hasManualGuidance
     }
 
     /// True when cold-start empty states should direct the user to "接入 Agent…" as primary CTA.
     public var prefersHarnessOnboardingEmptyCTA: Bool {
-        !hasInspectionReport || installedCount == 0 || hasUnconfiguredLocalHarnesses || hasPendingHostRestarts
+        !hasInspectionReport || installedCount == 0 || hasUnconfiguredLocalHarnesses || hasPendingHostRestarts || hasManualGuidance
     }
 
     /// Concise `installed/detected` ratio (for example `"0/3"`) across locally detected Harnesses.
@@ -176,7 +220,8 @@ public struct HarnessOnboardingProjection: Equatable, Sendable {
                 requiresHostRestartAfterSetup: requiresRestart,
                 isPendingHostRestart: pendingSet.contains(row.harness),
                 setupHint: def?.setupHint,
-                activeSessionCount: countsByHarness[row.harness] ?? 0
+                activeSessionCount: countsByHarness[row.harness] ?? 0,
+                manualGuidance: row.manualGuidance.compactMap(\.nonEmptyTrimmed)
             ))
         }
 

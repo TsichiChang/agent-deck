@@ -67,6 +67,8 @@ public struct ColdStartEmptyStatePresentation: Equatable, Sendable {
         } else if projection.hasUnconfiguredLocalHarnesses {
             let names = projection.unconfiguredHarnesses.map(\.shortLabel).joined(separator: "、")
             subtitle = "检测到 \(projection.unconfiguredHarnesses.count) 个本地工具尚未接入（\(projection.detectedOnboardingRatioText)：\(names)），接入后即可实时监控。"
+        } else if let guidance = projection.harnessesWithManualGuidance.first?.manualGuidance.first {
+            subtitle = guidance
         } else if projection.hasInspectionReport && projection.installedCount == 0 {
             subtitle = "接入本地 Agent 工具后，活跃会话会实时出现在这里。"
         } else {
@@ -116,10 +118,23 @@ public struct DashboardOnboardingPromptPresentation: Equatable, Sendable {
             )
         }
 
-        let restartNames = projection.pendingRestartHarnesses.map(\.shortLabel).joined(separator: "、")
+        if projection.hasPendingHostRestarts {
+            let restartNames = projection.pendingRestartHarnesses.map(\.shortLabel).joined(separator: "、")
+            return DashboardOnboardingPromptPresentation(
+                title: "等待重启生效：\(restartNames)",
+                subtitle: "重启对应 Host 并启动会话后，状态将自动转为已连通。",
+                actionTitle: "查看接入状态…",
+                actionTarget: .harnesses
+            )
+        }
+
+        let guidedHarnesses = projection.harnessesWithManualGuidance
+        let guidedNames = guidedHarnesses.map(\.shortLabel).joined(separator: "、")
+        let guidanceDetail = guidedHarnesses.flatMap(\.manualGuidance).first
+            ?? "请前往接入设置查看本机工具状态指引。"
         return DashboardOnboardingPromptPresentation(
-            title: "等待重启生效：\(restartNames)",
-            subtitle: "重启对应 Host 并启动会话后，状态将自动转为已连通。",
+            title: "需完成本机操作：\(guidedNames)",
+            subtitle: guidanceDetail,
             actionTitle: "查看接入状态…",
             actionTarget: .harnesses
         )
@@ -136,6 +151,7 @@ public struct HarnessRowPresentation: Equatable, Sendable {
     public let primaryActionTitle: String?
     /// Per-row setup/update actions are always secondary so top "批量接入" remains the sole solid-blue primary CTA.
     public let usesProminentButtonStyle: Bool
+    public let manualGuidance: [String]
 
     public static func detectionNote(
         for detectionState: HarnessDetectionState,
@@ -192,7 +208,8 @@ public struct HarnessRowPresentation: Equatable, Sendable {
             restartReminderBody: restartBody,
             liveHeartbeatBadgeTitle: liveBadge,
             primaryActionTitle: actionTitle,
-            usesProminentButtonStyle: false
+            usesProminentButtonStyle: false,
+            manualGuidance: inspection.manualGuidance.compactMap(\.nonEmptyTrimmed)
         )
     }
 }
