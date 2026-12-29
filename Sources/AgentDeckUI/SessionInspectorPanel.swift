@@ -4,6 +4,34 @@ import SwiftUI
 
 // MARK: - Right Session Inspector & Prompt Composer
 
+package struct SessionInspectorSourceMetadata: Equatable, Sendable {
+    package let workspaceLabel: String
+    package let hostLabel: String
+
+    package init(item: DeckSurfaceSessionItem) {
+        let trimmed = item.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if item.workspacePath == DeckProject.unspecifiedPath || trimmed.isEmpty {
+            self.workspaceLabel = DeckProject.unspecifiedPath
+        } else {
+            self.workspaceLabel = trimmed
+        }
+        self.hostLabel = item.session.host.displayName
+    }
+}
+
+package struct SessionInspectorRenderedMetadataKey: PreferenceKey {
+    package static let defaultValue: SessionInspectorSourceMetadata? = nil
+
+    package static func reduce(
+        value: inout SessionInspectorSourceMetadata?,
+        nextValue: () -> SessionInspectorSourceMetadata?
+    ) {
+        if let next = nextValue() {
+            value = next
+        }
+    }
+}
+
 struct SessionInspectorPanel: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var ui: DeckViewState
@@ -16,9 +44,18 @@ struct SessionInspectorPanel: View {
     let isSending: Bool
     let onToggleFavorite: (DeckSession) -> Void
     let onOpenSelection: () -> Void
+    var onAcknowledge: (String) -> Void = { _ in }
     let onOpenNewSessionInHost: (String) -> Void
     let onPrepareNew: (DeckProject, String) -> Void
     let onPrepareSend: (String) -> Void
+
+    package static let errorCalloutTitle = "异常"
+
+    package static func explicitAcknowledgeTitle(for session: DeckSession) -> String? {
+        if session.hasUnseenError { return "标为已读" }
+        if session.hasUnseenFinished { return "标为已验收" }
+        return nil
+    }
 
     private var selectedSession: DeckSession? {
         selectedItem?.session
@@ -113,6 +150,7 @@ struct SessionInspectorPanel: View {
         let isWaiting = session.state == .waitingInput
         let isFailed = session.hasUnseenError || session.state == .error
         let signal = DeckSessionSignal(session: session)
+        let sourceMeta = SessionInspectorSourceMetadata(item: item)
 
         let metaItems = [
             session.branchLabel,
@@ -164,14 +202,31 @@ struct SessionInspectorPanel: View {
                 .accessibilityLabel(isFav ? "取消置顶「\(session.title)」" : "置顶「\(session.title)」")
             }
 
-            // Title + Compact Inline Metadata
-            VStack(alignment: .leading, spacing: 5) {
+            // Title + Structured Source Metadata + Compact Inline Metadata
+            VStack(alignment: .leading, spacing: 6) {
                 Text(session.title)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(DeckPalette.textPrimary)
                     .lineSpacing(2)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 6) {
+                    sourceMetadataTag(
+                        icon: "folder",
+                        text: sourceMeta.workspaceLabel,
+                        accessibilityLabel: "工作区：\(sourceMeta.workspaceLabel)",
+                        truncatesMiddle: true
+                    )
+                    sourceMetadataTag(
+                        icon: "macwindow",
+                        text: sourceMeta.hostLabel,
+                        accessibilityLabel: "来源宿主：\(sourceMeta.hostLabel)",
+                        truncatesMiddle: false
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .preference(key: SessionInspectorRenderedMetadataKey.self, value: sourceMeta)
 
                 if !metaItems.isEmpty {
                     Text(metaItems.joined(separator: " · "))
@@ -203,8 +258,8 @@ struct SessionInspectorPanel: View {
                 inspectorCallout(
                     icon: "exclamationmark.octagon.fill",
                     iconColor: DeckPalette.signalRed,
-                    title: "执行失败",
-                    detail: session.displaySummary ?? "打开原会话查看错误详情。"
+                    title: Self.errorCalloutTitle,
+                    detail: session.displaySummary ?? "打开原会话查看异常详情。"
                 )
             }
 
@@ -225,7 +280,65 @@ struct SessionInspectorPanel: View {
                     detail: "请在原应用中打开会话。"
                 )
             }
+
+            if let acknowledgeTitle = Self.explicitAcknowledgeTitle(for: session) {
+                DeckIconButton(
+                    accessibilityLabel: acknowledgeTitle,
+                    help: session.hasUnseenError ? "清除该会话的未读异常提醒" : "将已完成会话标为已验收",
+                    focusCornerRadius: 7.5,
+                    action: { onAcknowledge(session.id) }
+                ) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle")
+                            .font(.system(size: 12, weight: .medium))
+                        Text(acknowledgeTitle)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(DeckPalette.textPrimary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .fill(DeckPalette.surfaceElevated)
+                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                                .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
+                        }
+                    )
+                    .overlay(SpecularRimBorder(cornerRadius: 7.5, lineWidth: 0.9, emphasis: 1.15))
+                    .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.65), radius: 1.2, x: 0, y: 1)
+                }
+            }
         }
+    }
+
+    private func sourceMetadataTag(
+        icon: String,
+        text: String,
+        accessibilityLabel: String,
+        truncatesMiddle: Bool
+    ) -> some View {
+        HStack(spacing: 4.5) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(DeckPalette.textSecondary)
+            Text(text)
+                .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
+                .foregroundStyle(DeckPalette.textPrimary)
+                .lineLimit(1)
+                .truncationMode(truncatesMiddle ? .middle : .tail)
+        }
+        .padding(.horizontal, 7.5)
+        .padding(.vertical, 3.5)
+        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                .strokeBorder(DeckPalette.border, lineWidth: 0.75)
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
     }
 
     private func inspectorCallout(icon: String, iconColor: Color, title: String, detail: String) -> some View {

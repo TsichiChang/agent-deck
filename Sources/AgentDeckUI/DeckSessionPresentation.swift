@@ -74,8 +74,8 @@ struct DeckSessionSignal {
             dotColor = DeckPalette.signalAmber
             textColor = DeckPalette.signalAmber
             let pending = session.pendingBlockers.count
-            compactLabel = pending > 0 ? "待处理 \(pending)" : session.state.title
-            detailLabel = pending > 0 ? "等待输入 · \(pending)" : session.state.title
+            compactLabel = pending > 0 ? "等待回复 \(pending)" : session.state.title
+            detailLabel = pending > 0 ? "等待回复 · \(pending)" : session.state.title
             hasActiveSignal = true
         case .working:
             dotColor = DeckPalette.signalBlue

@@ -30,7 +30,7 @@ public enum DeckPermissionKind: String, CaseIterable, Identifiable, Sendable {
         case .accessibility:
             "仅在用快捷键切换 T3 侧边栏会话时需要。"
         case .notifications:
-            "会话完成、需要回复或失败时提醒你。"
+            "会话完成、需要回复或异常时提醒你。"
         }
     }
 
