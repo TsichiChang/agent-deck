@@ -159,7 +159,8 @@ package struct DeckView: View {
                 store: store,
                 ui: ui,
                 editCommands: { withAnimation(.easeInOut(duration: 0.16)) { ui.tab = DeckTab.commands.rawValue } },
-                openWorkspacesSettings: { onOpenSettings(.workspaces) }
+                openWorkspacesSettings: { onOpenSettings(.workspaces) },
+                openHarnessesSettings: { onOpenSettings(.harnesses) }
             )
         case .commands:
             CommandsView(store: store)

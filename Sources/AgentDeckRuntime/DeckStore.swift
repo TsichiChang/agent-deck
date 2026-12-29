@@ -35,6 +35,8 @@ public final class DeckStore: ObservableObject {
     public let commandGateSlice: CommandGateSlice
     public let feedbackBannerSlice: FeedbackBannerSlice
     public let monitorStatusSlice: MonitorStatusSlice
+    public let onboardingSlice = HarnessOnboardingSlice()
+    public var onboardingProjection: HarnessOnboardingProjection { onboardingSlice.projection }
     public private(set) var keyIndicators: [DeckKeyCode: DeckKeyIndicator] = [:]
 
     public var filter: UUID? {
@@ -104,6 +106,8 @@ public final class DeckStore: ObservableObject {
     private var t3AvailabilityGeneration: UInt64 = 0
     private var monitoringRequested = false
     private var ambientHardwareCancellable: AnyCancellable?
+    private weak var harnessOnboarding: HarnessOnboardingController?
+    private var onboardingProjectionCancellable: AnyCancellable?
     private var lastDesktopWarning: String?
     private var surfaces: [RegisteredDisplaySurface] = []
 
@@ -180,6 +184,7 @@ public final class DeckStore: ObservableObject {
         }
         syncCommandGateSlice()
         surfaceSnapshot = buildSurfaceSnapshot(ambientHardwareActive: false)
+        syncOnboardingProjection()
         dashboardSurface.render(board: boardState, snapshot: surfaceSnapshot)
         registerSurface(dashboardSurface)
 
@@ -374,11 +379,38 @@ public final class DeckStore: ObservableObject {
         )
     }
 
+    /// Attaches the shared `HarnessOnboardingController` so live monitor snapshots flow into
+    /// onboarding readiness / Host-restart heartbeat clearing and mirror into `onboardingSlice`.
+    public func attachHarnessOnboarding(_ controller: HarnessOnboardingController) {
+        harnessOnboarding = controller
+        onboardingProjectionCancellable?.cancel()
+        controller.observe(snapshot: surfaceSnapshot)
+        onboardingSlice.update(projection: controller.projection)
+        onboardingProjectionCancellable = controller.$projection
+            .dropFirst()
+            .sink { [weak self] projection in
+                self?.onboardingSlice.update(projection: projection)
+            }
+    }
+
+    private func syncOnboardingProjection() {
+        if let harnessOnboarding {
+            harnessOnboarding.observe(snapshot: surfaceSnapshot)
+        } else {
+            onboardingSlice.update(projection: HarnessOnboardingProjection.build(
+                report: nil,
+                pendingRestartHarnesses: [],
+                snapshot: surfaceSnapshot
+            ))
+        }
+    }
+
     @discardableResult
     private func updateSurfaceSnapshot(ambientHardwareActiveOverride: Bool? = nil) -> Bool {
         let next = buildSurfaceSnapshot(ambientHardwareActive: ambientHardwareActiveOverride)
         guard next != surfaceSnapshot else { return false }
         surfaceSnapshot = next
+        syncOnboardingProjection()
         return true
     }
 

@@ -60,6 +60,11 @@ public enum HarnessFileAction: String, Codable, Sendable {
 public struct HarnessConfigDirState: Codable, Equatable, Sendable {
     public let path: String
     public let exists: Bool
+
+    public init(path: String, exists: Bool) {
+        self.path = path
+        self.exists = exists
+    }
 }
 
 public struct HarnessFileInspection: Codable, Equatable, Sendable {
@@ -70,6 +75,24 @@ public struct HarnessFileInspection: Codable, Equatable, Sendable {
     public let hasManagedConfig: Bool
     public let reason: String?
     public let manualGuidance: String?
+
+    public init(
+        role: String,
+        path: String,
+        exists: Bool,
+        status: HarnessHealthStatus,
+        hasManagedConfig: Bool,
+        reason: String? = nil,
+        manualGuidance: String? = nil
+    ) {
+        self.role = role
+        self.path = path
+        self.exists = exists
+        self.status = status
+        self.hasManagedConfig = hasManagedConfig
+        self.reason = reason
+        self.manualGuidance = manualGuidance
+    }
 }
 
 public struct HarnessIssueDetail: Codable, Equatable, Sendable {
@@ -77,6 +100,18 @@ public struct HarnessIssueDetail: Codable, Equatable, Sendable {
     public let path: String
     public let reason: String?
     public let manualGuidance: String?
+
+    public init(
+        role: String? = nil,
+        path: String,
+        reason: String? = nil,
+        manualGuidance: String? = nil
+    ) {
+        self.role = role
+        self.path = path
+        self.reason = reason
+        self.manualGuidance = manualGuidance
+    }
 }
 
 public struct HarnessInspection: Codable, Equatable, Identifiable, Sendable {
@@ -93,6 +128,48 @@ public struct HarnessInspection: Codable, Equatable, Identifiable, Sendable {
     public let conflicts: [HarnessIssueDetail]
     public let invalidFiles: [HarnessIssueDetail]
     public let manualGuidance: [String]
+
+    public init(
+        harness: DeckHarness,
+        executablePath: String? = nil,
+        usesCLI: Bool? = true,
+        configDirs: [HarnessConfigDirState] = [],
+        hasConfigDir: Bool = false,
+        defaultSelected: Bool = false,
+        status: HarnessHealthStatus = .notInstalled,
+        hasManagedConfig: Bool = false,
+        files: [HarnessFileInspection] = [],
+        conflicts: [HarnessIssueDetail] = [],
+        invalidFiles: [HarnessIssueDetail] = [],
+        manualGuidance: [String] = []
+    ) {
+        self.harness = harness
+        self.executablePath = executablePath
+        self.usesCLI = usesCLI
+        self.configDirs = configDirs
+        self.hasConfigDir = hasConfigDir
+        self.defaultSelected = defaultSelected
+        self.status = status
+        self.hasManagedConfig = hasManagedConfig
+        self.files = files
+        self.conflicts = conflicts
+        self.invalidFiles = invalidFiles
+        self.manualGuidance = manualGuidance
+    }
+
+    public var isDetectedLocally: Bool {
+        defaultSelected || executablePath != nil || hasConfigDir || hasManagedConfig || status == .installed
+    }
+
+    public var detectionState: HarnessDetectionState {
+        if usesCLI == false {
+            return hasConfigDir ? .desktopConfigDetected : .desktopNotDetected
+        }
+        if executablePath != nil {
+            return .cliAvailable
+        }
+        return hasConfigDir ? .configDirOnlyWithoutCLI : .notDetected
+    }
 }
 
 public struct HarnessEnvironmentReport: Codable, Equatable, Sendable {
@@ -101,6 +178,13 @@ public struct HarnessEnvironmentReport: Codable, Equatable, Sendable {
         public let repoDir: String
         public let hasNodeModules: Bool
         public let hasValidators: Bool
+
+        public init(status: String, repoDir: String, hasNodeModules: Bool, hasValidators: Bool) {
+            self.status = status
+            self.repoDir = repoDir
+            self.hasNodeModules = hasNodeModules
+            self.hasValidators = hasValidators
+        }
     }
 
     public let repo: RepoStatus
@@ -109,6 +193,22 @@ public struct HarnessEnvironmentReport: Codable, Equatable, Sendable {
     public let runtime: String
     public let sync: Bool
     public fileprivate(set) var harnesses: [HarnessInspection]
+
+    public init(
+        repo: RepoStatus,
+        nodePath: String,
+        bunPath: String? = nil,
+        runtime: String = "node",
+        sync: Bool = false,
+        harnesses: [HarnessInspection]
+    ) {
+        self.repo = repo
+        self.nodePath = nodePath
+        self.bunPath = bunPath
+        self.runtime = runtime
+        self.sync = sync
+        self.harnesses = harnesses
+    }
 }
 
 public struct HarnessPlannedFile: Codable, Equatable, Identifiable, Sendable {
@@ -123,6 +223,30 @@ public struct HarnessPlannedFile: Codable, Equatable, Identifiable, Sendable {
     public let content: String?
     public let reason: String?
     public let manualGuidance: String?
+
+    public init(
+        harness: DeckHarness,
+        role: String,
+        path: String,
+        exists: Bool,
+        action: HarnessFileAction,
+        status: String,
+        summary: String? = nil,
+        content: String? = nil,
+        reason: String? = nil,
+        manualGuidance: String? = nil
+    ) {
+        self.harness = harness
+        self.role = role
+        self.path = path
+        self.exists = exists
+        self.action = action
+        self.status = status
+        self.summary = summary
+        self.content = content
+        self.reason = reason
+        self.manualGuidance = manualGuidance
+    }
 }
 
 public struct HarnessOperationPlan: Codable, Equatable, Sendable {
@@ -135,11 +259,38 @@ public struct HarnessOperationPlan: Codable, Equatable, Sendable {
     public let needsBackup: Bool
     public let hasConflicts: Bool
     public let hasErrors: Bool
+
+    public init(
+        operation: String,
+        homeDir: String,
+        repoDir: String,
+        backupDir: String,
+        files: [HarnessPlannedFile],
+        hasChanges: Bool,
+        needsBackup: Bool,
+        hasConflicts: Bool,
+        hasErrors: Bool
+    ) {
+        self.operation = operation
+        self.homeDir = homeDir
+        self.repoDir = repoDir
+        self.backupDir = backupDir
+        self.files = files
+        self.hasChanges = hasChanges
+        self.needsBackup = needsBackup
+        self.hasConflicts = hasConflicts
+        self.hasErrors = hasErrors
+    }
 }
 
 public struct HarnessBackupRecord: Codable, Equatable, Sendable {
     public let sourcePath: String
     public let backupPath: String
+
+    public init(sourcePath: String, backupPath: String) {
+        self.sourcePath = sourcePath
+        self.backupPath = backupPath
+    }
 }
 
 public struct HarnessApplyOutcome: Codable, Equatable, Sendable {
@@ -152,11 +303,85 @@ public struct HarnessApplyOutcome: Codable, Equatable, Sendable {
         public let updated: [HarnessPlannedFile]
         public let deleted: [HarnessPlannedFile]
         public let skipped: [HarnessPlannedFile]
+
+        public init(
+            operation: String,
+            dryRun: Bool,
+            backupDir: String? = nil,
+            backups: [HarnessBackupRecord] = [],
+            created: [HarnessPlannedFile] = [],
+            updated: [HarnessPlannedFile] = [],
+            deleted: [HarnessPlannedFile] = [],
+            skipped: [HarnessPlannedFile] = []
+        ) {
+            self.operation = operation
+            self.dryRun = dryRun
+            self.backupDir = backupDir
+            self.backups = backups
+            self.created = created
+            self.updated = updated
+            self.deleted = deleted
+            self.skipped = skipped
+        }
     }
 
     public let plan: HarnessOperationPlan
     public let applied: AppliedSummary
     public let inspection: HarnessEnvironmentReport
+
+    public init(plan: HarnessOperationPlan, applied: AppliedSummary, inspection: HarnessEnvironmentReport) {
+        self.plan = plan
+        self.applied = applied
+        self.inspection = inspection
+    }
+}
+
+/// Shared confirmation payload backing the lightweight pre-write preview sheet for both
+/// batch onboarding and single-row onboarding/uninstall.
+public struct HarnessPreviewConfirmation: Identifiable, Equatable, Sendable {
+    public static let defaultReadOnlyBoundaryNote =
+        "仅写入只读状态 Hook / 插件配置以接收会话状态变化，不修改提示词、工具权限或模型行为，也不会覆盖你的自定义配置。"
+    public static let defaultUninstallBoundaryNote =
+        "仅移除 AgentDeck 托管的只读 Hook / 插件条目，保留你的其他自定义配置并在修改前自动备份原文件。"
+
+    public let id: UUID
+    public let plan: HarnessOperationPlan
+    public let targetHarnesses: [DeckHarness]
+    public let restartRequiredHarnesses: [DeckHarness]
+    public let readOnlyBoundaryNote: String
+
+    public init(
+        id: UUID = UUID(),
+        plan: HarnessOperationPlan,
+        targetHarnesses: [DeckHarness],
+        harnessCatalog: HarnessCatalog = .bundledDefault
+    ) {
+        self.id = id
+        self.plan = plan
+        self.targetHarnesses = targetHarnesses
+        let isUninstall = (plan.operation == "uninstall")
+        self.readOnlyBoundaryNote = isUninstall ? Self.defaultUninstallBoundaryNote : Self.defaultReadOnlyBoundaryNote
+        if isUninstall {
+            self.restartRequiredHarnesses = []
+        } else {
+            var seen: Set<DeckHarness> = []
+            var restartRequired: [DeckHarness] = []
+            for file in plan.files where file.action == .create || file.action == .update {
+                if file.harness.requiresHostRestartAfterSetup(in: harnessCatalog),
+                   seen.insert(file.harness).inserted {
+                    restartRequired.append(file.harness)
+                }
+            }
+            self.restartRequiredHarnesses = restartRequired
+        }
+    }
+
+    public var isUninstall: Bool { plan.operation == "uninstall" }
+    public var backupDirectory: String { plan.backupDir }
+    public var changingFiles: [HarnessPlannedFile] {
+        plan.files.filter { $0.action == .create || $0.action == .update || $0.action == .delete }
+    }
+    public var canConfirm: Bool { plan.hasChanges && !plan.hasErrors }
 }
 
 public protocol AgentMonitorSetupServing: Sendable {
@@ -325,23 +550,59 @@ public final class HarnessOnboardingController: ObservableObject {
     @Published public private(set) var report: HarnessEnvironmentReport?
     @Published public private(set) var activePreviewPlan: HarnessOperationPlan?
     @Published public private(set) var activePreviewHarnesses: [DeckHarness] = []
+    @Published public private(set) var activePreviewConfirmation: HarnessPreviewConfirmation?
+    @Published public private(set) var pendingRestartHarnesses: [DeckHarness] = []
+    @Published public private(set) var projection: HarnessOnboardingProjection = .empty
     @Published public private(set) var lastBackupDirectory: String?
     @Published public private(set) var lastBackups: [HarnessBackupRecord] = []
     @Published public private(set) var isBusy = false
     @Published public var errorMessage: String?
 
     private let service: any AgentMonitorSetupServing
+    private var observedSessions: [DeckSession] = []
+    private var observedMonitorConnected = false
+    private var observedHarnessCatalog: HarnessCatalog?
 
     public init(service: any AgentMonitorSetupServing = AgentMonitorSetupService()) {
         self.service = service
     }
 
     public var harnessCatalog: HarnessCatalog {
-        service.harnessCatalog
+        observedHarnessCatalog ?? service.harnessCatalog
     }
 
     public var installedCount: Int {
         report?.harnesses.filter { $0.status == .installed }.count ?? 0
+    }
+
+    /// Feeds live `DeckSurfaceSnapshot` updates into onboarding projection and auto-clears any
+    /// pending Host-restart reminders once `agent-monitor` captures an active session for that Harness.
+    public func observe(snapshot: DeckSurfaceSnapshot) {
+        observeActiveSessions(
+            snapshot.sessions,
+            isMonitorConnected: snapshot.isMonitorConnected,
+            harnessCatalog: snapshot.harnessCatalog
+        )
+    }
+
+    public func observeActiveSessions(
+        _ sessions: [DeckSession],
+        isMonitorConnected: Bool,
+        harnessCatalog: HarnessCatalog? = nil
+    ) {
+        observedSessions = sessions
+        observedMonitorConnected = isMonitorConnected
+        if let harnessCatalog {
+            observedHarnessCatalog = harnessCatalog
+        }
+        let liveHarnesses = Set(sessions.lazy.filter { !$0.isStale }.map(\.harness))
+        if !liveHarnesses.isEmpty && !pendingRestartHarnesses.isEmpty {
+            let remaining = pendingRestartHarnesses.filter { !liveHarnesses.contains($0) }
+            if remaining != pendingRestartHarnesses {
+                pendingRestartHarnesses = remaining
+            }
+        }
+        rebuildProjection()
     }
 
     public func refresh() async {
@@ -350,10 +611,23 @@ public final class HarnessOnboardingController: ObservableObject {
         errorMessage = nil
         defer { isBusy = false }
         do {
-            report = try await service.inspect(harnesses: [])
+            let inspected = try await service.inspect(harnesses: [])
+            report = inspected
+            prunePendingRestarts(against: inspected.harnesses)
+            rebuildProjection()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// High-trust entry point for both batch onboarding and single-row onboarding:
+    /// always prepares a dry-run preview plan for explicit confirmation before writing.
+    public func requestSetupConfirmation(for harnesses: [DeckHarness] = []) async {
+        await previewSetup(for: harnesses)
+    }
+
+    public func requestUninstallConfirmation(for harnesses: [DeckHarness] = []) async {
+        await previewUninstall(for: harnesses)
     }
 
     public func previewSetup(for harnesses: [DeckHarness] = []) async {
@@ -362,9 +636,18 @@ public final class HarnessOnboardingController: ObservableObject {
         errorMessage = nil
         defer { isBusy = false }
         do {
+            let plan = try await service.planSetup(harnesses: harnesses, sync: false)
             activePreviewHarnesses = harnesses
-            activePreviewPlan = try await service.planSetup(harnesses: harnesses, sync: false)
+            activePreviewPlan = plan
+            activePreviewConfirmation = HarnessPreviewConfirmation(
+                plan: plan,
+                targetHarnesses: harnesses,
+                harnessCatalog: harnessCatalog
+            )
         } catch {
+            activePreviewHarnesses = []
+            activePreviewPlan = nil
+            activePreviewConfirmation = nil
             errorMessage = error.localizedDescription
         }
     }
@@ -375,26 +658,46 @@ public final class HarnessOnboardingController: ObservableObject {
         errorMessage = nil
         defer { isBusy = false }
         do {
+            let plan = try await service.planUninstall(harnesses: harnesses)
             activePreviewHarnesses = harnesses
-            activePreviewPlan = try await service.planUninstall(harnesses: harnesses)
+            activePreviewPlan = plan
+            activePreviewConfirmation = HarnessPreviewConfirmation(
+                plan: plan,
+                targetHarnesses: harnesses,
+                harnessCatalog: harnessCatalog
+            )
         } catch {
+            activePreviewHarnesses = []
+            activePreviewPlan = nil
+            activePreviewConfirmation = nil
             errorMessage = error.localizedDescription
         }
+    }
+
+    public func cancelActivePreview() {
+        dismissPreview()
     }
 
     public func dismissPreview() {
         activePreviewPlan = nil
         activePreviewHarnesses = []
+        activePreviewConfirmation = nil
     }
 
-    public func confirmActivePreview() async {
-        guard let plan = activePreviewPlan else { return }
+    @discardableResult
+    public func confirmActivePreview() async -> Bool {
+        guard let plan = activePreviewPlan else { return false }
+        guard plan.hasChanges && !plan.hasErrors else {
+            dismissPreview()
+            return false
+        }
         let targets = activePreviewHarnesses
         if plan.operation == "uninstall" {
             await applyUninstall(for: targets)
         } else {
             await applySetup(for: targets)
         }
+        return errorMessage == nil
     }
 
     public func applySetup(for harnesses: [DeckHarness] = []) async {
@@ -434,10 +737,66 @@ public final class HarnessOnboardingController: ObservableObject {
         dismissPreview()
         lastBackupDirectory = outcome.applied.backupDir
         lastBackups = outcome.applied.backups
+        updatePendingRestarts(after: outcome, mergedHarnesses: updated.harnesses)
+        rebuildProjection()
         if !outcome.applied.skipped.isEmpty {
             errorMessage = outcome.applied.skipped.map {
-                "\($0.harness.displayName) 已跳过。\($0.reason ?? "请检查配置。")"
+                "\($0.harness.displayName(in: harnessCatalog)) 已跳过。\($0.reason ?? "请检查配置。")"
             }.joined(separator: "\n")
+        }
+    }
+
+    private func updatePendingRestarts(after outcome: HarnessApplyOutcome, mergedHarnesses: [HarnessInspection]) {
+        var next = pendingRestartHarnesses
+        if outcome.applied.operation == "uninstall" {
+            let removed = Set(outcome.applied.deleted.map(\.harness))
+            next.removeAll { removed.contains($0) }
+        } else {
+            let written = Set((outcome.applied.created + outcome.applied.updated).map(\.harness))
+            for item in mergedHarnesses where written.contains(item.harness) {
+                if (item.hasManagedConfig || item.status == .installed),
+                   item.harness.requiresHostRestartAfterSetup(in: harnessCatalog),
+                   !next.contains(item.harness) {
+                    next.append(item.harness)
+                }
+            }
+        }
+        let managedByHarness = Dictionary(
+            mergedHarnesses.map { ($0.harness, $0.hasManagedConfig || $0.status == .installed) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        next.removeAll { harness in
+            managedByHarness[harness] == false
+        }
+        if next != pendingRestartHarnesses {
+            pendingRestartHarnesses = next
+        }
+    }
+
+    private func prunePendingRestarts(against harnesses: [HarnessInspection]) {
+        guard !pendingRestartHarnesses.isEmpty else { return }
+        let managedByHarness = Dictionary(
+            harnesses.map { ($0.harness, $0.hasManagedConfig || $0.status == .installed) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let pruned = pendingRestartHarnesses.filter { harness in
+            managedByHarness[harness] ?? true
+        }
+        if pruned != pendingRestartHarnesses {
+            pendingRestartHarnesses = pruned
+        }
+    }
+
+    private func rebuildProjection() {
+        let next = HarnessOnboardingProjection.build(
+            report: report,
+            pendingRestartHarnesses: pendingRestartHarnesses,
+            sessions: observedSessions,
+            isMonitorConnected: observedMonitorConnected,
+            harnessCatalog: harnessCatalog
+        )
+        if next != projection {
+            projection = next
         }
     }
 }
