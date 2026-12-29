@@ -2,6 +2,7 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Debounced Preference Draft State Machine
 
@@ -504,6 +505,8 @@ struct AmbientStateRuleEditorRow: View {
     let onStageChange: (AmbientStateRule) -> Void
     let onCommitChange: () -> Void
     let onPreview: () -> Void
+    var showDragHandle: Bool = false
+    var isDropTargeted: Bool = false
     @State private var expanded = false
 
     private var isStudio: Bool {
@@ -546,6 +549,14 @@ struct AmbientStateRuleEditorRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isStudio ? 10 : 8) {
             HStack(spacing: isStudio ? 10 : 8) {
+                if showDragHandle {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
+                        .frame(width: 14, height: isStudio ? 24 : 22)
+                        .accessibilityHidden(true)
+                        .help("拖拽调整状态优先级顺序")
+                }
                 accentBar
                 rankControls
                 enableSwitch
@@ -572,12 +583,21 @@ struct AmbientStateRuleEditorRow: View {
         .padding(.horizontal, isStudio ? 12 : 10)
         .padding(.vertical, isStudio ? 10 : 8.5)
         .background(
-            RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
-                .fill(DeckPalette.surfaceRecessed.opacity(scheme == .dark ? 0.72 : 0.60))
+            ZStack {
+                RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
+                    .fill(DeckPalette.surfaceRecessed.opacity(scheme == .dark ? 0.72 : 0.60))
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
+                        .fill(DeckPalette.accentSoft.opacity(0.65))
+                }
+            }
         )
         .overlay(
             RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
-                .strokeBorder(DeckPalette.border, lineWidth: isStudio ? 1 : 0.9)
+                .strokeBorder(
+                    isDropTargeted ? DeckPalette.accent : DeckPalette.border,
+                    lineWidth: isDropTargeted ? 1.5 : (isStudio ? 1 : 0.9)
+                )
         )
     }
 
@@ -991,5 +1011,69 @@ struct AmbientStateRuleEditorRow: View {
                 .strokeBorder(active ? DeckPalette.accent.opacity(0.45) : DeckPalette.border, lineWidth: 0.8)
         )
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Priority Drag-and-Drop Delegate
+
+/// Shared drag-and-drop reorder delegate for both Mac Top Light and MADE90 state priority lists.
+/// Persists immediately via `onReorder` when a dragged row is dropped onto another row.
+struct AmbientPriorityDropDelegate: DropDelegate {
+    let targetKey: AmbientStateKey
+    @Binding var draggingKey: AmbientStateKey?
+    @Binding var dropTargetKey: AmbientStateKey?
+    let onReorder: @MainActor @Sendable (AmbientStateKey, AmbientStateKey) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard draggingKey != targetKey else { return }
+        if dropTargetKey != targetKey {
+            dropTargetKey = targetKey
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTargetKey == targetKey {
+            dropTargetKey = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let target = targetKey
+        if let source = draggingKey {
+            draggingKey = nil
+            dropTargetKey = nil
+            guard source != target else { return false }
+            let reorder = onReorder
+            MainActor.assumeIsolated {
+                reorder(source, target)
+            }
+            return true
+        }
+        dropTargetKey = nil
+        guard let provider = info.itemProviders(for: [UTType.plainText]).first else {
+            return false
+        }
+        let reorder = onReorder
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let raw: String?
+            if let text = item as? String {
+                raw = text
+            } else if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let nsString = item as? NSString {
+                raw = nsString as String
+            } else {
+                raw = nil
+            }
+            guard let raw, let source = AmbientStateKey(rawValue: raw), source != target else { return }
+            Task { @MainActor in
+                reorder(source, target)
+            }
+        }
+        return true
     }
 }

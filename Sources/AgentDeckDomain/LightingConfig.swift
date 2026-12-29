@@ -389,6 +389,44 @@ public struct AmbientLightingConfig: Codable, Equatable, Sendable {
         priorityOrder = order
     }
 
+    public mutating func movePriority(_ key: AmbientStateKey, toIndex targetIndex: Int) {
+        var order = normalizedOrder(priorityOrder)
+        guard let current = order.firstIndex(of: key) else { return }
+        let clamped = min(order.count - 1, max(0, targetIndex))
+        guard clamped != current else { return }
+        order.remove(at: current)
+        order.insert(key, at: clamped)
+        priorityOrder = order
+    }
+
+    /// Reorders `dragged` to the position currently occupied by `target`.
+    /// When `activeOnly` is `true` (Mac Top Light), `.idle` stays pinned at the end.
+    public mutating func movePriority(
+        _ dragged: AmbientStateKey,
+        toTarget target: AmbientStateKey,
+        activeOnly: Bool = false
+    ) {
+        guard dragged != target else { return }
+        if activeOnly {
+            guard dragged != .idle, target != .idle else { return }
+            var active = normalizedOrder(priorityOrder).filter { $0 != .idle }
+            guard let fromIndex = active.firstIndex(of: dragged),
+                  let toIndex = active.firstIndex(of: target),
+                  fromIndex != toIndex else { return }
+            active.remove(at: fromIndex)
+            active.insert(dragged, at: toIndex)
+            priorityOrder = active + [.idle]
+        } else {
+            var order = normalizedOrder(priorityOrder)
+            guard let fromIndex = order.firstIndex(of: dragged),
+                  let toIndex = order.firstIndex(of: target),
+                  fromIndex != toIndex else { return }
+            order.remove(at: fromIndex)
+            order.insert(dragged, at: toIndex)
+            priorityOrder = order
+        }
+    }
+
     public func normalized() -> AmbientLightingConfig {
         var next = self
         next.brightness = min(1.0, max(0.20, brightness.isFinite ? brightness : 1.0))

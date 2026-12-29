@@ -43,7 +43,8 @@ import SwiftUI
             hostResolver: HostResolver.live(t3Host: t3Host),
             hostRouter: HostRouter(t3Host: t3Host),
             harnessCatalog: monitorRuntime.harnessCatalog,
-            harnessCatalogProvider: { [monitorRuntime] in monitorRuntime.harnessCatalog }
+            harnessCatalogProvider: { [monitorRuntime] in monitorRuntime.harnessCatalog },
+            made90PresenceProbe: .live
         )
         syncActivationPolicy(menuBarIconEnabled: store.preferences.menuBarIconEnabled, activateIfNeeded: false)
         let initialT3AcpScanEnabled = store.isT3Enabled
@@ -93,7 +94,7 @@ import SwiftUI
             harnessOnboarding: harnessOnboarding,
             updater: updater,
             onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
-            onOpenLighting: { [weak self] in self?.showDashboard(tab: .lighting) }
+            onOpenLighting: { [weak self] in self?.showDashboard(tab: .lighting, lightingSurface: .made90) }
         )
 
         let menuBar = MenuBarController(
@@ -119,6 +120,9 @@ import SwiftUI
                 openSettings: { [weak self] pane in self?.openSettings(pane: pane) },
                 openUpdates: { [weak self] triggerCheck in self?.openUpdates(triggerCheck: triggerCheck) },
                 openLighting: { [weak self] in self?.showDashboard(tab: .lighting) },
+                openLightingSurface: { [weak self] surface in
+                    self?.showDashboard(tab: .lighting, lightingSurface: surface)
+                },
                 quit: { [weak self] in self?.quit() }
             )
         )
@@ -289,7 +293,10 @@ import SwiftUI
     func windowDidDeminiaturize(_ notification: Notification) { syncWindowVisibility() }
     func applicationDidHide(_ notification: Notification) { windowVisibility.update(false) }
     func applicationDidUnhide(_ notification: Notification) { syncWindowVisibility() }
-    func applicationDidBecomeActive(_ notification: Notification) { permissions.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        permissions.refresh()
+        session?.store.refreshMade90Detection()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
@@ -332,8 +339,11 @@ import SwiftUI
         }
     }
 
-    private func showDashboard(tab: DeckTab? = nil) {
+    private func showDashboard(tab: DeckTab? = nil, lightingSurface: LightingStudioSurface? = nil) {
         guard let session else { return }
+        if let lightingSurface {
+            deckUI.requestedLightingSurface = lightingSurface
+        }
         if let tab { deckUI.tab = tab.rawValue }
         let wasVisible = session.window.isVisible
         NSApp.activate(ignoringOtherApps: true)

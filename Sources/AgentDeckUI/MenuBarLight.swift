@@ -414,9 +414,10 @@ final class MenuBarLightPanel: NSPanel {
         case .breath, .flash:
             // A screen-wide flash uses a gentle, bounded pulse, then holds its color.
             let flash = rule.style == .flash
+            let minPulseRatio: Float = (!flash && OpticalLightBarBreathFloor.isWarmAmber(hex: rule.color)) ? 0.50 : 0.36
             let pulse = CABasicAnimation(keyPath: "opacity")
             pulse.fromValue = peak
-            pulse.toValue = peak * max(floor, 0.36)
+            pulse.toValue = peak * max(floor, minPulseRatio)
             pulse.duration = max(1.5, flash ? rule.flashCycleSeconds : rule.periodSeconds) / 2
             pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             pulse.autoreverses = true

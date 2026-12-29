@@ -9,8 +9,16 @@ package final class DeckViewState: ObservableObject {
     @Published package var prompt = ""
     @Published package var newMode = false
     @Published package var newProject: UUID?
+    @Published package var requestedLightingSurface: LightingStudioSurface?
 
     package init() {}
+
+    package func openLighting(surface: LightingStudioSurface? = nil) {
+        if let surface {
+            requestedLightingSurface = surface
+        }
+        tab = DeckTab.lighting.rawValue
+    }
 }
 
 public enum DeckTab: Int, CaseIterable, Identifiable, Sendable {
@@ -124,7 +132,9 @@ package struct DeckView: View {
                     onRefresh: { store.input(.refresh) },
                     onOpenPermissions: { onOpenSettings(.permissions) },
                     onOpenLighting: {
-                        withAnimation(.easeInOut(duration: 0.16)) { ui.tab = DeckTab.lighting.rawValue }
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            ui.openLighting(surface: .made90)
+                        }
                     }
                 )
             }
@@ -165,7 +175,7 @@ package struct DeckView: View {
         case .commands:
             CommandsView(store: store)
         case .lighting:
-            LightingView(store: store)
+            LightingView(store: store, ui: ui)
         }
     }
 
