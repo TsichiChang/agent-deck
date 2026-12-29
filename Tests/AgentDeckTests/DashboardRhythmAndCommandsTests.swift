@@ -209,7 +209,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         XCTAssertTrue(expandedMode.allowsExpandToggle)
         XCTAssertTrue(expandedMode.showsCommandPads)
 
-        // Non-T3 jumpable & status-only sessions NEVER expose write command pads even when expanded (ADR-0002),
+        // Non-T3 jumpable & status-only sessions NEVER expose Host Action pads even when expanded (ADR-0002),
         // and accurately distinguish jumpable hosts from status-only hosts in the read-only strip.
         let vscodeMode = HostActionDeckPresentationMode.resolve(
             canCreateNewT3Session: true,
@@ -325,7 +325,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
             )
             XCTAssertTrue(
                 host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty,
-                "Read-only Host selection must NOT expose write command pads (ADR-0002)"
+                "Read-only Host selection must NOT expose Host Action pads (ADR-0002)"
             )
         }
 
@@ -374,7 +374,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         XCTAssertEqual(probe.latest.sessionStageFrame.height, collapsedT3Stage.height, accuracy: 0.5)
         XCTAssertTrue(
             host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty,
-            "Non-T3 selection must strictly hide write command pads even when deck was expanded"
+            "Non-T3 selection must strictly hide Host Action pads even when deck was expanded"
         )
 
         // Switch back to T3 and collapse cleanly.

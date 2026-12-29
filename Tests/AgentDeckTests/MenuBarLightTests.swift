@@ -396,9 +396,9 @@ final class MenuBarLightTests: XCTestCase {
                 openQuickSwitcher: {},
                 inspectSession: { _ in },
                 prepareCommand: { _, _ in },
-                openSettings: { _ in },
+                openSettings: { _, _ in },
                 openUpdates: { _ in },
-                openLighting: {},
+                openLighting: { _ in },
                 quit: {}
             )
         )

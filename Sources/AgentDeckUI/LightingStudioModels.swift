@@ -45,7 +45,7 @@ public enum LightingStudioSurface: String, CaseIterable, Identifiable, Hashable,
 
     public static func defaultSurface(for snapshot: DeckSurfaceSnapshot) -> LightingStudioSurface {
         defaultSurface(
-            made90Detected: snapshot.made90Detected,
+            made90Detected: snapshot.ambientHardwareDetected,
             nativeAmbientEnabled: snapshot.nativeAmbientEnabled,
             keyMatrixEnabled: snapshot.keyMatrixEnabled
         )
@@ -280,6 +280,7 @@ public struct AmbientPreviewHeaderPresentation: Equatable, Sendable {
         snapshot: DeckSurfaceSnapshot,
         lighting: AmbientLightingConfig,
         previewState: AmbientStateKey? = nil,
+        hardwareActiveState: AmbientStateKey? = nil,
         expiredFlashOverrideState: AmbientStateKey? = nil
     ) -> AmbientPreviewHeaderPresentation {
         let normalized = lighting.normalized()
@@ -293,9 +294,17 @@ public struct AmbientPreviewHeaderPresentation: Equatable, Sendable {
             )
         }
 
-        let resolvedState = previewState
-            ?? expiredFlashOverrideState
-            ?? snapshot.ambientActivity.highestPriority(in: normalized)
+        let resolvedState: AmbientStateKey?
+        if mirrorsKeyboard {
+            resolvedState = hardwareActiveState
+                ?? expiredFlashOverrideState
+                ?? snapshot.ambientActivity.highestPriority(in: normalized)
+        } else {
+            resolvedState = previewState
+                ?? hardwareActiveState
+                ?? expiredFlashOverrideState
+                ?? snapshot.ambientActivity.highestPriority(in: normalized)
+        }
 
         let resolvedHex: String? = resolvedState.flatMap { state in
             let rule = normalized.rule(for: state)

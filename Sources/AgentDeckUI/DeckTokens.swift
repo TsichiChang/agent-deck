@@ -361,6 +361,16 @@ enum DeckPalette {
     static let signalRedNSColor = signalRedToken.nsColor
     static let signalRed = signalRedToken.color
 
+    /// Filled destructive red surface for prominent removal buttons (white text >= 4.5:1 across all appearances)
+    static let signalRedFillToken = DeckAdaptiveColor(
+        light: rgba(192, 32, 28),
+        dark: rgba(198, 40, 36),
+        highContrastLight: rgba(158, 16, 16),
+        highContrastDark: rgba(174, 24, 22)
+    )
+    static let signalRedFillNSColor = signalRedFillToken.nsColor
+    static let signalRedFill = signalRedFillToken.color
+
     static let signalAmberToken = DeckAdaptiveColor(
         light: rgba(146, 82, 0),
         dark: rgba(245, 174, 48),

@@ -45,6 +45,7 @@ struct DashboardView: View {
     let editCommands: () -> Void
     var openWorkspacesSettings: () -> Void = {}
     var openHarnessesSettings: () -> Void = {}
+    /// Set to `true` when Spec #10's inline Quick Start card is mounted in Dashboard so duplicate onboarding banners are suppressed.
     var isExternalOnboardingCardPresented: Bool = false
     @State private var dismissedOnboardingPrompt = false
 

@@ -59,16 +59,21 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                 )
             }
 
-            // Prominent primary buttons render white text over `accentFill`.
-            let buttonRatio = WCAGContrast.ratio(
-                NSColor.white,
-                on: DeckPalette.accentFillToken.resolvedNSColor(for: mode)
-            )
-            XCTAssertGreaterThanOrEqual(
-                buttonRatio,
-                4.5,
-                "\(mode.rawValue): white label on accentFill contrast \(String(format: "%.2f", buttonRatio)):1 must be >= 4.5:1"
-            )
+            // Prominent filled white-foreground controls (`accentFill`, `signalRedFill`) must clear 4.5:1 across all modes.
+            for (fillName, fillToken) in [
+                ("accentFill", DeckPalette.accentFillToken),
+                ("signalRedFill", DeckPalette.signalRedFillToken)
+            ] {
+                let buttonRatio = WCAGContrast.ratio(
+                    NSColor.white,
+                    on: fillToken.resolvedNSColor(for: mode)
+                )
+                XCTAssertGreaterThanOrEqual(
+                    buttonRatio,
+                    4.5,
+                    "\(mode.rawValue): white label on \(fillName) contrast \(String(format: "%.2f", buttonRatio)):1 must be >= 4.5:1"
+                )
+            }
         }
 
         // Also exercise live AppKit dynamic `NSColor` resolution under `.aqua` and `.darkAqua`.
@@ -82,6 +87,17 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                         "Dynamic \(appearance.rawValue): \(entry.name) on \(surface.name) contrast \(String(format: "%.2f", ratio)):1 must be >= 4.5:1"
                     )
                 }
+            }
+            for (fillName, fillToken) in [
+                ("accentFill", DeckPalette.accentFillToken),
+                ("signalRedFill", DeckPalette.signalRedFillToken)
+            ] {
+                let fillRatio = WCAGContrast.ratio(NSColor.white, on: fillToken.nsColor, appearance: appearance)
+                XCTAssertGreaterThanOrEqual(
+                    fillRatio,
+                    4.5,
+                    "Dynamic \(appearance.rawValue): white label on \(fillName) contrast \(String(format: "%.2f", fillRatio)):1 must be >= 4.5:1"
+                )
             }
         }
     }
@@ -168,6 +184,20 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                     let strongBorder = WCAGContrast.ratio(DeckPalette.borderStrongToken.resolvedNSColor(for: mode), on: bg)
                     XCTAssertGreaterThan(strongBorder, subtleBorder)
                 }
+            }
+
+            // Filled white-foreground button tints (`accentFill`, `signalRedFill`) also strengthen under Increase Contrast.
+            for (fillName, fillToken) in [
+                ("accentFill", DeckPalette.accentFillToken),
+                ("signalRedFill", DeckPalette.signalRedFillToken)
+            ] {
+                let standardRatio = WCAGContrast.ratio(NSColor.white, on: fillToken.resolvedNSColor(for: pair.standard))
+                let highRatio = WCAGContrast.ratio(NSColor.white, on: fillToken.resolvedNSColor(for: pair.highContrast))
+                XCTAssertGreaterThan(
+                    highRatio,
+                    standardRatio,
+                    "white on \(fillName): Increase Contrast (\(String(format: "%.2f", highRatio)):1) must exceed standard (\(String(format: "%.2f", standardRatio)):1)"
+                )
             }
         }
     }
@@ -765,8 +795,8 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
-                onOpenSettings: { _ in },
-                onOpenLighting: {},
+                onOpenSettings: { _, _ in },
+                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

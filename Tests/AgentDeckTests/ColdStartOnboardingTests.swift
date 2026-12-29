@@ -178,7 +178,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         await onboarding.refresh()
 
         // 1. Batch confirmation: preview populates planned files, read-only boundary & backup dir without writing
-        await onboarding.requestSetupConfirmation()
+        await onboarding.previewSetup()
         let batchConfirmation = try XCTUnwrap(onboarding.activePreviewConfirmation)
         XCTAssertEqual(stub.planSetupCalls.count, 1)
         XCTAssertEqual(stub.applySetupCalls.count, 0, "Requesting batch confirmation must never write before confirm")
@@ -190,24 +190,24 @@ final class ColdStartOnboardingTests: XCTestCase {
         XCTAssertTrue(batchConfirmation.canConfirm)
 
         // Cancel writes nothing
-        onboarding.cancelActivePreview()
+        onboarding.dismissPreview()
         XCTAssertNil(onboarding.activePreviewConfirmation)
         XCTAssertNil(onboarding.activePreviewPlan)
         XCTAssertEqual(stub.applySetupCalls.count, 0)
         XCTAssertEqual(onboarding.installedCount, 0)
 
         // 2. Single-row confirmation: preview -> cancel writes nothing -> re-preview -> confirm writes only target
-        await onboarding.requestSetupConfirmation(for: [.claude])
+        await onboarding.previewSetup(for: [.claude])
         let singleConfirmation = try XCTUnwrap(onboarding.activePreviewConfirmation)
         XCTAssertEqual(singleConfirmation.targetHarnesses, [.claude])
         XCTAssertEqual(singleConfirmation.changingFiles.map(\.harness), [.claude])
         XCTAssertTrue(singleConfirmation.restartRequiredHarnesses.isEmpty)
         XCTAssertEqual(stub.applySetupCalls.count, 0)
 
-        onboarding.cancelActivePreview()
+        onboarding.dismissPreview()
         XCTAssertEqual(stub.applySetupCalls.count, 0)
 
-        await onboarding.requestSetupConfirmation(for: [.claude])
+        await onboarding.previewSetup(for: [.claude])
         let didApplySingle = await onboarding.confirmActivePreview()
         XCTAssertTrue(didApplySingle)
         XCTAssertEqual(stub.applySetupCalls, [[.claude]])
@@ -216,7 +216,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         XCTAssertTrue(onboarding.pendingRestartHarnesses.isEmpty, "Claude setup must not add a Host restart requirement")
 
         // 3. Batch confirm writes remaining targets
-        await onboarding.requestSetupConfirmation()
+        await onboarding.previewSetup()
         let didApplyBatch = await onboarding.confirmActivePreview()
         XCTAssertTrue(didApplyBatch)
         XCTAssertEqual(stub.applySetupCalls.count, 2)
@@ -240,7 +240,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         await onboarding.refresh()
 
         // Confirm setup for all three -> only DSH Web & DSH Desktop enter persistent pendingRestartHarnesses
-        await onboarding.requestSetupConfirmation()
+        await onboarding.previewSetup()
         let applied = await onboarding.confirmActivePreview()
         XCTAssertTrue(applied)
         XCTAssertEqual(onboarding.pendingRestartHarnesses, [dsh, dshDesktop])
@@ -276,7 +276,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         XCTAssertEqual(desktopStatus.activeSessionCount, 1)
 
         // Uninstalling DSH Web clears its pending restart reminder too
-        await onboarding.requestUninstallConfirmation(for: [dsh])
+        await onboarding.previewUninstall(for: [dsh])
         let uninstalled = await onboarding.confirmActivePreview()
         XCTAssertTrue(uninstalled)
         XCTAssertTrue(store.onboardingSlice.projection.pendingRestartHarnesses.isEmpty)
@@ -552,7 +552,7 @@ final class ColdStartOnboardingTests: XCTestCase {
         suppressedDashHost.pumpLayout()
 
         // 2. SettingsHarnessesPane with live sessions & persistent restart reminder
-        await onboarding.requestSetupConfirmation(for: [dshDesktop])
+        await onboarding.previewSetup(for: [dshDesktop])
         let confirmation = try XCTUnwrap(onboarding.activePreviewConfirmation)
         let previewSheetHost = ColdStartOffscreenHost(rootView: HarnessSetupPreviewSheet(
             confirmation: confirmation,
@@ -593,8 +593,8 @@ final class ColdStartOnboardingTests: XCTestCase {
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
-                onOpenSettings: { _ in },
-                onOpenLighting: {},
+                onOpenSettings: { _, _ in },
+                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

@@ -374,8 +374,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
-                onOpenSettings: { pane in popoverOpenedPanes.append(pane) },
-                onOpenLighting: {},
+                onOpenSettings: { pane, _ in popoverOpenedPanes.append(pane) },
+                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),
@@ -714,6 +714,113 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 "Auto-discovered T3 workspace chips should wrap naturally across multiple rows at \(size)"
             )
         }
+    }
+
+    @MainActor
+    func testSettingsSearchScrollsBelowTheFoldEntriesIntoViewAt820x640() throws {
+        let dir = try makeTempDir(prefix: "settings-scroll-to-entry")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
+        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        let navigation = SettingsNavigationState()
+        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
+        let onboarding = makeOnboarding(in: dir)
+        let updater = AppUpdater.live(onTerminateForInstall: {})
+        let visibility = DeckWindowVisibility(isVisible: true)
+
+        let host = OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: permissions,
+                hotkeyCenter: hotkeyCenter,
+                navigation: navigation,
+                loginManager: loginManager,
+                harnessOnboarding: onboarding,
+                updater: updater,
+                visibility: visibility,
+                openLighting: { _ in }
+            ),
+            size: NSSize(width: 820, height: 640),
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+
+        func detailScrollOffset() throws -> CGFloat {
+            let scrollView = try XCTUnwrap(
+                host.allViews()
+                    .compactMap { $0 as? NSScrollView }
+                    .max(by: { $0.frame.width < $1.frame.width }),
+                "Settings detail column must host an NSScrollView"
+            )
+            return scrollView.contentView.bounds.origin.y
+        }
+
+        // 1. General pane: activating below-the-fold entries ("software-updates", "notifications") scrolls smoothly.
+        let generalTopY = try detailScrollOffset()
+        let updatesEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "software-updates" })
+        )
+        navigation.activate(updatesEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let updatesY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            updatesY,
+            generalTopY,
+            "Selecting 'software-updates' must scroll the General pane below the fold at 820x640"
+        )
+
+        let notificationsEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "notifications" })
+        )
+        navigation.activate(notificationsEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let notificationsY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            notificationsY,
+            generalTopY,
+            "Selecting 'notifications' must scroll the General pane to reveal the notifications section"
+        )
+
+        // 2. Workspaces & Hotkeys pane: multi-ID highlight sections ("quick-switcher" inside
+        //    ["global-hotkeys", "quick-switcher"] and "t3-sidebar-hotkeys") must scroll cleanly.
+        let workspacesEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "manual-projects" })
+        )
+        navigation.activate(workspacesEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let workspacesTopY = try detailScrollOffset()
+
+        let quickSwitcherEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "quick-switcher" })
+        )
+        navigation.activate(quickSwitcherEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let quickSwitcherY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            quickSwitcherY,
+            workspacesTopY,
+            "Selecting secondary multi-ID entry 'quick-switcher' must scroll into view"
+        )
+
+        let t3HotkeysEntry = try XCTUnwrap(
+            SettingsSearchIndex.entries().first(where: { $0.id == "t3-sidebar-hotkeys" })
+        )
+        navigation.activate(t3HotkeysEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        let t3HotkeysY = try detailScrollOffset()
+        XCTAssertNotEqual(
+            t3HotkeysY,
+            workspacesTopY,
+            "Selecting 't3-sidebar-hotkeys' must scroll to the bottom section"
+        )
     }
 
     @MainActor

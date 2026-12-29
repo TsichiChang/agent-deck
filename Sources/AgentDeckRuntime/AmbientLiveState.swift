@@ -53,6 +53,7 @@ public struct NonNotifyingPublished<Value> {
     public var label: String { status.label }
     public var hardwareActive: Bool { status.hardwareActive }
     public var hasHardwareFrame: Bool { status.hasHardwareFrame }
+    public var activeState: AmbientStateKey? { status.activeState }
     public var rgb: [UInt8]? { frame.rgb }
 
     public init() {}
@@ -61,7 +62,8 @@ public struct NonNotifyingPublished<Value> {
         let nextStatus = AmbientLiveStatus(
             label: next.label,
             hardwareActive: next.hardwareActive,
-            hasHardwareFrame: next.rgb != nil
+            hasHardwareFrame: next.rgb != nil,
+            activeState: next.activeState
         )
         let statusChanged = (status != nextStatus)
         let rgbChanged = (frame.rgb != next.rgb)

@@ -46,7 +46,7 @@ struct SettingsHarnessesPane: View {
             get: { harnessOnboarding.activePreviewConfirmation },
             set: { next in
                 if next == nil {
-                    harnessOnboarding.cancelActivePreview()
+                    harnessOnboarding.dismissPreview()
                 }
             }
         )
@@ -63,7 +63,7 @@ struct SettingsHarnessesPane: View {
                 icon: "point.3.connected.trianglepath.dotted",
                 trailing: {
                     Button("批量接入") {
-                        Task { await harnessOnboarding.requestSetupConfirmation() }
+                        Task { await harnessOnboarding.previewSetup() }
                     }
                     .buttonStyle(DeckProminentButtonStyle(compact: true))
                     .disabled(harnessOnboarding.isBusy)
@@ -131,7 +131,7 @@ struct SettingsHarnessesPane: View {
                                     .foregroundStyle(DeckPalette.textTertiary)
                                 Spacer()
                                 Button("移除全部接入") {
-                                    Task { await harnessOnboarding.requestUninstallConfirmation() }
+                                    Task { await harnessOnboarding.previewUninstall() }
                                 }
                                 .buttonStyle(DeckSecondaryButtonStyle(compact: true, destructive: true))
                                 .disabled(harnessOnboarding.isBusy)
@@ -167,7 +167,7 @@ struct SettingsHarnessesPane: View {
                 catalog: harnessOnboarding.harnessCatalog,
                 isBusy: harnessOnboarding.isBusy,
                 errorMessage: harnessOnboarding.errorMessage,
-                onCancel: { harnessOnboarding.cancelActivePreview() },
+                onCancel: { harnessOnboarding.dismissPreview() },
                 onConfirm: {
                     Task {
                         let isUninstall = confirmation.isUninstall
@@ -404,7 +404,7 @@ struct SettingsHarnessesPane: View {
                 HStack(spacing: 6) {
                     if let actionTitle = presentation.primaryActionTitle {
                         Button(actionTitle) {
-                            Task { await harnessOnboarding.requestSetupConfirmation(for: [item.harness]) }
+                            Task { await harnessOnboarding.previewSetup(for: [item.harness]) }
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                         .disabled(
@@ -416,7 +416,7 @@ struct SettingsHarnessesPane: View {
 
                     if item.hasManagedConfig {
                         Button("移除接入") {
-                            Task { await harnessOnboarding.requestUninstallConfirmation(for: [item.harness]) }
+                            Task { await harnessOnboarding.previewUninstall(for: [item.harness]) }
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true, destructive: true))
                         .disabled(harnessOnboarding.isBusy)

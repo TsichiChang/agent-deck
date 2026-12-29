@@ -117,13 +117,11 @@ import SwiftUI
                     appSession.store.prepareSend(prompt)
                     self.showDashboard(tab: .dashboard)
                 },
-                openSettings: { [weak self] pane in self?.openSettings(pane: pane) },
-                openSettingsEntry: { [weak self] pane, entryID in
-                    self?.session?.settingsWindow.open(pane: pane, highlight: entryID)
+                openSettings: { [weak self] pane, entryID in
+                    self?.openSettings(pane: pane, highlight: entryID)
                 },
                 openUpdates: { [weak self] triggerCheck in self?.openUpdates(triggerCheck: triggerCheck) },
-                openLighting: { [weak self] in self?.showDashboard(tab: .lighting) },
-                openLightingSurface: { [weak self] surface in
+                openLighting: { [weak self] surface in
                     self?.showDashboard(tab: .lighting, lightingSurface: surface)
                 },
                 quit: { [weak self] in self?.quit() }
@@ -367,8 +365,8 @@ import SwiftUI
         openUpdates(triggerCheck: true)
     }
 
-    private func openSettings(pane: SettingsPane?) {
-        session?.settingsWindow.open(pane: pane)
+    private func openSettings(pane: SettingsPane?, highlight entryID: String? = nil) {
+        session?.settingsWindow.open(pane: pane, highlight: entryID)
     }
 
     private func openUpdates(triggerCheck: Bool) {

@@ -4,6 +4,7 @@
 import AppKit
 import Combine
 import Foundation
+import Made90Lighting
 import SwiftUI
 import XCTest
 
@@ -49,8 +50,8 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
         XCTAssertFalse(store.made90Detected)
         XCTAssertFalse(store.preferencesSlice.made90Detected)
-        XCTAssertFalse(store.surfaceSnapshot.made90Detected)
-        XCTAssertEqual(spy.snapshots.last?.made90Detected, false)
+        XCTAssertFalse(store.surfaceSnapshot.ambientHardwareDetected)
+        XCTAssertEqual(spy.snapshots.last?.ambientHardwareDetected, false)
 
         // Default Lighting Studio surface focuses Mac Top Light when MADE90 is absent and sync is off.
         XCTAssertEqual(
@@ -64,8 +65,8 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
         XCTAssertTrue(store.made90Detected)
         XCTAssertTrue(store.preferencesSlice.made90Detected)
-        XCTAssertTrue(store.surfaceSnapshot.made90Detected)
-        XCTAssertEqual(spy.snapshots.last?.made90Detected, true)
+        XCTAssertTrue(store.surfaceSnapshot.ambientHardwareDetected)
+        XCTAssertEqual(spy.snapshots.last?.ambientHardwareDetected, true)
         XCTAssertEqual(
             LightingStudioSurface.defaultSurface(for: store.surfaceSnapshot),
             .made90
@@ -77,7 +78,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
         XCTAssertFalse(store.made90Detected)
         XCTAssertFalse(store.preferencesSlice.made90Detected)
-        XCTAssertFalse(store.surfaceSnapshot.made90Detected)
+        XCTAssertFalse(store.surfaceSnapshot.ambientHardwareDetected)
         XCTAssertEqual(
             LightingStudioSurface.defaultSurface(for: store.surfaceSnapshot),
             .macMenuBar
@@ -602,6 +603,156 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertEqual(disabled.statusBadgeText, "已关闭")
     }
 
+    @MainActor
+    func testAmbientPreviewHeaderOrbTracksHardwareMirrorFlashExpiryFallback() async throws {
+        let clock = SeamTestClock()
+        let wiredInterface = Made90HIDInterfaceInfo(
+            locationID: 0x1410_0001,
+            vendorID: 0x3854,
+            productID: 0x0101,
+            manufacturer: "MelGeek",
+            product: "MADE90 PW-USB",
+            transport: "USB",
+            usagePage: 0xFF60,
+            usage: 0x61,
+            maxInputReportSize: 64,
+            maxOutputReportSize: 64,
+            maxFeatureReportSize: 0
+        )
+        let descriptor = Made90DeviceDescriptor(
+            id: "fake-made90-flash-sync",
+            interface: wiredInterface,
+            identity: Made90DeviceIdentity(interface: wiredInterface)
+        )
+        let transport = SeamFakeMade90Transport(devices: [descriptor])
+        let adapter = Made90LightingAdapter(
+            transport: transport,
+            keepaliveInterval: .milliseconds(600),
+            nowProvider: clock.now
+        )
+
+        var prefs = DeckPreferences(projects: [])
+        prefs.nativeAmbient = true
+        prefs.ambientEnabled = true
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(initial: prefs),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(true)
+        )
+        adapter.bind(to: store, isWindowVisible: { true })
+        defer { adapter.stop() }
+
+        let project = DeckProject(path: "/tmp/orb-hw-flash")
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-29T10:00:00.000Z",
+            sessions: [
+                TestSupport.aggregate(
+                    id: "pi:err-hw",
+                    harness: .pi,
+                    state: .error,
+                    reason: "failed",
+                    cwd: project.path,
+                    title: "Error",
+                    updatedAt: "2026-12-29T10:00:00.000Z"
+                ),
+                TestSupport.aggregate(
+                    id: "claude:wait-hw",
+                    harness: .claude,
+                    state: .waitingInput,
+                    reason: "approval",
+                    cwd: project.path,
+                    title: "Waiting",
+                    updatedAt: "2026-12-29T10:00:00.000Z"
+                )
+            ]
+        ))
+        await adapter.syncAndSendNow()
+
+        // 1. During active error flash burst under hardware mirroring: orb is red FF1E28.
+        XCTAssertTrue(store.ambientLive.hardwareActive)
+        XCTAssertTrue(store.ambientLive.hasHardwareFrame)
+        XCTAssertEqual(store.ambientLive.activeState, .error)
+        let duringFlash = AmbientPreviewHeaderPresentation.resolve(
+            ambientEnabled: true,
+            mirrorsKeyboard: store.ambientLive.hardwareActive && store.ambientLive.hasHardwareFrame,
+            hardwareLabel: store.ambientLive.label,
+            snapshot: store.surfaceSnapshot,
+            lighting: store.preferences.lighting,
+            hardwareActiveState: store.ambientLive.activeState
+        )
+        XCTAssertEqual(duringFlash.activeState, .error)
+        XCTAssertEqual(duringFlash.orbHex, "FF1E28")
+        XCTAssertTrue(duringFlash.orbActive)
+        XCTAssertTrue(duringFlash.orbPulse)
+
+        // 2. Advance past error flash burst duration: hardware 201-LED strip falls back to waitingInput,
+        //    and the top-left orb MUST immediately switch to amber FFB800 even though the unseen error
+        //    is still present in `snapshot.ambientActivity.highestPriority`.
+        let flashDuration = store.preferences.lighting.rule(for: .error).flashBurstDuration
+        clock.advance(by: .milliseconds(Int((flashDuration + 0.5) * 1000)))
+        await adapter.syncAndSendNow()
+
+        XCTAssertEqual(
+            store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting),
+            .error,
+            "Precondition: untimed snapshot still reports unseen error as highest priority"
+        )
+        XCTAssertTrue(store.ambientLive.hardwareActive)
+        XCTAssertTrue(store.ambientLive.hasHardwareFrame)
+        XCTAssertEqual(store.ambientLive.activeState, .waitingInput)
+        let afterFlashFallback = AmbientPreviewHeaderPresentation.resolve(
+            ambientEnabled: true,
+            mirrorsKeyboard: store.ambientLive.hardwareActive && store.ambientLive.hasHardwareFrame,
+            hardwareLabel: store.ambientLive.label,
+            snapshot: store.surfaceSnapshot,
+            lighting: store.preferences.lighting,
+            hardwareActiveState: store.ambientLive.activeState
+        )
+        XCTAssertEqual(afterFlashFallback.activeState, .waitingInput)
+        XCTAssertEqual(afterFlashFallback.orbHex, "FFB800")
+        XCTAssertTrue(afterFlashFallback.orbActive)
+        XCTAssertTrue(afterFlashFallback.orbPulse)
+
+        // 3. Under Focus preset (.idle = .releaseNative) with only an error session, flash expiry
+        //    releases the 201-LED strip to native and dims the orb to inactive instead of staying stuck on red.
+        XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-29T10:01:00.000Z",
+            sessions: [
+                TestSupport.aggregate(
+                    id: "pi:err-hw-2",
+                    harness: .pi,
+                    state: .error,
+                    reason: "failed",
+                    cwd: project.path,
+                    title: "Error Only",
+                    updatedAt: "2026-12-29T10:01:00.000Z"
+                )
+            ]
+        ))
+        await adapter.syncAndSendNow()
+        XCTAssertEqual(store.ambientLive.activeState, .error)
+
+        let focusFlashDuration = store.preferences.lighting.rule(for: .error).flashBurstDuration
+        clock.advance(by: .milliseconds(Int((focusFlashDuration + 0.5) * 1000)))
+        await adapter.syncAndSendNow()
+
+        XCTAssertEqual(store.ambientLive.activeState, .idle)
+        XCTAssertFalse(store.ambientLive.hasHardwareFrame)
+        let focusExpired = AmbientPreviewHeaderPresentation.resolve(
+            ambientEnabled: true,
+            mirrorsKeyboard: store.ambientLive.hardwareActive && store.ambientLive.hasHardwareFrame,
+            hardwareLabel: store.ambientLive.label,
+            snapshot: store.surfaceSnapshot,
+            lighting: store.preferences.lighting,
+            hardwareActiveState: store.ambientLive.activeState
+        )
+        XCTAssertEqual(focusExpired.activeState, .idle)
+        XCTAssertEqual(focusExpired.orbHex, AmbientPreviewHeaderPresentation.inactiveOrbHex)
+        XCTAssertFalse(focusExpired.orbActive)
+    }
+
     // MARK: - Slice 5: Drag-and-Drop & Arrow Priority Reordering Persistence
 
     func testPriorityReorderSupportsIndexAndTargetDropsForBothMade90AndMacTopLight() {
@@ -803,9 +954,8 @@ final class LightingStudioSignalTruthTests: XCTestCase {
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
-                onOpenSettings: { _ in },
-                onOpenLighting: {},
-                onOpenLightingSurface: { _ in },
+                onOpenSettings: { _, _ in },
+                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

@@ -237,7 +237,12 @@ public final class Made90LightingAdapter: DisplaySurface {
         if state.active || frame.output != .releaseNative || previous?.output != .releaseNative {
             controller.apply(frame.output)
         }
-        refresh(from: state, forceLive: !frame.needsAnimation || previous?.label != frame.label)
+        refresh(
+            from: state,
+            forceLive: !frame.needsAnimation
+                || previous?.label != frame.label
+                || previous?.activeState != frame.activeState
+        )
     }
 
     /// Evaluates the current source and waits for any due HID reports.
@@ -318,7 +323,12 @@ public final class Made90LightingAdapter: DisplaySurface {
                 : "顶部 201 颗氛围灯已接管"
             publishStatus("\(zonePrefix)（\(targetText) · \(modeText) · \(ackText)）。")
             publishLive(
-                AmbientLiveSnapshot(rgb: lastFrame?.rgb, label: modeText, hardwareActive: true),
+                AmbientLiveSnapshot(
+                    rgb: lastFrame?.rgb,
+                    label: modeText,
+                    hardwareActive: true,
+                    activeState: lastFrame?.activeState
+                ),
                 force: forceLive
             )
             return
@@ -329,7 +339,12 @@ public final class Made90LightingAdapter: DisplaySurface {
             let modeText = lastFrame?.label ?? "原厂灯效"
             publishStatus("顶部氛围灯（\(targetText) · \(modeText)）。")
             publishLive(
-                AmbientLiveSnapshot(rgb: nil, label: modeText, hardwareActive: false),
+                AmbientLiveSnapshot(
+                    rgb: nil,
+                    label: modeText,
+                    hardwareActive: false,
+                    activeState: lastFrame?.activeState
+                ),
                 force: true
             )
             return
@@ -392,7 +407,14 @@ public final class Made90LightingAdapter: DisplaySurface {
         let visible = activeCallbacks.windowVisibleProvider?() ?? true
         if !visible {
             lastLiveMirrorAt = nil
-            liveSink(AmbientLiveSnapshot(rgb: nil, label: snapshot.label, hardwareActive: snapshot.hardwareActive))
+            liveSink(
+                AmbientLiveSnapshot(
+                    rgb: nil,
+                    label: snapshot.label,
+                    hardwareActive: snapshot.hardwareActive,
+                    activeState: snapshot.activeState
+                )
+            )
             return
         }
         let now = nowProvider()

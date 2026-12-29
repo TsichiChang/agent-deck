@@ -318,6 +318,7 @@ struct AmbientLivePreviewHeader: View {
             snapshot: surface.snapshot,
             lighting: lighting,
             previewState: localPreview.activePreviewState,
+            hardwareActiveState: live.activeState,
             expiredFlashOverrideState: expiredFallback
         )
     }
@@ -361,7 +362,7 @@ struct AmbientLivePreviewHeader: View {
                 .background(
                     ZStack {
                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(DeckPalette.accent.opacity(canDemo ? 1.0 : 0.35))
+                            .fill(DeckPalette.accentFill.opacity(canDemo ? 1.0 : 0.35))
                         if canDemo {
                             RoundedRectangle(cornerRadius: 7.5, style: .continuous)
                                 .fill(
@@ -1025,15 +1026,18 @@ final class OpticalLightBarNSView: NSView {
         activeRenderMode = targetMode
 
         if targetMode != .gpuAmbient {
-            cancelFlashExpiry()
             lastGPUVisualKey = nil
             lastDisplayedGPUState = nil
             clearGPUAnimations()
+            if targetMode != .hardwareFrames {
+                cancelFlashExpiry()
+            }
         }
 
         switch targetMode {
         case .hardwareFrames:
             handleHardwareRGBFrame(observedLive?.frame.rgb)
+            syncHardwareMirrorFlashExpiry()
 
         case .localPreviewDemo:
             if let output = observedLocalPreview?.frameSubject.value {
@@ -1422,6 +1426,43 @@ final class OpticalLightBarNSView: NSView {
         trackClipLayer.removeAnimation(forKey: "gpuStateTransition")
     }
 
+    private func syncHardwareMirrorFlashExpiry() {
+        // When `AmbientLiveState` carries the hardware engine's authoritative `activeState`,
+        // the orb reads `live.activeState` directly and needs no local shadow expiry timer.
+        if observedLive?.activeState != nil {
+            cancelFlashExpiry()
+            return
+        }
+        let now = CACurrentMediaTime()
+        let activeState = currentActivity.highestPriority(in: currentConfig) { [burstStarts] key, duration in
+            guard let start = burstStarts[key] else { return false }
+            return now >= start && (now - start) < duration
+        }
+        if let activeState {
+            let rule = currentConfig.rule(for: activeState)
+            if rule.enabled, rule.style == .flash {
+                let remaining: TimeInterval
+                if let burstStart = burstStarts[activeState] {
+                    remaining = max(0.02, rule.flashBurstDuration - max(0, now - burstStart))
+                } else {
+                    remaining = rule.flashBurstDuration
+                }
+                if flashExpiryTask == nil {
+                    scheduleFlashExpiry(after: remaining)
+                }
+                return
+            }
+        }
+        cancelFlashExpiry()
+        if currentActivity.highestPriority(in: currentConfig) != activeState {
+            observedLocalPreview?.recordExpiredFlashFallback(
+                activity: currentActivity,
+                config: currentConfig,
+                state: activeState
+            )
+        }
+    }
+
     private func scheduleFlashExpiry(after delay: TimeInterval) {
         cancelFlashExpiry()
         let seconds = max(0.02, delay)
@@ -1431,10 +1472,20 @@ final class OpticalLightBarNSView: NSView {
             self.flashExpiryTask = nil
             self.lastGPUVisualKey = nil
             self.syncRenderState(allowTransition: true)
+            let fallbackState: AmbientStateKey?
+            if self.activeRenderMode == .gpuAmbient {
+                fallbackState = self.lastDisplayedGPUState
+            } else {
+                let now = CACurrentMediaTime()
+                fallbackState = self.currentActivity.highestPriority(in: self.currentConfig) { [burstStarts = self.burstStarts] key, duration in
+                    guard let start = burstStarts[key] else { return false }
+                    return now >= start && (now - start) < duration
+                }
+            }
             self.observedLocalPreview?.recordExpiredFlashFallback(
                 activity: self.currentActivity,
                 config: self.currentConfig,
-                state: self.lastDisplayedGPUState
+                state: fallbackState
             )
         }
     }

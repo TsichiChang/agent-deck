@@ -9,6 +9,7 @@ public enum DashboardOnboardingBannerMode: Equatable, Sendable {
     case integratedInEmptyState
     case lightweightPrompt
 
+    /// Pass `isExternalQuickStartCardPresented = true` when Spec #10's inline Quick Start card is active so banners never duplicate.
     public static func resolve(
         projection: HarnessOnboardingProjection,
         hasActiveSessions: Bool,

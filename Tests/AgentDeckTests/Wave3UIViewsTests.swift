@@ -322,8 +322,8 @@ final class Wave3UIViewsTests: XCTestCase {
             onOpenDashboard: {},
             onInspectSession: { _ in },
             onPrepareCommand: { _, _ in },
-            onOpenSettings: { _ in },
-            onOpenLighting: {},
+            onOpenSettings: { _, _ in },
+            onOpenLighting: { _ in },
             onDismissIfUnpinned: {},
             onQuit: {}
         )

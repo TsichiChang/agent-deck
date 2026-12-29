@@ -1077,3 +1077,32 @@ struct AmbientPriorityDropDelegate: DropDelegate {
         return true
     }
 }
+
+extension View {
+    /// Shared drag-and-drop priority reordering behavior for both MADE90 and Mac Top Light lists.
+    func ambientPriorityReorderable(
+        key: AmbientStateKey,
+        draggingKey: Binding<AmbientStateKey?>,
+        dropTargetKey: Binding<AmbientStateKey?>,
+        onReorder: @escaping @MainActor @Sendable (AmbientStateKey, AmbientStateKey) -> Void
+    ) -> some View {
+        self
+            .onDrag {
+                draggingKey.wrappedValue = key
+                return NSItemProvider(object: key.rawValue as NSString)
+            }
+            .onDrop(
+                of: [UTType.plainText],
+                delegate: AmbientPriorityDropDelegate(
+                    targetKey: key,
+                    draggingKey: draggingKey,
+                    dropTargetKey: dropTargetKey,
+                    onReorder: { source, target in
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                            onReorder(source, target)
+                        }
+                    }
+                )
+            )
+    }
+}

@@ -2,7 +2,6 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Combine
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Unified Mac-first dual-surface lighting studio covering both `Mac 顶部灯带` and `MADE90 键盘`.
 struct LightingView: View {
@@ -423,23 +422,13 @@ struct LightingView: View {
                         showDragHandle: true,
                         isDropTargeted: dropTargetStateKey == key && draggingStateKey != key
                     )
-                    .onDrag {
-                        draggingStateKey = key
-                        return NSItemProvider(object: key.rawValue as NSString)
+                    .ambientPriorityReorderable(
+                        key: key,
+                        draggingKey: $draggingStateKey,
+                        dropTargetKey: $dropTargetStateKey
+                    ) { source, target in
+                        mutateLighting { $0.movePriority(source, toTarget: target, activeOnly: false) }
                     }
-                    .onDrop(
-                        of: [UTType.plainText],
-                        delegate: AmbientPriorityDropDelegate(
-                            targetKey: key,
-                            draggingKey: $draggingStateKey,
-                            dropTargetKey: $dropTargetStateKey,
-                            onReorder: { source, target in
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
-                                    mutateLighting { $0.movePriority(source, toTarget: target, activeOnly: false) }
-                                }
-                            }
-                        )
-                    )
                 }
             }
         }
@@ -667,11 +656,12 @@ struct LightingView: View {
         if !preferences.ambientEnabled {
             store.edit(.ambientEnabled(true))
         }
-        // Always animate immediately on the local optical preview stage
-        localPreview.trigger(request, config: lighting)
-        // Mirror to physical MADE90 hardware when enabled
+        // Mirror directly to physical MADE90 hardware when active; otherwise animate locally.
         if preferences.nativeAmbient {
             store.previewAmbient(request)
+        }
+        if !store.ambientLive.hasHardwareFrame {
+            localPreview.trigger(request, config: lighting)
         }
     }
 }

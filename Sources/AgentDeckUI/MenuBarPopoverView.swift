@@ -62,11 +62,9 @@ struct MenuBarPopoverView: View {
     let onOpenQuickSwitcher: () -> Void
     let onInspectSession: (DeckSession) -> Void
     let onPrepareCommand: (DeckSession, String) -> Void
-    let onOpenSettings: (SettingsPane?) -> Void
-    let onOpenSettingsEntry: ((SettingsPane, String?) -> Void)?
+    let onOpenSettings: (SettingsPane?, String?) -> Void
     let onOpenUpdates: (Bool) -> Void
-    let onOpenLighting: () -> Void
-    let onOpenLightingSurface: ((LightingStudioSurface) -> Void)?
+    let onOpenLighting: (LightingStudioSurface?) -> Void
     let onDismissIfUnpinned: () -> Void
     let onQuit: () -> Void
 
@@ -81,11 +79,9 @@ struct MenuBarPopoverView: View {
         onOpenQuickSwitcher: @escaping () -> Void = {},
         onInspectSession: @escaping (DeckSession) -> Void,
         onPrepareCommand: @escaping (DeckSession, String) -> Void,
-        onOpenSettings: @escaping (SettingsPane?) -> Void,
-        onOpenSettingsEntry: ((SettingsPane, String?) -> Void)? = nil,
+        onOpenSettings: @escaping (SettingsPane?, String?) -> Void,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
-        onOpenLighting: @escaping () -> Void,
-        onOpenLightingSurface: ((LightingStudioSurface) -> Void)? = nil,
+        onOpenLighting: @escaping (LightingStudioSurface?) -> Void,
         onDismissIfUnpinned: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -103,10 +99,8 @@ struct MenuBarPopoverView: View {
         self.onInspectSession = onInspectSession
         self.onPrepareCommand = onPrepareCommand
         self.onOpenSettings = onOpenSettings
-        self.onOpenSettingsEntry = onOpenSettingsEntry
         self.onOpenUpdates = onOpenUpdates
         self.onOpenLighting = onOpenLighting
-        self.onOpenLightingSurface = onOpenLightingSurface
         self.onDismissIfUnpinned = onDismissIfUnpinned
         self.onQuit = onQuit
     }
@@ -173,19 +167,11 @@ struct MenuBarPopoverView: View {
     }
 
     private func openHotkeySettings() {
-        if let onOpenSettingsEntry {
-            onOpenSettingsEntry(.workspaces, "global-hotkeys")
-        } else {
-            onOpenSettings(.workspaces)
-        }
+        onOpenSettings(.workspaces, "global-hotkeys")
     }
 
     private func openLighting(surface: LightingStudioSurface) {
-        if let onOpenLightingSurface {
-            onOpenLightingSurface(surface)
-        } else {
-            onOpenLighting()
-        }
+        onOpenLighting(surface)
     }
 
     private var totalAttentionCount: Int {
@@ -578,7 +564,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Button("前往授权") { onOpenSettings(.permissions) }
+                    Button("前往授权") { onOpenSettings(.permissions, nil) }
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                         .buttonStyle(.plain)
@@ -777,7 +763,7 @@ struct MenuBarPopoverView: View {
             HStack(spacing: 7) {
                 Button("刷新") { store.input(.refresh) }
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                Button(presentation.primaryButtonTitle) { onOpenSettings(presentation.primaryButtonTarget) }
+                Button(presentation.primaryButtonTitle) { onOpenSettings(presentation.primaryButtonTarget, nil) }
                     .buttonStyle(DeckProminentButtonStyle(compact: true))
             }
             .padding(.top, 3)
@@ -983,7 +969,7 @@ struct MenuBarPopoverView: View {
                     .fill(
                         active
                             ? LinearGradient(
-                                colors: [DeckPalette.accent, DeckPalette.accent.opacity(0.86)],
+                                colors: [DeckPalette.accentFill, DeckPalette.accentFill.opacity(0.86)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -1003,7 +989,7 @@ struct MenuBarPopoverView: View {
                             )
                     )
                     .shadow(
-                        color: active ? DeckPalette.accent.opacity(scheme == .dark ? 0.36 : 0.25) : .clear,
+                        color: active ? DeckPalette.accentFill.opacity(scheme == .dark ? 0.36 : 0.25) : .clear,
                         radius: 4,
                         x: 0,
                         y: 1.5
@@ -1055,7 +1041,7 @@ struct MenuBarPopoverView: View {
             PopoverFooterButton(title: "控制台", shortcut: "⌘O", icon: "square.grid.2x2", action: onOpenDashboard)
             Spacer()
             PopoverFooterButton(title: "设置…", shortcut: "⌘,", icon: "gearshape", badgeDot: missingPermissionCount > 0) {
-                onOpenSettings(nil)
+                onOpenSettings(nil, nil)
             }
             PopoverFooterButton(title: "退出", shortcut: "⌘Q", icon: nil, action: onQuit)
         }

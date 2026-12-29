@@ -469,11 +469,18 @@ public struct AmbientLiveSnapshot: Equatable, Sendable {
     public var rgb: [UInt8]?
     public var label: String
     public var hardwareActive: Bool
+    public var activeState: AmbientStateKey?
 
-    public init(rgb: [UInt8]?, label: String, hardwareActive: Bool) {
+    public init(
+        rgb: [UInt8]?,
+        label: String,
+        hardwareActive: Bool,
+        activeState: AmbientStateKey? = nil
+    ) {
         self.rgb = rgb
         self.label = label
         self.hardwareActive = hardwareActive
+        self.activeState = activeState
     }
 
     public static let inactive = AmbientLiveSnapshot(rgb: nil, label: "灯带同步已关闭", hardwareActive: false)
@@ -483,16 +490,24 @@ public struct AmbientLiveStatus: Equatable, Sendable {
     public var label: String
     public var hardwareActive: Bool
     public var hasHardwareFrame: Bool
+    public var activeState: AmbientStateKey?
 
-    public init(label: String, hardwareActive: Bool, hasHardwareFrame: Bool) {
+    public init(
+        label: String,
+        hardwareActive: Bool,
+        hasHardwareFrame: Bool,
+        activeState: AmbientStateKey? = nil
+    ) {
         self.label = label
         self.hardwareActive = hardwareActive
         self.hasHardwareFrame = hasHardwareFrame
+        self.activeState = activeState
     }
 
     public static let inactive = AmbientLiveStatus(
         label: AmbientLiveSnapshot.inactive.label,
         hardwareActive: AmbientLiveSnapshot.inactive.hardwareActive,
-        hasHardwareFrame: AmbientLiveSnapshot.inactive.rgb != nil
+        hasHardwareFrame: AmbientLiveSnapshot.inactive.rgb != nil,
+        activeState: AmbientLiveSnapshot.inactive.activeState
     )
 }

@@ -348,7 +348,7 @@ struct ConfirmationSheet: View {
                             .opacity(0.75)
                     }
                 }
-                .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accent))
+                .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accentFill))
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }

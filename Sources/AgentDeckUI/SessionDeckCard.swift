@@ -233,81 +233,18 @@ struct SessionDeckCard: View {
 /// Native AppKit `NSControl` overlay for `SessionDeckCard` decoupling immediate single-click preview
 /// from double-click Host jump (zero single-click latency, crisp exterior focus ring, full VoiceOver semantics).
 @MainActor
-private final class SessionCardInteractiveControl: NSControl {
+private final class SessionCardInteractiveControl: DeckInteractiveNSControl {
     var supportsDoubleClickOpen = false
     var onSelect: (() -> Void)?
     var onDoubleClick: (() -> Void)?
-    var onPressedChanged: ((Bool) -> Void)?
-    var onHoverChanged: ((Bool) -> Void)?
-
-    private var isTrackingPress = false
-    private var trackedClickCount = 0
-    private var hoverTrackingArea: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        focusRingType = .exterior
         wantsLayer = true
+        focusCornerRadius = 11.5
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override var acceptsFirstResponder: Bool { true }
-    override var canBecomeKeyView: Bool { true }
-    override var focusRingMaskBounds: NSRect { bounds }
-
-    override func drawFocusRingMask() {
-        NSBezierPath(roundedRect: bounds, xRadius: 11.5, yRadius: 11.5).fill()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let hoverTrackingArea {
-            removeTrackingArea(hoverTrackingArea)
-        }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        hoverTrackingArea = area
-    }
-
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        onHoverChanged?(true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        onHoverChanged?(false)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        isTrackingPress = true
-        trackedClickCount = event.clickCount
-        onPressedChanged?(true)
-    }
-
-    override func mouseDragged(with event: NSEvent) {
-        guard isTrackingPress else { return }
-        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
-        onPressedChanged?(inside)
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        guard isTrackingPress else { return }
-        isTrackingPress = false
-        let clickCount = trackedClickCount
-        trackedClickCount = 0
-        onPressedChanged?(false)
-        let location = convert(event.locationInWindow, from: nil)
-        guard bounds.contains(location) else { return }
+    override func handleClick(clickCount: Int) {
         if clickCount == 2 && supportsDoubleClickOpen {
             onDoubleClick?()
         } else {
@@ -315,27 +252,23 @@ private final class SessionCardInteractiveControl: NSControl {
         }
     }
 
-    override func keyDown(with event: NSEvent) {
-        if event.characters == " " || event.keyCode == 49 {
-            onSelect?()
-        } else if event.keyCode == 36 || event.keyCode == 76 {
-            if supportsDoubleClickOpen {
-                onDoubleClick?()
-            } else {
-                onSelect?()
-            }
+    override func handleSpaceKey() {
+        onSelect?()
+    }
+
+    override func handleReturnKey() {
+        if supportsDoubleClickOpen {
+            onDoubleClick?()
         } else {
-            super.keyDown(with: event)
+            onSelect?()
         }
     }
 
-    override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .button }
-
-    override func accessibilityPerformPress() -> Bool {
+    override func handleAccessibilityPress() {
         onSelect?()
-        return true
     }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
 }
 
 private struct SessionCardInteractiveBridge: NSViewRepresentable {

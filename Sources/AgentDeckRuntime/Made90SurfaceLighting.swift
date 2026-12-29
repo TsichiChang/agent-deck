@@ -53,9 +53,17 @@ enum Made90SurfaceLighting: Equatable {
         let output: Made90LightingOutput
         let label: String
         let rgb: [UInt8]?
+        let activeState: AmbientStateKey?
         let needsAnimation: Bool
 
-        init(ambient: Made90AmbientFrame? = nil, keys: Made90KeyMatrixFrame? = nil, label: String, needsAnimation: Bool = false) {
+        init(
+            ambient: Made90AmbientFrame? = nil,
+            keys: Made90KeyMatrixFrame? = nil,
+            label: String,
+            activeState: AmbientStateKey? = nil,
+            needsAnimation: Bool = false
+        ) {
+            self.activeState = activeState
             self.needsAnimation = needsAnimation
             rgb = ambient?.rgbBytes
             if let keys {
@@ -84,11 +92,22 @@ enum Made90SurfaceLighting: Equatable {
             let rendered = engine.render(at: now, config: config)
             let animate = engine.needsAnimation(at: now, config: config)
             switch rendered {
-            case .releaseNative:
-                return Frame(keys: keys, label: keys == nil ? rendered.statusLabel : config.inactiveLightBarLabel, needsAnimation: animate)
-            case .frame(_, _, let rgb):
+            case .releaseNative(let state):
+                return Frame(
+                    keys: keys,
+                    label: keys == nil ? rendered.statusLabel : config.inactiveLightBarLabel,
+                    activeState: state,
+                    needsAnimation: animate
+                )
+            case .frame(let state, _, let rgb):
                 let label = engine.isPreviewActive ? "预览 · \(rendered.statusLabel)" : rendered.statusLabel
-                return Frame(ambient: try? Made90AmbientFrame(rgbBytes: rgb), keys: keys, label: label, needsAnimation: animate)
+                return Frame(
+                    ambient: try? Made90AmbientFrame(rgbBytes: rgb),
+                    keys: keys,
+                    label: label,
+                    activeState: state,
+                    needsAnimation: animate
+                )
             }
         }
     }
