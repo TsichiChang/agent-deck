@@ -357,14 +357,21 @@ struct DashboardView: View {
         let snapshot = surface.snapshot
         let projectedItems = surface.items
         return VStack(alignment: .leading, spacing: 11) {
-            if snapshot.ambientEnabled {
-                AmbientLightBarView(
-                    live: store.ambientLive,
-                    snapshot: snapshot,
-                    height: 9,
-                    showBezel: true,
-                    ambientGlow: true
-                )
+            if SimulatedLightBarVisibility.shouldShowInDashboard(snapshot: snapshot) {
+                HStack(spacing: 8) {
+                    Text(SimulatedLightBarVisibility.dashboardCaption(snapshot: snapshot))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
+                        .foregroundStyle(DeckPalette.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                    AmbientLightBarView(
+                        live: store.ambientLive,
+                        snapshot: snapshot,
+                        height: 9,
+                        showBezel: true,
+                        ambientGlow: true
+                    )
+                }
             }
 
             if !projectedItems.isEmpty {

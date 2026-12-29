@@ -123,12 +123,35 @@ final class LocalAmbientPreviewModel: ObservableObject {
     private var activeTimerInterval: TimeInterval?
     nonisolated(unsafe) private var animationTimer: Timer?
 
+    @Published private(set) var activePreviewState: AmbientStateKey?
+    @Published private(set) var expiredFlashFallback: (activity: AmbientActivity, config: AmbientLightingConfig, state: AmbientStateKey?)?
+
     private(set) var renderedOutput: Made90AmbientOutput = .releaseNative(state: nil)
     private(set) var hasRendered = false
     private(set) var isAnimating = false
 
     let frameSubject = CurrentValueSubject<Made90AmbientOutput, Never>(.releaseNative(state: nil))
     let previewActiveSubject = CurrentValueSubject<Bool, Never>(false)
+
+    func resolvedExpiredFlashState(for activity: AmbientActivity, config: AmbientLightingConfig) -> AmbientStateKey? {
+        guard let fallback = expiredFlashFallback,
+              fallback.activity == activity,
+              fallback.config == config.normalized() else {
+            return nil
+        }
+        return fallback.state
+    }
+
+    func recordExpiredFlashFallback(activity: AmbientActivity, config: AmbientLightingConfig, state: AmbientStateKey?) {
+        let normalized = config.normalized()
+        if let existing = expiredFlashFallback,
+           existing.activity == activity,
+           existing.config == normalized,
+           existing.state == state {
+            return
+        }
+        expiredFlashFallback = (activity, normalized, state)
+    }
 
     init(origin: Date = Date()) {
         self.origin = origin
@@ -183,7 +206,7 @@ final class LocalAmbientPreviewModel: ObservableObject {
         engine.startPreview(request, at: now, config: config)
         let output = engine.render(at: now, config: config)
         let nextAnimating = engine.needsAnimation(at: now, config: config)
-        applyRendered(output: output, animating: nextAnimating)
+        applyRendered(output: output, animating: nextAnimating, publishPreviewState: true)
         syncTimer()
     }
 
@@ -192,7 +215,7 @@ final class LocalAmbientPreviewModel: ObservableObject {
         engine.observe(currentActivity, now: now)
         let output = engine.render(at: now, config: currentConfig)
         let nextAnimating = engine.needsAnimation(at: now, config: currentConfig)
-        applyRendered(output: output, animating: nextAnimating)
+        applyRendered(output: output, animating: nextAnimating, publishPreviewState: true)
         syncTimer()
     }
 
@@ -203,7 +226,7 @@ final class LocalAmbientPreviewModel: ObservableObject {
         max(0, Date().timeIntervalSince(origin))
     }
 
-    private func applyRendered(output: Made90AmbientOutput, animating: Bool) {
+    private func applyRendered(output: Made90AmbientOutput, animating: Bool, publishPreviewState: Bool = false) {
         if !hasRendered {
             hasRendered = true
         }
@@ -215,6 +238,22 @@ final class LocalAmbientPreviewModel: ObservableObject {
             isAnimating = animating
         }
         syncPreviewActiveSubject()
+        if publishPreviewState {
+            let nextPreviewState: AmbientStateKey?
+            if engine.isPreviewActive {
+                switch output {
+                case .frame(let state, _, _):
+                    nextPreviewState = state
+                case .releaseNative(let state):
+                    nextPreviewState = state
+                }
+            } else {
+                nextPreviewState = nil
+            }
+            if activePreviewState != nextPreviewState {
+                activePreviewState = nextPreviewState
+            }
+        }
     }
 
     private func syncPreviewActiveSubject() {
@@ -257,6 +296,9 @@ final class LocalAmbientPreviewModel: ObservableObject {
 
 struct AmbientLivePreviewHeader: View {
     @ObservedObject var live: AmbientLiveState
+    @ObservedObject var surface: DashboardSurfaceModel
+    @ObservedObject var localPreview: LocalAmbientPreviewModel
+    let lighting: AmbientLightingConfig
     let localActive: Bool
     let onDemo: () -> Void
     let onReset: () -> Void
@@ -264,14 +306,31 @@ struct AmbientLivePreviewHeader: View {
 
     private var mirrorsKeyboard: Bool { live.hardwareActive && live.hasHardwareFrame }
 
+    private var presentation: AmbientPreviewHeaderPresentation {
+        let expiredFallback = localPreview.resolvedExpiredFlashState(
+            for: surface.snapshot.ambientActivity,
+            config: lighting
+        )
+        return AmbientPreviewHeaderPresentation.resolve(
+            ambientEnabled: localActive,
+            mirrorsKeyboard: mirrorsKeyboard,
+            hardwareLabel: live.label,
+            snapshot: surface.snapshot,
+            lighting: lighting,
+            previewState: localPreview.activePreviewState,
+            expiredFlashOverrideState: expiredFallback
+        )
+    }
+
     var body: some View {
+        let header = presentation
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 StatusLEDOrb(
-                    hex: mirrorsKeyboard ? "22C55E" : (localActive ? "4C8DFF" : "9BA2AD"),
+                    hex: header.orbHex,
                     size: 7.5,
-                    active: mirrorsKeyboard || localActive,
-                    pulse: mirrorsKeyboard
+                    active: header.orbActive,
+                    pulse: header.orbPulse
                 )
                 .frame(width: 12, height: 12)
 
@@ -279,7 +338,7 @@ struct AmbientLivePreviewHeader: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
 
-                Text(mirrorsKeyboard ? live.label : (localActive ? "本地预览" : "已关闭"))
+                Text(header.statusBadgeText)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.75))
                     .padding(.horizontal, 8)
@@ -378,6 +437,7 @@ struct SurfaceDrivenAmbientLightBar: View {
 ///   demos (`localPreview`) update the `CALayer` directly via Combine without invalidating
 ///   SwiftUI's view graph.
 struct AmbientLightBarView: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.deckWindowVisible) private var windowVisible
     @ObservedObject var live: AmbientLiveState
     let snapshot: DeckSurfaceSnapshot
@@ -415,7 +475,8 @@ struct AmbientLightBarView: View {
             cornerRadius: cornerRadius,
             showFallbackLabel: showFallbackLabel,
             showBezel: showBezel,
-            ambientGlow: ambientGlow
+            ambientGlow: ambientGlow,
+            isLightAppearance: scheme == .light
         )
         .frame(height: totalHeight)
         .accessibilityLabel("灯带状态 \(live.label)")
@@ -438,6 +499,7 @@ private struct OpticalLightBarLayerView: NSViewRepresentable {
     let showFallbackLabel: Bool
     let showBezel: Bool
     let ambientGlow: Bool
+    let isLightAppearance: Bool
 
     func makeNSView(context: Context) -> OpticalLightBarNSView {
         let view = OpticalLightBarNSView()
@@ -463,7 +525,8 @@ private struct OpticalLightBarLayerView: NSViewRepresentable {
             cornerRadius: cornerRadius,
             showFallbackLabel: showFallbackLabel,
             showBezel: showBezel,
-            ambientGlow: ambientGlow
+            ambientGlow: ambientGlow,
+            isLightAppearance: isLightAppearance
         )
     }
 }
@@ -486,6 +549,7 @@ final class OpticalLightBarNSView: NSView {
         let trackWidth: CGFloat
         let ambientGlow: Bool
         let barHeight: CGFloat
+        let isLightAppearance: Bool
     }
 
     private static let disabledActions: [String: CAAction] = [
@@ -559,6 +623,14 @@ final class OpticalLightBarNSView: NSView {
     private var showFallbackLabel = false
     private var showBezel = true
     private var ambientGlow = false
+    private var isLightAppearanceOverride: Bool?
+
+    private var resolvedIsLightAppearance: Bool {
+        if let override = isLightAppearanceOverride {
+            return override
+        }
+        return effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) != .darkAqua
+    }
 
     private(set) var activeRenderMode: RenderMode = .nativeFallback
     private var lastGPUVisualKey: GPUVisualKey?
@@ -568,6 +640,15 @@ final class OpticalLightBarNSView: NSView {
     var hasActiveGPUAnimation: Bool {
         !(gpuSolidLayer.animationKeys()?.isEmpty ?? true)
             || !(gpuSpatialBeamLayer.animationKeys()?.isEmpty ?? true)
+    }
+
+    var currentBreathOpacityBounds: (low: Float, high: Float)? {
+        guard let anim = gpuSolidLayer.animation(forKey: "gpuBreath") as? CABasicAnimation,
+              let low = (anim.fromValue as? NSNumber)?.floatValue,
+              let high = (anim.toValue as? NSNumber)?.floatValue else {
+            return nil
+        }
+        return (low, high)
     }
 
     var hasHardwareFrameSubscription: Bool {
@@ -661,11 +742,11 @@ final class OpticalLightBarNSView: NSView {
         trackClipLayer.backgroundColor = Self.trackDarkBaseCGColor
         root.addSublayer(trackClipLayer)
 
-        gpuSolidLayer.actions = Self.disabledActions
-        trackClipLayer.addSublayer(gpuSolidLayer)
-
         gpuSpatialBaseLayer.actions = Self.disabledActions
         trackClipLayer.addSublayer(gpuSpatialBaseLayer)
+
+        gpuSolidLayer.actions = Self.disabledActions
+        trackClipLayer.addSublayer(gpuSolidLayer)
 
         gpuSpatialBeamLayer.actions = Self.disabledActions
         gpuSpatialBeamLayer.startPoint = CGPoint(x: 0, y: 0.5)
@@ -755,7 +836,8 @@ final class OpticalLightBarNSView: NSView {
         cornerRadius: CGFloat,
         showFallbackLabel: Bool,
         showBezel: Bool,
-        ambientGlow: Bool
+        ambientGlow: Bool,
+        isLightAppearance: Bool? = nil
     ) {
         let sizeChanged = self.barHeight != barHeight || self.showBezel != showBezel || self.cornerRadius != cornerRadius
         self.hasHardwareFrame = hasHardwareFrame
@@ -769,6 +851,7 @@ final class OpticalLightBarNSView: NSView {
         self.showFallbackLabel = showFallbackLabel
         self.showBezel = showBezel
         self.ambientGlow = ambientGlow
+        self.isLightAppearanceOverride = isLightAppearance
 
         observeActivityBursts(activity)
         syncSubscriptions(live: live, localPreview: localPreview)
@@ -1024,6 +1107,7 @@ final class OpticalLightBarNSView: NSView {
 
         let burstStart = (rule.style == .flash) ? burstStarts[state] : nil
         let trackWidth = max(1, trackClipLayer.bounds.width)
+        let isLight = resolvedIsLightAppearance
         let visualKey = GPUVisualKey(
             state: state,
             rule: rule,
@@ -1031,7 +1115,8 @@ final class OpticalLightBarNSView: NSView {
             burstStart: burstStart,
             trackWidth: (rule.style == .pingPong || rule.style == .flowRight) ? trackWidth : 0,
             ambientGlow: ambientGlow,
-            barHeight: barHeight
+            barHeight: barHeight,
+            isLightAppearance: isLight
         )
         guard visualKey != lastGPUVisualKey else { return }
 
@@ -1078,12 +1163,31 @@ final class OpticalLightBarNSView: NSView {
 
         case .breath:
             cancelFlashExpiry()
-            gpuSpatialBaseLayer.isHidden = true
             gpuSpatialBeamLayer.isHidden = true
             gpuSolidLayer.isHidden = false
             gpuSolidLayer.backgroundColor = baseColor
-            let low = Float(min(1.0, max(0.0, rule.minBrightness * gain)))
-            let high = Float(min(1.0, max(Double(low), rule.maxBrightness * gain)))
+            let (low, high) = OpticalLightBarBreathFloor.resolvedBounds(
+                state: state,
+                rule: rule,
+                masterBrightness: currentConfig.brightness,
+                isLightAppearance: isLight
+            )
+            if let underlay = OpticalLightBarBreathFloor.lightModeAmberUnderlayRGB(
+                state: state,
+                rule: rule,
+                masterBrightness: currentConfig.brightness,
+                isLightAppearance: isLight
+            ) {
+                gpuSpatialBaseLayer.isHidden = false
+                gpuSpatialBaseLayer.backgroundColor = CGColor(
+                    srgbRed: CGFloat(underlay.r),
+                    green: CGFloat(underlay.g),
+                    blue: CGFloat(underlay.b),
+                    alpha: 1.0
+                )
+            } else {
+                gpuSpatialBaseLayer.isHidden = true
+            }
             gpuSolidLayer.opacity = high
 
             let pulse = CABasicAnimation(keyPath: "opacity")
@@ -1327,6 +1431,11 @@ final class OpticalLightBarNSView: NSView {
             self.flashExpiryTask = nil
             self.lastGPUVisualKey = nil
             self.syncRenderState(allowTransition: true)
+            self.observedLocalPreview?.recordExpiredFlashFallback(
+                activity: self.currentActivity,
+                config: self.currentConfig,
+                state: self.lastDisplayedGPUState
+            )
         }
     }
 
