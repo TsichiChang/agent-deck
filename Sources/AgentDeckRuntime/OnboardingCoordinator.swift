@@ -141,6 +141,9 @@ public final class OnboardingCoordinator: ObservableObject {
             self.updateQuickStart()
         }.store(in: &subscriptions)
         harnesses.restorePendingRestarts(store.preferences.onboarding.pendingRestarts)
+        harnesses.shouldDeferLiveRefresh = { [weak self] in
+            self?.setupPreview != nil
+        }
         store.attachHarnessOnboarding(harnesses)
         store.onSetupRefreshRequested = { [weak self] in
             Task { [weak self] in await self?.refreshExternalSetup() }
@@ -169,9 +172,15 @@ public final class OnboardingCoordinator: ObservableObject {
             }
             self.restartSteps.formUnion(projection.pendingRestartHarnesses.map(\.harness))
             self.updateQuickStart()
+            let awaitingAsyncPairingVerification = projection.detectedHarnesses.contains {
+                $0.harness.hostMetadata.requiresAsyncPairingVerification
+                    && $0.inspectionStatus == .installed
+                    && !$0.hasLiveHeartbeat
+            }
             if self.mayAutoAdvance, self.welcomeStep == .harnesses, self.setupPreview == nil,
                projection.hasInspectionReport, projection.detectedCount > 0,
-               !projection.hasUnconfiguredLocalHarnesses, !projection.hasManualGuidance {
+               !projection.hasUnconfiguredLocalHarnesses, !projection.hasManualGuidance,
+               !awaitingAsyncPairingVerification {
                 self.showStep(.lighting)
             }
         }.store(in: &subscriptions)
@@ -323,6 +332,7 @@ public final class OnboardingCoordinator: ObservableObject {
 
     public func dismissSetupPreview() {
         setupPreview = nil
+        harnesses.resumeDeferredLiveRefreshIfNeeded()
     }
 
     @discardableResult

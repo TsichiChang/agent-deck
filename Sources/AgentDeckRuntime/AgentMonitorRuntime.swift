@@ -299,13 +299,20 @@ public struct AgentMonitorRuntimeSync: Sendable {
     }
 
     private static let stampFilename = ".agentdeck-runtime-stamp"
-    private static let requiredRelativePaths = [
+    package static let requiredRelativePaths = [
         "package.json",
         "bin/agent-monitor.js",
         "src/validators.cjs",
         "src/core.js",
         "src/harnesses.json",
         "src/setup/index.js",
+        "src/adapters/hermes.py",
+        "src/adapters/openclaw.js",
+        "src/adapters/openclaw-shared.js",
+        "src/adapters/openclaw-gateway.js",
+        "src/adapters/openclaw-plugin/index.js",
+        "src/adapters/openclaw-plugin/openclaw.plugin.json",
+        "src/adapters/openclaw-plugin/package.json",
         "agentdeck-monitor-host.mjs"
     ]
 

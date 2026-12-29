@@ -512,16 +512,10 @@ final class Wave3HostAdaptersTests: XCTestCase {
         }
         defer { try? FileManager.default.removeItem(at: root) }
 
-        for path in [
-            "package.json",
-            "bin/agent-monitor.js",
-            "src/validators.cjs",
-            "src/core.js",
-            "src/harnesses.json",
-            "src/setup/index.js",
-            "agentdeck-monitor-host.mjs"
-        ] {
-            try Data("v1".utf8).write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths {
+            let url = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("v1".utf8).write(to: url)
         }
         let lockfileURL = source.appendingPathComponent("package-lock.json")
         let hiddenLockURL = source.appendingPathComponent("node_modules/.package-lock.json")

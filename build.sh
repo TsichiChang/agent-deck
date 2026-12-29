@@ -45,6 +45,13 @@ for required in \
   "Vendor/agent-monitor/node_modules/yaml/dist/index.js" \
   "Vendor/agent-monitor/src/observe.js" \
   "Vendor/agent-monitor/src/validators.cjs" \
+  "Vendor/agent-monitor/src/adapters/hermes.py" \
+  "Vendor/agent-monitor/src/adapters/openclaw.js" \
+  "Vendor/agent-monitor/src/adapters/openclaw-shared.js" \
+  "Vendor/agent-monitor/src/adapters/openclaw-gateway.js" \
+  "Vendor/agent-monitor/src/adapters/openclaw-plugin/index.js" \
+  "Vendor/agent-monitor/src/adapters/openclaw-plugin/openclaw.plugin.json" \
+  "Vendor/agent-monitor/src/adapters/openclaw-plugin/package.json" \
   "Vendor/agent-monitor/agentdeck-fast-scanners.mjs" \
   "Vendor/agent-monitor/agentdeck-t3-agy.mjs" \
   "Vendor/agent-monitor/agentdeck-monitor-host.mjs"; do

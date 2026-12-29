@@ -22,7 +22,7 @@
      - `HOST="$HOME/Library/Application Support/AgentDeck/agent-monitor/agentdeck-monitor-host.mjs"`
 
 3. **使用官方 `setup-rpc` 检测并接入本机 AI Agent（带自动备份与冲突保护）**
-   - 先只读检测本机已安装哪些 Agent（`claude`、`codex`、`agy`、`pi`、`dsh`、`dsh-desktop`）：
+   - 先只读检测本机已安装哪些 Agent（`claude`、`codex`、`agy`、`pi`、`dsh`、`dsh-desktop`、`openclaw`、`hermes`）：
      ```sh
      printf '%s\n' '{"action":"inspect"}' | "$NODE" "$HOST" setup-rpc
      ```
@@ -56,6 +56,8 @@
 - **DeepSeek Harness（Web / Desktop）**：Web 与 Desktop 分开管理。
   - **DSH Web**：接入后重启一次服务，后续直接运行 `dsh web` 即可自动加载（无需手动加 `--patch`）。
   - **DSH Desktop**：接入后完全退出并重新打开桌面端生效。
+- **OpenClaw（本机交互式 TUI）**：聚焦本机终端主动启动的交互式会话（默认 `openclaw tui` 与 `openclaw tui --local` / `chat`），自动过滤 IM 频道、WebChat、Cron 与 Heartbeat 后台会话。接入后可观测权威 `exec.approval` 审批态并在确定性匹配终端进程时一键跳回原窗格（若本机 Gateway 关闭了自动放行，界面会实时提示运行 `openclaw devices approve` 完成一次性配对）。
+- **Hermes（本机交互式 CLI/TUI）**：目录级纯 Python 标准库只读插件（仅管理 `$HERMES_HOME/plugins/agent-monitor/`，不修改 `config.yaml`），自动跳过常驻 Gateway、Cron 与一次性非交互调用；支持 `clarify` 提问提醒、子代理聚合与终端跳回。
 - **T3 Code**：自动探测本机 T3 安装，无需手动配置。支持直接跳回对应会话或分支线程；在 T3 中查看已完成的会话后，AgentDeck 会自动消除「待验收」提醒。
 
 > **权限说明**：AgentDeck 不需要「输入监控」权限。仅当你启用系统通知或使用全局快捷键切换 T3 侧边栏（`⌘1–9`）时，才会在「设置 → 权限与安全」按需引导开启对应权限。

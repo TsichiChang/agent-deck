@@ -668,11 +668,7 @@ public struct SessionStateEngine: Sendable {
             }
             let hostPolicy = harnessCatalog[aggregate.harness]?.processHostPolicy
                 ?? aggregate.harness.hostMetadata.processHostPolicy
-            let fallbackHostKind: DeckHostKind = switch hostPolicy {
-            case .observerOnly: .observer
-            case .flexible: .unknownTerminal
-            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint != nil ? .unknownTerminal : .observer
-            }
+            let fallbackHostKind = hostPolicy.fallbackHostKind(for: aggregate)
             let host = hosts.hostsBySessionID[id] ?? .statusOnly(kind: fallbackHostKind)
             let (session, reconciledWatermark) = Self.projectAndReconcile(
                 aggregate: aggregate,

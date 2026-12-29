@@ -49,6 +49,33 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
         /// Host inference requires a live, non-shared ProcessFingerprint (`process != nil && process.shared != true`);
         /// shared or processless sessions strictly degrade to read-only observer.
         case exclusiveProcessOnly
+
+        package var allowsT3Correlation: Bool { self == .flexible }
+        package var allowsWorkspaceFallback: Bool { self == .flexible }
+
+        package func eligibleProcessFingerprint(for aggregate: MonitorSessionAggregate) -> MonitorProcessFingerprint? {
+            switch self {
+            case .observerOnly: nil
+            case .flexible: aggregate.activeProcessFingerprint
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint
+            }
+        }
+
+        package func isHostResolutionEligible(for aggregate: MonitorSessionAggregate) -> Bool {
+            switch self {
+            case .observerOnly: false
+            case .flexible: true
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint != nil
+            }
+        }
+
+        package func fallbackHostKind(for aggregate: MonitorSessionAggregate) -> DeckHostKind {
+            switch self {
+            case .observerOnly: .observer
+            case .flexible: .unknownTerminal
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint != nil ? .unknownTerminal : .observer
+            }
+        }
     }
 
     package let processHostPolicy: ProcessHostPolicy
@@ -57,13 +84,15 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
     package let driverAliases: [String]
     package let desktopHost: DeckHostKind?
     package let requiresHostRestartAfterSetup: Bool
+    package let requiresAsyncPairingVerification: Bool
 
     static let observerDefault = Self(
         processHostPolicy: .observerOnly,
         nativeIDRule: .fullRemainder,
         driverAliases: [],
         desktopHost: nil,
-        requiresHostRestartAfterSetup: false
+        requiresHostRestartAfterSetup: false,
+        requiresAsyncPairingVerification: false
     )
 
     static let byHarnessID: [String: Self] = [
@@ -72,56 +101,64 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
             nativeIDRule: .firstSegment,
             driverAliases: ["claudeagent"],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "codex": .init(
             processHostPolicy: .flexible,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: .codexDesktop,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "agy": .init(
             processHostPolicy: .flexible,
             nativeIDRule: .fullRemainder,
             driverAliases: ["antigravity"],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "pi": .init(
             processHostPolicy: .flexible,
             nativeIDRule: .omitPID,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "dsh": .init(
             processHostPolicy: .observerOnly,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: true
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: false
         ),
         "dsh-desktop": .init(
             processHostPolicy: .observerOnly,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: true
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: false
         ),
         "openclaw": .init(
             processHostPolicy: .exclusiveProcessOnly,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: true
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: true
         ),
         "hermes": .init(
             processHostPolicy: .exclusiveProcessOnly,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: true
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: false
         )
     ]
 

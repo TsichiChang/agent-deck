@@ -102,8 +102,10 @@ final class Wave1HostHardeningTests: XCTestCase {
             try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: root) }
-        for path in ["package.json", "bin/agent-monitor.js", "src/validators.cjs", "src/core.js", "src/harnesses.json", "src/setup/index.js"] {
-            try Data().write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths where path != "agentdeck-monitor-host.mjs" {
+            let fileURL = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: fileURL)
         }
         // Emit: 1) invalid snapshot JSON, 2) oversized line (> 4 KiB cap), 3) snapshot with 1 bad session + 0 good sessions
         try #"""
@@ -154,8 +156,10 @@ final class Wave1HostHardeningTests: XCTestCase {
             try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: root) }
-        for path in ["package.json", "bin/agent-monitor.js", "src/validators.cjs", "src/core.js", "src/harnesses.json", "src/setup/index.js"] {
-            try Data().write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths where path != "agentdeck-monitor-host.mjs" {
+            let fileURL = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: fileURL)
         }
         try #"""
         printf '{"schema_version":"1.0","captured_at":"recovered","sessions":[]}\n'
@@ -218,8 +222,10 @@ final class Wave1HostHardeningTests: XCTestCase {
             try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: root) }
-        for path in ["package.json", "bin/agent-monitor.js", "src/validators.cjs", "src/core.js", "src/harnesses.json", "src/setup/index.js"] {
-            try Data().write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths where path != "agentdeck-monitor-host.mjs" {
+            let fileURL = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: fileURL)
         }
         // Ignore SIGTERM so synchronous stop would block for the full 250ms timeout.
         try #"""
@@ -341,8 +347,10 @@ final class Wave1HostHardeningTests: XCTestCase {
             try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: sandbox) }
-        for path in ["package.json", "bin/agent-monitor.js", "src/validators.cjs", "src/core.js", "src/harnesses.json", "src/setup/index.js"] {
-            try Data().write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths where path != "agentdeck-monitor-host.mjs" {
+            let fileURL = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: fileURL)
         }
 
         let pidFile = sandbox.appendingPathComponent("rpc.pid")
