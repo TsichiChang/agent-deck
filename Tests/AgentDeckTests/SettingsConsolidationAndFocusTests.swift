@@ -1,0 +1,775 @@
+@testable import AgentDeckDomain
+@testable import AgentDeckRuntime
+@testable import AgentDeckUI
+import AppKit
+import Foundation
+import ServiceManagement
+import SwiftUI
+import XCTest
+
+final class SettingsConsolidationAndFocusTests: XCTestCase {
+    // MARK: - Slice 1: Settings 8->5 Consolidation, Search Routing & Preference JSON Compatibility
+
+    func testSettingsPaneConvergesToFiveCanonicalPanesWithCmd1ThroughCmd5() {
+        XCTAssertEqual(
+            SettingsPane.allCases,
+            [.general, .harnesses, .workspaces, .profiles, .permissions]
+        )
+        XCTAssertEqual(SettingsPane.allCases.count, 5)
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), [1, 2, 3, 4, 5])
+        XCTAssertEqual(
+            SettingsPane.allCases.map(\.title),
+            ["通用与更新", "接入 Agent", "工作区与快捷键", "配置方案", "权限与安全"]
+        )
+        // Retired duplicate lighting & automation panes must not exist in raw values.
+        XCTAssertNil(SettingsPane(rawValue: "menuBarLight"))
+        XCTAssertNil(SettingsPane(rawValue: "hardware"))
+        XCTAssertNil(SettingsPane(rawValue: "automation"))
+    }
+
+    @MainActor
+    func testSettingsSearchPreservesHistoricalKeywordsAndRoutesToPaneOrLightingStudio() throws {
+        // 1. MADE90 historical queries route directly to Lighting Studio (.made90)
+        for query in ["MADE90", "0xFF60", "光幕", "201"] {
+            let results = SettingsSearchIndex.search(query)
+            let entry = try XCTUnwrap(
+                results.first(where: { $0.id == "made90-ambient" }),
+                "Expected query '\(query)' to match made90-ambient"
+            )
+            XCTAssertEqual(entry.destination, .lightingStudio(.made90))
+            XCTAssertNil(entry.pane)
+            XCTAssertEqual(entry.lightingSurface, .made90)
+        }
+        for query in ["97 键", "按键灯", "按键背光", "made90"] {
+            let results = SettingsSearchIndex.search(query)
+            let entry = try XCTUnwrap(
+                results.first(where: { $0.id == "made90-key-matrix" }),
+                "Expected query '\(query)' to match made90-key-matrix"
+            )
+            XCTAssertEqual(entry.destination, .lightingStudio(.made90))
+        }
+
+        // 2. Mac Top Light historical queries route directly to Lighting Studio (.macMenuBar)
+        for query in ["Mac 顶部灯带", "菜单栏灯带", "屏幕顶部", "menu bar light"] {
+            let results = SettingsSearchIndex.search(query)
+            let entry = try XCTUnwrap(
+                results.first(where: { $0.id == "menubar-light" }),
+                "Expected query '\(query)' to match menubar-light"
+            )
+            XCTAssertEqual(entry.destination, .lightingStudio(.macMenuBar))
+            XCTAssertNil(entry.pane)
+            XCTAssertEqual(entry.lightingSurface, .macMenuBar)
+        }
+        for query in ["多屏", "指定屏幕", "外接", "display"] {
+            let results = SettingsSearchIndex.search(query)
+            let entry = try XCTUnwrap(
+                results.first(where: { $0.id == "menubar-light-displays" }),
+                "Expected query '\(query)' to match menubar-light-displays"
+            )
+            XCTAssertEqual(entry.destination, .lightingStudio(.macMenuBar))
+        }
+
+        // 3. Notifications moved cleanly into General (.general)
+        for query in ["通知", "系统通知", "notification", "横幅"] {
+            let results = SettingsSearchIndex.search(query)
+            let entry = try XCTUnwrap(
+                results.first(where: { $0.id == "notifications" }),
+                "Expected query '\(query)' to match notifications"
+            )
+            XCTAssertEqual(entry.destination, .settingsPane(.general))
+            XCTAssertEqual(entry.pane, .general)
+        }
+
+        // 4. Workspaces, Anchors, Global Hotkeys, Quick Switcher & T3 Hotkeys converged under .workspaces
+        for (query, expectedID) in [
+            ("工作区", "manual-projects"),
+            ("自动发现", "watch-all-t3"),
+            ("Anchor", "anchors"),
+            ("快捷键", "global-hotkeys"),
+            ("F13", "global-hotkeys"),
+            ("Attention Queue", "global-hotkeys"),
+            ("速切", "quick-switcher"),
+            ("侧边栏", "t3-sidebar-hotkeys")
+        ] {
+            let results = SettingsSearchIndex.search(query, includeT3: true)
+            let entry = try XCTUnwrap(
+                results.first(where: { $0.id == expectedID }),
+                "Expected query '\(query)' to match \(expectedID)"
+            )
+            XCTAssertEqual(entry.destination, .settingsPane(.workspaces))
+            XCTAssertEqual(entry.pane, .workspaces)
+        }
+
+        // T3-only search entries still respect includeT3 == false
+        let excludedT3IDs = Set(SettingsSearchIndex.search("t3", includeT3: false).map(\.id))
+        XCTAssertFalse(excludedT3IDs.contains("watch-all-t3"))
+        XCTAssertFalse(excludedT3IDs.contains("t3-sidebar-hotkeys"))
+
+        // 5. Navigation state routes search activation to either Settings pane or Lighting Studio surface
+        let nav = SettingsNavigationState()
+        var openedSurfaces: [LightingStudioSurface] = []
+
+        let made90Entry = try XCTUnwrap(SettingsSearchIndex.search("MADE90").first(where: { $0.id == "made90-ambient" }))
+        nav.activate(made90Entry) { openedSurfaces.append($0) }
+        XCTAssertEqual(openedSurfaces, [.made90])
+        XCTAssertEqual(nav.selectedPane, .general, "Activating a Lighting Studio entry should not unexpectedly switch Settings pane")
+
+        let macLightEntry = try XCTUnwrap(SettingsSearchIndex.search("Mac 顶部灯带").first(where: { $0.id == "menubar-light" }))
+        nav.activate(macLightEntry) { openedSurfaces.append($0) }
+        XCTAssertEqual(openedSurfaces, [.made90, .macMenuBar])
+
+        let hotkeyEntry = try XCTUnwrap(SettingsSearchIndex.search("快捷键").first(where: { $0.id == "global-hotkeys" }))
+        nav.activate(hotkeyEntry) { openedSurfaces.append($0) }
+        XCTAssertEqual(nav.selectedPane, .workspaces)
+        XCTAssertEqual(nav.highlightedEntryID, "global-hotkeys")
+
+        let notifEntry = try XCTUnwrap(SettingsSearchIndex.search("系统通知").first(where: { $0.id == "notifications" }))
+        nav.activate(notifEntry) { openedSurfaces.append($0) }
+        XCTAssertEqual(nav.selectedPane, .general)
+        XCTAssertEqual(nav.highlightedEntryID, "notifications")
+    }
+
+    func testHistoricalPreferenceJSONDecodesWithFullBackwardCompatibility() throws {
+        // 1. Legacy v0.1 JSON with retired `followSlot: -1` and omitted newer keys
+        let v01Data = Data("""
+        {
+          "projects": [{"id": "00000000-0000-0000-0000-000000000001", "path": "/tmp/legacy-repo", "name": "legacy-repo"}],
+          "followSlot": -1,
+          "notifications": true
+        }
+        """.utf8)
+        let v01 = try JSONDecoder().decode(DeckPreferences.self, from: v01Data)
+        XCTAssertEqual(v01.projects.map(\.path), ["/tmp/legacy-repo"])
+        XCTAssertFalse(v01.ambientEnabled)
+        XCTAssertTrue(v01.notifications)
+        XCTAssertTrue(v01.menuBarIconEnabled)
+        XCTAssertFalse(v01.menuBarLightEnabled)
+        XCTAssertEqual(v01.menuBarLighting, v01.lighting)
+
+        // 2. Legacy v0.3 JSON with `menuBarStyle: "lightBar"` and custom MADE90 lighting but omitted `menuBarLighting`
+        let v03Data = Data("""
+        {
+          "projects": [],
+          "menuBarStyle": "lightBar",
+          "nativeAmbient": true,
+          "globalHotkeys": true,
+          "lighting": {
+            "brightness": 0.75,
+            "keyMatrixEnabled": true,
+            "keyMatrixBackgroundColor": "101828"
+          }
+        }
+        """.utf8)
+        let v03 = try JSONDecoder().decode(DeckPreferences.self, from: v03Data)
+        XCTAssertTrue(v03.menuBarIconEnabled)
+        XCTAssertEqual(v03.menuBarStyle, .smartCount)
+        XCTAssertTrue(v03.menuBarLightEnabled)
+        XCTAssertTrue(v03.nativeAmbient)
+        XCTAssertTrue(v03.globalHotkeys)
+        XCTAssertTrue(v03.lighting.keyMatrixEnabled)
+        XCTAssertEqual(v03.lighting.brightness, 0.75, accuracy: 0.001)
+        XCTAssertEqual(v03.menuBarLighting.brightness, 0.75, accuracy: 0.001)
+
+        // 3. v0.4 JSON with separate lighting/menuBarLighting, anchors with explicit made90IndicatorKey,
+        //    hotkeyBindings attentionQueueIndicatorKey, and unknown extra keys
+        let v04Data = Data("""
+        {
+          "projects": [],
+          "menuBarIconEnabled": false,
+          "menuBarLightEnabled": true,
+          "menuBarLightDisplayTarget": {
+            "mode": "specific",
+            "displayIDs": ["DISPLAY-1"],
+            "displayNames": {"DISPLAY-1": "Studio Display"}
+          },
+          "notifications": true,
+          "hotkeyBindings": {
+            "attentionQueueIndicatorKey": 82
+          },
+          "anchors": [
+            {
+              "id": "00000000-0000-0000-0000-000000000002",
+              "label": "AgentDeck",
+              "target": {"kind": "workspace", "path": "/tmp/agent-deck", "preferredHost": "t3"},
+              "made90IndicatorKey": 82
+            }
+          ],
+          "retiredUnknownField": "ignored-safely"
+        }
+        """.utf8)
+        let v04 = try JSONDecoder().decode(DeckPreferences.self, from: v04Data)
+        XCTAssertFalse(v04.menuBarIconEnabled)
+        XCTAssertTrue(v04.menuBarLightEnabled)
+        XCTAssertEqual(v04.menuBarLightDisplayTarget.mode, .specific)
+        XCTAssertEqual(v04.menuBarLightDisplayTarget.displayIDs, ["DISPLAY-1"])
+        XCTAssertEqual(v04.hotkeyBindings.attentionQueueIndicatorMode, .explicit(.numpad1))
+        XCTAssertEqual(v04.anchors.count, 1)
+        XCTAssertEqual(v04.anchors[0].indicatorKeyMode, .explicit(.numpad1))
+    }
+
+    // MARK: - Slice 2: Offscreen 820x640 Settings Search Explicit-Focus Contract
+
+    @MainActor
+    func testOffscreenSettingsWindowDoesNotAutoFocusSearchOnOpenOrPaneSwitchAndFocusesOnCmdF() throws {
+        let dir = try makeTempDir(prefix: "settings-focus")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
+        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        let navigation = SettingsNavigationState()
+        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
+        let onboarding = makeOnboarding(in: dir)
+        let updater = AppUpdater.live(onTerminateForInstall: {})
+        let visibility = DeckWindowVisibility(isVisible: true)
+
+        let host = OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: permissions,
+                hotkeyCenter: hotkeyCenter,
+                navigation: navigation,
+                loginManager: loginManager,
+                harnessOnboarding: onboarding,
+                updater: updater,
+                visibility: visibility,
+                openLighting: { _ in }
+            ),
+            size: NSSize(width: 820, height: 640),
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+
+        // Simulate window becoming key on first open at canonical 820x640 dimensions.
+        host.window.makeKey()
+        host.pumpLayout(duration: 0.05)
+
+        let searchField = try XCTUnwrap(
+            host.allViews().compactMap { $0 as? NonAutoFocusingSearchTextField }.first,
+            "SettingsWindowView must host NonAutoFocusingSearchTextField"
+        )
+        XCTAssertFalse(
+            isSearchFocused(searchField, in: host),
+            "Search field must NOT become first responder on initial 820x640 open"
+        )
+        XCTAssertFalse(host.firstResponder is NSTextField)
+        XCTAssertFalse(host.firstResponder is NSTextView)
+        XCTAssertFalse(navigation.isSearchFocused, "⌘F hint pill stays visible when unfocused")
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "⌘F"), "⌘F shortcut pill must be visible on initial open")
+        XCTAssertFalse(searchField.acceptsFirstResponder)
+        XCTAssertFalse(searchField.canBecomeKeyView)
+
+        // Switching across every sidebar pane must NEVER auto-focus the search field.
+        for pane in SettingsPane.allCases {
+            navigation.selectedPane = pane
+            host.pumpLayout(duration: 0.03)
+            XCTAssertFalse(
+                isSearchFocused(searchField, in: host),
+                "Switching to pane '\(pane.rawValue)' must NOT auto-focus search field"
+            )
+            XCTAssertFalse(navigation.isSearchFocused)
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "⌘F"))
+            XCTAssertFalse(searchField.acceptsFirstResponder)
+        }
+
+        // Explicit ⌘F request focuses the search field cleanly.
+        navigation.requestSearchFocus()
+        host.pumpLayout(duration: 0.05)
+        XCTAssertTrue(
+            isSearchFocused(searchField, in: host),
+            "Pressing ⌘F must focus the Settings search text field as first responder"
+        )
+        XCTAssertTrue(navigation.isSearchFocused)
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "⌘F"), "⌘F hint pill hides while search is actively focused")
+
+        // Switching panes after focusing search must release search focus and restore ⌘F pill.
+        navigation.selectedPane = .profiles
+        host.pumpLayout(duration: 0.05)
+        XCTAssertFalse(
+            isSearchFocused(searchField, in: host),
+            "Switching panes must release search first responder"
+        )
+        XCTAssertFalse(navigation.isSearchFocused)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "⌘F"))
+        XCTAssertFalse(searchField.acceptsFirstResponder)
+    }
+
+    // MARK: - Slice 3: Settings Entry Buttons Never Hijacked by Missing Permissions
+
+    @MainActor
+    func testMainToolbarAndPopoverSettingsButtonsAreNotHijackedWhenPermissionsMissing() throws {
+        let dir = try makeTempDir(prefix: "settings-no-hijack")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        var prefs = DeckPreferences(projects: [])
+        prefs.notifications = true
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: prefs),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let permissions = makePermissions(accessibility: .granted, notifications: .denied)
+        let summary = permissions.requirementsSummary(for: store.preferences, t3DetectedAvailable: true)
+        XCTAssertEqual(summary.missingCount, 1, "Precondition: 1 missing permission must be active")
+
+        let visibility = DeckWindowVisibility(isVisible: true)
+        let ui = DeckViewState()
+        var deckOpenedPanes: [SettingsPane?] = []
+
+        let deckHost = OffscreenViewHost(
+            rootView: DeckView(
+                store: store,
+                ui: ui,
+                visibility: visibility,
+                permissions: permissions,
+                onOpenSettings: { pane in deckOpenedPanes.append(pane) }
+            ),
+            size: NSSize(width: 1040, height: 740),
+            appearance: .aqua
+        )
+        defer { deckHost.teardown() }
+
+        let gearButton = try XCTUnwrap(
+            deckHost.findAccessibilityElements(role: .button, labelContains: "打开设置").first,
+            "DeckView toolbar gear button must be accessible"
+        )
+        XCTAssertTrue(gearButton.accessibilityPerformPress())
+        deckHost.pumpLayout()
+        XCTAssertEqual(
+            deckOpenedPanes,
+            [nil],
+            "Main window gear button must pass nil (regular/last-visited pane) even when permissions are missing"
+        )
+
+        // Dedicated status-bar badge still explicitly opens .permissions.
+        let statusBadge = try XCTUnwrap(
+            deckHost.findAccessibilityElements(role: .button, labelContains: "待授权").first,
+            "DeckStatusBar missing-permission badge must remain available"
+        )
+        XCTAssertTrue(statusBadge.accessibilityPerformPress())
+        deckHost.pumpLayout()
+        XCTAssertEqual(deckOpenedPanes, [nil, .permissions])
+
+        // Menu Bar Popover footer "设置…" must also pass nil, while alert strip "前往授权" opens .permissions.
+        let interaction = PopoverInteractionModel()
+        store.registerSurface(interaction)
+        let updater = AppUpdater.live(onTerminateForInstall: {})
+        var popoverOpenedPanes: [SettingsPane?] = []
+
+        let popoverHost = OffscreenViewHost(
+            rootView: MenuBarPopoverView(
+                store: store,
+                visibility: visibility,
+                permissions: permissions,
+                interaction: interaction,
+                updater: updater,
+                onOpenDashboard: {},
+                onInspectSession: { _ in },
+                onPrepareCommand: { _, _ in },
+                onOpenSettings: { pane in popoverOpenedPanes.append(pane) },
+                onOpenLighting: {},
+                onDismissIfUnpinned: {},
+                onQuit: {}
+            ),
+            size: NSSize(width: 396, height: 540),
+            appearance: .aqua
+        )
+        defer { popoverHost.teardown() }
+
+        let popoverSettingsButton = try XCTUnwrap(
+            popoverHost.findAccessibilityElement(exactLabel: "设置…", role: .button),
+            "MenuBarPopoverView footer '设置…' button must be accessible"
+        )
+        XCTAssertTrue(popoverSettingsButton.accessibilityPerformPress())
+        popoverHost.pumpLayout()
+        XCTAssertEqual(
+            popoverOpenedPanes,
+            [nil],
+            "Popover '设置…' button must pass nil (regular/last-visited pane) even when permissions are missing"
+        )
+
+        let alertAuthorizeButton = try XCTUnwrap(
+            popoverHost.findAccessibilityElement(exactLabel: "前往授权", role: .button),
+            "Popover alert strip '前往授权' button must remain available"
+        )
+        XCTAssertTrue(alertAuthorizeButton.accessibilityPerformPress())
+        popoverHost.pumpLayout()
+        XCTAssertEqual(popoverOpenedPanes, [nil, .permissions])
+
+        // SettingsWindowController receiving nil opens .general initially and preserves last-visited pane thereafter.
+        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        let onboarding = makeOnboarding(in: dir)
+        let controller = SettingsWindowController(
+            store: store,
+            permissions: permissions,
+            hotkeyCenter: hotkeyCenter,
+            harnessOnboarding: onboarding,
+            updater: updater,
+            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+            onOpenLighting: { _ in }
+        )
+        defer { controller.close() }
+
+        controller.open(pane: nil)
+        XCTAssertEqual(controller.currentPane, .general, "First regular open lands on .general even with missing permissions")
+        XCTAssertFalse(controller.navigation.isSearchFocused)
+        if let win = controller.settingsWindow {
+            XCTAssertFalse(win.firstResponder is NSTextField)
+            XCTAssertFalse(win.firstResponder is NSTextView)
+        }
+
+        controller.open(pane: .workspaces)
+        XCTAssertEqual(controller.currentPane, .workspaces)
+        controller.close()
+
+        controller.open(pane: nil)
+        XCTAssertEqual(controller.currentPane, .workspaces, "Subsequent regular open resumes last-visited pane instead of hijacking to .permissions")
+    }
+
+    // MARK: - Slice 4: Progressive Hiding of MADE90 Physical Indicator-Key Picker
+
+    func testMade90IndicatorPickerVisibilityTruthTable() {
+        XCTAssertFalse(
+            Made90IndicatorPickerVisibility.shouldShow(
+                made90Detected: false,
+                keyMatrixEnabled: false,
+                indicatorMode: .automatic
+            )
+        )
+        XCTAssertFalse(
+            Made90IndicatorPickerVisibility.shouldShow(
+                made90Detected: false,
+                keyMatrixEnabled: false,
+                indicatorMode: .disabled
+            )
+        )
+        XCTAssertTrue(
+            Made90IndicatorPickerVisibility.shouldShow(
+                made90Detected: false,
+                keyMatrixEnabled: false,
+                indicatorMode: .explicit(.numpad1)
+            )
+        )
+        XCTAssertTrue(
+            Made90IndicatorPickerVisibility.shouldShow(
+                made90Detected: true,
+                keyMatrixEnabled: false,
+                indicatorMode: .automatic
+            )
+        )
+        XCTAssertTrue(
+            Made90IndicatorPickerVisibility.shouldShow(
+                made90Detected: false,
+                keyMatrixEnabled: true,
+                indicatorMode: .automatic
+            )
+        )
+        XCTAssertTrue(
+            Made90IndicatorPickerVisibility.shouldShow(
+                made90Detected: true,
+                keyMatrixEnabled: true,
+                indicatorMode: .disabled
+            )
+        )
+    }
+
+    @MainActor
+    func testHostedWorkspacesAndHotkeysPaneProgressivelyShowsAndHidesMade90IndicatorPickers() throws {
+        let dir = try makeTempDir(prefix: "settings-indicator-visibility")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let repoA = dir.appendingPathComponent("alpha", isDirectory: true)
+        let repoB = dir.appendingPathComponent("beta", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repoB, withIntermediateDirectories: true)
+
+        let anchorAuto = DeckAnchor(
+            label: "Alpha",
+            target: .workspace(path: repoA.path, preferredHost: .t3),
+            indicatorKeyMode: .automatic
+        )
+        let anchorExplicit = DeckAnchor(
+            label: "Beta",
+            target: .workspace(path: repoB.path, preferredHost: .t3),
+            indicatorKeyMode: .explicit(.numpad2)
+        )
+
+        // Scenario A: No MADE90 detected, 97-key backlight OFF, no explicit key bindings -> 0 pickers visible
+        var prefsA = DeckPreferences(projects: [])
+        prefsA.lighting.keyMatrixEnabled = false
+        prefsA.anchors = [anchorAuto]
+        prefsA.hotkeyBindings.attentionQueueIndicatorMode = .automatic
+
+        let storeA = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: prefsA),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
+        let hotkeyCenterA = HotkeyCenter(store: storeA, backend: NoopHotkeyPlatformBackend())
+        let navA = SettingsNavigationState()
+
+        let hostA = OffscreenViewHost(
+            rootView: SettingsWorkspacesAndAnchorsPane(
+                store: storeA,
+                permissions: permissions,
+                hotkeyCenter: hotkeyCenterA,
+                navigation: navA
+            ),
+            size: NSSize(width: 760, height: 960),
+            appearance: .aqua
+        )
+        defer { hostA.teardown() }
+
+        XCTAssertTrue(
+            hostA.findAccessibilityElements(labelContains: "MADE90 指示键").isEmpty,
+            "No MADE90 indicator pickers should appear when hardware is absent, 97-key matrix is off, and no explicit binding exists"
+        )
+
+        // Scenario B: Adding a row with an explicit key binding reveals ONLY that row's picker
+        XCTAssertTrue(storeA.edit(.upsertAnchor(anchorExplicit)))
+        hostA.pumpLayout(duration: 0.05)
+        let explicitOnlyLabels = Set(
+            hostA.findAccessibilityElements(labelContains: "MADE90 指示键").compactMap { $0.accessibilityLabel() }
+        )
+        XCTAssertEqual(
+            explicitOnlyLabels,
+            ["「Beta」MADE90 指示键"],
+            "Only the anchor row with an explicit indicator binding should show the picker"
+        )
+
+        // Scenario C: Enabling 97-key backlight reveals pickers for ALL anchors AND Attention Queue (3 total)
+        XCTAssertTrue(storeA.edit(.keyMatrixEnabled(true)))
+        hostA.pumpLayout(duration: 0.05)
+        let matrixEnabledLabels = Set(
+            hostA.findAccessibilityElements(labelContains: "MADE90 指示键").compactMap { $0.accessibilityLabel() }
+        )
+        XCTAssertEqual(
+            matrixEnabledLabels,
+            [
+                "「Alpha」MADE90 指示键",
+                "「Beta」MADE90 指示键",
+                "「下一条待处理」MADE90 指示键"
+            ],
+            "Enabling 97-key matrix backlight must reveal MADE90 indicator pickers for both anchors and Attention Queue"
+        )
+
+        // Scenario D: MADE90 hardware detected with 97-key backlight OFF and all automatic modes -> reveals all pickers
+        let storeDetected = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: prefsA),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(true)
+        )
+        let hotkeyCenterDetected = HotkeyCenter(store: storeDetected, backend: NoopHotkeyPlatformBackend())
+        let navDetected = SettingsNavigationState()
+        let hostDetected = OffscreenViewHost(
+            rootView: SettingsWorkspacesAndAnchorsPane(
+                store: storeDetected,
+                permissions: permissions,
+                hotkeyCenter: hotkeyCenterDetected,
+                navigation: navDetected
+            ),
+            size: NSSize(width: 760, height: 960),
+            appearance: .aqua
+        )
+        defer { hostDetected.teardown() }
+
+        let detectedLabels = Set(
+            hostDetected.findAccessibilityElements(labelContains: "MADE90 指示键").compactMap { $0.accessibilityLabel() }
+        )
+        XCTAssertEqual(
+            detectedLabels,
+            [
+                "「Alpha」MADE90 指示键",
+                "「下一条待处理」MADE90 指示键"
+            ],
+            "When MADE90 is detected, both the Anchor row and Attention Queue row must show the indicator-key picker"
+        )
+    }
+
+    // MARK: - Slice 5: Auto-Discovered T3 Workspace Chip Flow-Wrap (Zero Right-Edge Clipping)
+
+    func testWrappingFlowLayoutWrapsChipsWithinDefaultAndMinimumWidthsWithoutClipping() {
+        let chipSizes: [CGSize] = [
+            CGSize(width: 112, height: 22),
+            CGSize(width: 138, height: 22),
+            CGSize(width: 126, height: 22),
+            CGSize(width: 144, height: 22),
+            CGSize(width: 118, height: 22),
+            CGSize(width: 132, height: 22),
+            CGSize(width: 560, height: 22) // Oversized single workspace name must clamp, never overflow
+        ]
+
+        for containerWidth in [CGFloat(520), CGFloat(440)] {
+            let arranged = WrappingFlowLayout.arrange(
+                itemSizes: chipSizes,
+                maxWidth: containerWidth,
+                horizontalSpacing: 6,
+                verticalSpacing: 6
+            )
+            XCTAssertEqual(arranged.frames.count, chipSizes.count)
+            for (index, frame) in arranged.frames.enumerated() {
+                XCTAssertGreaterThanOrEqual(frame.minX, 0, "Chip \(index) must not clip on leading edge at width \(containerWidth)")
+                XCTAssertLessThanOrEqual(
+                    frame.maxX,
+                    containerWidth + 0.001,
+                    "Chip \(index) must never clip past trailing edge at width \(containerWidth)"
+                )
+            }
+            // Must wrap into multiple rows instead of overflowing onto a single clipped horizontal line
+            let distinctRows = Set(arranged.frames.map { Int($0.minY.rounded()) })
+            XCTAssertGreaterThanOrEqual(distinctRows.count, 3)
+            XCTAssertGreaterThan(arranged.totalSize.height, 22)
+        }
+    }
+
+    @MainActor
+    func testAutoDiscoveredT3WorkspaceChipsRenderWithoutHorizontalClippingAtDefaultAndMinimumWidths() async throws {
+        let dir = try makeTempDir(prefix: "settings-t3-chips")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let discovered = [
+            "agent-deck",
+            "swift-melgeek-made90",
+            "agent-monitor-runtime",
+            "workspace-analytics-core",
+            "design-tokens-library",
+            "desktop-shell-integration",
+            "long-monorepo-workspace-name-for-minimum-width-check"
+        ].map { DeckProject(path: "/tmp/t3/\($0)") }
+
+        var prefs = DeckPreferences(projects: [])
+        prefs.watchAllT3Projects = true
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: prefs),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        store.discoverProjectsOverride = { discovered }
+        await store.refreshDiscoveredProjects()
+        XCTAssertEqual(store.preferencesSlice.discoveredProjects.count, discovered.count)
+
+        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
+        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
+        let onboarding = makeOnboarding(in: dir)
+        let updater = AppUpdater.live(onTerminateForInstall: {})
+        let visibility = DeckWindowVisibility(isVisible: true)
+
+        for size in [NSSize(width: 820, height: 640), NSSize(width: 740, height: 560)] {
+            let navigation = SettingsNavigationState()
+            navigation.selectedPane = .workspaces
+            let host = OffscreenViewHost(
+                rootView: SettingsWindowView(
+                    store: store,
+                    permissions: permissions,
+                    hotkeyCenter: hotkeyCenter,
+                    navigation: navigation,
+                    loginManager: loginManager,
+                    harnessOnboarding: onboarding,
+                    updater: updater,
+                    visibility: visibility,
+                    openLighting: { _ in }
+                ),
+                size: size,
+                appearance: .aqua
+            )
+            defer { host.teardown() }
+
+            let snapshot = host.renderSnapshotData()
+            XCTAssertFalse(snapshot.isEmpty, "Workspaces pane with flow-wrapped T3 chips must render cleanly at \(size)")
+
+            let chips = host.findAccessibilityElements(labelContains: "已发现 T3 工作区")
+            XCTAssertEqual(chips.count, discovered.count, "All discovered T3 workspace chips must render at \(size)")
+            let windowFrame = host.window.frame
+            var rowYBuckets: Set<Int> = []
+            for chip in chips {
+                let chipFrame = chip.accessibilityFrame()
+                XCTAssertGreaterThan(chipFrame.width, 0)
+                XCTAssertGreaterThanOrEqual(chipFrame.minX, windowFrame.minX - 0.5)
+                XCTAssertLessThanOrEqual(
+                    chipFrame.maxX,
+                    windowFrame.maxX + 0.5,
+                    "Workspace chip '\(chip.accessibilityLabel() ?? "")' must not clip past trailing window edge at \(size)"
+                )
+                rowYBuckets.insert(Int(chipFrame.minY.rounded()))
+            }
+            XCTAssertGreaterThanOrEqual(
+                rowYBuckets.count,
+                2,
+                "Auto-discovered T3 workspace chips should wrap naturally across multiple rows at \(size)"
+            )
+        }
+    }
+
+    @MainActor
+    private func isSearchFocused(
+        _ field: NonAutoFocusingSearchTextField,
+        in host: OffscreenViewHost<SettingsWindowView>
+    ) -> Bool {
+        if host.firstResponder === field {
+            return true
+        }
+        if let editor = field.currentEditor(), host.firstResponder === editor {
+            return true
+        }
+        if let textView = host.firstResponder as? NSTextView, textView.delegate === field {
+            return true
+        }
+        return false
+    }
+
+    private func makeTempDir(prefix: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agentdeck-\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    @MainActor
+    private func makePermissions(
+        accessibility: DeckPermissionStatus,
+        notifications: DeckPermissionStatus
+    ) -> DeckPermissionsMonitor {
+        DeckPermissionsMonitor(
+            initialSnapshot: DeckPermissionSnapshot(
+                accessibility: accessibility,
+                notifications: notifications
+            ),
+            signingStatus: .adHoc,
+            probes: DeckPermissionProbes(
+                checkAccessibility: { accessibility.isGranted },
+                hasBundleIdentifier: { true },
+                checkNotifications: { $0(notifications) }
+            )
+        )
+    }
+
+    @MainActor
+    private func makeOnboarding(in dir: URL) -> HarnessOnboardingController {
+        let runtime = AgentMonitorRuntime(
+            configuration: .init(
+                runtimeSync: .init(destinationDirectory: dir.appendingPathComponent("runtime", isDirectory: true)),
+                homeDir: dir.path,
+                probeLoginShellPath: false
+            )
+        )
+        return HarnessOnboardingController(
+            service: runtime.makeSetupService(options: .init(isolateEnvironment: true, pathEnvOverride: ""))
+        )
+    }
+}

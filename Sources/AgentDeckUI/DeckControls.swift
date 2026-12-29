@@ -1164,3 +1164,117 @@ struct DeckIconButton<Label: View>: View {
             )
     }
 }
+
+// MARK: - Natural Flow-Wrap Layout
+
+/// Reusable horizontal flow-wrap `Layout` so compact pill/chip lists wrap onto subsequent rows
+/// instead of harshly clipping text at the trailing edge of narrow windows.
+public struct WrappingFlowLayout: Layout, Sendable {
+    public var horizontalSpacing: CGFloat
+    public var verticalSpacing: CGFloat
+
+    public init(horizontalSpacing: CGFloat = 6, verticalSpacing: CGFloat = 6) {
+        self.horizontalSpacing = horizontalSpacing
+        self.verticalSpacing = verticalSpacing
+    }
+
+    public struct ArrangedResult: Equatable, Sendable {
+        public let totalSize: CGSize
+        public let frames: [CGRect]
+    }
+
+    public static func arrange(
+        itemSizes: [CGSize],
+        maxWidth: CGFloat,
+        horizontalSpacing: CGFloat = 6,
+        verticalSpacing: CGFloat = 6
+    ) -> ArrangedResult {
+        guard !itemSizes.isEmpty else {
+            return ArrangedResult(totalSize: .zero, frames: [])
+        }
+        let effectiveMaxWidth = (maxWidth.isFinite && maxWidth > 0) ? maxWidth : .greatestFiniteMagnitude
+        var frames: [CGRect] = []
+        frames.reserveCapacity(itemSizes.count)
+
+        var cursorX: CGFloat = 0
+        var cursorY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxRowWidth: CGFloat = 0
+
+        for rawSize in itemSizes {
+            let clampedWidth = min(max(0, rawSize.width), effectiveMaxWidth)
+            let itemHeight = max(0, rawSize.height)
+            if cursorX > 0 && cursorX + clampedWidth > effectiveMaxWidth {
+                maxRowWidth = max(maxRowWidth, cursorX - horizontalSpacing)
+                cursorX = 0
+                cursorY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(x: cursorX, y: cursorY, width: clampedWidth, height: itemHeight))
+            cursorX += clampedWidth + horizontalSpacing
+            rowHeight = max(rowHeight, itemHeight)
+        }
+
+        if cursorX > 0 {
+            maxRowWidth = max(maxRowWidth, cursorX - horizontalSpacing)
+        }
+        let totalHeight = cursorY + rowHeight
+        let finalWidth = (maxWidth.isFinite && maxWidth > 0) ? maxWidth : maxRowWidth
+        return ArrangedResult(
+            totalSize: CGSize(width: finalWidth, height: totalHeight),
+            frames: frames
+        )
+    }
+
+    public func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        let childProposal = ProposedViewSize(width: proposal.width, height: nil)
+        let sizes = subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            if maxWidth.isFinite && ideal.width > maxWidth {
+                return subview.sizeThatFits(childProposal)
+            }
+            return ideal
+        }
+        return Self.arrange(
+            itemSizes: sizes,
+            maxWidth: maxWidth,
+            horizontalSpacing: horizontalSpacing,
+            verticalSpacing: verticalSpacing
+        ).totalSize
+    }
+
+    public func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let maxWidth = bounds.width > 0 ? bounds.width : (proposal.width ?? .greatestFiniteMagnitude)
+        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        let sizes = subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            if maxWidth.isFinite && ideal.width > maxWidth {
+                return subview.sizeThatFits(childProposal)
+            }
+            return ideal
+        }
+        let arranged = Self.arrange(
+            itemSizes: sizes,
+            maxWidth: maxWidth,
+            horizontalSpacing: horizontalSpacing,
+            verticalSpacing: verticalSpacing
+        )
+        for (subview, frame) in zip(subviews, arranged.frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+}
