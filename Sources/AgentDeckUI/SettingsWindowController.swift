@@ -167,7 +167,7 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "menubar-style", pane: .general, title: "菜单栏与屏幕灯带", subtitle: "独立开关菜单栏图标与屏幕顶部灯带，并选择图标样式", keywords: ["menubar", "menu bar", "light", "status", "icon", "badge", "notch", "hide", "隐藏菜单栏", "菜单栏图标", "菜单栏灯带", "灯箱", "背光", "光点", "灯光"]),
             SettingsSearchEntry(id: "launch-window", pane: .general, title: "启动时打开控制台", subtitle: "关闭后仅在后台运行或显示菜单栏图标", keywords: ["startup", "launch", "window", "silent", "静默", "启动", "窗口", "主控制台"]),
             SettingsSearchEntry(id: "login-item", pane: .general, title: "登录时自动启动", subtitle: "登录 Mac 后启动 AgentDeck", keywords: ["login", "autostart", "boot", "smappservice", "开机", "自启", "登录"]),
-            SettingsSearchEntry(id: "notifications", pane: .general, title: "系统通知", subtitle: "在需要回复、完成或失败时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅"]),
+            SettingsSearchEntry(id: "notifications", pane: .general, title: "系统通知", subtitle: "在需要回复、完成或异常时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅", "异常"]),
             SettingsSearchEntry(id: "software-updates", pane: .general, title: "软件更新", subtitle: "通过 GitHub Releases 自动检查并安装新版本", keywords: ["update", "upgrade", "release", "github", "version", "auto", "更新", "升级", "版本", "自动更新", "检查更新"]),
 
             // Unified Lighting Studio — Mac Menu Bar Light Strip

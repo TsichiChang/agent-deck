@@ -170,7 +170,7 @@ struct SettingsGeneralPane: View {
             VStack(alignment: .leading, spacing: 10) {
                 StudioToggleRow(
                     title: "接收会话通知",
-                    subtitle: "在需要回复、完成或失败时提醒。通知不含会话标题。",
+                    subtitle: "在需要回复、完成或异常时提醒。通知不含会话标题。",
                     isOn: Binding(
                         get: { preferences.notifications },
                         set: { value in store.edit(.notifications(value)) }

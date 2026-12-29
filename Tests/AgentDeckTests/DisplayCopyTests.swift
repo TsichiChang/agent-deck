@@ -61,6 +61,20 @@ final class DisplayCopyTests: XCTestCase {
         let other = DeckSession(sessionId: "three", state: .idle, host: .cursor(workspacePath: nil))
         let mixed = DeckSurfaceSnapshot(sessions: [untitled, named, other], attentionQueue: []).projectedItems
         XCTAssertEqual(mixed.map(\.subtitle), ["T3", "deck · T3", "Cursor"])
+
+        let matchingHarnessWorkspace = DeckSession(
+            sessionId: "claude:four",
+            harness: .claude,
+            state: .working,
+            title: "重构顶栏文案",
+            cwd: "/tmp/CLAUDE",
+            host: host
+        )
+        let dedupedSingle = DeckSurfaceSnapshot(
+            sessions: [matchingHarnessWorkspace],
+            attentionQueue: []
+        ).projectedItems
+        XCTAssertNil(dedupedSingle[0].subtitle)
     }
 
     func testDeliberateLightBarReleaseIsDistinctFromMissingHardware() {
