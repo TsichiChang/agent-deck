@@ -45,7 +45,8 @@ struct DashboardView: View {
     let editCommands: () -> Void
     var openWorkspacesSettings: () -> Void = {}
     var openHarnessesSettings: () -> Void = {}
-    /// Set to `true` when Spec #10's inline Quick Start card is mounted in Dashboard so duplicate onboarding banners are suppressed.
+    private let onboarding: OnboardingCoordinator?
+    private let monitorReady: Bool
     var isExternalOnboardingCardPresented: Bool = false
     @State private var dismissedOnboardingPrompt = false
 
@@ -57,6 +58,8 @@ struct DashboardView: View {
         editCommands: @escaping () -> Void,
         openWorkspacesSettings: @escaping () -> Void = {},
         openHarnessesSettings: @escaping () -> Void = {},
+        onboarding: OnboardingCoordinator? = nil,
+        monitorReady: Bool = true,
         isExternalOnboardingCardPresented: Bool = false
     ) {
         self.store = store
@@ -69,7 +72,9 @@ struct DashboardView: View {
         self.editCommands = editCommands
         self.openWorkspacesSettings = openWorkspacesSettings
         self.openHarnessesSettings = openHarnessesSettings
-        self.isExternalOnboardingCardPresented = isExternalOnboardingCardPresented
+        self.onboarding = onboarding
+        self.monitorReady = monitorReady
+        self.isExternalOnboardingCardPresented = onboarding != nil || isExternalOnboardingCardPresented
     }
 
     private var preferences: DeckPreferences {
@@ -115,7 +120,7 @@ struct DashboardView: View {
     private let sessionColumns = Array(repeating: GridItem(.flexible(), spacing: 11), count: 3)
 
     private var showsEmptySessionsBanner: Bool {
-        surface.snapshot.sessions.isEmpty && monitorStatusSlice.lastRefresh != nil && monitorStatusSlice.errors.isEmpty
+        monitorReady && surface.snapshot.sessions.isEmpty && monitorStatusSlice.lastRefresh != nil && monitorStatusSlice.errors.isEmpty
     }
 
     private var onboardingBannerMode: DashboardOnboardingBannerMode {
@@ -147,6 +152,15 @@ struct DashboardView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if let onboarding {
+                DashboardQuickStart(coordinator: onboarding)
+            }
+            dashboard
+        }
+    }
+
+    private var dashboard: some View {
         HStack(spacing: 0) {
             // Left Unbounded Active Session Stage + Bottom-Pinned Collapsible Host Action Dock
             VStack(spacing: 0) {
@@ -154,8 +168,10 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 13) {
                         toolbarRow
                             .background(emitMetric(\.toolbarFrame))
-                        activeSessionStage
-                            .background(emitMetric(\.sessionStageFrame))
+                        if !surface.snapshot.sessions.isEmpty || SimulatedLightBarVisibility.shouldShowInDashboard(snapshot: surface.snapshot) {
+                            activeSessionStage
+                                .background(emitMetric(\.sessionStageFrame))
+                        }
                         if onboardingBannerMode == .lightweightPrompt,
                            let prompt = DashboardOnboardingPromptPresentation.make(from: onboardingSlice.projection) {
                             lightweightOnboardingPrompt(prompt)

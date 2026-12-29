@@ -331,6 +331,8 @@ final class LaunchAtLoginManager: ObservableObject {
     }
 }
 
+extension LaunchAtLoginManager: OnboardingLoginManaging {}
+
 @MainActor
 package final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let store: DeckStore
@@ -408,6 +410,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     package var isVisible: Bool { visibility.isVisible }
+
+    package func bindLoginManager(to coordinator: OnboardingCoordinator) {
+        coordinator.bindLoginManager(loginManager)
+    }
 
     package func open(pane: SettingsPane? = nil, highlight entryID: String? = nil) {
         if let pane {

@@ -12,7 +12,7 @@ import SwiftUI
         let window: NSWindow
         let menuBar: MenuBarController
         let settingsWindow: SettingsWindowController
-        let harnessOnboarding: HarnessOnboardingController
+        let onboarding: OnboardingCoordinator
         let updater: AppUpdater
         let hotkeyCenter: HotkeyCenter
         let quickSwitcher: QuickSwitcherPanelController
@@ -50,8 +50,11 @@ import SwiftUI
         let initialT3AcpScanEnabled = store.isT3Enabled
         monitorService.setT3AcpScanEnabled(initialT3AcpScanEnabled)
 
+        let harnessOnboarding = HarnessOnboardingController(service: monitorRuntime.makeSetupService())
+        let onboarding = OnboardingCoordinator(store: store, harnesses: harnessOnboarding)
         let hosting = NSHostingController(rootView: DeckView(
             store: store,
+            onboarding: onboarding,
             ui: deckUI,
             visibility: windowVisibility,
             permissions: permissions,
@@ -84,9 +87,6 @@ import SwiftUI
             onErrorMessage: { [weak store] message in store?.message = message }
         )
 
-        let harnessOnboarding = HarnessOnboardingController(service: monitorRuntime.makeSetupService())
-        store.attachHarnessOnboarding(harnessOnboarding)
-
         let settingsWindow = SettingsWindowController(
             store: store,
             permissions: permissions,
@@ -97,12 +97,15 @@ import SwiftUI
             onOpenLighting: { [weak self] surface in self?.showDashboard(tab: .lighting, lightingSurface: surface) }
         )
 
+        settingsWindow.bindLoginManager(to: onboarding)
+
         let menuBar = MenuBarController(
             store: store,
             permissions: permissions,
             updater: updater,
             actions: .init(
                 openDashboard: { [weak self] in self?.showDashboard(tab: .dashboard) },
+                openWelcome: { [weak self] in self?.openWelcome() },
                 openQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
                 inspectSession: { [weak self] targetSession in
                     guard let self, let appSession = self.session else { return }
@@ -177,7 +180,7 @@ import SwiftUI
             window: window,
             menuBar: menuBar,
             settingsWindow: settingsWindow,
-            harnessOnboarding: harnessOnboarding,
+            onboarding: onboarding,
             updater: updater,
             hotkeyCenter: hotkeyCenter,
             quickSwitcher: quickSwitcher,
@@ -189,20 +192,13 @@ import SwiftUI
         permissions.refresh()
         updatePreferences(requestPermission: false)
         menuBar.updateStatusItem(force: true)
-        if store.preferences.openWindowOnLaunch {
+        if onboarding.welcomeStep != nil || store.preferences.openWindowOnLaunch {
             showDashboard()
         }
         syncWindowVisibility()
         store.startMonitoring()
-        catalogSyncTask = Task { [weak self, monitorRuntime] in
-            if let prepared = try? await monitorRuntime.prepareAsync(),
-               !Task.isCancelled,
-               let self,
-               let appSession = self.session {
-                appSession.store.updateHarnessCatalog(prepared.harnessCatalog)
-            }
-            guard !Task.isCancelled, let self, let appSession = self.session else { return }
-            await appSession.harnessOnboarding.refresh()
+        catalogSyncTask = Task { [monitorRuntime] in
+            await onboarding.prepare(runtime: monitorRuntime)
         }
     }
 
@@ -213,6 +209,7 @@ import SwiftUI
         let appItem = NSMenuItem()
         let appMenu = NSMenu(title: "AgentDeck")
         appMenu.addItem(withTitle: "控制台", action: #selector(openMainWindow), keyEquivalent: "o")
+        appMenu.addItem(withTitle: "显示快速开始引导…", action: #selector(openWelcome), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "搜索会话…", action: #selector(openQuickSwitcherMenuAction), keyEquivalent: "")
         appMenu.addItem(withTitle: "设置…", action: #selector(openSettingsMenuAction), keyEquivalent: ",")
         appMenu.addItem(withTitle: "检查更新…", action: #selector(checkForUpdatesMenuAction), keyEquivalent: "")
@@ -289,6 +286,16 @@ import SwiftUI
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) { syncWindowVisibility() }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // Only the close button and performClose (⌘W) should consume the one-time hint.
+        guard let session, sender === session.window else { return true }
+        session.onboarding.skipWelcome()
+        if session.onboarding.consumeFirstCloseHint() {
+            session.menuBar.showFirstCloseHint()
+        }
+        return true
+    }
+
     func windowWillClose(_ notification: Notification) { windowVisibility.update(false) }
     func windowDidMiniaturize(_ notification: Notification) { windowVisibility.update(false) }
     func windowDidDeminiaturize(_ notification: Notification) { syncWindowVisibility() }
@@ -297,6 +304,7 @@ import SwiftUI
     func applicationDidBecomeActive(_ notification: Notification) {
         permissions.refresh()
         session?.store.refreshMade90Detection()
+        session?.onboarding.refreshLogin()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -323,7 +331,14 @@ import SwiftUI
     }
 
     @objc private func openMainWindow() {
-        showDashboard(tab: nil)
+        session?.onboarding.skipWelcome()
+        showDashboard()
+    }
+
+    @objc private func openWelcome() {
+        showDashboard()
+        deckUI.tab = DeckTab.dashboard.rawValue
+        session?.onboarding.reopenWelcome()
     }
 
     @objc private func openQuickSwitcherMenuAction() {
@@ -345,7 +360,11 @@ import SwiftUI
         if let lightingSurface {
             deckUI.requestedLightingSurface = lightingSurface
         }
-        if let tab { deckUI.tab = tab.rawValue }
+        if let tab {
+            session.onboarding.skipWelcome()
+            deckUI.tab = tab.rawValue
+        }
+        session.menuBar.hideFirstCloseHint()
         let wasVisible = session.window.isVisible
         NSApp.activate(ignoringOtherApps: true)
         session.window.makeKeyAndOrderFront(nil)
