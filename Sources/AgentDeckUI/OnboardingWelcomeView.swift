@@ -289,7 +289,7 @@ package struct OnboardingWelcomeView: View {
     private var reopenInstructions: String {
         let prefix = "关闭窗口后，点击右上角的 ⌘ 图标可查看会话。"
         switch coordinator.menuBarStyle {
-        case .smartCount: return prefix + "光点表示当前优先级最高的状态，数字表示处于该状态的会话数量。"
+        case .smartCount: return prefix + "\n光点表示当前优先级最高的状态，数字表示处于该状态的会话数量。"
         case .statusDot: return prefix + "光点表示当前优先级最高的会话状态。"
         case .iconOnly: return prefix
         case nil: return "关闭窗口后，AgentDeck 仍在运行。点击程序坞中的 AgentDeck 图标可重新打开控制台。"
