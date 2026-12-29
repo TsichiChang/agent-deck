@@ -10,8 +10,12 @@ struct DashboardView: View {
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject private var monitorStatusSlice: MonitorStatusSlice
+    @ObservedObject private var onboardingSlice: HarnessOnboardingSlice
     let editCommands: () -> Void
     var openWorkspacesSettings: () -> Void = {}
+    var openHarnessesSettings: () -> Void = {}
+    var isExternalOnboardingCardPresented: Bool = false
+    @State private var dismissedOnboardingPrompt = false
 
     @MainActor
     init(
@@ -19,7 +23,9 @@ struct DashboardView: View {
         surface: DashboardSurfaceModel? = nil,
         ui: DeckViewState,
         editCommands: @escaping () -> Void,
-        openWorkspacesSettings: @escaping () -> Void = {}
+        openWorkspacesSettings: @escaping () -> Void = {},
+        openHarnessesSettings: @escaping () -> Void = {},
+        isExternalOnboardingCardPresented: Bool = false
     ) {
         self.store = store
         self.surface = surface ?? store.dashboardSurface
@@ -27,8 +33,11 @@ struct DashboardView: View {
         self.preferencesSlice = store.preferencesSlice
         self.commandGateSlice = store.commandGateSlice
         self.monitorStatusSlice = store.monitorStatusSlice
+        self.onboardingSlice = store.onboardingSlice
         self.editCommands = editCommands
         self.openWorkspacesSettings = openWorkspacesSettings
+        self.openHarnessesSettings = openHarnessesSettings
+        self.isExternalOnboardingCardPresented = isExternalOnboardingCardPresented
     }
 
     private var preferences: DeckPreferences {
@@ -73,6 +82,20 @@ struct DashboardView: View {
 
     private let sessionColumns = Array(repeating: GridItem(.flexible(), spacing: 11), count: 3)
 
+    private var showsEmptySessionsBanner: Bool {
+        surface.snapshot.sessions.isEmpty && monitorStatusSlice.lastRefresh != nil && monitorStatusSlice.errors.isEmpty
+    }
+
+    private var onboardingBannerMode: DashboardOnboardingBannerMode {
+        DashboardOnboardingBannerMode.resolve(
+            projection: onboardingSlice.projection,
+            hasActiveSessions: !surface.snapshot.sessions.isEmpty,
+            showsEmptyState: showsEmptySessionsBanner,
+            isExternalQuickStartCardPresented: isExternalOnboardingCardPresented,
+            isPromptDismissed: dismissedOnboardingPrompt
+        )
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             // Left Unbounded Active Session Stage
@@ -80,6 +103,10 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 13) {
                     toolbarRow
                     activeSessionStage
+                    if onboardingBannerMode == .lightweightPrompt,
+                       let prompt = DashboardOnboardingPromptPresentation.make(from: onboardingSlice.projection) {
+                        lightweightOnboardingPrompt(prompt)
+                    }
                     if !ui.newMode && canUseQuickCommandsOnSelectedSession {
                         HostActionDeckView(
                             commands: preferences.commands,
@@ -90,7 +117,7 @@ struct DashboardView: View {
                             onEditCommands: editCommands
                         )
                     }
-                    if surface.snapshot.sessions.isEmpty && monitorStatusSlice.lastRefresh != nil && monitorStatusSlice.errors.isEmpty {
+                    if showsEmptySessionsBanner {
                         emptySessionsBanner
                     }
                 }
@@ -400,27 +427,73 @@ struct DashboardView: View {
         )
     }
 
+    private func lightweightOnboardingPrompt(_ prompt: DashboardOnboardingPromptPresentation) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: onboardingSlice.projection.hasPendingHostRestarts && !onboardingSlice.projection.hasUnconfiguredLocalHarnesses
+                  ? "arrow.clockwise.circle.fill"
+                  : "point.3.connected.trianglepath.dotted")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(DeckPalette.signalAmber)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(prompt.title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textPrimary)
+                Text(prompt.subtitle)
+                    .font(.system(size: 11))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Button(prompt.actionTitle, action: openHarnessesSettings)
+                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.16)) {
+                    dismissedOnboardingPrompt = true
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("暂不提示")
+            .accessibilityLabel("暂不提示本地工具接入状态")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 11.5, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11.5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.9))
+    }
+
     private var emptySessionsBanner: some View {
-        HStack(spacing: 12) {
+        let presentation = ColdStartEmptyStatePresentation.make(from: onboardingSlice.projection)
+        return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(DeckPalette.accentSoft)
-                Image(systemName: "rectangle.stack.badge.plus")
+                Image(systemName: "point.3.connected.trianglepath.dotted")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(DeckPalette.accent)
             }
             .frame(width: 36, height: 36)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("暂无活跃会话")
+                Text(presentation.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(DeckPalette.textPrimary)
-                Text("启动已接入的 Agent 后，会话会出现在这里。")
+                Text(presentation.subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(DeckPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button("管理工作区…", action: openWorkspacesSettings)
+            Button(presentation.primaryButtonTitle, action: openHarnessesSettings)
                 .buttonStyle(DeckProminentButtonStyle(compact: true))
             Button("刷新") { store.input(.refresh) }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))

@@ -13,6 +13,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject private var monitorStatusSlice: MonitorStatusSlice
+    @ObservedObject private var onboardingSlice: HarnessOnboardingSlice
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
 
     let onOpenDashboard: () -> Void
@@ -50,6 +51,7 @@ struct MenuBarPopoverView: View {
         self.preferencesSlice = store.preferencesSlice
         self.commandGateSlice = store.commandGateSlice
         self.monitorStatusSlice = store.monitorStatusSlice
+        self.onboardingSlice = store.onboardingSlice
         self.onOpenDashboard = onOpenDashboard
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
         self.onInspectSession = onInspectSession
@@ -688,24 +690,26 @@ struct MenuBarPopoverView: View {
     }
 
     private var emptyPopoverState: some View {
-        VStack(spacing: 7) {
+        let presentation = ColdStartEmptyStatePresentation.make(from: onboardingSlice.projection)
+        return VStack(spacing: 7) {
             Image(systemName: "rectangle.stack")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(DeckPalette.textTertiary)
 
-            Text("暂无活跃会话")
+            Text(presentation.title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(DeckPalette.textPrimary)
 
-            Text("启动已接入的 Agent 后即可查看。")
+            Text(presentation.subtitle)
                 .font(.system(size: 11))
                 .foregroundStyle(DeckPalette.textSecondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 7) {
                 Button("刷新") { store.input(.refresh) }
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                Button("接入 Agent…") { onOpenSettings(.harnesses) }
+                Button(presentation.primaryButtonTitle) { onOpenSettings(presentation.primaryButtonTarget) }
                     .buttonStyle(DeckProminentButtonStyle(compact: true))
             }
             .padding(.top, 3)
