@@ -12,6 +12,7 @@ import SwiftUI
         let window: NSWindow
         let menuBar: MenuBarController
         let settingsWindow: SettingsWindowController
+        let harnessOnboarding: HarnessOnboardingController
         let updater: AppUpdater
         let hotkeyCenter: HotkeyCenter
         let quickSwitcher: QuickSwitcherPanelController
@@ -82,11 +83,14 @@ import SwiftUI
             onErrorMessage: { [weak store] message in store?.message = message }
         )
 
+        let harnessOnboarding = HarnessOnboardingController(service: monitorRuntime.makeSetupService())
+        store.attachHarnessOnboarding(harnessOnboarding)
+
         let settingsWindow = SettingsWindowController(
             store: store,
             permissions: permissions,
             hotkeyCenter: hotkeyCenter,
-            harnessOnboarding: HarnessOnboardingController(service: monitorRuntime.makeSetupService()),
+            harnessOnboarding: harnessOnboarding,
             updater: updater,
             onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
             onOpenLighting: { [weak self] in self?.showDashboard(tab: .lighting) }
@@ -168,6 +172,7 @@ import SwiftUI
             window: window,
             menuBar: menuBar,
             settingsWindow: settingsWindow,
+            harnessOnboarding: harnessOnboarding,
             updater: updater,
             hotkeyCenter: hotkeyCenter,
             quickSwitcher: quickSwitcher,
@@ -185,9 +190,14 @@ import SwiftUI
         syncWindowVisibility()
         store.startMonitoring()
         catalogSyncTask = Task { [weak self, monitorRuntime] in
-            guard let prepared = try? await monitorRuntime.prepareAsync() else { return }
+            if let prepared = try? await monitorRuntime.prepareAsync(),
+               !Task.isCancelled,
+               let self,
+               let appSession = self.session {
+                appSession.store.updateHarnessCatalog(prepared.harnessCatalog)
+            }
             guard !Task.isCancelled, let self, let appSession = self.session else { return }
-            appSession.store.updateHarnessCatalog(prepared.harnessCatalog)
+            await appSession.harnessOnboarding.refresh()
         }
     }
 
