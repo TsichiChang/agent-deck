@@ -2,26 +2,59 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
-// MARK: - Pane 2: Dedicated Mac Menu Bar Light Strip Settings
+// MARK: - Reusable Mac Menu Bar Light Strip Studio Content
 
 struct SettingsMenuBarLightPane: View {
+    let store: DeckStore
+    @ObservedObject var navigation: SettingsNavigationState
+
+    @MainActor
+    init(store: DeckStore, navigation: SettingsNavigationState) {
+        self.store = store
+        self.navigation = navigation
+    }
+
+    var body: some View {
+        MacMenuBarLightStudioContent(
+            store: store,
+            highlightedEntryID: navigation.highlightedEntryID,
+            onNotice: { navigation.showNotice($0) }
+        )
+    }
+}
+
+/// Shared Mac Top Light configuration surface used by both the unified Lighting Studio (`LightingView`)
+/// and the legacy Settings pane (`SettingsMenuBarLightPane` until retired in #18).
+struct MacMenuBarLightStudioContent: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
-    @ObservedObject var navigation: SettingsNavigationState
+    let highlightedEntryID: String?
+    let onNotice: ((String) -> Void)?
+    let cardSpacing: CGFloat
 
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
     @StateObject private var screenInventory = ScreenInventoryMonitor()
     @State private var previewState: AmbientStateKey?
     @State private var previewResetTask: Task<Void, Never>?
+    @State private var draggingStateKey: AmbientStateKey?
+    @State private var dropTargetStateKey: AmbientStateKey?
 
     @MainActor
-    init(store: DeckStore, navigation: SettingsNavigationState) {
+    init(
+        store: DeckStore,
+        highlightedEntryID: String? = nil,
+        onNotice: ((String) -> Void)? = nil,
+        cardSpacing: CGFloat = 13
+    ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
-        self.navigation = navigation
+        self.highlightedEntryID = highlightedEntryID
+        self.onNotice = onNotice
+        self.cardSpacing = cardSpacing
         _lightingDraft = StateObject(wrappedValue: DebouncedPreferenceDraft(
             initialValue: store.preferencesSlice.preferences.menuBarLighting,
             debounceInterval: .milliseconds(160),
@@ -53,18 +86,18 @@ struct SettingsMenuBarLightPane: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: cardSpacing) {
             masterAndPreviewCard
-                .settingsSearchHighlight(["menubar-light"], highlightedID: navigation.highlightedEntryID)
+                .settingsSearchHighlight(["menubar-light"], highlightedID: highlightedEntryID)
 
             displayTargetCard
-                .settingsSearchHighlight(["menubar-light-displays"], highlightedID: navigation.highlightedEntryID)
+                .settingsSearchHighlight(["menubar-light-displays"], highlightedID: highlightedEntryID)
 
             stateRulesCard
-                .settingsSearchHighlight(["menubar-light-rules"], highlightedID: navigation.highlightedEntryID)
+                .settingsSearchHighlight(["menubar-light-rules"], highlightedID: highlightedEntryID)
 
             transitionCard
-                .settingsSearchHighlight(["menubar-light-transition"], highlightedID: navigation.highlightedEntryID)
+                .settingsSearchHighlight(["menubar-light-transition"], highlightedID: highlightedEntryID)
         }
         .onAppear {
             lightingDraft.syncExternal(preferences.menuBarLighting)
@@ -91,7 +124,7 @@ struct SettingsMenuBarLightPane: View {
                     lightingDraft.discard()
                     if store.edit(.resetMenuBarLighting) {
                         lightingDraft.reset(to: preferencesSlice.preferences.menuBarLighting)
-                        navigation.showNotice("已恢复 Mac 顶部灯带默认设置")
+                        onNotice?("已恢复 Mac 顶部灯带默认设置")
                     }
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
@@ -115,7 +148,7 @@ struct SettingsMenuBarLightPane: View {
                         get: { isEnabled },
                         set: { enabled in
                             if store.edit(.menuBarLightEnabled(enabled)) {
-                                navigation.showNotice(enabled ? "已开启 Mac 顶部灯带" : "已关闭 Mac 顶部灯带")
+                                onNotice?(enabled ? "已开启 Mac 顶部灯带" : "已关闭 Mac 顶部灯带")
                             }
                         }
                     )
@@ -291,14 +324,22 @@ struct SettingsMenuBarLightPane: View {
     private func connectedDisplayRow(_ display: ConnectedDisplayInfo, totalCount: Int) -> some View {
         let isSelected = displayTarget.includes(displayID: display.id)
         let ineligibleSecondary = !screenInventory.screensHaveSeparateSpaces && !display.isPrimary
+        let rowStatus = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: isEnabled,
+            isTargeted: isSelected,
+            isPrimary: display.isPrimary,
+            hasMenuBar: display.hasMenuBar,
+            screensHaveSeparateSpaces: screenInventory.screensHaveSeparateSpaces
+        )
+        let highlightActive = isEnabled && isSelected && rowStatus != .ineligible
 
         return HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                    .fill(isSelected ? DeckPalette.accentSoft : DeckPalette.surfaceRecessed)
+                    .fill(highlightActive ? DeckPalette.accentSoft : DeckPalette.surfaceRecessed)
                 Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(isSelected ? DeckPalette.accent : DeckPalette.textSecondary)
+                    .foregroundStyle(highlightActive ? DeckPalette.accent : DeckPalette.textSecondary)
             }
             .frame(width: 30, height: 30)
 
@@ -337,27 +378,27 @@ struct SettingsMenuBarLightPane: View {
 
             Spacer(minLength: 8)
 
-            if displayTarget.mode == .all {
-                if totalCount > 1 {
-                    Button("仅此屏幕") {
-                        focusSingleDisplay(display)
+            HStack(spacing: 8) {
+                displayStatusBadge(rowStatus)
+
+                if displayTarget.mode == .all {
+                    if totalCount > 1 {
+                        Button("仅此屏幕") {
+                            focusSingleDisplay(display)
+                        }
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
-                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 } else {
-                    Text("展示中")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(DeckPalette.signalGreen)
+                    StudioSwitch(
+                        label: "在「\(display.name)」展示顶部灯带",
+                        help: "控制是否在「\(display.name)」显示 Mac 顶部灯带",
+                        isOn: Binding(
+                            get: { displayTarget.displayIDs.contains(display.id) },
+                            set: { checked in toggleDisplay(display, selected: checked) }
+                        ),
+                        mini: true
+                    )
                 }
-            } else {
-                StudioSwitch(
-                    label: "在「\(display.name)」展示顶部灯带",
-                    help: "控制是否在「\(display.name)」显示 Mac 顶部灯带",
-                    isOn: Binding(
-                        get: { displayTarget.displayIDs.contains(display.id) },
-                        set: { checked in toggleDisplay(display, selected: checked) }
-                    ),
-                    mini: true
-                )
             }
         }
         .padding(.horizontal, 10)
@@ -366,10 +407,22 @@ struct SettingsMenuBarLightPane: View {
         .overlay(
             RoundedRectangle(cornerRadius: 9.5, style: .continuous)
                 .strokeBorder(
-                    displayTarget.mode == .specific && isSelected ? DeckPalette.accent.opacity(0.45) : DeckPalette.border,
+                    displayTarget.mode == .specific && highlightActive ? DeckPalette.accent.opacity(0.45) : DeckPalette.border,
                     lineWidth: 0.8
                 )
         )
+    }
+
+    private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus) -> some View {
+        let color: Color = switch status {
+        case .active: DeckPalette.signalGreen
+        case .ineligible: DeckPalette.signalAmber
+        case .disabled, .menuBarHidden, .unselected: DeckPalette.textSecondary
+        }
+        return Text(status.badgeTitle)
+            .font(.system(size: DeckTypography.minimumMetadataSize, weight: status.isActiveGreen ? .semibold : .medium))
+            .foregroundStyle(color)
+            .accessibilityLabel("屏幕状态：\(status.badgeTitle)")
     }
 
     private func offlineDisplayRow(id: String) -> some View {
@@ -427,7 +480,7 @@ struct SettingsMenuBarLightPane: View {
             }
         }
         if store.edit(.menuBarLightDisplayTarget(next)) {
-            navigation.showNotice(mode == .all ? "Mac 顶部灯带将在所有屏幕上展示" : "已切换为指定屏幕展示")
+            onNotice?(mode == .all ? "Mac 顶部灯带将在所有屏幕上展示" : "已切换为指定屏幕展示")
         }
     }
 
@@ -438,7 +491,7 @@ struct SettingsMenuBarLightPane: View {
             displayNames: [display.id: display.displayLabel]
         )
         if store.edit(.menuBarLightDisplayTarget(next)) {
-            navigation.showNotice("Mac 顶部灯带将仅在「\(display.displayLabel)」展示")
+            onNotice?("Mac 顶部灯带将仅在「\(display.displayLabel)」展示")
         }
     }
 
@@ -501,7 +554,7 @@ struct SettingsMenuBarLightPane: View {
             lightingDraft.discard()
             if store.edit(.applyMenuBarLightingPreset(preset)) {
                 lightingDraft.reset(to: preferencesSlice.preferences.menuBarLighting)
-                navigation.showNotice("已应用 Mac 顶部灯带「\(title)」预设")
+                onNotice?("已应用 Mac 顶部灯带「\(title)」预设")
             }
         } content: {
             VStack(alignment: .leading, spacing: 3) {
@@ -529,7 +582,7 @@ struct SettingsMenuBarLightPane: View {
     private var stateRulesCard: some View {
         StudioSectionCard(
             "状态优先级与灯效",
-            subtitle: "多个会话同时活跃时，顶部灯带与菜单栏图标显示排在最前的状态；无活跃状态时自动熄灭。",
+            subtitle: "多个会话同时活跃时，顶部灯带与菜单栏图标显示排在最前的状态；可拖拽或用上下箭头调整顺序，无活跃状态时自动熄灭。",
             icon: "list.number"
         ) {
             VStack(spacing: 8) {
@@ -545,7 +598,26 @@ struct SettingsMenuBarLightPane: View {
                         onChange: { updated in mutateLighting { $0.setRule(updated, for: key) } },
                         onStageChange: { updated in stageLighting { $0.setRule(updated, for: key) } },
                         onCommitChange: { flushDraft() },
-                        onPreview: { triggerPreview(for: key) }
+                        onPreview: { triggerPreview(for: key) },
+                        showDragHandle: true,
+                        isDropTargeted: dropTargetStateKey == key && draggingStateKey != key
+                    )
+                    .onDrag {
+                        draggingStateKey = key
+                        return NSItemProvider(object: key.rawValue as NSString)
+                    }
+                    .onDrop(
+                        of: [UTType.plainText],
+                        delegate: AmbientPriorityDropDelegate(
+                            targetKey: key,
+                            draggingKey: $draggingStateKey,
+                            dropTargetKey: $dropTargetStateKey,
+                            onReorder: { source, target in
+                                withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                                    mutateLighting { $0.movePriority(source, toTarget: target, activeOnly: true) }
+                                }
+                            }
+                        )
                     )
                 }
             }

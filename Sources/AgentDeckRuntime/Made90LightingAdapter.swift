@@ -63,6 +63,28 @@ public enum Made90AmbientSource: Equatable, Sendable {
     case surface(DeckSurfaceSnapshot)
 }
 
+/// Read-only, zero-device-open MADE90 hardware presence probe seam.
+/// Bridges hardware detection from `AgentDeckRuntime` into `DeckStore` / `DeckSurfaceSnapshot`
+/// without opening HID handles or exposing `Made90Lighting` to `AgentDeckUI`.
+public struct Made90PresenceProbe: Sendable {
+    public let detect: @Sendable () -> Bool
+
+    public init(detect: @escaping @Sendable () -> Bool) {
+        self.detect = detect
+    }
+
+    /// Production read-only HID presence probe (`IOHIDManagerCopyDevices` + property reads only;
+    /// zero device opens, zero TCC prompts).
+    public static let live = Made90PresenceProbe {
+        Made90HIDDiagnostics.diagnose().candidateCount > 0
+    }
+
+    /// Deterministic offline probe for unit and offscreen UI tests.
+    public static func constant(_ detected: Bool) -> Made90PresenceProbe {
+        Made90PresenceProbe { detected }
+    }
+}
+
 /// AgentDeck's MADE90 `0xFF60` Display Surface adapter.
 /// Bridges `DeckSurfaceSnapshot` & `Made90AmbientEngine` spatial waveforms into `Made90LightingController`.
 @MainActor
