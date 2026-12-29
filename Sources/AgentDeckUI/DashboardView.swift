@@ -10,6 +10,29 @@ package struct DashboardHarnessPillFramesKey: PreferenceKey {
     }
 }
 
+package struct DashboardLayoutMetrics: Equatable, Sendable {
+    package var dashboardBounds: CGRect = .zero
+    package var toolbarFrame: CGRect = .zero
+    package var sessionStageFrame: CGRect = .zero
+    package var hostActionDeckFrame: CGRect = .zero
+    package var inspectorFooterFrame: CGRect = .zero
+
+    package init() {}
+}
+
+package struct DashboardLayoutMetricsKey: PreferenceKey {
+    package static let defaultValue = DashboardLayoutMetrics()
+
+    package static func reduce(value: inout DashboardLayoutMetrics, nextValue: () -> DashboardLayoutMetrics) {
+        let next = nextValue()
+        if next.dashboardBounds != .zero { value.dashboardBounds = next.dashboardBounds }
+        if next.toolbarFrame != .zero { value.toolbarFrame = next.toolbarFrame }
+        if next.sessionStageFrame != .zero { value.sessionStageFrame = next.sessionStageFrame }
+        if next.hostActionDeckFrame != .zero { value.hostActionDeckFrame = next.hostActionDeckFrame }
+        if next.inspectorFooterFrame != .zero { value.inspectorFooterFrame = next.inspectorFooterFrame }
+    }
+}
+
 struct DashboardView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
@@ -104,32 +127,62 @@ struct DashboardView: View {
         )
     }
 
+    private var hostActionDeckMode: HostActionDeckPresentationMode {
+        HostActionDeckPresentationMode.resolve(
+            canCreateNewT3Session: canCreateNewT3Session,
+            isNewMode: ui.newMode,
+            selectedSession: selectedSession,
+            canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
+            isExpanded: ui.isHostActionDeckExpanded
+        )
+    }
+
+    private func emitMetric(_ keyPath: WritableKeyPath<DashboardLayoutMetrics, CGRect>) -> some View {
+        GeometryReader { proxy in
+            var metrics = DashboardLayoutMetrics()
+            let _ = { metrics[keyPath: keyPath] = proxy.frame(in: .named("dashboardRoot")) }()
+            Color.clear.preference(key: DashboardLayoutMetricsKey.self, value: metrics)
+        }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            // Left Unbounded Active Session Stage
-            ScrollView {
-                VStack(alignment: .leading, spacing: 13) {
-                    toolbarRow
-                    activeSessionStage
-                    if onboardingBannerMode == .lightweightPrompt,
-                       let prompt = DashboardOnboardingPromptPresentation.make(from: onboardingSlice.projection) {
-                        lightweightOnboardingPrompt(prompt)
+            // Left Unbounded Active Session Stage + Bottom-Pinned Collapsible Host Action Dock
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 13) {
+                        toolbarRow
+                            .background(emitMetric(\.toolbarFrame))
+                        activeSessionStage
+                            .background(emitMetric(\.sessionStageFrame))
+                        if onboardingBannerMode == .lightweightPrompt,
+                           let prompt = DashboardOnboardingPromptPresentation.make(from: onboardingSlice.projection) {
+                            lightweightOnboardingPrompt(prompt)
+                        }
+                        if showsEmptySessionsBanner {
+                            emptySessionsBanner
+                        }
                     }
-                    if !ui.newMode && canUseQuickCommandsOnSelectedSession {
-                        HostActionDeckView(
-                            commands: preferences.commands,
-                            commandHotkeys: preferences.hotkeyBindings.t3Commands,
-                            showHotkeys: preferences.globalHotkeys,
-                            disabled: selectedSession == nil || selectedSession?.isStale == true || commandGateSlice.isSending,
-                            onTriggerCommand: { store.input(.command($0)) },
-                            onEditCommands: editCommands
-                        )
-                    }
-                    if showsEmptySessionsBanner {
-                        emptySessionsBanner
-                    }
+                    .padding(16)
                 }
-                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if hostActionDeckMode.isVisible {
+                    StudioDivider()
+                    HostActionDeckView(
+                        mode: hostActionDeckMode,
+                        commands: preferences.commands,
+                        commandHotkeys: preferences.hotkeyBindings.t3Commands,
+                        showHotkeys: preferences.globalHotkeys,
+                        disabled: selectedSession == nil || selectedSession?.isStale == true || commandGateSlice.isSending,
+                        onToggleExpanded: {
+                            ui.isHostActionDeckExpanded.toggle()
+                        },
+                        onTriggerCommand: { store.input(.command($0)) },
+                        onEditCommands: editCommands
+                    )
+                    .background(emitMetric(\.hostActionDeckFrame))
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -137,38 +190,38 @@ struct DashboardView: View {
                 .fill(DeckPalette.border)
                 .frame(width: 1)
 
-            // Right Session Inspector & Composer
-            ScrollView {
-                SessionInspectorPanel(
-                    ui: ui,
-                    selectedItem: selectedItem,
-                    hasVisibleItems: !surface.items.isEmpty,
-                    projectFilter: surface.projectFilter,
-                    allProjects: allProjects,
-                    canCreateNewT3Session: canCreateNewT3Session,
-                    canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
-                    isSending: commandGateSlice.isSending,
-                    onToggleFavorite: { store.toggleFavorite($0) },
-                    onOpenSelection: { store.openSelection() },
-                    onAcknowledge: { store.acknowledgeSession($0) },
-                    onOpenNewSessionInHost: { path in
-                        Task {
-                            await store.openNewSessionInHost(workspacePath: path, preferredHost: .t3)
-                        }
-                    },
-                    onPrepareNew: { project, prompt in
-                        store.prepareNew(project: project, prompt: prompt)
-                    },
-                    onPrepareSend: { prompt in
-                        store.prepareSend(prompt)
+            // Right Session Inspector & Bottom-Pinned Action / Composer Dock
+            SessionInspectorPanel(
+                ui: ui,
+                selectedItem: selectedItem,
+                hasVisibleItems: !surface.items.isEmpty,
+                projectFilter: surface.projectFilter,
+                allProjects: allProjects,
+                canCreateNewT3Session: canCreateNewT3Session,
+                canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
+                isSending: commandGateSlice.isSending,
+                onToggleFavorite: { store.toggleFavorite($0) },
+                onOpenSelection: { store.openSelection() },
+                onAcknowledge: { store.acknowledgeSession($0) },
+                onOpenNewSessionInHost: { path in
+                    Task {
+                        await store.openNewSessionInHost(workspacePath: path, preferredHost: .t3)
                     }
-                )
-                .padding(16)
-            }
+                },
+                onPrepareNew: { project, prompt in
+                    store.prepareNew(project: project, prompt: prompt)
+                },
+                onPrepareSend: { prompt in
+                    store.prepareSend(prompt)
+                }
+            )
             .frame(width: 332)
+            .frame(maxHeight: .infinity)
             .background(DeckPalette.inspector, ignoresSafeAreaEdges: [])
             .clipped()
         }
+        .coordinateSpace(name: "dashboardRoot")
+        .background(emitMetric(\.dashboardBounds))
     }
 
     // MARK: - Top Filter, Attention Queue & Sort Row

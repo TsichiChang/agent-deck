@@ -3,6 +3,11 @@ import AgentDeckRuntime
 import AppKit
 import SwiftUI
 
+public enum DeckWindowLayout {
+    public static let defaultContentSize = NSSize(width: 1040, height: 660)
+    public static let minimumContentSize = NSSize(width: 900, height: 620)
+}
+
 // Observable UI state also works with standalone Command Line Tools SDKs without SwiftUI macros.
 package final class DeckViewState: ObservableObject {
     @Published package var tab = 0
@@ -10,6 +15,7 @@ package final class DeckViewState: ObservableObject {
     @Published package var newMode = false
     @Published package var newProject: UUID?
     @Published package var requestedLightingSurface: LightingStudioSurface?
+    @Published package var isHostActionDeckExpanded = false
 
     package init() {}
 
@@ -140,7 +146,10 @@ package struct DeckView: View {
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .frame(minWidth: 900, minHeight: 640)
+        .frame(
+            minWidth: DeckWindowLayout.minimumContentSize.width,
+            minHeight: DeckWindowLayout.minimumContentSize.height
+        )
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
         .sheet(item: Binding(get: { commandGateSlice.intent }, set: { if $0 == nil { store.cancelIntent() } })) { intent in

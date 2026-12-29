@@ -1118,6 +1118,7 @@ struct DeckIconButton<Label: View>: View {
     var minHitSize: CGFloat = DeckHitTarget.minimumSize
     var focusCornerRadius: CGFloat = 6
     var onHoverChanged: ((Bool) -> Void)? = nil
+    var onFocusChanged: ((Bool) -> Void)? = nil
     let action: () -> Void
     @ViewBuilder var label: () -> Label
 
@@ -1154,6 +1155,7 @@ struct DeckIconButton<Label: View>: View {
                         if isKeyboardFocused != focused {
                             isKeyboardFocused = focused
                         }
+                        onFocusChanged?(focused)
                     },
                     onPressedChanged: { pressed in
                         if isPressed != pressed {
