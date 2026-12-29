@@ -758,6 +758,13 @@ final class StubSetupService: AgentMonitorSetupServing, @unchecked Sendable {
         )
     }
 
+    func apply(_ confirmation: HarnessPreviewConfirmation) async throws -> HarnessApplyOutcome {
+        if confirmation.isUninstall {
+            return try await applyUninstall(harnesses: confirmation.targetHarnesses)
+        }
+        return try await applySetup(harnesses: confirmation.targetHarnesses, sync: false)
+    }
+
     func applySetup(harnesses requested: [DeckHarness], sync: Bool) async throws -> HarnessApplyOutcome {
         lock.withLock {
             let plan = buildSetupPlanLocked(harnesses: requested)

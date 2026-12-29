@@ -187,15 +187,15 @@ package struct HarnessSetupPreviewSheet: View {
     }
 
     private var restartRequiredBanner: some View {
-        let names = confirmation.restartRequiredHarnesses
-            .map { catalog.shortLabel(for: $0) }
-            .joined(separator: "、")
+        let instructions = confirmation.restartRequiredHarnesses
+            .map { catalog.restartGuidance(for: $0) }
+            .joined(separator: "\n")
         return HStack(alignment: .top, spacing: 8) {
             Image(systemName: "arrow.clockwise.circle.fill")
                 .font(.system(size: 12.5))
                 .foregroundStyle(DeckPalette.signalAmber)
                 .padding(.top, 1)
-            Text("写入后需重启 \(names) 才会生效。打开会话后，接入状态会更新为「已连通」。")
+            Text("写入后需重启对应工具并打开会话。\n\(instructions)")
                 .font(.system(size: 11.5))
                 .foregroundStyle(DeckPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)

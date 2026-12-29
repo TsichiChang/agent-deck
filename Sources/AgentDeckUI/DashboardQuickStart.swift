@@ -6,12 +6,9 @@ struct DashboardQuickStart: View {
     @ObservedObject var coordinator: OnboardingCoordinator
 
     var body: some View {
-        switch coordinator.monitorPhase {
-        case .syncing:
-            card { progress("正在同步内置监控…") }
-        case .inspecting:
-            card { progress("正在检测本机工具…") }
-        case let .failed(reason):
+        if let message = coordinator.monitorPhase.progressMessage {
+            card { progress(message) }
+        } else if let reason = coordinator.monitorPhase.retryReason {
             card {
                 Image(systemName: "exclamationmark.triangle")
                     .foregroundStyle(DeckPalette.signalAmber)
@@ -23,7 +20,7 @@ struct DashboardQuickStart: View {
                 Button("重试") { Task { await coordinator.retry() } }
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
             }
-        case .ready:
+        } else {
             VStack(spacing: 0) {
                 switch coordinator.quickStart {
                 case .pending:
@@ -69,7 +66,9 @@ struct DashboardQuickStart: View {
             }
             if let first = restart.first {
                 action(restart.count == 1 && first.count <= 14 ? "\(first) 待重启" : "\(restart.count) 个工具待重启", step: .harnesses)
-                    .help("重启 " + restart.joined(separator: "、") + " 并启动会话，查看接入状态")
+                    .help(coordinator.projection.pendingRestartHarnesses.map {
+                        coordinator.harnesses.harnessCatalog.restartGuidance(for: $0.harness)
+                    }.joined(separator: "\n"))
             }
             if coordinator.remaining.contains(.lighting) {
                 action(coordinator.made90Detected ? "开启灯带或 MADE90" : "开启 Mac 顶部灯带", step: .lighting)

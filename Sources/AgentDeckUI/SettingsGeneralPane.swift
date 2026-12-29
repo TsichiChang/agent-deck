@@ -113,9 +113,7 @@ struct SettingsGeneralPane: View {
 
                     StudioToggleRow(
                         title: "登录时自动启动",
-                        subtitle: loginManager.requiresApproval
-                            ? "请在「系统设置 → 通用 → 登录项」中允许 AgentDeck"
-                            : nil,
+                        subtitle: nil,
                         isOn: Binding(
                             get: { loginManager.isEnabled },
                             set: { value in loginManager.setEnabled(value) }

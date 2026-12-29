@@ -2,6 +2,27 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Foundation
 
+extension OnboardingCoordinator.MonitorPhase {
+    var progressMessage: String? {
+        switch self {
+        case .syncing: "正在同步内置监控组件…"
+        case .inspecting: "正在检测本机工具…"
+        case .ready, .failed: nil
+        }
+    }
+
+    var retryReason: String? {
+        if case .failed(let message) = self { return message }
+        return nil
+    }
+}
+
+extension HarnessCatalog {
+    func restartGuidance(for harness: DeckHarness) -> String {
+        self[harness]?.setupHint ?? "请重启 \(shortLabel(for: harness)) 并打开会话。"
+    }
+}
+
 /// Determines how Main Dashboard presents onboarding & Host-restart follow-up so it composes
 /// cleanly with Spec #10's inline Quick Start card and never stacks duplicate banners.
 public enum DashboardOnboardingBannerMode: Equatable, Sendable {

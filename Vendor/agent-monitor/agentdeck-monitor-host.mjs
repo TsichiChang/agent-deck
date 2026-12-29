@@ -1,5 +1,10 @@
 #!/usr/bin/env node
 
+import { createHash } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { applyPlan, inspectAll, planSetup, planUninstall } from './src/setup/engine.js'
+import { buildSetupRpcOptions, serializeSetupApplied, serializeSetupInspection, serializeSetupPlan } from './src/setup/rpc.js'
 import { executeSetupRpc, SCAN_HARNESSES, serve } from './src/host.js'
 
 const SUPPORTED_SCAN_HARNESSES = new Set(SCAN_HARNESSES)
@@ -87,9 +92,52 @@ async function readStdinText() {
   return raw
 }
 
+// Bind confirmation to the exact operations, including proposed content that must
+// stay in this process. Never deserialize a client-supplied plan for applyPlan.
+async function reviewedSetup(request) {
+  const options = buildSetupRpcOptions(request)
+  // Replay the preview clock, so the engine derives the directory under the
+  // configured home. The client path is only ever used for comparison.
+  const preview = request.action.startsWith('preview-')
+  const instant = preview ? Date.now() : Number(String(request.previewToken).split('.')[0])
+  const date = new Date(instant)
+  if (!Number.isFinite(date.getTime())) throw new Error('预览已失效，请重新预览。')
+  options.now = () => date
+  const plan = request.action.endsWith('-setup') ? await planSetup(options) : await planUninstall(options)
+  const digest = createHash('sha256').update(JSON.stringify({
+    ...plan, files: plan.files.map(file => ({ ...file })),
+  })).digest('hex')
+  const previewToken = instant + '.' + digest
+  if (preview) return { ...serializeSetupPlan(plan), previewToken }
+  if (previewToken !== request.previewToken || plan.backupDir !== request.backupDir || plan.hasErrors || !plan.hasChanges) {
+    throw Object.assign(new Error('配置已变化，请重新预览后再确认。'), { code: 'STALE_PREVIEW' })
+  }
+  if (plan.needsBackup) {
+    await mkdir(dirname(plan.backupDir), { recursive: true, mode: 0o700 })
+    try {
+      await mkdir(plan.backupDir, { mode: 0o700 })
+    } catch {
+      throw Object.assign(new Error('无法创建独立备份目录，请检查目录权限并重新预览。'), { code: 'STALE_PREVIEW' })
+    }
+  }
+  const applied = await applyPlan(plan)
+  return {
+    plan: serializeSetupPlan(plan),
+    applied: serializeSetupApplied(applied),
+    inspection: serializeSetupInspection(await inspectAll(options)),
+  }
+}
+
 async function runSetupRpc() {
   const raw = await readStdinText()
   const request = raw.trim() ? JSON.parse(raw) : {}
+  if (['preview-setup', 'confirm-setup', 'preview-uninstall', 'confirm-uninstall'].includes(request.action)) {
+    const response = await reviewedSetup(request)
+    // Even non-DSH settings can contain credentials or parser excerpts.
+    const json = JSON.stringify(response, (key, value) => ['content', 'reason'].includes(key) ? undefined : value)
+    process.stdout.write(json + '\n')
+    return
+  }
   const response = await executeSetupRpc(request)
   process.stdout.write(`${JSON.stringify(response)}\n`)
 }
@@ -105,5 +153,5 @@ try {
   }
 } catch (error) {
   process.stderr.write(`${error?.message ?? String(error)}\n`)
-  process.exitCode = 1
+  process.exitCode = error?.code === 'STALE_PREVIEW' ? 75 : 1
 }

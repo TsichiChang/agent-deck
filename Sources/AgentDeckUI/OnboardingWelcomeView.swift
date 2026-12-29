@@ -88,17 +88,16 @@ package struct OnboardingWelcomeView: View {
 
     @ViewBuilder
     private var discovery: some View {
-        switch coordinator.monitorPhase {
-        case .syncing, .inspecting:
+        if let message = coordinator.monitorPhase.progressMessage {
             HStack(spacing: 12) {
                 ProgressView().controlSize(.small)
-                Text(coordinator.monitorPhase == .syncing ? "正在同步内置监控组件…" : "正在检查本机工具…")
+                Text(message)
             }
             .frame(maxWidth: .infinity, minHeight: 130)
-        case .failed(let message):
+        } else if let message = coordinator.monitorPhase.retryReason {
             Text("暂时无法完成初始化").font(.title2.bold())
             Text(message).foregroundStyle(DeckPalette.textSecondary)
-        case .ready:
+        } else {
             detectedTools
         }
     }
@@ -182,7 +181,10 @@ package struct OnboardingWelcomeView: View {
     @ViewBuilder
     private func status(_ item: HarnessLiveStatus) -> some View {
         if item.isPendingHostRestart {
-            Text("需重启 \(item.shortLabel) 并打开会话").foregroundStyle(DeckPalette.signalAmber)
+            Text("需重启 · \(harnesses.harnessCatalog.restartGuidance(for: item.harness))")
+                .font(.system(size: 12))
+                .foregroundStyle(DeckPalette.signalAmber)
+                .fixedSize(horizontal: false, vertical: true)
         } else if item.isUnconfiguredLocally {
             if coordinator.selectedHarnesses.contains(item.harness) {
                 Label("待接入", systemImage: "checkmark").foregroundStyle(DeckPalette.accent)
@@ -214,7 +216,7 @@ package struct OnboardingWelcomeView: View {
         HStack(spacing: 18) {
             StudioToggleRow(
                 title: "Mac 顶部灯带",
-                subtitle: coordinator.reduceTransparencyEnabled ? nil : "推荐先试灯，菜单栏后方会显示 3 秒的工作中灯效。",
+                subtitle: coordinator.reduceTransparencyEnabled ? nil : "试灯时，菜单栏后方会显示 3 秒的状态灯效。",
                 isOn: Binding(
                     get: { coordinator.macLightEnabled },
                     set: { coordinator.setLighting(.mac, enabled: $0) }
@@ -229,15 +231,22 @@ package struct OnboardingWelcomeView: View {
             HStack(spacing: 18) {
                 StudioToggleRow(
                     title: "同步到 MADE90 键盘",
-                    subtitle: "开启后可试灯，退出 AgentDeck 时自动恢复原厂灯效。",
+                    subtitle: coordinator.made90Conflict
+                        ? "请拔下 USB 线或 2.4G 接收器，只保留一个连接。"
+                        : "开启后可试灯，退出 AgentDeck 时自动恢复原厂灯效。",
                     isOn: Binding(
                         get: { coordinator.made90Enabled },
                         set: { coordinator.setLighting(.made90, enabled: $0) }
                     )
                 )
-                Button("键盘试灯") { coordinator.previewLighting(.made90) }
-                    .buttonStyle(DeckSecondaryButtonStyle())
-                    .disabled(!coordinator.made90Enabled)
+                if coordinator.made90Conflict {
+                    Button("重新检测", action: coordinator.refreshKeyboard)
+                        .buttonStyle(DeckSecondaryButtonStyle())
+                } else {
+                    Button("键盘试灯") { coordinator.previewLighting(.made90) }
+                        .buttonStyle(DeckSecondaryButtonStyle())
+                        .disabled(!coordinator.canPreviewKeyboard)
+                }
             }
         }
     }
@@ -249,14 +258,19 @@ package struct OnboardingWelcomeView: View {
             Text("文件")
             Text("编辑")
             Spacer()
-            HStack(spacing: 4) {
-                Image(systemName: "command.square")
-                Text("2").monospacedDigit()
+            if let style = coordinator.menuBarStyle {
+                HStack(spacing: 4) {
+                    Image(systemName: "command.square")
+                        .overlay(alignment: .topTrailing) {
+                            if style.showsDot { Circle().fill(DeckPalette.accent).frame(width: 5, height: 5) }
+                        }
+                    if style.showsCount { Text("2").monospacedDigit() }
+                }
+                .fontWeight(.bold)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DeckPalette.accent, lineWidth: 1.5))
             }
-            .fontWeight(.bold)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DeckPalette.accent, lineWidth: 1.5))
             Image(systemName: "wifi")
             Image(systemName: "magnifyingglass")
             Image(systemName: "switch.2")
@@ -272,12 +286,22 @@ package struct OnboardingWelcomeView: View {
         .accessibilityHidden(true)
     }
 
+    private var reopenInstructions: String {
+        let prefix = "关闭窗口后，点击右上角的 ⌘ 图标可查看会话。"
+        switch coordinator.menuBarStyle {
+        case .smartCount: return prefix + "光点表示当前优先级最高的状态，数字表示处于该状态的会话数量。"
+        case .statusDot: return prefix + "光点表示当前优先级最高的会话状态。"
+        case .iconOnly: return prefix
+        case nil: return "关闭窗口后，AgentDeck 仍在运行。点击程序坞中的 AgentDeck 图标可重新打开控制台。"
+        }
+    }
+
     private var installation: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("随时从菜单栏打开 AgentDeck")
+            Text(coordinator.menuBarStyle == nil ? "随时从程序坞打开 AgentDeck" : "随时从菜单栏打开 AgentDeck")
                 .font(.system(size: 23, weight: .bold))
-            menuBarIllustration
-            Text("关闭窗口后，AgentDeck 仍在运行。点击右上角的 ⌘ 图标可查看会话，旁边的数字表示当前优先级最高的会话数量。")
+            if coordinator.menuBarStyle != nil { menuBarIllustration }
+            Text(reopenInstructions)
                 .foregroundStyle(DeckPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if coordinator.installation == .relocate {
@@ -327,11 +351,10 @@ package struct OnboardingWelcomeView: View {
             Spacer()
             switch step {
             case .harnesses:
-                switch coordinator.monitorPhase {
-                case .failed:
+                if coordinator.monitorPhase.retryReason != nil {
                     Button("重试") { Task { await coordinator.retry() } }
                         .buttonStyle(DeckProminentButtonStyle())
-                case .ready:
+                } else if coordinator.monitorPhase == .ready {
                     if coordinator.selectedHarnesses.isEmpty {
                         Button("下一步") { coordinator.showStep(.lighting) }
                             .buttonStyle(DeckProminentButtonStyle())
@@ -342,8 +365,6 @@ package struct OnboardingWelcomeView: View {
                             .buttonStyle(DeckProminentButtonStyle())
                             .disabled(harnesses.isBusy)
                     }
-                default:
-                    EmptyView()
                 }
             case .lighting:
                 Button("上一步") { coordinator.showStep(.harnesses) }

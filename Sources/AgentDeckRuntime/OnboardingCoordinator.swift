@@ -66,7 +66,7 @@ public final class OnboardingCoordinator: ObservableObject {
     private var loginChanges: AnyCancellable?
     private var subscriptions = Set<AnyCancellable>()
     private var isPreparing = false
-    private var chooseInitialStep = true
+    private var mayAutoAdvance = true
     private var prepareMonitor: (() async throws -> HarnessCatalog)?
     @Published public private(set) var welcomeStep: Step? { didSet { updateQuickStart() } }
     private let store: DeckStore
@@ -83,8 +83,10 @@ public final class OnboardingCoordinator: ObservableObject {
     @Published public private(set) var isT3Enabled: Bool
     @Published public private(set) var quickStartDismissed: Bool
     @Published public private(set) var macLightEnabled: Bool
+    @Published public private(set) var menuBarStyle: MenuBarDisplayStyle?
 
     @Published public private(set) var made90Detected: Bool
+    @Published public private(set) var made90Conflict: Bool
     @Published public private(set) var made90Enabled: Bool
     @Published public private(set) var reduceTransparencyEnabled: Bool
 
@@ -99,6 +101,7 @@ public final class OnboardingCoordinator: ObservableObject {
         }
     ) {
         made90Detected = store.made90Detected
+        made90Conflict = store.made90Conflict
         made90Enabled = store.preferences.nativeAmbient && store.preferences.ambientEnabled
         reduceTransparencyEnabled = reduceTransparency()
         self.bundleURL = bundleURL
@@ -108,6 +111,7 @@ public final class OnboardingCoordinator: ObservableObject {
         isT3Enabled = store.isT3Enabled
         quickStartDismissed = store.preferences.onboarding.quickStartDismissed
         macLightEnabled = store.preferences.menuBarLightEnabled
+        menuBarStyle = store.preferences.menuBarIconEnabled ? store.preferences.menuBarStyle : nil
         self.store = store
         self.harnesses = harnesses
         welcomeStep = store.preferences.onboarding.welcome == .new ? .harnesses : nil
@@ -115,6 +119,10 @@ public final class OnboardingCoordinator: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.reduceTransparencyEnabled = reduceTransparency() }
             .store(in: &subscriptions)
+        store.$made90Conflict.dropFirst().sink { [weak self] conflict in
+            self?.made90Conflict = conflict
+            self?.updateQuickStart()
+        }.store(in: &subscriptions)
         store.$made90Detected.dropFirst().sink { [weak self] detected in
             self?.made90Detected = detected
             self?.updateQuickStart()
@@ -127,6 +135,7 @@ public final class OnboardingCoordinator: ObservableObject {
         store.$preferences.dropFirst().sink { [weak self] preferences in
             guard let self else { return }
             self.macLightEnabled = preferences.menuBarLightEnabled
+            self.menuBarStyle = preferences.menuBarIconEnabled ? preferences.menuBarStyle : nil
             self.made90Enabled = preferences.nativeAmbient && preferences.ambientEnabled
             self.isT3Enabled = preferences.isT3Enabled(detectedAvailable: self.t3Availability.isAvailable)
             self.quickStartDismissed = preferences.onboarding.quickStartDismissed
@@ -154,12 +163,10 @@ public final class OnboardingCoordinator: ObservableObject {
             self.projection = projection
             self.restartSteps.formUnion(projection.pendingRestartHarnesses.map(\.harness))
             self.updateQuickStart()
-            if projection.hasInspectionReport, self.chooseInitialStep {
-                self.chooseInitialStep = false
-                if self.welcomeStep == .harnesses, projection.detectedCount > 0,
-                   !projection.hasUnconfiguredLocalHarnesses {
-                    self.welcomeStep = .lighting
-                }
+            if self.mayAutoAdvance, self.welcomeStep == .harnesses, self.setupPreview == nil,
+               projection.hasInspectionReport, projection.detectedCount > 0,
+               !projection.hasUnconfiguredLocalHarnesses {
+                self.showStep(.lighting)
             }
         }.store(in: &subscriptions)
     }
@@ -167,7 +174,7 @@ public final class OnboardingCoordinator: ObservableObject {
     public var remaining: [Item] {
         var items = projection.unconfiguredHarnesses.map { Item.connect($0.harness) }
         items += projection.pendingRestartHarnesses.map { Item.restart($0.harness) }
-        if !macLightEnabled && !(made90Detected && made90Enabled) { items.append(.lighting) }
+        if !macLightEnabled && !canPreviewKeyboard { items.append(.lighting) }
         if installation == .relocate { items.append(.moveToApplications) }
         return items
     }
@@ -253,8 +260,14 @@ public final class OnboardingCoordinator: ObservableObject {
         }
     }
 
+    public func refreshExternalSetup() async {
+        guard mayAutoAdvance, welcomeStep == .harnesses, monitorPhase == .ready,
+              setupPreview == nil, harnesses.activePreviewConfirmation == nil else { return }
+        await harnesses.refresh()
+    }
+
     public func refreshDiscovery() async {
-        guard monitorPhase == .ready, !harnesses.isBusy else { return }
+        guard monitorPhase == .ready, !harnesses.isBusy, setupPreview == nil else { return }
         store.refreshT3Availability()
         store.refreshMade90Detection()
         await harnesses.refresh()
@@ -292,21 +305,22 @@ public final class OnboardingCoordinator: ObservableObject {
     @discardableResult
     public func confirmSetup(_ confirmation: HarnessPreviewConfirmation) async -> Bool {
         guard welcomeStep == .harnesses, !harnesses.isBusy, confirmation == setupPreview,
-              confirmation.canConfirm, confirmation.plan.operation == "setup",
+              confirmation.canConfirm, confirmation.operation == .setup,
               !setupTargets.isEmpty, confirmation.targetHarnesses == setupTargets else { return false }
-        setupPreview = nil
-        await harnesses.applySetup(for: confirmation.targetHarnesses)
+        mayAutoAdvance = false // Keep the backup path and any restart instructions visible.
+        let replacement = await harnesses.apply(confirmation)
+        if setupPreview == confirmation { setupPreview = replacement }
         return harnesses.errorMessage == nil
     }
 
     public func showStep(_ step: Step) {
         setupPreview = nil
-        chooseInitialStep = false
+        mayAutoAdvance = false
         welcomeStep = step
     }
 
     public func reopenWelcome() {
-        chooseInitialStep = false
+        mayAutoAdvance = false
         welcomeStep = .harnesses
     }
 
@@ -331,6 +345,10 @@ public final class OnboardingCoordinator: ObservableObject {
 }
 
 extension OnboardingCoordinator {
+    public var canPreviewKeyboard: Bool { made90Detected && made90Enabled && !made90Conflict }
+
+    public func refreshKeyboard() { store.refreshMade90Detection() }
+
     public var lightingOptions: [Lighting] {
         made90Detected ? [.mac, .made90] : [.mac]
     }
@@ -358,7 +376,7 @@ extension OnboardingCoordinator {
             guard !reduceTransparencyEnabled else { return }
             store.previewMenuBarLight(.working, duration: duration)
         case .made90:
-            guard made90Detected, made90Enabled else { return }
+            guard canPreviewKeyboard else { return }
             store.previewAmbient(.transitionDemo())
         }
     }

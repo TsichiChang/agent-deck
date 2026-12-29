@@ -1,3 +1,4 @@
+import os
 import AgentDeckDomain
 import AgentDeckRuntime
 @testable import AgentDeckUI
@@ -55,7 +56,7 @@ extension OnboardingWelcomeTests {
         let flow = OnboardingCoordinator(
             store: makeStore(), harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: []))
         )
-        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: NSSize(width: 900, height: 620))
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertFalse(host.firstResponder is NSTextView)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "正在同步内置监控组件…"))
@@ -108,7 +109,7 @@ extension OnboardingWelcomeTests {
         let store = makeStore()
         let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController(service: service))
         await flow.prepare { .bundledDefault }
-        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: NSSize(width: 900, height: 620))
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "不修改提示词").isEmpty)
         let checkbox = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "Claude Code", role: .checkBox))
@@ -137,6 +138,7 @@ extension OnboardingWelcomeTests {
         host.pumpLayout()
         XCTAssertEqual(service.applySetupCalls, [[dsh]])
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "需重启").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "完全退出并重新打开 DSH Desktop").isEmpty)
         store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T07:06:00.000Z", sessions: [
             TestSupport.aggregate(id: "dsh-desktop:live", harness: dsh, state: .working, cwd: "/tmp", title: "DSH")
         ]))
@@ -164,7 +166,7 @@ extension OnboardingWelcomeTests {
             reduceTransparency: { false }
         )
         flow.showStep(.lighting)
-        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: NSSize(width: 900, height: 620))
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "MADE90").isEmpty)
         let previous = store.preferences
@@ -213,7 +215,7 @@ extension OnboardingWelcomeTests {
             reduceTransparency: { true }
         )
         flow.showStep(.lighting)
-        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: NSSize(width: 900, height: 620))
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "菜单栏状态光点").isEmpty)
         XCTAssertTrue(host.findControl(exactLabel: "同步到 MADE90 键盘")?.accessibilityHelp()?.contains("恢复原厂灯效") == true)
@@ -246,7 +248,7 @@ extension OnboardingWelcomeTests {
         let login = Login()
         flow.bindLoginManager(login)
         flow.showStep(.installation)
-        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: NSSize(width: 900, height: 620))
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "在访达中显示", role: .button))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "打开应用程序", role: .button))
@@ -319,8 +321,7 @@ extension OnboardingWelcomeTests {
         let tools = HarnessCatalog.bundledDefault.definitions.map {
             HarnessInspection(harness: $0.id, hasConfigDir: true, defaultSelected: true)
         }
-        let sizes = [NSSize(width: 900, height: 620), NSSize(width: 1040, height: 660), NSSize(width: 1040, height: 740)]
-        for size in sizes {
+        for size in DeckWindowLayout.onboardingTestSizes {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 let store = makeStore()
                 let flow = OnboardingCoordinator(
@@ -338,7 +339,7 @@ extension OnboardingWelcomeTests {
                 await flow.prepare { .bundledDefault }
                 let names = tools.map { $0.harness.displayName }
                 try checkLayout(host, expected: names + ["预览改动", "T3 Code"], name: "\(name)-tools")
-                if size.width == 900 {
+                if size == DeckWindowLayout.minimumContentSize {
                     try press("预览改动", in: host)
                     await TestSupport.waitUntil { host.window.attachedSheet != nil }
                     host.pumpLayout(duration: 0.3)
@@ -376,5 +377,119 @@ extension OnboardingWelcomeTests {
         host.pumpLayout()
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "已选 5 项"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂不接入"))
+    }
+}
+
+extension OnboardingWelcomeTests {
+    func testMacTrialChangesLiveWorkingStripThenRestoresIt() async throws {
+        let store = makeStore()
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController(), reduceTransparency: { false })
+        flow.setLighting(.mac, enabled: true)
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T07:06:00.000Z", sessions: [
+            TestSupport.aggregate(id: "claude:live", harness: .claude, state: .working, cwd: "/tmp", title: "Live")
+        ]))
+        let live = MenuBarStatusSignature(snapshot: store.surfaceSnapshot)
+        let color = try XCTUnwrap(live.lightBar?.rule.color)
+        flow.previewLighting(.mac, duration: .milliseconds(120))
+        let preview = MenuBarStatusSignature(snapshot: store.surfaceSnapshot)
+        XCTAssertNotEqual(try XCTUnwrap(preview.lightBar?.rule.color), color)
+        XCTAssertEqual(StatusBarIconSurface.tone(for: preview), .running)
+        await TestSupport.waitUntil { store.surfaceSnapshot.menuBarLightPreview == nil }
+        XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot), live)
+    }
+}
+
+extension OnboardingWelcomeTests {
+    func testReopenInstructionsFollowMenuBarStyleAndDockMode() {
+        let store = makeStore()
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController())
+        flow.showStep(.installation)
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow))
+        defer { host.teardown() }
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "数字").isEmpty)
+        store.edit(.menuBarStyle(.statusDot))
+        host.pumpLayout()
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "数字").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "光点").isEmpty)
+        store.edit(.menuBarStyle(.iconOnly))
+        host.pumpLayout()
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "光点").isEmpty)
+        store.edit(.menuBarIconEnabled(false))
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "程序坞").isEmpty)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "⌘").isEmpty)
+    }
+}
+
+extension OnboardingWelcomeTests {
+    func testMultipleKeyboardInterfacesBlockTrialAndChecklistUntilOnlyOneRemains() async throws {
+        let count = OSAllocatedUnfairLock(initialState: 2)
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            made90PresenceProbe: Made90PresenceProbe(candidateCount: { count.withLock { $0 } })
+        )
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController(), reduceTransparency: { false })
+        flow.showStep(.lighting)
+        flow.setLighting(.made90, enabled: true)
+        var preview: AmbientPreviewRequest?
+        store.ambientPreviewRequested = { preview = $0 }
+        let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
+        defer { host.teardown() }
+        XCTAssertTrue(host.findControl(exactLabel: "同步到 MADE90 键盘")?.accessibilityHelp()?.contains("保留一个连接") == true)
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "键盘试灯"))
+        flow.previewLighting(.made90)
+        XCTAssertNil(preview)
+        XCTAssertTrue(flow.remaining.contains(.lighting))
+        count.withLock { $0 = 1 }
+        try press("重新检测", in: host)
+        await TestSupport.waitUntil { !flow.remaining.contains(.lighting) }
+        host.pumpLayout()
+        XCTAssertFalse(host.findControl(exactLabel: "同步到 MADE90 键盘")?.accessibilityHelp()?.contains("保留一个连接") == true)
+        try press("键盘试灯", in: host)
+        XCTAssertNotNil(preview)
+        XCTAssertFalse(flow.remaining.contains(.lighting))
+    }
+}
+
+extension OnboardingWelcomeTests {
+    func testTabAndBackTabTraverseAllThreeWelcomeSteps() async throws {
+        let service = StubSetupService(initialHarnesses: [HarnessInspection(harness: .claude, defaultSelected: true)])
+        let flow = OnboardingCoordinator(
+            store: makeStore(keyboard: true), harnesses: HarnessOnboardingController(service: service),
+            bundleURL: URL(fileURLWithPath: "/Users/test/Downloads/AgentDeck.app"), reduceTransparency: { false }
+        )
+        await flow.prepare { .bundledDefault }
+        let steps: [(OnboardingCoordinator.Step, [String])] = [
+            (.harnesses, ["重新检测", "Claude Code", "跳过", "稍后接入", "预览改动"]),
+            (.lighting, ["Mac 顶部灯带", "试灯", "同步到 MADE90 键盘", "跳过", "上一步", "下一步"]),
+            (.installation, ["在访达中显示", "打开应用程序", "登录时自动启动", "跳过", "上一步", "进入控制台"])
+        ]
+        for (step, order) in steps {
+            flow.showStep(step)
+            let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
+            defer { host.teardown() }
+            host.window.recalculateKeyViewLoop()
+            // SwiftUI button responders have no label. Match their position to
+            // each accessible control without assuming a specific view class.
+            func hasFocus(_ label: String) throws -> Bool {
+                host.pumpLayout(duration: 0.01)
+                guard let focused = host.firstResponder as? NSView else { return false }
+                let rect = focused.convert(focused.bounds, to: nil)
+                let element = try XCTUnwrap(host.findAccessibilityElement(exactLabel: label), label)
+                let frame = host.window.convertFromScreen(element.accessibilityFrame())
+                return frame.contains(NSPoint(x: rect.midX, y: rect.midY))
+            }
+            // AppKit may already have focused the first button.
+            if try !hasFocus(order[0]) { host.window.selectNextKeyView(nil) }
+            for label in order {
+                XCTAssertTrue(try hasFocus(label), label)
+                host.window.selectNextKeyView(nil)
+            }
+            XCTAssertTrue(try hasFocus(order[0]), order[0])
+            for label in order.reversed() {
+                host.window.selectPreviousKeyView(nil)
+                XCTAssertTrue(try hasFocus(label), label)
+            }
+        }
     }
 }

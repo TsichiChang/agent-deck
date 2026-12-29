@@ -29,7 +29,7 @@ final class DashboardQuickStartTests: XCTestCase {
         )
     }
 
-    func testWelcomeAndSettingsShareLoginApprovalChangesWithoutOpeningSettings() {
+    func testWelcomeAndSettingsShareLoginApprovalChangesWithoutOpeningSettings() throws {
         let store = makeStore()
         let flow = OnboardingCoordinator(
             store: store, harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: []))
@@ -45,11 +45,19 @@ final class DashboardQuickStartTests: XCTestCase {
         settings.bindLoginManager(to: flow)
         XCTAssertTrue(flow.loginEnabled)
         XCTAssertTrue(flow.loginRequiresApproval)
+        flow.showStep(.installation)
+        let host = try makeHost(store: store, flow: flow)
+        defer { host.teardown() }
+        XCTAssertTrue(manager.statusNote?.contains("登录项") == true)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "打开登录项"))
         approved = true
         flow.refreshLogin()
         XCTAssertTrue(manager.isEnabled)
         XCTAssertFalse(manager.requiresApproval)
         XCTAssertFalse(flow.loginRequiresApproval)
+        host.pumpLayout()
+        XCTAssertNil(manager.statusNote)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "登录项").isEmpty)
     }
 }
 
@@ -79,7 +87,7 @@ extension DashboardQuickStartTests {
         let skip = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "跳过").first)
         XCTAssertTrue(skip.accessibilityPerformPress())
         host.pumpLayout()
-        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "正在同步内置监控…"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "正在同步内置监控组件…"))
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "暂无活跃会话"))
         var shouldFail = true
         await flow.prepare {
@@ -103,10 +111,6 @@ extension DashboardQuickStartTests {
 }
 
 extension DashboardQuickStartTests {
-    private var sizes: [NSSize] {
-        [DeckWindowLayout.minimumContentSize, DeckWindowLayout.defaultContentSize, NSSize(width: 1040, height: 740)]
-    }
-
     private func capture(
         _ name: String, host: OffscreenViewHost<some View>, appearance: NSAppearance.Name
     ) throws {
@@ -135,7 +139,7 @@ extension DashboardQuickStartTests {
     func testChecklistFitsAboveLiveT3AndDismissalDoesNotRestoreTheOldBanner() async throws {
         let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh-desktop"))
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            for size in sizes {
+            for size in DeckWindowLayout.onboardingTestSizes {
                 let store = makeStore()
                 var state = store.preferences.onboarding
                 state.pendingRestarts = [dsh]
@@ -227,7 +231,7 @@ extension DashboardQuickStartTests {
 extension DashboardQuickStartTests {
     func testLightingShortcutReturnsToACompletedChecklistThenFreesTheSessionArea() async throws {
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            for size in sizes {
+            for size in DeckWindowLayout.onboardingTestSizes {
                 let store = makeStore()
                 let flow = OnboardingCoordinator(
                     store: store, harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
@@ -261,6 +265,27 @@ extension DashboardQuickStartTests {
                 XCTAssertGreaterThan(after.minY, before.minY)
                 try capture("hidden", host: host, appearance: appearance)
             }
+        }
+    }
+}
+
+extension DashboardQuickStartTests {
+    func testEmptyDashboardKeepsSessionHelpAndRefreshWithoutDuplicateSetupBeforeAndAfterDismissal() async throws {
+        let store = makeStore()
+        let service = StubSetupService(initialHarnesses: [HarnessInspection(harness: .claude, hasConfigDir: true)])
+        let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController(service: service))
+        await flow.prepare { .bundledDefault }
+        flow.skipWelcome()
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T07:00:00.000Z", sessions: []))
+        let host = try makeHost(store: store, flow: flow)
+        defer { host.teardown() }
+        for dismissed in [false, true] {
+            if dismissed { flow.dismissQuickStart() }
+            host.pumpLayout(duration: 0.3)
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂无活跃会话"))
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "刷新", role: .button))
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: "接入 Agent…"))
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "尚未接入").isEmpty)
         }
     }
 }

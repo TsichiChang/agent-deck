@@ -28,6 +28,7 @@ public final class DeckStore: ObservableObject {
     @Published public private(set) var preferences: DeckPreferences
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
     @Published public private(set) var made90Detected: Bool
+    @Published private(set) var made90Conflict: Bool
     @Published public private(set) var discoveredProjects: [DeckProject] = []
     @Published public private(set) var boardState: SessionBoardState = .empty
     @Published public private(set) var surfaceSnapshot: DeckSurfaceSnapshot = .empty
@@ -154,7 +155,9 @@ public final class DeckStore: ObservableObject {
         self.made90PresenceProbe = made90PresenceProbe
         let initialT3Availability = t3Host.detectAvailability()
         self.t3Availability = initialT3Availability
-        let initialMade90Detected = made90PresenceProbe.detect()
+        let candidateCount = made90PresenceProbe.candidateCount()
+        let initialMade90Detected = candidateCount > 0
+        self.made90Conflict = candidateCount > 1
         self.probedMade90Detected = initialMade90Detected
         self.made90Detected = initialMade90Detected
         let loaded = persistence.load(defaultProject: defaultProject)
@@ -500,14 +503,21 @@ public final class DeckStore: ObservableObject {
         await performRefreshMade90Detection(generation: generation)
     }
 
+    func updateMade90Conflict(candidateCount: Int) {
+        let conflict = candidateCount > 1
+        if made90Conflict != conflict { made90Conflict = conflict }
+    }
+
     private func performRefreshMade90Detection(generation: UInt64) async {
         let probe = made90PresenceProbe
-        guard let detected = await HostBackgroundExecutor.run({
-            probe.detect()
+        guard let count = await HostBackgroundExecutor.run({
+            probe.candidateCount()
         }) else {
             return
         }
         guard !Task.isCancelled, made90DetectionGeneration == generation else { return }
+        updateMade90Conflict(candidateCount: count)
+        let detected = count > 0
         probedMade90Detected = detected
         let effectiveDetected = detected || isAmbientHardwareActive
         guard made90Detected != effectiveDetected else { return }

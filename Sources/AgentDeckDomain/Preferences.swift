@@ -657,10 +657,12 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             writer.recordVerifiedStampFromDisk()
             return LoadedPreferences(value: decoded)
         } catch {
-            let missing = Self.isMissing(error)
+            let missing = Self.isMissing(error) && (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) == nil
             writer.clearVerifiedStamp()
+            var fallback = Self.normalize(.initial(project: defaultProject))
+            if !missing { fallback.onboarding.welcome = .completed }
             return LoadedPreferences(
-                value: Self.normalize(.initial(project: defaultProject)),
+                value: fallback,
                 warning: missing ? nil : "配置读取失败，已使用默认值。修改前请先备份或修复原文件。"
             )
         }

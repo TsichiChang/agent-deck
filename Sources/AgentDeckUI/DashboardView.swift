@@ -628,7 +628,8 @@ struct DashboardView: View {
     }
 
     private var emptySessionsBanner: some View {
-        let presentation = ColdStartEmptyStatePresentation.make(from: onboardingSlice.projection)
+        let showSetup = onboardingBannerMode == .integratedInEmptyState
+        let presentation = ColdStartEmptyStatePresentation.make(from: showSetup ? onboardingSlice.projection : .empty)
         return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -649,8 +650,10 @@ struct DashboardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Button(presentation.primaryButtonTitle, action: openHarnessesSettings)
-                .buttonStyle(DeckProminentButtonStyle(compact: true))
+            if showSetup {
+                Button(presentation.primaryButtonTitle, action: openHarnessesSettings)
+                    .buttonStyle(DeckProminentButtonStyle(compact: true))
+            }
             Button("刷新") { store.input(.refresh) }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
         }

@@ -322,6 +322,9 @@ extension FirstRunOnboardingTests {
     private struct DelayedInspection: AgentMonitorSetupServing {
         let stub: StubSetupService
         let gate: AsyncStream<Void>
+        func apply(_ confirmation: HarnessPreviewConfirmation) async throws -> HarnessApplyOutcome {
+            try await stub.apply(confirmation)
+        }
         func inspect(harnesses: [DeckHarness]) async throws -> HarnessEnvironmentReport {
             for await _ in gate {}
             return try await stub.inspect(harnesses: harnesses)
@@ -338,5 +341,53 @@ extension FirstRunOnboardingTests {
         func applyUninstall(harnesses: [DeckHarness]) async throws -> HarnessApplyOutcome {
             try await stub.applyUninstall(harnesses: harnesses)
         }
+    }
+}
+
+extension FirstRunOnboardingTests {
+    func testUnknownOperationCannotBeConfirmed() {
+        let plan = HarnessOperationPlan(
+            operation: "unexpected", homeDir: "/tmp", repoDir: "/tmp", backupDir: "/tmp/backup",
+            files: [], hasChanges: true, needsBackup: false, hasConflicts: false, hasErrors: false
+        )
+        XCTAssertFalse(HarnessPreviewConfirmation(plan: plan, targetHarnesses: [.claude]).canConfirm)
+    }
+}
+
+extension FirstRunOnboardingTests {
+    func testExternalSetupAdvancesFirstStepAfterReturningUnlessPreviewIsOpen() async throws {
+        let stub = StubSetupService(initialHarnesses: [HarnessInspection(harness: .claude, defaultSelected: true)])
+        let flow = OnboardingCoordinator(
+            store: DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil),
+            harnesses: HarnessOnboardingController(service: stub)
+        )
+        await flow.prepare { .bundledDefault }
+        await flow.previewSetup()
+        let preview = try XCTUnwrap(flow.setupPreview)
+        stub.setHarnesses([HarnessInspection(harness: .claude, status: .installed)])
+        await flow.refreshExternalSetup()
+        XCTAssertEqual(flow.setupPreview, preview)
+        XCTAssertEqual(flow.welcomeStep, .harnesses)
+        flow.dismissSetupPreview()
+        await flow.refreshExternalSetup()
+        XCTAssertEqual(flow.welcomeStep, .lighting)
+        flow.showStep(.harnesses)
+        await flow.refreshDiscovery()
+        XCTAssertEqual(flow.welcomeStep, .harnesses)
+    }
+}
+
+extension FirstRunOnboardingTests {
+    func testOnlyMissingPreferencesStartWelcomeAndBrokenFilesRetainRepairWarning() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let persistence = PreferenceStore(url: url)
+        XCTAssertEqual(persistence.load(defaultProject: nil).value.onboarding.welcome, .new)
+        let broken = Data("{broken".utf8)
+        try broken.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let result = persistence.load(defaultProject: nil)
+        XCTAssertNotNil(result.warning)
+        XCTAssertNil(coordinator(InMemoryPreferenceStore(initial: result.value)).welcomeStep)
+        XCTAssertEqual(try Data(contentsOf: url), broken)
     }
 }

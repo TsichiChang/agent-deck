@@ -305,6 +305,7 @@ import SwiftUI
         permissions.refresh()
         session?.store.refreshMade90Detection()
         session?.onboarding.refreshLogin()
+        Task { [weak self] in await self?.session?.onboarding.refreshExternalSetup() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
