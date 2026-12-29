@@ -138,16 +138,6 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
             "pi:wez-err"
         )
 
-        // Pressing Return immediately jumps to the jumpable Host and signals dismissal.
-        let outcome = await switcher.submitSelection()
-        if case .jumpedAndShouldDismiss(let session, let jumpOutcome) = outcome {
-            XCTAssertEqual(session.id, "pi:wez-err")
-            XCTAssertTrue(jumpOutcome.didJump)
-        } else {
-            XCTFail("Expected immediate .jumpedAndShouldDismiss, got \(outcome)")
-        }
-        XCTAssertEqual(router.jumpedSessionIDs, ["pi:wez-err"])
-
         // Manually moving to a read-only row is preserved during monitor ticks,
         // and reopening via resetForPresentation() restores jumpable-first focus.
         switcher.select(sessionID: "claude:iterm-wait")
@@ -158,6 +148,25 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         switcher.resetForPresentation()
         XCTAssertEqual(switcher.selectedSessionID, "pi:wez-err")
         XCTAssertEqual(switcher.selectedItem?.id, "pi:wez-err")
+
+        // Pressing Return immediately jumps to the jumpable Host, acknowledges its unseen error,
+        // and signals dismissal.
+        let outcome = await switcher.submitSelection()
+        if case .jumpedAndShouldDismiss(let session, let jumpOutcome) = outcome {
+            XCTAssertEqual(session.id, "pi:wez-err")
+            XCTAssertTrue(jumpOutcome.didJump)
+        } else {
+            XCTFail("Expected immediate .jumpedAndShouldDismiss, got \(outcome)")
+        }
+        XCTAssertEqual(router.jumpedSessionIDs, ["pi:wez-err"])
+
+        // Once the jumped error is acknowledged, reopening via resetForPresentation() advances
+        // default focus to the next highest-urgency jumpable session instead of a read-only row.
+        switcher.select(sessionID: "claude:iterm-wait")
+        XCTAssertEqual(switcher.selectedItem?.id, "claude:iterm-wait")
+        switcher.resetForPresentation()
+        XCTAssertEqual(switcher.selectedSessionID, "claude:t3-work")
+        XCTAssertEqual(switcher.selectedItem?.id, "claude:t3-work")
     }
 
     @MainActor

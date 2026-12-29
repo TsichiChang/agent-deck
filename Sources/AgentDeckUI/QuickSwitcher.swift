@@ -293,17 +293,24 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         anchors: [DeckAnchor]
     ) -> Int? {
         let session = projected.session
-        let fields: [(text: String, weight: Int)] = [
+        var fields: [(text: String, weight: Int)] = [
             (session.title.lowercased(), 120),
             ((session.branchLabel ?? "").lowercased(), 90),
             (projected.workspaceName.lowercased(), 105),
-            (anchors.map { $0.label.lowercased() }.joined(separator: " "), 95),
-            (session.harness.displayName.lowercased() + " " + session.harness.shortLabel.lowercased() + " " + session.harness.rawValue.lowercased(), 85),
-            (session.host.displayName.lowercased() + " " + session.host.shortLabel.lowercased() + " " + session.host.kind.rawValue.lowercased(), 85),
-            (session.state.title.lowercased() + " " + session.state.rawValue.lowercased(), 75),
+            (session.harness.displayName.lowercased(), 85),
+            (session.harness.shortLabel.lowercased(), 85),
+            (session.harness.rawValue.lowercased(), 85),
+            (session.host.displayName.lowercased(), 85),
+            (session.host.shortLabel.lowercased(), 85),
+            (session.host.kind.rawValue.lowercased(), 85),
+            (session.state.title.lowercased(), 75),
+            (session.state.rawValue.lowercased(), 75),
             ((projected.blockingSummary ?? session.summary ?? "").lowercased(), 70),
             (projected.workspacePath.lowercased(), 60)
         ]
+        for anchor in anchors {
+            fields.append((anchor.label.lowercased(), 95))
+        }
 
         var totalScore = 0
         for token in tokens {

@@ -10,6 +10,150 @@ private final class OffscreenHostWindow: NSWindow {
     override var canBecomeKey: Bool { true }
 }
 
+/// Uniform accessibility wrapper over both AppKit `NSView`/`NSControl` (`NSAccessibilityProtocol`)
+/// and SwiftUI `AccessibilityNode` (`NSObject` + `NSAccessibilityElementProtocol`), normalizing
+/// `NSAttributedString` menu titles and `AXStaticText` values across macOS releases.
+@MainActor
+struct OffscreenAccessibilityElement {
+    let object: AnyObject
+
+    func isAccessibilityElement() -> Bool {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return proto.isAccessibilityElement()
+        }
+        return invokeBool(#selector(NSAccessibilityProtocol.isAccessibilityElement))
+    }
+
+    func accessibilityRole() -> NSAccessibility.Role? {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return proto.accessibilityRole()
+        }
+        guard let raw = invokeObject(#selector(NSAccessibilityProtocol.accessibilityRole)) as? String else {
+            return nil
+        }
+        return NSAccessibility.Role(rawValue: raw)
+    }
+
+    func accessibilitySubrole() -> NSAccessibility.Subrole? {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return proto.accessibilitySubrole()
+        }
+        guard let raw = invokeObject(#selector(NSAccessibilityProtocol.accessibilitySubrole)) as? String else {
+            return nil
+        }
+        return NSAccessibility.Subrole(rawValue: raw)
+    }
+
+    func rawAccessibilityLabel() -> String? {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return Self.extractNonEmptyString(proto.accessibilityLabel())
+        }
+        return Self.extractNonEmptyString(invokeObject(#selector(NSAccessibilityProtocol.accessibilityLabel)))
+    }
+
+    func accessibilityTitle() -> String? {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return Self.extractNonEmptyString(proto.accessibilityTitle())
+        }
+        return Self.extractNonEmptyString(invokeObject(#selector(NSAccessibilityProtocol.accessibilityTitle)))
+    }
+
+    func accessibilityValue() -> Any? {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return proto.accessibilityValue()
+        }
+        return invokeObject(#selector(NSAccessibilityProtocol.accessibilityValue))
+    }
+
+    /// Returns the element's primary accessible text, resolving SwiftUI's macOS mappings:
+    /// `accessibilityLabel` (buttons/controls) -> `accessibilityTitle` (menus, including `NSAttributedString`)
+    /// -> string `accessibilityValue` (for `AXStaticText` nodes).
+    func accessibilityLabel() -> String? {
+        if let label = rawAccessibilityLabel() {
+            return label
+        }
+        if let title = accessibilityTitle() {
+            return title
+        }
+        if accessibilityRole() == .staticText {
+            return Self.extractNonEmptyString(accessibilityValue())
+        }
+        return nil
+    }
+
+    func searchableTextCandidates() -> [String] {
+        var candidates: [String] = []
+        if let label = rawAccessibilityLabel() {
+            candidates.append(label)
+        }
+        if let title = accessibilityTitle(), !candidates.contains(title) {
+            candidates.append(title)
+        }
+        if accessibilityRole() == .staticText,
+           let valueText = Self.extractNonEmptyString(accessibilityValue()),
+           !candidates.contains(valueText) {
+            candidates.append(valueText)
+        }
+        return candidates
+    }
+
+    func accessibilityChildren() -> [AnyObject] {
+        if let proto = object as? any NSAccessibilityProtocol,
+           let children = proto.accessibilityChildren() {
+            return children.map { $0 as AnyObject }
+        }
+        if let children = invokeObject(#selector(NSAccessibilityProtocol.accessibilityChildren)) as? [AnyObject] {
+            return children
+        }
+        return []
+    }
+
+    func accessibilityFrame() -> NSRect {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return proto.accessibilityFrame()
+        }
+        if let elem = object as? any NSAccessibilityElementProtocol {
+            return elem.accessibilityFrame()
+        }
+        return .zero
+    }
+
+    @discardableResult
+    func accessibilityPerformPress() -> Bool {
+        if let proto = object as? any NSAccessibilityProtocol {
+            return proto.accessibilityPerformPress()
+        }
+        return invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+    }
+
+    private func invokeObject(_ selector: Selector) -> AnyObject? {
+        guard let nsObject = object as? NSObject, nsObject.responds(to: selector) else {
+            return nil
+        }
+        return nsObject.perform(selector)?.takeUnretainedValue()
+    }
+
+    private func invokeBool(_ selector: Selector) -> Bool {
+        guard let nsObject = object as? NSObject, nsObject.responds(to: selector) else {
+            return false
+        }
+        typealias BoolMethod = @convention(c) (AnyObject, Selector) -> ObjCBool
+        let imp = nsObject.method(for: selector)
+        let fn = unsafeBitCast(imp, to: BoolMethod.self)
+        return fn(nsObject, selector).boolValue
+    }
+
+    private static func extractNonEmptyString(_ raw: Any?) -> String? {
+        if let str = raw as? String, !str.isEmpty {
+            return str
+        }
+        if let attr = raw as? NSAttributedString, !attr.string.isEmpty {
+            return attr.string
+        }
+        return nil
+    }
+}
+
 /// Hosts a SwiftUI view inside an offscreen `NSWindow` backed by `NSHostingController`
 /// so real SwiftUI state invalidation, appearance switching, AppKit accessibility controls,
 /// hit-target geometry, focus handling, and rendered pixels can be verified deterministically.
@@ -26,6 +170,12 @@ final class OffscreenViewHost<Content: View> {
         let app = NSApplication.shared
         if app.activationPolicy() == .regular {
             app.setActivationPolicy(.prohibited)
+        }
+        // Activate macOS SwiftUI's lazy accessibility graph in headless XCTest runs so
+        // `NSHostingView.accessibilityChildren()` exposes live `AccessibilityNode` hierarchies.
+        let enhancedSelector = NSSelectorFromString("setAccessibilityEnhancedUserInterface:")
+        if app.responds(to: enhancedSelector) {
+            app.setValue(true, forKey: "accessibilityEnhancedUserInterface")
         }
         let hosting = NSHostingController(rootView: rootView)
         let win = OffscreenHostWindow(
@@ -141,19 +291,16 @@ final class OffscreenViewHost<Content: View> {
         }
     }
 
-    func allAccessibilityElements() -> [any NSAccessibilityProtocol] {
-        var result: [any NSAccessibilityProtocol] = []
+    func allAccessibilityElements() -> [OffscreenAccessibilityElement] {
+        var result: [OffscreenAccessibilityElement] = []
         var visited: Set<ObjectIdentifier> = []
         func visit(_ object: AnyObject) {
             let id = ObjectIdentifier(object)
             guard visited.insert(id).inserted else { return }
-            if let element = object as? any NSAccessibilityProtocol {
-                result.append(element)
-                if let children = element.accessibilityChildren() {
-                    for child in children {
-                        visit(child as AnyObject)
-                    }
-                }
+            let wrapped = OffscreenAccessibilityElement(object: object)
+            result.append(wrapped)
+            for child in wrapped.accessibilityChildren() {
+                visit(child)
             }
             if let view = object as? NSView {
                 for subview in view.subviews {
@@ -169,7 +316,7 @@ final class OffscreenViewHost<Content: View> {
         role: NSAccessibility.Role? = nil,
         subrole: NSAccessibility.Subrole? = nil,
         labelContains: String? = nil
-    ) -> [any NSAccessibilityProtocol] {
+    ) -> [OffscreenAccessibilityElement] {
         allAccessibilityElements().filter { element in
             guard element.isAccessibilityElement() else { return false }
             if let role, element.accessibilityRole() != role {
@@ -179,9 +326,8 @@ final class OffscreenViewHost<Content: View> {
                 return false
             }
             if let labelContains {
-                let label = element.accessibilityLabel() ?? ""
-                let title = element.accessibilityTitle() ?? ""
-                if !label.contains(labelContains) && !title.contains(labelContains) {
+                let candidates = element.searchableTextCandidates()
+                if !candidates.contains(where: { $0.contains(labelContains) }) {
                     return false
                 }
             }
@@ -193,9 +339,9 @@ final class OffscreenViewHost<Content: View> {
         exactLabel: String,
         role: NSAccessibility.Role? = nil,
         subrole: NSAccessibility.Subrole? = nil
-    ) -> (any NSAccessibilityProtocol)? {
+    ) -> OffscreenAccessibilityElement? {
         findAccessibilityElements(role: role, subrole: subrole).first { element in
-            element.accessibilityLabel() == exactLabel || element.accessibilityTitle() == exactLabel
+            element.searchableTextCandidates().contains(exactLabel)
         }
     }
 
