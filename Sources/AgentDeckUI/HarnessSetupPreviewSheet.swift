@@ -53,7 +53,7 @@ package struct HarnessSetupPreviewSheet: View {
         }
         return confirmation.isUninstall
             ? "将更新或移除 \(count) 个配置文件，取消不会执行任何改动"
-            : "将写入 \(count) 个只读配置文件，取消不会执行任何改动"
+            : "将在 \(count) 个文件中写入只读监控配置，取消不会改动文件"
     }
 
     private var orderedFiles: [HarnessPlannedFile] {
@@ -195,7 +195,7 @@ package struct HarnessSetupPreviewSheet: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(DeckPalette.signalAmber)
                 .padding(.top, 1)
-            Text("写入后需重启 \(names) 对应 Host 才会生效；接入页会持续提示并在收到活跃会话后自动转为已连通。")
+            Text("写入后需重启 \(names) 才会生效。打开会话后，接入状态会更新为「已连通」。")
                 .font(.system(size: 11.5))
                 .foregroundStyle(DeckPalette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -233,6 +233,7 @@ package struct HarnessSetupPreviewSheet: View {
                 Text(file.action.title)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(actionTint(for: file.action))
+                    .fixedSize()
                     .padding(.horizontal, 6.5)
                     .padding(.vertical, 2)
                     .background(DeckPalette.surface, in: Capsule())
@@ -241,12 +242,12 @@ package struct HarnessSetupPreviewSheet: View {
                 Text(catalog.shortLabel(for: file.harness))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(isChanged ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                    .fixedSize()
 
                 Text(file.path)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(isChanged ? DeckPalette.textPrimary : DeckPalette.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
 
                 Spacer(minLength: 4)
@@ -259,9 +260,8 @@ package struct HarnessSetupPreviewSheet: View {
                             expandedFileIDs.insert(file.id)
                         }
                     }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(DeckPalette.accent)
-                    .buttonStyle(.plain)
+                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                    .fixedSize()
                 }
             }
 

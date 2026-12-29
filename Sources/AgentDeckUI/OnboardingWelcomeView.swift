@@ -1,0 +1,361 @@
+import AgentDeckDomain
+import AgentDeckRuntime
+import SwiftUI
+
+package struct OnboardingWelcomeView: View {
+    @ObservedObject private var coordinator: OnboardingCoordinator
+    @ObservedObject private var harnesses: HarnessOnboardingController
+    @Environment(\.colorScheme) private var scheme
+
+    package init(coordinator: OnboardingCoordinator) {
+        self.coordinator = coordinator
+        self.harnesses = coordinator.harnesses
+    }
+
+    package var body: some View {
+        if let step = coordinator.welcomeStep {
+            VStack(alignment: .leading, spacing: 20) {
+                header(step)
+                ViewThatFits(in: .vertical) {
+                    content(step).fixedSize(horizontal: false, vertical: true)
+                    ScrollView { content(step).padding(4) }
+                }
+                StudioDivider()
+                navigation(step)
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(DeckPalette.textPrimary)
+            .padding(30)
+            .frame(width: 636)
+            .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 20))
+            .overlay(SpecularRimBorder(cornerRadius: 20, lineWidth: 1, emphasis: 1))
+            .shadow(color: DeckPalette.cardShadow(for: scheme), radius: 18, y: 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(DeckPalette.canvas.ignoresSafeArea())
+            .sheet(item: Binding(
+                get: { coordinator.setupPreview },
+                set: { if $0 == nil { coordinator.dismissSetupPreview() } }
+            )) { confirmation in
+                HarnessSetupPreviewSheet(
+                    confirmation: confirmation,
+                    catalog: harnesses.harnessCatalog,
+                    isBusy: harnesses.isBusy,
+                    errorMessage: harnesses.errorMessage,
+                    onCancel: coordinator.dismissSetupPreview,
+                    onConfirm: { Task { await coordinator.confirmSetup(confirmation) } }
+                )
+            }
+        }
+    }
+
+    private func header(_ step: OnboardingCoordinator.Step) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "command.square.fill")
+                .font(.system(size: 24))
+                .foregroundStyle(DeckPalette.accent)
+                .accessibilityHidden(true)
+            Text("欢迎使用 AgentDeck")
+                .font(.system(size: 14, weight: .semibold))
+            Spacer()
+            Text("第 \(step.rawValue) 步，共 3 步")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(DeckPalette.textSecondary)
+            HStack(spacing: 4) {
+                ForEach(OnboardingCoordinator.Step.allCases, id: \.rawValue) { item in
+                    Capsule()
+                        .fill(item.rawValue <= step.rawValue ? DeckPalette.accent : DeckPalette.borderStrong)
+                        .frame(width: 24, height: 5)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ step: OnboardingCoordinator.Step) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            switch step {
+            case .harnesses:
+                discovery
+            case .lighting:
+                lighting
+            case .installation:
+                installation.onAppear { coordinator.refreshLogin() }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var discovery: some View {
+        switch coordinator.monitorPhase {
+        case .syncing, .inspecting:
+            HStack(spacing: 12) {
+                ProgressView().controlSize(.small)
+                Text(coordinator.monitorPhase == .syncing ? "正在同步内置监控组件…" : "正在检查本机工具…")
+            }
+            .frame(maxWidth: .infinity, minHeight: 130)
+        case .failed(let message):
+            Text("暂时无法完成初始化").font(.title2.bold())
+            Text(message).foregroundStyle(DeckPalette.textSecondary)
+        case .ready:
+            detectedTools
+        }
+    }
+
+    @ViewBuilder
+    private var detectedTools: some View {
+        let projection = coordinator.projection
+        let choices = projection.unconfiguredHarnesses
+        // Leave room for rescanning. A long list uses a single multi-selection menu.
+        let useMenu = choices.count > 3
+        HStack {
+            Text(projection.detectedCount == 0 ? "未检测到需要接入的本机工具" : "选择要接入的工具")
+                .font(.system(size: 23, weight: .bold))
+            Spacer()
+            if useMenu {
+                Text("已选 \(coordinator.selectedHarnesses.count) 项")
+                    .foregroundStyle(DeckPalette.textSecondary)
+                Menu("更改选择") {
+                    ForEach(choices.prefix(3)) { selection($0) }
+                    Menu("更多工具") {
+                        ForEach(choices.dropFirst(3)) { selection($0) }
+                    }
+                }
+                .fixedSize()
+                .disabled(harnesses.isBusy)
+            }
+            if harnesses.isBusy {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("重新检测") { Task { await coordinator.refreshDiscovery() } }
+                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+            }
+        }
+        if projection.hasUnconfiguredLocalHarnesses {
+            Label("仅写入只读 Hook 或插件配置，不修改提示词、工具权限或模型行为。", systemImage: "checkmark.shield")
+                .foregroundStyle(DeckPalette.textSecondary)
+        } else if projection.detectedCount == 0 {
+            Text("可以先试试灯带，安装工具后再从控制台接入。")
+                .foregroundStyle(DeckPalette.textSecondary)
+        }
+        VStack(spacing: 0) {
+            ForEach(projection.detectedHarnesses) { item in
+                HStack {
+                    if item.isUnconfiguredLocally && !useMenu {
+                        selection(item).toggleStyle(.checkbox)
+                    } else {
+                        Text(item.displayName)
+                    }
+                    Spacer()
+                    status(item)
+                }
+                .frame(minHeight: 36)
+                StudioDivider()
+            }
+            HStack {
+                Text("T3 Code")
+                Spacer()
+                Text(t3Status).foregroundStyle(DeckPalette.textSecondary)
+            }
+            .frame(minHeight: 36)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 12))
+        .disabled(harnesses.isBusy)
+        if let error = harnesses.errorMessage {
+            Text(error).foregroundStyle(DeckPalette.signalRed)
+        } else if let path = harnesses.lastBackupDirectory {
+            Text("原配置已备份到 \(path)").textSelection(.enabled)
+                .font(.system(size: 12)).foregroundStyle(DeckPalette.textSecondary)
+        }
+    }
+
+    private func selection(_ item: HarnessLiveStatus) -> some View {
+        Toggle(item.displayName, isOn: Binding(
+            get: { coordinator.selectedHarnesses.contains(item.harness) },
+            set: { coordinator.setSelected(item.harness, $0) }
+        ))
+    }
+
+    @ViewBuilder
+    private func status(_ item: HarnessLiveStatus) -> some View {
+        if item.isPendingHostRestart {
+            Text("需重启 \(item.shortLabel) 并打开会话").foregroundStyle(DeckPalette.signalAmber)
+        } else if item.isUnconfiguredLocally {
+            if coordinator.selectedHarnesses.contains(item.harness) {
+                Label("待接入", systemImage: "checkmark").foregroundStyle(DeckPalette.accent)
+            } else {
+                Text("暂不接入").foregroundStyle(DeckPalette.textSecondary)
+            }
+        } else {
+            Text(item.hasLiveHeartbeat ? "已连通 · \(item.activeSessionCount) 个活跃会话" : "已接入")
+                .foregroundStyle(DeckPalette.signalGreen)
+        }
+    }
+
+    private var t3Status: String {
+        guard coordinator.t3Availability.isAvailable else { return "未检测到" }
+        return coordinator.isT3Enabled ? "已自动接入" : "已检测到，集成已关闭"
+    }
+
+    @ViewBuilder
+    private var lighting: some View {
+        Text("抬眼就能看到会话状态")
+            .font(.system(size: 23, weight: .bold))
+        if let guidance = coordinator.transparencyGuidance {
+            Text(guidance).foregroundStyle(DeckPalette.textSecondary)
+        } else {
+            Text("工作中、等待回复或执行出错时，屏幕顶部会亮起不同颜色。")
+                .foregroundStyle(DeckPalette.textSecondary)
+            menuBarIllustration
+        }
+        HStack(spacing: 18) {
+            StudioToggleRow(
+                title: "Mac 顶部灯带",
+                subtitle: coordinator.reduceTransparencyEnabled ? nil : "推荐先试灯，菜单栏后方会显示 3 秒的工作中灯效。",
+                isOn: Binding(
+                    get: { coordinator.macLightEnabled },
+                    set: { coordinator.setLighting(.mac, enabled: $0) }
+                )
+            )
+            Button("试灯") { coordinator.previewLighting(.mac) }
+                .buttonStyle(DeckSecondaryButtonStyle())
+                .disabled(coordinator.reduceTransparencyEnabled)
+        }
+        if coordinator.lightingOptions.contains(.made90) {
+            StudioDivider()
+            HStack(spacing: 18) {
+                StudioToggleRow(
+                    title: "同步到 MADE90 键盘",
+                    subtitle: "开启后可试灯，退出 AgentDeck 时自动恢复原厂灯效。",
+                    isOn: Binding(
+                        get: { coordinator.made90Enabled },
+                        set: { coordinator.setLighting(.made90, enabled: $0) }
+                    )
+                )
+                Button("键盘试灯") { coordinator.previewLighting(.made90) }
+                    .buttonStyle(DeckSecondaryButtonStyle())
+                    .disabled(!coordinator.made90Enabled)
+            }
+        }
+    }
+
+    private var menuBarIllustration: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "apple.logo")
+            Text("访达").fontWeight(.semibold)
+            Text("文件")
+            Text("编辑")
+            Spacer()
+            HStack(spacing: 4) {
+                Image(systemName: "command.square")
+                Text("2").monospacedDigit()
+            }
+            .fontWeight(.bold)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(DeckPalette.accent, lineWidth: 1.5))
+            Image(systemName: "wifi")
+            Image(systemName: "magnifyingglass")
+            Image(systemName: "switch.2")
+            Text("9:41").monospacedDigit()
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+        .background(LinearGradient(colors: [DeckPalette.accent.opacity(0.16), .clear],
+                                   startPoint: .top, endPoint: .bottom))
+        .background(DeckPalette.surfaceRecessed)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DeckPalette.border))
+        .accessibilityHidden(true)
+    }
+
+    private var installation: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("随时从菜单栏打开 AgentDeck")
+                .font(.system(size: 23, weight: .bold))
+            menuBarIllustration
+            Text("关闭窗口后，AgentDeck 仍在运行。点击右上角的 ⌘ 图标可查看会话，旁边的数字表示当前优先级最高的会话数量。")
+                .foregroundStyle(DeckPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if coordinator.installation == .relocate {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("建议移入「应用程序」", systemImage: "folder")
+                        .fontWeight(.semibold)
+                    Text("为确保登录自启和自动更新正常，请将 AgentDeck.app 拖入「应用程序」后重新打开。")
+                        .foregroundStyle(DeckPalette.textSecondary)
+                    HStack {
+                        Button("在访达中显示") {
+                            NSWorkspace.shared.activateFileViewerSelecting([coordinator.bundleURL])
+                        }
+                        Button("打开应用程序") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+                        }
+                    }
+                    .buttonStyle(DeckSecondaryButtonStyle())
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 12))
+            }
+            StudioToggleRow(
+                title: "登录时自动启动",
+                subtitle: "登录 Mac 后自动开始监控会话。",
+                isOn: Binding(get: { coordinator.loginEnabled }, set: coordinator.setLoginEnabled)
+            )
+            if coordinator.loginRequiresApproval {
+                HStack {
+                    Text(coordinator.loginStatusNote ?? "请在系统设置的「登录项」中允许 AgentDeck。")
+                        .foregroundStyle(DeckPalette.textSecondary)
+                    Spacer()
+                    Button("打开登录项", action: coordinator.openLoginItemsSettings)
+                        .buttonStyle(DeckSecondaryButtonStyle())
+                }
+            } else if let note = coordinator.loginStatusNote {
+                Text(note).foregroundStyle(DeckPalette.textSecondary)
+            }
+        }
+    }
+
+    private func navigation(_ step: OnboardingCoordinator.Step) -> some View {
+        HStack(spacing: 12) {
+            Button("跳过", action: coordinator.skipWelcome)
+                .buttonStyle(DeckSecondaryButtonStyle())
+                .keyboardShortcut(.cancelAction)
+            Spacer()
+            switch step {
+            case .harnesses:
+                switch coordinator.monitorPhase {
+                case .failed:
+                    Button("重试") { Task { await coordinator.retry() } }
+                        .buttonStyle(DeckProminentButtonStyle())
+                case .ready:
+                    if coordinator.selectedHarnesses.isEmpty {
+                        Button("下一步") { coordinator.showStep(.lighting) }
+                            .buttonStyle(DeckProminentButtonStyle())
+                    } else {
+                        Button("稍后接入") { coordinator.showStep(.lighting) }
+                            .buttonStyle(DeckSecondaryButtonStyle())
+                        Button("预览改动") { Task { await coordinator.previewSetup() } }
+                            .buttonStyle(DeckProminentButtonStyle())
+                            .disabled(harnesses.isBusy)
+                    }
+                default:
+                    EmptyView()
+                }
+            case .lighting:
+                Button("上一步") { coordinator.showStep(.harnesses) }
+                    .buttonStyle(DeckSecondaryButtonStyle())
+                Button("下一步") { coordinator.showStep(.installation) }
+                    .buttonStyle(DeckProminentButtonStyle())
+            case .installation:
+                Button("上一步") { coordinator.showStep(.lighting) }
+                    .buttonStyle(DeckSecondaryButtonStyle())
+                Button("进入控制台", action: coordinator.finishWelcome)
+                    .buttonStyle(DeckProminentButtonStyle())
+            }
+        }
+    }
+}

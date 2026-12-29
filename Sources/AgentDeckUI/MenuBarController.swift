@@ -122,6 +122,11 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             lighting: snapshot.menuBarLighting,
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
+        // A brief trial overrides only the strip, even if regular lighting is off.
+        if let state = snapshot.menuBarLightPreview {
+            lightBar = MenuBarLight(state: state, lighting: snapshot.menuBarLighting)
+                ?? MenuBarLight(state: state, lighting: .standard)
+        }
     }
 }
 

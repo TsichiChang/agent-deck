@@ -204,9 +204,15 @@ final class MenuBarLightController: NSObject {
     private var light: MenuBarLight?
     private var displayTarget: ScreenLightDisplayTarget = .all
     private var panels: [MenuBarLightPanel] = []
+    private let frameProvider: @MainActor (ScreenLightDisplayTarget) -> [NSRect]
     private var reduceMotion = false
     var isVisible: Bool { !panels.isEmpty }
     var visibilityChanged: (() -> Void)?
+
+    init(frameProvider: @escaping @MainActor (ScreenLightDisplayTarget) -> [NSRect] = MenuBarLightController.currentFrames) {
+        self.frameProvider = frameProvider
+        super.init()
+    }
 
     deinit {
         NotificationCenter.default.removeObserver(self)
@@ -288,15 +294,20 @@ final class MenuBarLightController: NSObject {
         )
     }
 
-    private func refresh(lightChanged: Bool) {
-        guard let light else { return }
-        let workspace = NSWorkspace.shared
-        let frames = workspace.accessibilityDisplayShouldReduceTransparency ? [] : Self.frames(
+    private static func currentFrames(_ target: ScreenLightDisplayTarget) -> [NSRect] {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return [] }
+        return frames(
             screens: ScreenDisplayIdentity.screenGeometries(),
             separateSpaces: NSScreen.screensHaveSeparateSpaces,
             menuBarVisible: NSMenu.menuBarVisible(),
-            target: displayTarget
+            target: target
         )
+    }
+
+    private func refresh(lightChanged: Bool) {
+        guard let light else { return }
+        let workspace = NSWorkspace.shared
+        let frames = frameProvider(displayTarget)
         let motionChanged = reduceMotion != workspace.accessibilityDisplayShouldReduceMotion
         reduceMotion = workspace.accessibilityDisplayShouldReduceMotion
 
