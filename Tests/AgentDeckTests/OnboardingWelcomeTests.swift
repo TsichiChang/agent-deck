@@ -369,13 +369,16 @@ extension OnboardingWelcomeTests {
         await flow.prepare { .bundledDefault }
         let host = Host(rootView: OnboardingWelcomeView(coordinator: flow))
         defer { host.teardown() }
-        service.setHarnesses(HarnessCatalog.bundledDefault.definitions.map {
+        let detected = HarnessCatalog.bundledDefault.definitions.map {
             HarnessInspection(harness: $0.id, hasConfigDir: true, defaultSelected: $0.id != .claude)
-        })
+        }
+        service.setHarnesses(detected)
         try press("重新检测", in: host)
         await TestSupport.waitUntil { !flow.projection.detectedHarnesses.isEmpty }
         host.pumpLayout()
-        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "已选 5 项"))
+        let expectedSelectedCount = detected.filter(\.defaultSelected).count
+        XCTAssertGreaterThanOrEqual(expectedSelectedCount, 6)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "已选 \(expectedSelectedCount) 项"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂不接入"))
     }
 }

@@ -709,7 +709,7 @@ final class Ticket3SeamsTests: XCTestCase {
         let desktopPatch = fakeHome.appendingPathComponent(".dsh/profiles/desktop/cordis.patch.yml")
         let initialReport = try await setupService.inspect()
         XCTAssertEqual(initialReport.repo.status, "ready")
-        XCTAssertEqual(initialReport.harnesses.map(\.harness), [.claude, .codex, .agy, .pi, dsh, desktop])
+        XCTAssertEqual(initialReport.harnesses.map(\.harness), [.claude, .codex, .agy, .pi, dsh, desktop, .hermes])
         XCTAssertEqual(initialReport.harnesses.first { $0.harness == desktop }?.usesCLI, false)
         XCTAssertTrue(initialReport.harnesses.allSatisfy { $0.status == .notInstalled })
         XCTAssertNotNil(initialReport.harnesses.first { $0.harness == .claude }?.executablePath)
@@ -814,9 +814,12 @@ final class Ticket3SeamsTests: XCTestCase {
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".pi/agent/extensions/agent-monitor.js").path)
         )
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".hermes/plugins/agent-monitor").path)
+        )
 
         // 5. Settings search index exposes onboarding and retires obsolete T3 polling interval
-        for query in ["claude", "codex", "agy", "pi", "dsh", "harness"] {
+        for query in ["claude", "codex", "agy", "pi", "dsh", "hermes", "harness"] {
             XCTAssertTrue(
                 SettingsSearchIndex.search(query).contains { $0.pane == .harnesses },
                 "SettingsSearchIndex must locate .harnesses pane for query '\(query)'"

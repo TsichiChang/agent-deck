@@ -51,7 +51,7 @@ test('setup-rpc.schema.json validates live inspect, plan, apply, and uninstall r
     repoDir: vendorRoot,
     nodePath: process.execPath,
     pathEnv: '',
-    harnesses: ['claude', 'dsh', 'dsh-desktop'],
+    harnesses: ['claude', 'dsh', 'dsh-desktop', 'hermes'],
     runtime: 'node',
     sync: false,
     isolateEnv: true,
