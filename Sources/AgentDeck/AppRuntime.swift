@@ -66,8 +66,8 @@ import SwiftUI
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
-        window.setContentSize(NSSize(width: 1040, height: 740))
-        window.minSize = NSSize(width: 900, height: 640)
+        window.setContentSize(DeckWindowLayout.defaultContentSize)
+        window.minSize = DeckWindowLayout.minimumContentSize
         window.isReleasedWhenClosed = false
         window.center()
 

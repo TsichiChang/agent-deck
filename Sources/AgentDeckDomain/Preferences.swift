@@ -12,7 +12,7 @@ public struct DeckCommand: Codable, Identifiable, Hashable, Sendable {
     }
 
     public static let defaults = [
-        DeckCommand(title: "Code Review", prompt: "Review the current changes. Report correctness issues and suggested fixes; do not modify files."),
+        DeckCommand(title: "代码审查", prompt: "Review the current changes. Report correctness issues and suggested fixes; do not modify files."),
         DeckCommand(title: "运行测试", prompt: "Run the project's relevant existing tests and report the results."),
         DeckCommand(title: "解释代码", prompt: "Explain the current implementation and any important trade-offs."),
         DeckCommand(title: "总结进度", prompt: "Summarize the current progress, blockers, and next steps."),
