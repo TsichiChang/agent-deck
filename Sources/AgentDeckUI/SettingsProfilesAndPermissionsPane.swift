@@ -106,7 +106,7 @@ struct SettingsProfilesPane: View {
                                         }
                                     }
                                     Text("\(profile.commands.count) 个命令 · 亮度 \(Int((cfg.brightness * 100).rounded()))%")
-                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                         .foregroundStyle(DeckPalette.textTertiary)
                                 }
                                 Spacer()
@@ -123,7 +123,7 @@ struct SettingsProfilesPane: View {
                                         navigation.showNotice("已切换至「\(profile.name)」")
                                     }
                                 }
-                                .buttonStyle(DeckProminentButtonStyle(compact: true))
+                                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                                 .disabled(isCurrentMatch)
 
                                 Button {
@@ -134,6 +134,7 @@ struct SettingsProfilesPane: View {
                                 }
                                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                                 .help("删除「\(profile.name)」")
+                                .accessibilityLabel("删除配置方案「\(profile.name)」")
                             }
                             .padding(.horizontal, 11)
                             .padding(.vertical, 9)
@@ -189,10 +190,6 @@ struct SettingsPermissionsPane: View {
             signingIsStable: permissions.signingStatus.isStable,
             highlightedEntryID: navigation.highlightedEntryID
         )
-    }
-
-    private var isResetHighlighted: Bool {
-        navigation.highlightedEntryID == "perm-tcc-reset"
     }
 
     var body: some View {
@@ -315,15 +312,9 @@ struct SettingsPermissionsPane: View {
                 }
             )
             .overlay(
-                Group {
-                    if isResetHighlighted {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(DeckPalette.accent.opacity(0.65), lineWidth: 2)
-                    } else {
-                        SpecularRimBorder(cornerRadius: 14, lineWidth: 0.9, emphasis: 1.0)
-                    }
-                }
+                SpecularRimBorder(cornerRadius: 14, lineWidth: 0.9, emphasis: 1.0)
             )
+            .settingsSearchHighlight(["perm-tcc-reset"], highlightedID: navigation.highlightedEntryID)
             .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.55), radius: 1, x: 0, y: 0.5)
             .shadow(color: DeckPalette.cardShadow(for: scheme), radius: scheme == .dark ? 8 : 5, x: 0, y: 2)
         }
@@ -340,7 +331,7 @@ struct SettingsPermissionsPane: View {
     private func permissionRow(_ req: DeckPermissionRequirement) -> some View {
         let dotColor: Color = req.status.isGranted
             ? DeckPalette.signalGreen
-            : (req.needsAttention ? DeckPalette.signalAmber : DeckPalette.textTertiary.opacity(0.5))
+            : (req.needsAttention ? DeckPalette.signalAmber : DeckPalette.statusIdleDot)
         let statusColor: Color = req.needsAttention ? DeckPalette.signalAmber : DeckPalette.textSecondary
 
         return HStack(spacing: 0) {
@@ -373,7 +364,7 @@ struct SettingsPermissionsPane: View {
 
                         if req.needsAttention {
                             Text("· \(req.reasonBadge)")
-                                .font(.system(size: 10.5))
+                                .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textTertiary)
                                 .lineLimit(1)
                         }
@@ -395,7 +386,7 @@ struct SettingsPermissionsPane: View {
                     } label: {
                         Text(req.primaryActionTitle)
                     }
-                    .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accent, compact: true))
+                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     .help(req.kind.settingsPathHint)
                 } else {
                     Button {

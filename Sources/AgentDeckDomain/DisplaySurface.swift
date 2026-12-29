@@ -61,6 +61,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
     public let ambientEnabled: Bool
     public let nativeAmbientEnabled: Bool
     public let ambientHardwareActive: Bool
+    public let ambientHardwareDetected: Bool
     public let lighting: AmbientLightingConfig
     public let menuBarLighting: AmbientLightingConfig
     public var keyMatrixEnabled: Bool { lighting.keyMatrixEnabled }
@@ -99,6 +100,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
+        ambientHardwareDetected: Bool = false,
         lighting: AmbientLightingConfig = .standard,
         menuBarLighting: AmbientLightingConfig? = nil,
         colorOverrides: [String: String] = [:],
@@ -123,6 +125,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             ambientEnabled: ambientEnabled,
             nativeAmbientEnabled: nativeAmbientEnabled,
             ambientHardwareActive: ambientHardwareActive,
+            ambientHardwareDetected: ambientHardwareDetected,
             lighting: lighting,
             menuBarLighting: menuBarLighting,
             colorOverrides: colorOverrides,
@@ -150,6 +153,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
+        ambientHardwareDetected: Bool = false,
         lighting: AmbientLightingConfig = .standard,
         menuBarLighting: AmbientLightingConfig? = nil,
         colorOverrides: [String: String] = [:],
@@ -241,6 +245,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         self.ambientEnabled = ambientEnabled
         self.nativeAmbientEnabled = nativeAmbientEnabled
         self.ambientHardwareActive = ambientHardwareActive
+        self.ambientHardwareDetected = ambientHardwareDetected || ambientHardwareActive
         self.lighting = normalizedLighting
         self.menuBarLighting = normalizedMenuBarLighting
         self.stateColors = resolvedStateColors
@@ -271,6 +276,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
               lhs.ambientEnabled == rhs.ambientEnabled,
               lhs.nativeAmbientEnabled == rhs.nativeAmbientEnabled,
               lhs.ambientHardwareActive == rhs.ambientHardwareActive,
+              lhs.ambientHardwareDetected == rhs.ambientHardwareDetected,
               lhs.macroState == rhs.macroState,
               lhs.macroColorHex == rhs.macroColorHex,
               lhs.monitorErrors == rhs.monitorErrors,
@@ -417,7 +423,18 @@ public struct DeckSurfaceSessionItem: Equatable, Identifiable, Sendable {
         self.workspaceName = workspaceName
         self.workspacePath = workspacePath
         let branch = session.branchLabel
-        let workspace = workspacePath == DeckProject.unspecifiedPath || workspaceName == session.title ? nil : workspaceName
+        let trimmedWorkspace = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchesHarness = !trimmedWorkspace.isEmpty && (
+            trimmedWorkspace.caseInsensitiveCompare(harnessLabel) == .orderedSame
+                || trimmedWorkspace.caseInsensitiveCompare(harness.rawValue) == .orderedSame
+                || trimmedWorkspace.caseInsensitiveCompare(harness.displayName) == .orderedSame
+        )
+        let workspace: String? = (
+            workspacePath == DeckProject.unspecifiedPath
+                || trimmedWorkspace.isEmpty
+                || trimmedWorkspace == session.title
+                || matchesHarness
+        ) ? nil : trimmedWorkspace
         let host = showHost ? session.host.shortLabel : nil
         var combined = ""
         if let branch {

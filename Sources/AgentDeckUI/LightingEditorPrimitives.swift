@@ -2,6 +2,7 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Debounced Preference Draft State Machine
 
@@ -219,7 +220,7 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
 // MARK: - Canonical Lighting Transition Presets
 
 /// Unified transition timing & easing presets shared by MADE90 (`LightingView`) and
-/// Mac Menu Bar Light Strip (`SettingsMenuBarLightPane`).
+/// Mac Menu Bar Light Strip (`MacMenuBarLightStudioContent`).
 ///
 /// Resolves the former `0.25s` vs `0.26s` `urgentTransitionSeconds` drift on `.extraSoft`:
 /// `0.26s` is canonical because it aligns to the `0.02s` fine-tuning slider step grid
@@ -490,7 +491,7 @@ enum AmbientStateRuleRowLayout: Equatable, Sendable {
     case compact
 }
 
-/// Configurable per-state lighting rule editor shared by `LightingView` and `SettingsMenuBarLightPane`.
+/// Configurable per-state lighting rule editor shared by `LightingView` and `MacMenuBarLightStudioContent`.
 struct AmbientStateRuleEditorRow: View {
     @Environment(\.colorScheme) private var scheme
     let rank: Int
@@ -504,6 +505,8 @@ struct AmbientStateRuleEditorRow: View {
     let onStageChange: (AmbientStateRule) -> Void
     let onCommitChange: () -> Void
     let onPreview: () -> Void
+    var showDragHandle: Bool = false
+    var isDropTargeted: Bool = false
     @State private var expanded = false
 
     private var isStudio: Bool {
@@ -533,12 +536,12 @@ struct AmbientStateRuleEditorRow: View {
 
     private var accentBarColor: Color {
         if rule.style == .releaseNative || !rule.enabled {
-            return DeckPalette.textTertiary.opacity(0.35)
+            return DeckPalette.statusIdleDot
         }
         let (r, g, b) = Color.deckRGBComponents(rule.color)
         let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        if lum > 0.82 && scheme == .light {
-            return Color(red: 0.65, green: 0.71, blue: 0.80)
+        if lum > 0.72 && scheme == .light {
+            return DeckPalette.statusIdleDot
         }
         return Color(deckHex: rule.color)
     }
@@ -546,6 +549,14 @@ struct AmbientStateRuleEditorRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isStudio ? 10 : 8) {
             HStack(spacing: isStudio ? 10 : 8) {
+                if showDragHandle {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
+                        .frame(width: 14, height: isStudio ? 24 : 22)
+                        .accessibilityHidden(true)
+                        .help("拖拽调整状态优先级顺序")
+                }
                 accentBar
                 rankControls
                 enableSwitch
@@ -571,14 +582,22 @@ struct AmbientStateRuleEditorRow: View {
         }
         .padding(.horizontal, isStudio ? 12 : 10)
         .padding(.vertical, isStudio ? 10 : 8.5)
-        .opacity(rule.enabled ? 1.0 : (isStudio ? 0.56 : 0.55))
         .background(
-            RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
-                .fill(DeckPalette.surfaceRecessed.opacity(scheme == .dark ? 0.72 : 0.60))
+            ZStack {
+                RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
+                    .fill(DeckPalette.surfaceRecessed.opacity(scheme == .dark ? 0.72 : 0.60))
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
+                        .fill(DeckPalette.accentSoft.opacity(0.65))
+                }
+            }
         )
         .overlay(
             RoundedRectangle(cornerRadius: isStudio ? 11 : 10, style: .continuous)
-                .strokeBorder(DeckPalette.border, lineWidth: isStudio ? 1 : 0.9)
+                .strokeBorder(
+                    isDropTargeted ? DeckPalette.accent : DeckPalette.border,
+                    lineWidth: isDropTargeted ? 1.5 : (isStudio ? 1 : 0.9)
+                )
         )
     }
 
@@ -599,34 +618,46 @@ struct AmbientStateRuleEditorRow: View {
     private var rankControls: some View {
         HStack(spacing: isStudio ? 4 : 3) {
             Text("\(rank)")
-                .font(.system(size: isStudio ? 11 : 10.5, weight: .bold, design: .monospaced))
+                .font(.system(size: DeckTypography.minimumMetadataSize, weight: .bold, design: .monospaced))
                 .foregroundStyle(DeckPalette.textSecondary)
                 .frame(width: isStudio ? 20 : 18, height: isStudio ? 20 : 18)
                 .background(DeckPalette.surface, in: Circle())
                 .overlay(Circle().strokeBorder(DeckPalette.border, lineWidth: 0.75))
 
-            VStack(spacing: isStudio ? 2 : 1) {
-                Button(action: onMoveUp) {
+            HStack(spacing: 0) {
+                DeckIconButton(
+                    accessibilityLabel: "上移「\(stateKey.title)」优先级",
+                    help: "提高「\(stateKey.title)」优先级",
+                    focusCornerRadius: 5,
+                    action: onMoveUp
+                ) {
                     Image(systemName: "chevron.up")
-                        .font(.system(size: isStudio ? 8.5 : 8, weight: .bold))
-                        .foregroundStyle(rank == 1 ? DeckPalette.textTertiary.opacity(0.35) : DeckPalette.textSecondary)
+                        .font(.system(size: isStudio ? 9 : 8.5, weight: .bold))
+                        .foregroundStyle(rank == 1 ? DeckPalette.textTertiary : DeckPalette.textSecondary)
                 }
-                .buttonStyle(.plain)
                 .disabled(rank == 1)
 
-                Button(action: onMoveDown) {
+                DeckIconButton(
+                    accessibilityLabel: "下移「\(stateKey.title)」优先级",
+                    help: "降低「\(stateKey.title)」优先级",
+                    focusCornerRadius: 5,
+                    action: onMoveDown
+                ) {
                     Image(systemName: "chevron.down")
-                        .font(.system(size: isStudio ? 8.5 : 8, weight: .bold))
-                        .foregroundStyle(rank == total ? DeckPalette.textTertiary.opacity(0.35) : DeckPalette.textSecondary)
+                        .font(.system(size: isStudio ? 9 : 8.5, weight: .bold))
+                        .foregroundStyle(rank == total ? DeckPalette.textTertiary : DeckPalette.textSecondary)
                 }
-                .buttonStyle(.plain)
                 .disabled(rank == total)
             }
+            .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
         }
     }
 
     private var enableSwitch: some View {
         StudioSwitch(
+            label: "启用「\(stateKey.title)」灯效",
+            help: "开启或关闭「\(stateKey.title)」状态灯效",
             isOn: Binding(
                 get: { rule.enabled },
                 set: { var next = rule; next.enabled = $0; onChange(next) }
@@ -641,11 +672,11 @@ struct AmbientStateRuleEditorRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(stateKey.title)
                     .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(DeckPalette.textPrimary)
+                    .foregroundStyle(rule.enabled ? DeckPalette.textPrimary : DeckPalette.textTertiary)
                     .lineLimit(1)
                 if rule.style != .releaseNative {
                     Text("#\(rule.color)")
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                         .foregroundStyle(DeckPalette.textTertiary)
                 }
             }
@@ -653,7 +684,7 @@ struct AmbientStateRuleEditorRow: View {
         } else {
             Text(stateKey.shortTitle)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(DeckPalette.textPrimary)
+                .foregroundStyle(rule.enabled ? DeckPalette.textPrimary : DeckPalette.textTertiary)
                 .frame(width: 68, alignment: .leading)
                 .lineLimit(1)
         }
@@ -714,10 +745,16 @@ struct AmbientStateRuleEditorRow: View {
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .disabled(!rule.enabled)
                 .help("在顶部预览栏查看此状态")
+                .accessibilityLabel("预览「\(stateKey.title)」灯效")
             }
 
             if canExpandFineControls {
-                Button {
+                DeckIconButton(
+                    accessibilityLabel: expanded ? "收起「\(stateKey.title)」精细参数" : "展开「\(stateKey.title)」精细参数",
+                    help: isStudio ? "调整灯效参数" : "微调速度与亮度",
+                    minHitSize: isStudio ? 26 : DeckHitTarget.minimumSize,
+                    focusCornerRadius: isStudio ? 7 : 6.5
+                ) {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                         expanded.toggle()
                     }
@@ -735,8 +772,6 @@ struct AmbientStateRuleEditorRow: View {
                                 .strokeBorder(expanded ? DeckPalette.accent.opacity(0.4) : DeckPalette.border, lineWidth: 0.8)
                         )
                 }
-                .buttonStyle(.plain)
-                .help(isStudio ? "调整灯效参数" : "微调速度与亮度")
             }
         }
     }
@@ -750,7 +785,11 @@ struct AmbientStateRuleEditorRow: View {
         } else if rule.style == .flash {
             HStack(spacing: 6) {
                 HStack(spacing: 0) {
-                    Button {
+                    DeckIconButton(
+                        accessibilityLabel: "减少「\(stateKey.title)」闪烁次数",
+                        help: "减少闪烁次数",
+                        focusCornerRadius: 6
+                    ) {
                         if rule.flashCount > 1 {
                             var next = rule
                             next.flashCount -= 1
@@ -759,9 +798,8 @@ struct AmbientStateRuleEditorRow: View {
                     } label: {
                         Image(systemName: "minus")
                             .font(.system(size: 9.5, weight: .bold))
-                            .frame(width: 22, height: 22)
+                            .foregroundStyle(rule.flashCount <= 1 ? DeckPalette.textTertiary : DeckPalette.textSecondary)
                     }
-                    .buttonStyle(.plain)
                     .disabled(rule.flashCount <= 1)
 
                     Text("\(rule.flashCount) 次")
@@ -769,7 +807,11 @@ struct AmbientStateRuleEditorRow: View {
                         .foregroundStyle(DeckPalette.textPrimary)
                         .frame(minWidth: 34)
 
-                    Button {
+                    DeckIconButton(
+                        accessibilityLabel: "增加「\(stateKey.title)」闪烁次数",
+                        help: "增加闪烁次数",
+                        focusCornerRadius: 6
+                    ) {
                         if rule.flashCount < 10 {
                             var next = rule
                             next.flashCount += 1
@@ -778,9 +820,8 @@ struct AmbientStateRuleEditorRow: View {
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 9.5, weight: .bold))
-                            .frame(width: 22, height: 22)
+                            .foregroundStyle(rule.flashCount >= 10 ? DeckPalette.textTertiary : DeckPalette.textSecondary)
                     }
-                    .buttonStyle(.plain)
                     .disabled(rule.flashCount >= 10)
                 }
                 .padding(.horizontal, 2)
@@ -788,7 +829,7 @@ struct AmbientStateRuleEditorRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
 
                 Text(String(format: "%.2fs / %.2fs", rule.flashOnSeconds, rule.flashGapSeconds))
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
             }
         } else {
@@ -803,9 +844,9 @@ struct AmbientStateRuleEditorRow: View {
                 .overlay(RoundedRectangle(cornerRadius: 7.5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
 
                 Text(String(format: "%.1fs", rule.periodSeconds))
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
-                    .frame(width: 30, alignment: .trailing)
+                    .frame(width: 32, alignment: .trailing)
             }
         }
     }
@@ -970,5 +1011,98 @@ struct AmbientStateRuleEditorRow: View {
                 .strokeBorder(active ? DeckPalette.accent.opacity(0.45) : DeckPalette.border, lineWidth: 0.8)
         )
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Priority Drag-and-Drop Delegate
+
+/// Shared drag-and-drop reorder delegate for both Mac Top Light and MADE90 state priority lists.
+/// Persists immediately via `onReorder` when a dragged row is dropped onto another row.
+struct AmbientPriorityDropDelegate: DropDelegate {
+    let targetKey: AmbientStateKey
+    @Binding var draggingKey: AmbientStateKey?
+    @Binding var dropTargetKey: AmbientStateKey?
+    let onReorder: @MainActor @Sendable (AmbientStateKey, AmbientStateKey) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard draggingKey != targetKey else { return }
+        if dropTargetKey != targetKey {
+            dropTargetKey = targetKey
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTargetKey == targetKey {
+            dropTargetKey = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let target = targetKey
+        if let source = draggingKey {
+            draggingKey = nil
+            dropTargetKey = nil
+            guard source != target else { return false }
+            let reorder = onReorder
+            MainActor.assumeIsolated {
+                reorder(source, target)
+            }
+            return true
+        }
+        dropTargetKey = nil
+        guard let provider = info.itemProviders(for: [UTType.plainText]).first else {
+            return false
+        }
+        let reorder = onReorder
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            let raw: String?
+            if let text = item as? String {
+                raw = text
+            } else if let data = item as? Data {
+                raw = String(data: data, encoding: .utf8)
+            } else if let nsString = item as? NSString {
+                raw = nsString as String
+            } else {
+                raw = nil
+            }
+            guard let raw, let source = AmbientStateKey(rawValue: raw), source != target else { return }
+            Task { @MainActor in
+                reorder(source, target)
+            }
+        }
+        return true
+    }
+}
+
+extension View {
+    /// Shared drag-and-drop priority reordering behavior for both MADE90 and Mac Top Light lists.
+    func ambientPriorityReorderable(
+        key: AmbientStateKey,
+        draggingKey: Binding<AmbientStateKey?>,
+        dropTargetKey: Binding<AmbientStateKey?>,
+        onReorder: @escaping @MainActor @Sendable (AmbientStateKey, AmbientStateKey) -> Void
+    ) -> some View {
+        self
+            .onDrag {
+                draggingKey.wrappedValue = key
+                return NSItemProvider(object: key.rawValue as NSString)
+            }
+            .onDrop(
+                of: [UTType.plainText],
+                delegate: AmbientPriorityDropDelegate(
+                    targetKey: key,
+                    draggingKey: draggingKey,
+                    dropTargetKey: dropTargetKey,
+                    onReorder: { source, target in
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                            onReorder(source, target)
+                        }
+                    }
+                )
+            )
     }
 }

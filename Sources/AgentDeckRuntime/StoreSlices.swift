@@ -14,6 +14,7 @@ public final class DeckPreferencesSlice: ObservableObject {
     @Published public private(set) var t3Available: Bool
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
     @Published public private(set) var discoveredProjects: [DeckProject]
+    @Published public private(set) var made90Detected: Bool
 
     public var isT3Enabled: Bool {
         preferences.isT3Enabled(detectedAvailable: t3Available)
@@ -23,20 +24,23 @@ public final class DeckPreferencesSlice: ObservableObject {
         preferences: DeckPreferences,
         availableHosts: [DeckHostKind],
         t3Availability: T3AvailabilitySnapshot,
-        discoveredProjects: [DeckProject]
+        discoveredProjects: [DeckProject],
+        made90Detected: Bool = false
     ) {
         self.preferences = preferences
         self.availableHosts = availableHosts
         self.t3Available = t3Availability.isAvailable
         self.t3Availability = t3Availability
         self.discoveredProjects = discoveredProjects
+        self.made90Detected = made90Detected
     }
 
     func update(
         preferences: DeckPreferences? = nil,
         availableHosts: [DeckHostKind]? = nil,
         t3Availability: T3AvailabilitySnapshot? = nil,
-        discoveredProjects: [DeckProject]? = nil
+        discoveredProjects: [DeckProject]? = nil,
+        made90Detected: Bool? = nil
     ) {
         if let preferences, self.preferences != preferences {
             self.preferences = preferences
@@ -54,6 +58,9 @@ public final class DeckPreferencesSlice: ObservableObject {
         }
         if let discoveredProjects, self.discoveredProjects != discoveredProjects {
             self.discoveredProjects = discoveredProjects
+        }
+        if let made90Detected, self.made90Detected != made90Detected {
+            self.made90Detected = made90Detected
         }
     }
 }

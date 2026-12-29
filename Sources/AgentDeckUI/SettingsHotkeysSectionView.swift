@@ -2,9 +2,42 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
-// MARK: - Pane 5: Automation (Global Hotkeys, T3 Hotkeys & Notifications)
+// MARK: - Pure Global Hotkeys Status Presentation
 
-struct SettingsAutomationPane: View {
+/// Single source of truth for the Global Hotkeys toggle subtitle and paused-with-bindings cue
+/// inside `SettingsHotkeysSectionView`. Guarantees accurate zero-binding guidance copy whenever
+/// 0 shortcuts are configured (never misleadingly claiming "原有绑定已保留").
+public struct GlobalHotkeysStatusPresentation: Equatable, Sendable {
+    public let activeBindingCount: Int
+    public let subtitle: String
+    public let pausedBannerMessage: String?
+
+    public init(
+        globalHotkeysEnabled: Bool,
+        activeBindingCount: Int,
+        runtimeMessage: String?
+    ) {
+        self.activeBindingCount = activeBindingCount
+        if let runtimeMessage, !runtimeMessage.isEmpty {
+            self.subtitle = runtimeMessage
+        } else {
+            self.subtitle = HotkeyCenter.statusMessage(
+                globalHotkeysEnabled: globalHotkeysEnabled,
+                configuredBindingCount: activeBindingCount,
+                activeCount: globalHotkeysEnabled ? activeBindingCount : 0
+            )
+        }
+        if !globalHotkeysEnabled && activeBindingCount > 0 {
+            self.pausedBannerMessage = "全局快捷键已关闭，已保留 \(activeBindingCount) 条绑定暂未生效。"
+        } else {
+            self.pausedBannerMessage = nil
+        }
+    }
+}
+
+// MARK: - Merged Hotkeys Sections (Inside Workspaces & Hotkeys Pane)
+
+struct SettingsHotkeysSectionView: View {
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var feedbackBannerSlice: FeedbackBannerSlice
@@ -36,8 +69,18 @@ struct SettingsAutomationPane: View {
         preferencesSlice.preferences
     }
 
+    private var statusPresentation: GlobalHotkeysStatusPresentation {
+        let activeCount = preferences.configuredShortcuts(includeT3: preferencesSlice.isT3Enabled).count
+        return GlobalHotkeysStatusPresentation(
+            globalHotkeysEnabled: preferences.globalHotkeys,
+            activeBindingCount: activeCount,
+            runtimeMessage: feedbackBannerSlice.hotkeyMessage
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let status = statusPresentation
+        return VStack(alignment: .leading, spacing: 14) {
             StudioSectionCard(
                 "全局快捷键",
                 subtitle: "支持组合键、功能键和数字小键盘。MADE90 改键建议使用 F13–F20。",
@@ -54,7 +97,7 @@ struct SettingsAutomationPane: View {
                 VStack(alignment: .leading, spacing: 11) {
                     StudioToggleRow(
                         title: "启用全局快捷键",
-                        subtitle: feedbackBannerSlice.hotkeyMessage ?? "关闭后保留已录制的快捷键。",
+                        subtitle: status.subtitle,
                         isOn: Binding(
                             get: { preferences.globalHotkeys },
                             set: { value in
@@ -62,6 +105,30 @@ struct SettingsAutomationPane: View {
                             }
                         )
                     )
+
+                    if let pausedMessage = status.pausedBannerMessage {
+                        HStack(spacing: 8) {
+                            Image(systemName: "pause.circle.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(DeckPalette.signalAmber)
+                            Text(pausedMessage)
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(DeckPalette.textPrimary)
+                            Spacer(minLength: 6)
+                            Button("立即开启") {
+                                _ = store.edit(.hotkeys(true))
+                                navigation.showNotice("已启用全局快捷键")
+                            }
+                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                            .accessibilityLabel("立即开启")
+                        }
+                        .padding(9.5)
+                        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(DeckPalette.border, lineWidth: 0.75)
+                        )
+                    }
 
                     StudioDivider()
 
@@ -72,13 +139,20 @@ struct SettingsAutomationPane: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) },
                         extraControl: {
-                            Made90PhysicalKeyPicker(
-                                mode: preferences.hotkeyBindings.attentionQueueIndicatorMode,
-                                inferredKey: preferences.hotkeyBindings.attentionQueue?.inferredKeyCode,
-                                onSelectMode: { mode in
-                                    _ = store.edit(.setAttentionIndicatorMode(mode))
-                                }
-                            )
+                            if Made90IndicatorPickerVisibility.shouldShow(
+                                made90Detected: preferencesSlice.made90Detected,
+                                keyMatrixEnabled: preferences.lighting.keyMatrixEnabled,
+                                indicatorMode: preferences.hotkeyBindings.attentionQueueIndicatorMode
+                            ) {
+                                Made90PhysicalKeyPicker(
+                                    mode: preferences.hotkeyBindings.attentionQueueIndicatorMode,
+                                    inferredKey: preferences.hotkeyBindings.attentionQueue?.inferredKeyCode,
+                                    accessibilityLabelText: "「下一条待处理」MADE90 指示键",
+                                    onSelectMode: { mode in
+                                        _ = store.edit(.setAttentionIndicatorMode(mode))
+                                    }
+                                )
+                            }
                         }
                     )
 
@@ -102,22 +176,6 @@ struct SettingsAutomationPane: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) }
                     )
-
-                    HStack(spacing: 8) {
-                        Image(systemName: "pin.square")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(DeckPalette.accent)
-                        Text(preferences.anchors.isEmpty ? "工作区和会话快捷入口" : "快捷入口 · \(preferences.anchors.count) 个")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(DeckPalette.textSecondary)
-                        Spacer()
-                        Button("管理入口…") {
-                            navigation.navigate(to: .workspaces, highlight: "anchors")
-                        }
-                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                    }
-                    .padding(10)
-                    .background(DeckPalette.surfaceRecessed.opacity(0.55), in: RoundedRectangle(cornerRadius: 9.5, style: .continuous))
                 }
             }
             .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
@@ -141,52 +199,6 @@ struct SettingsAutomationPane: View {
                     }
                 }
             }
-
-            StudioSectionCard(
-                "系统通知",
-                icon: "bell.badge.fill",
-                trailing: {
-                    if preferences.notifications && permissions.snapshot.notifications.isGranted {
-                        Button("测试通知") {
-                            permissions.sendTestNotification { feedback in
-                                navigation.showNotice(feedback)
-                            }
-                        }
-                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                    }
-                }
-            ) {
-                VStack(alignment: .leading, spacing: 10) {
-                    StudioToggleRow(
-                        title: "接收会话通知",
-                        subtitle: "在需要回复、完成或失败时提醒。通知不含会话标题。",
-                        isOn: Binding(
-                            get: { preferences.notifications },
-                            set: { value in store.edit(.notifications(value)) }
-                        )
-                    )
-
-                    if preferences.notifications && !permissions.snapshot.notifications.isGranted {
-                        HStack(spacing: 8) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(DeckPalette.signalAmber)
-                            Text("请允许 AgentDeck 发送通知。")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(DeckPalette.textSecondary)
-                            Spacer()
-                            Button("前往授权") {
-                                navigation.navigate(to: .permissions, highlight: "perm-notifications")
-                            }
-                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                        }
-                        .padding(10)
-                        .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
-                    }
-                }
-            }
-            .settingsSearchHighlight(["notifications"], highlightedID: navigation.highlightedEntryID)
         }
         .alert("清空全局快捷键", isPresented: $confirmClearHotkeys) {
             Button("取消", role: .cancel) {}
@@ -219,7 +231,7 @@ struct SettingsAutomationPane: View {
                         Button("立即授权") {
                             navigation.navigate(to: .permissions, highlight: "perm-accessibility")
                         }
-                        .buttonStyle(DeckProminentButtonStyle(compact: true))
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
                     .padding(10)
                     .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -246,7 +258,7 @@ struct SettingsAutomationPane: View {
                             )
                             if let issue = hotkeyCenter.issuesByTarget[.t3Sidebar(digit: digit)] {
                                 Text(issue.message)
-                                    .font(.system(size: 10))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize))
                                     .foregroundStyle(DeckPalette.signalRed)
                                     .lineLimit(2)
                             }

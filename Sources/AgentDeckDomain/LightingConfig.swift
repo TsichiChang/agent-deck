@@ -389,6 +389,44 @@ public struct AmbientLightingConfig: Codable, Equatable, Sendable {
         priorityOrder = order
     }
 
+    public mutating func movePriority(_ key: AmbientStateKey, toIndex targetIndex: Int) {
+        var order = normalizedOrder(priorityOrder)
+        guard let current = order.firstIndex(of: key) else { return }
+        let clamped = min(order.count - 1, max(0, targetIndex))
+        guard clamped != current else { return }
+        order.remove(at: current)
+        order.insert(key, at: clamped)
+        priorityOrder = order
+    }
+
+    /// Reorders `dragged` to the position currently occupied by `target`.
+    /// When `activeOnly` is `true` (Mac Top Light), `.idle` stays pinned at the end.
+    public mutating func movePriority(
+        _ dragged: AmbientStateKey,
+        toTarget target: AmbientStateKey,
+        activeOnly: Bool = false
+    ) {
+        guard dragged != target else { return }
+        if activeOnly {
+            guard dragged != .idle, target != .idle else { return }
+            var active = normalizedOrder(priorityOrder).filter { $0 != .idle }
+            guard let fromIndex = active.firstIndex(of: dragged),
+                  let toIndex = active.firstIndex(of: target),
+                  fromIndex != toIndex else { return }
+            active.remove(at: fromIndex)
+            active.insert(dragged, at: toIndex)
+            priorityOrder = active + [.idle]
+        } else {
+            var order = normalizedOrder(priorityOrder)
+            guard let fromIndex = order.firstIndex(of: dragged),
+                  let toIndex = order.firstIndex(of: target),
+                  fromIndex != toIndex else { return }
+            order.remove(at: fromIndex)
+            order.insert(dragged, at: toIndex)
+            priorityOrder = order
+        }
+    }
+
     public func normalized() -> AmbientLightingConfig {
         var next = self
         next.brightness = min(1.0, max(0.20, brightness.isFinite ? brightness : 1.0))
@@ -431,11 +469,18 @@ public struct AmbientLiveSnapshot: Equatable, Sendable {
     public var rgb: [UInt8]?
     public var label: String
     public var hardwareActive: Bool
+    public var activeState: AmbientStateKey?
 
-    public init(rgb: [UInt8]?, label: String, hardwareActive: Bool) {
+    public init(
+        rgb: [UInt8]?,
+        label: String,
+        hardwareActive: Bool,
+        activeState: AmbientStateKey? = nil
+    ) {
         self.rgb = rgb
         self.label = label
         self.hardwareActive = hardwareActive
+        self.activeState = activeState
     }
 
     public static let inactive = AmbientLiveSnapshot(rgb: nil, label: "灯带同步已关闭", hardwareActive: false)
@@ -445,16 +490,24 @@ public struct AmbientLiveStatus: Equatable, Sendable {
     public var label: String
     public var hardwareActive: Bool
     public var hasHardwareFrame: Bool
+    public var activeState: AmbientStateKey?
 
-    public init(label: String, hardwareActive: Bool, hasHardwareFrame: Bool) {
+    public init(
+        label: String,
+        hardwareActive: Bool,
+        hasHardwareFrame: Bool,
+        activeState: AmbientStateKey? = nil
+    ) {
         self.label = label
         self.hardwareActive = hardwareActive
         self.hasHardwareFrame = hasHardwareFrame
+        self.activeState = activeState
     }
 
     public static let inactive = AmbientLiveStatus(
         label: AmbientLiveSnapshot.inactive.label,
         hardwareActive: AmbientLiveSnapshot.inactive.hardwareActive,
-        hasHardwareFrame: AmbientLiveSnapshot.inactive.rgb != nil
+        hasHardwareFrame: AmbientLiveSnapshot.inactive.rgb != nil,
+        activeState: AmbientLiveSnapshot.inactive.activeState
     )
 }

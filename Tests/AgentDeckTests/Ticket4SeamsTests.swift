@@ -464,8 +464,8 @@ final class Ticket4SeamsTests: XCTestCase {
         XCTAssertTrue(conn.closedState())
         XCTAssertEqual(conn.snapshotWrites().last, Made90Protocol.takeoverPacket(enabled: false, target: .wired))
 
-        // 5. Settings search index discovers MADE90 97-key matrix status light mode
-        XCTAssertTrue(SettingsSearchIndex.search("97").contains { $0.id == "made90-key-matrix" && $0.pane == .hardware })
+        // 5. Settings search index discovers MADE90 97-key matrix status light mode and routes to Lighting Studio
+        XCTAssertTrue(SettingsSearchIndex.search("97").contains { $0.id == "made90-key-matrix" && $0.destination == .lightingStudio(.made90) })
         XCTAssertTrue(SettingsSearchIndex.search("按键灯").contains { $0.id == "made90-key-matrix" })
     }
 
@@ -559,7 +559,7 @@ final class Ticket4SeamsTests: XCTestCase {
         XCTAssertEqual(StatusBarIconSurface.badgeTitle(for: menuSignature), " 1")
         let tip = StatusBarIconSurface.tooltip(for: menuSignature)
         XCTAssertTrue(tip.contains("1 个异常"))
-        XCTAssertTrue(tip.contains("2 个等待处理"))
+        XCTAssertTrue(tip.contains("2 个等待回复"))
         XCTAssertTrue(tip.contains("5 个工作中"))
 
         // 2. Menu Bar Popover DisplaySurface renders ALL 12 sessions (4 attention + 8 secondary), zero 6-item cap!

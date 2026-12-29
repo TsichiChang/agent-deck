@@ -178,7 +178,7 @@ public enum StatusBarIconSurface {
     public static func tooltip(for state: MenuBarStatusSignature) -> String {
         var parts: [String] = []
         if state.errors > 0 { parts.append("\(state.errors) 个异常") }
-        if state.pending > 0 { parts.append("\(state.pending) 个等待处理") }
+        if state.pending > 0 { parts.append("\(state.pending) 个等待回复") }
         if state.running > 0 { parts.append("\(state.running) 个工作中") }
         if state.finished > 0 { parts.append("\(state.finished) 个待验收") }
         if state.unknown > 0 { parts.append("\(state.unknown) 个状态未知") }
@@ -270,9 +270,9 @@ package final class MenuBarController: NSObject, DisplaySurface {
         package let openQuickSwitcher: () -> Void
         package let inspectSession: (DeckSession) -> Void
         package let prepareCommand: (DeckSession, String) -> Void
-        package let openSettings: (SettingsPane) -> Void
+        package let openSettings: (SettingsPane?, String?) -> Void
         package let openUpdates: (Bool) -> Void
-        package let openLighting: () -> Void
+        package let openLighting: (LightingStudioSurface?) -> Void
         package let quit: () -> Void
 
         package init(
@@ -280,9 +280,9 @@ package final class MenuBarController: NSObject, DisplaySurface {
             openQuickSwitcher: @escaping () -> Void,
             inspectSession: @escaping (DeckSession) -> Void,
             prepareCommand: @escaping (DeckSession, String) -> Void,
-            openSettings: @escaping (SettingsPane) -> Void,
+            openSettings: @escaping (SettingsPane?, String?) -> Void,
             openUpdates: @escaping (Bool) -> Void,
-            openLighting: @escaping () -> Void,
+            openLighting: @escaping (LightingStudioSurface?) -> Void,
             quit: @escaping () -> Void
         ) {
             self.openDashboard = openDashboard
@@ -507,17 +507,17 @@ package final class MenuBarController: NSObject, DisplaySurface {
                 self?.closePanel()
                 self?.actions.prepareCommand(session, prompt)
             },
-            onOpenSettings: { [weak self] pane in
+            onOpenSettings: { [weak self] pane, entryID in
                 self?.closePanel()
-                self?.actions.openSettings(pane)
+                self?.actions.openSettings(pane, entryID)
             },
             onOpenUpdates: { [weak self] triggerCheck in
                 self?.closePanel()
                 self?.actions.openUpdates(triggerCheck)
             },
-            onOpenLighting: { [weak self] in
+            onOpenLighting: { [weak self] surface in
                 self?.closePanel()
-                self?.actions.openLighting()
+                self?.actions.openLighting(surface)
             },
             onDismissIfUnpinned: { [weak self] in
                 guard let self, !self.isPinned else { return }
@@ -630,7 +630,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
                         switch event.charactersIgnoringModifiers?.lowercased() {
                         case ",":
                             self.closePanel()
-                            self.actions.openSettings(.general)
+                            self.actions.openSettings(nil, nil)
                             return nil
                         case "r":
                             self.store.input(.refresh)
@@ -817,7 +817,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         UserDefaults.standard.set(raw, forKey: DeckAppearance.storageKey)
     }
     @objc private func contextCheckForUpdates() { actions.openUpdates(true) }
-    @objc private func contextOpenSettings() { actions.openSettings(.general) }
+    @objc private func contextOpenSettings() { actions.openSettings(nil, nil) }
     @objc private func contextQuit() { actions.quit() }
     @objc private func contextApplyProfile(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? UUID else { return }

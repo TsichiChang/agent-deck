@@ -46,6 +46,21 @@ final class DisplayCopyTests: XCTestCase {
         XCTAssertEqual(DeckState.stale.title, "状态未知")
     }
 
+    func testStatusBarTooltipDistinguishesWaitingReplyFromZeroAttentionCopy() {
+        let waiting = DeckSession(sessionId: "claude:wait", state: .waitingInput, title: "Confirm")
+        let waitingSnap = DeckSurfaceSnapshot(
+            sessions: [waiting],
+            attentionQueue: [waiting],
+            waitingInputCount: 1
+        )
+        let waitingTip = StatusBarIconSurface.tooltip(for: MenuBarStatusSignature(snapshot: waitingSnap))
+        XCTAssertTrue(waitingTip.contains("1 个等待回复"))
+        XCTAssertFalse(waitingTip.contains("等待处理"))
+
+        let emptyTip = StatusBarIconSurface.tooltip(for: MenuBarStatusSignature(snapshot: .empty))
+        XCTAssertTrue(emptyTip.contains("暂无待处理会话"))
+    }
+
     func testListShowsWorkspaceOnlyOnceAndSourceOnlyWhenItDistinguishesSessions() {
         let host = DeckHost.t3(.init(threadId: "one"))
         let untitled = DeckSession(sessionId: "one", state: .working, cwd: "/tmp/deck", host: host)
@@ -61,6 +76,20 @@ final class DisplayCopyTests: XCTestCase {
         let other = DeckSession(sessionId: "three", state: .idle, host: .cursor(workspacePath: nil))
         let mixed = DeckSurfaceSnapshot(sessions: [untitled, named, other], attentionQueue: []).projectedItems
         XCTAssertEqual(mixed.map(\.subtitle), ["T3", "deck · T3", "Cursor"])
+
+        let matchingHarnessWorkspace = DeckSession(
+            sessionId: "claude:four",
+            harness: .claude,
+            state: .working,
+            title: "重构顶栏文案",
+            cwd: "/tmp/CLAUDE",
+            host: host
+        )
+        let dedupedSingle = DeckSurfaceSnapshot(
+            sessions: [matchingHarnessWorkspace],
+            attentionQueue: []
+        ).projectedItems
+        XCTAssertNil(dedupedSingle[0].subtitle)
     }
 
     func testDeliberateLightBarReleaseIsDistinctFromMissingHardware() {

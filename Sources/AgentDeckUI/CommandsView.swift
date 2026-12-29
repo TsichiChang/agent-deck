@@ -4,7 +4,32 @@ import SwiftUI
 
 // MARK: - Commands Studio (C1–C7)
 
+package enum CommandPreviewTriggerVisualState: Equatable, Sendable {
+    case disabled
+    case quiet
+    case highlighted
+
+    package static func resolve(
+        canDraft: Bool,
+        isHovered: Bool,
+        isFocused: Bool
+    ) -> CommandPreviewTriggerVisualState {
+        guard canDraft else { return .disabled }
+        return (isHovered || isFocused) ? .highlighted : .quiet
+    }
+}
+
 struct CommandsView: View {
+    package static let previewSendTitle = "预览发送"
+
+    package static func previewSendTooltip(canDraft: Bool) -> String {
+        canDraft ? "预览发给当前会话的指令" : "先在控制台选择可发送指令的 T3 会话"
+    }
+
+    package static func previewSendAccessibilityLabel(index: Int, title: String) -> String {
+        "\(previewSendTitle) C\(index + 1)：\(title)"
+    }
+
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
@@ -109,7 +134,7 @@ struct CommandsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 guideBullet(icon: "hand.tap", text: "在控制台或菜单栏选择会话，再点击命令。")
-                guideBullet(icon: "command", text: "在「设置 → 快捷键与通知」绑定快捷键。")
+                guideBullet(icon: "command", text: "在「设置 → 工作区与快捷键」绑定快捷键。")
             }
 
             Spacer(minLength: 0)
@@ -163,6 +188,8 @@ private struct HostActionEditorCard: View {
     let onTestDraft: () -> Void
 
     @StateObject private var draft: DebouncedPreferenceDraft<HostActionDraft>
+    @State private var isPreviewHovered = false
+    @State private var isPreviewFocused = false
 
     init(
         index: Int,
@@ -186,7 +213,24 @@ private struct HostActionEditorCard: View {
         ))
     }
 
+    private var previewVisualState: CommandPreviewTriggerVisualState {
+        CommandPreviewTriggerVisualState.resolve(
+            canDraft: canDraft,
+            isHovered: isPreviewHovered,
+            isFocused: isPreviewFocused
+        )
+    }
+
+    private func previewForeground(for state: CommandPreviewTriggerVisualState) -> Color {
+        switch state {
+        case .disabled: DeckPalette.textTertiary.opacity(0.75)
+        case .quiet: DeckPalette.textSecondary
+        case .highlighted: DeckPalette.accent
+        }
+    }
+
     var body: some View {
+        let previewState = previewVisualState
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 KeycapBadge(text: "C\(index + 1)", highlighted: false, fontSize: 11)
@@ -200,19 +244,44 @@ private struct HostActionEditorCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
                 }
                 Spacer()
-                Button {
-                    draft.flush()
-                    onTestDraft()
-                } label: {
+                DeckIconButton(
+                    accessibilityLabel: CommandsView.previewSendAccessibilityLabel(index: index, title: command.title),
+                    help: CommandsView.previewSendTooltip(canDraft: canDraft),
+                    focusCornerRadius: 6.5,
+                    onHoverChanged: { isPreviewHovered = $0 },
+                    onFocusChanged: { isPreviewFocused = $0 },
+                    action: {
+                        draft.flush()
+                        onTestDraft()
+                    }
+                ) {
                     HStack(spacing: 4) {
                         Image(systemName: "paperplane")
-                            .font(.system(size: 9.5, weight: .semibold))
-                        Text("预览草稿")
+                            .font(.system(size: 9.5, weight: previewState == .highlighted ? .semibold : .medium))
+                        Text(CommandsView.previewSendTitle)
+                            .font(.system(
+                                size: DeckTypography.minimumMetadataSize,
+                                weight: previewState == .highlighted ? .semibold : .medium
+                            ))
+                            .lineLimit(1)
                     }
+                    .foregroundStyle(previewForeground(for: previewState))
+                    .padding(.horizontal, 7.5)
+                    .padding(.vertical, 4)
+                    .background(
+                        previewState == .highlighted ? DeckPalette.accentSoft : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                            .strokeBorder(
+                                previewState == .highlighted ? DeckPalette.accent.opacity(0.35) : Color.clear,
+                                lineWidth: 0.85
+                            )
+                    )
                 }
-                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .disabled(!canDraft)
-                .help(canDraft ? "预览发给当前会话的指令" : "先在控制台选择可发送指令的 T3 会话")
+                .fixedSize(horizontal: true, vertical: false)
             }
 
             // Title input

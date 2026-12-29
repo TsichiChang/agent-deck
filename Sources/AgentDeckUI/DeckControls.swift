@@ -350,7 +350,7 @@ struct StatusLEDOrb: View {
             }
 
             Circle()
-                .fill(active ? ledColor : DeckPalette.textTertiary.opacity(0.35))
+                .fill(active ? ledColor : DeckPalette.statusIdleDot)
                 .frame(width: size, height: size)
                 .overlay(
                     Circle()
@@ -367,9 +367,9 @@ struct StatusLEDOrb: View {
                     Circle()
                         .strokeBorder(
                             isNearWhite && scheme == .light
-                                ? Color(red: 0.56, green: 0.62, blue: 0.72).opacity(0.55)
+                                ? DeckPalette.statusIdleDot
                                 : Color.black.opacity(scheme == .dark ? 0.35 : 0.12),
-                            lineWidth: 0.75
+                            lineWidth: isNearWhite && scheme == .light ? 1.0 : 0.75
                         )
                 )
         }
@@ -382,7 +382,7 @@ struct KeycapBadge: View {
     @Environment(\.colorScheme) private var scheme
     let text: String
     var highlighted: Bool = false
-    var accent: Color = DeckPalette.accent
+    var accent: Color = DeckPalette.accentFill
     var darkSurface: Bool = false
     var fontSize: CGFloat = 11
 
@@ -518,7 +518,7 @@ struct TactilePadStyle: ButtonStyle {
 struct DeckProminentButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled
-    var tint: Color = DeckPalette.accent
+    var tint: Color = DeckPalette.accentFill
     var fullWidth: Bool = false
     var compact: Bool = false
 
@@ -533,11 +533,7 @@ struct DeckProminentButtonStyle: ButtonStyle {
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(
-                            isEnabled
-                                ? tint
-                                : (scheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.055))
-                        )
+                        .fill(isEnabled ? tint : DeckPalette.surfaceRecessed)
                     if isEnabled {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .fill(
@@ -605,8 +601,8 @@ struct DeckSecondaryButtonStyle: ButtonStyle {
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(configuration.isPressed ? DeckPalette.surfaceRecessed : DeckPalette.surfaceElevated)
-                    if !configuration.isPressed {
+                        .fill((!isEnabled || configuration.isPressed) ? DeckPalette.surfaceRecessed : DeckPalette.surfaceElevated)
+                    if isEnabled && !configuration.isPressed {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
                     }
@@ -614,11 +610,11 @@ struct DeckSecondaryButtonStyle: ButtonStyle {
             )
             .overlay(
                 Group {
-                    if destructive {
+                    if destructive && isEnabled {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .strokeBorder(DeckPalette.signalRed.opacity(0.32), lineWidth: 0.9)
                     } else {
-                        SpecularRimBorder(cornerRadius: radius, lineWidth: 0.9, emphasis: 1.15)
+                        SpecularRimBorder(cornerRadius: radius, lineWidth: 0.9, emphasis: isEnabled ? 1.15 : 0.85)
                     }
                 }
             )
@@ -628,83 +624,395 @@ struct DeckSecondaryButtonStyle: ButtonStyle {
                 x: 0,
                 y: 1
             )
-            .opacity(isEnabled ? 1 : 0.56)
             .scaleEffect(configuration.isPressed ? 0.982 : 1.0)
             .animation(.spring(response: 0.18, dampingFraction: 0.78), value: configuration.isPressed)
     }
 }
 
-/// Crisp tactile toggle switch that stays vibrant and legible even in inactive macOS windows.
-struct StudioSwitch: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var isEnabled
-    @Binding var isOn: Bool
-    var mini: Bool = false
-    var tint: Color = DeckPalette.accent
+/// Shared AppKit `NSControl` base providing press-tracking, optional hover `NSTrackingArea`,
+/// Full Keyboard Navigation focus-ring drawing, Space/Return activation, and VoiceOver press hooks.
+@MainActor
+class DeckInteractiveNSControl: NSControl {
+    var focusCornerRadius: CGFloat = 6
+    var onHoverChanged: ((Bool) -> Void)?
+    var onFocusChanged: ((Bool) -> Void)?
+    var onPressedChanged: ((Bool) -> Void)?
 
-    private var width: CGFloat { mini ? 30 : 36 }
-    private var height: CGFloat { mini ? 17 : 20 }
-    private var knobSize: CGFloat { height - 4 }
+    private var isTrackingPress = false
+    private var trackedClickCount = 0
+    private var hoverTrackingArea: NSTrackingArea?
 
-    var body: some View {
-        Button {
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.80)) {
-                isOn.toggle()
-            }
-        } label: {
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule()
-                    .fill(
-                        isOn
-                            ? tint
-                            : (scheme == .dark ? Color.white.opacity(0.14) : Color(red: 0.80, green: 0.82, blue: 0.86))
-                    )
-                    .overlay(
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.black.opacity(isOn ? 0.08 : 0.10),
-                                        Color.clear,
-                                        Color.white.opacity(isOn ? 0.08 : 0.04)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    )
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(
-                                isOn ? Color.white.opacity(0.20) : DeckPalette.border,
-                                lineWidth: 0.75
-                            )
-                    )
+    var tracksHover: Bool { true }
+    var focusRingCornerRadius: CGFloat { focusCornerRadius }
 
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white, Color(red: 0.94, green: 0.95, blue: 0.97)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: knobSize, height: knobSize)
-                    .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 0.5))
-                    .shadow(color: Color.black.opacity(0.26), radius: 1.8, x: 0, y: 1)
-                    .padding(2)
-            }
-            .frame(width: width, height: height)
-            .contentShape(Capsule())
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        focusRingType = .exterior
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var acceptsFirstResponder: Bool { isEnabled }
+    override var canBecomeKeyView: Bool { isEnabled }
+    override var focusRingMaskBounds: NSRect { bounds }
+
+    override func drawFocusRingMask() {
+        let rect = focusRingMaskBounds
+        let radius = focusRingCornerRadius
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+            self.hoverTrackingArea = nil
         }
-        .buttonStyle(.plain)
-        .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(isOn ? "已开启" : "已关闭")
+        guard tracksHover else { return }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        if isEnabled {
+            onHoverChanged?(true)
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        onHoverChanged?(false)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted {
+            onFocusChanged?(true)
+        }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onFocusChanged?(false)
+        }
+        return resigned
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isTrackingPress = true
+        trackedClickCount = event.clickCount
+        onPressedChanged?(true)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let inside = bounds.contains(convert(event.locationInWindow, from: nil))
+        onPressedChanged?(inside)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        isTrackingPress = false
+        let clickCount = trackedClickCount
+        trackedClickCount = 0
+        onPressedChanged?(false)
+        guard isEnabled else { return }
+        let location = convert(event.locationInWindow, from: nil)
+        if bounds.contains(location) {
+            handleClick(clickCount: clickCount)
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard isEnabled else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.characters == " " || event.keyCode == 49 {
+            handleSpaceKey()
+        } else if event.keyCode == 36 || event.keyCode == 76 {
+            handleReturnKey()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    func handleClick(clickCount: Int) {}
+    func handleSpaceKey() { handleClick(clickCount: 1) }
+    func handleReturnKey() { handleClick(clickCount: 1) }
+    func handleAccessibilityPress() { handleClick(clickCount: 1) }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func isAccessibilityEnabled() -> Bool { isEnabled }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
+        handleAccessibilityPress()
+        return true
     }
 }
 
-/// Helper row for settings toggles with crisp switch style and optional description.
+/// Native AppKit `NSControl` backing `StudioSwitch` / `StudioToggleRow` so macOS VoiceOver,
+/// Full Keyboard Navigation, exterior focus rings, and offscreen accessibility contract tests
+/// all observe authentic native switch semantics (`AXCheckBox` / `AXSwitch`).
+@MainActor
+final class StudioSwitchControl: DeckInteractiveNSControl {
+    var isOn: Bool = false {
+        didSet {
+            guard oldValue != isOn else { return }
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
+    var capsuleSize: CGSize = CGSize(width: 36, height: 20)
+    var onToggle: (() -> Void)?
+
+    override var tracksHover: Bool { false }
+
+    override var focusRingMaskBounds: NSRect {
+        let w = min(bounds.width, capsuleSize.width)
+        let h = min(bounds.height, capsuleSize.height)
+        return NSRect(
+            x: (bounds.width - w) * 0.5,
+            y: (bounds.height - h) * 0.5,
+            width: w,
+            height: h
+        )
+    }
+
+    override var focusRingCornerRadius: CGFloat {
+        focusRingMaskBounds.height * 0.5
+    }
+
+    override func handleClick(clickCount: Int) {
+        onToggle?()
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
+    override func accessibilitySubrole() -> NSAccessibility.Subrole? { .switch }
+    override func accessibilityValue() -> Any? { NSNumber(value: isOn ? 1 : 0) }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        guard isEnabled, !isOn else { return false }
+        onToggle?()
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        guard isEnabled, isOn else { return false }
+        onToggle?()
+        return true
+    }
+}
+
+private struct StudioSwitchAccessibilityBridge: NSViewRepresentable {
+    let title: String
+    let help: String?
+    let isOn: Bool
+    let isEnabled: Bool
+    let capsuleSize: CGSize
+    let onToggle: () -> Void
+    let onFocusChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> StudioSwitchControl {
+        let control = StudioSwitchControl(frame: .zero)
+        control.focusRingType = .exterior
+        apply(to: control)
+        return control
+    }
+
+    func updateNSView(_ nsView: StudioSwitchControl, context: Context) {
+        apply(to: nsView)
+    }
+
+    private func apply(to control: StudioSwitchControl) {
+        control.capsuleSize = capsuleSize
+        control.isOn = isOn
+        control.isEnabled = isEnabled
+        control.setAccessibilityTitle(title)
+        control.setAccessibilityLabel(title)
+        control.setAccessibilityHelp(help)
+        control.setAccessibilityEnabled(isEnabled)
+        control.toolTip = help
+        control.onToggle = onToggle
+        control.onFocusChanged = onFocusChanged
+    }
+}
+
+/// Custom `ToggleStyle` backing `StudioSwitch` and `StudioToggleRow` with authentic native
+/// macOS switch semantics, Full Keyboard Access focus rings, and inactive-window legibility.
+struct StudioToggleStyle: ToggleStyle {
+    let accessibilityTitle: String
+    var accessibilityHelp: String? = nil
+    var mini: Bool = false
+    var tint: Color = DeckPalette.accentFill
+    var showsLabel: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        BodyView(
+            configuration: configuration,
+            accessibilityTitle: accessibilityTitle,
+            accessibilityHelp: accessibilityHelp,
+            mini: mini,
+            tint: tint,
+            showsLabel: showsLabel
+        )
+    }
+
+    private struct BodyView: View {
+        @Environment(\.colorScheme) private var scheme
+        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.isEnabled) private var isEnabled
+        let configuration: Configuration
+        let accessibilityTitle: String
+        let accessibilityHelp: String?
+        let mini: Bool
+        let tint: Color
+        let showsLabel: Bool
+        @State private var isKeyboardFocused = false
+
+        private var width: CGFloat { mini ? 30 : 36 }
+        private var height: CGFloat { mini ? 17 : 20 }
+        private var knobSize: CGFloat { height - 4 }
+        private var hitWidth: CGFloat { max(width, DeckHitTarget.minimumSize) }
+        private var hitHeight: CGFloat { max(height, DeckHitTarget.minimumSize) }
+
+        private var offTrackColor: Color {
+            if scheme == .dark {
+                return Color.white.opacity(contrast == .increased ? 0.30 : 0.18)
+            }
+            return contrast == .increased
+                ? Color(red: 0.52, green: 0.54, blue: 0.60)
+                : Color(red: 0.72, green: 0.74, blue: 0.79)
+        }
+
+        private func toggleAnimated() {
+            withAnimation(.spring(response: 0.22, dampingFraction: 0.80)) {
+                configuration.isOn.toggle()
+            }
+        }
+
+        var body: some View {
+            if showsLabel {
+                HStack(alignment: .center, spacing: 14) {
+                    configuration.label
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 12)
+                    switchPill
+                }
+            } else {
+                switchPill
+            }
+        }
+
+        private var switchPill: some View {
+            ZStack {
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? tint : offTrackColor)
+                        .overlay(
+                            Capsule()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.black.opacity(configuration.isOn ? 0.08 : 0.10),
+                                            Color.clear,
+                                            Color.white.opacity(configuration.isOn ? 0.08 : 0.04)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    configuration.isOn
+                                        ? (contrast == .increased ? Color.white.opacity(0.45) : Color.white.opacity(0.20))
+                                        : DeckPalette.borderStrong,
+                                    lineWidth: contrast == .increased ? 1.1 : 0.8
+                                )
+                        )
+
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white, Color(red: 0.94, green: 0.95, blue: 0.97)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: knobSize, height: knobSize)
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+                        .shadow(color: Color.black.opacity(0.26), radius: 1.8, x: 0, y: 1)
+                        .padding(2)
+                }
+                .frame(width: width, height: height)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(DeckPalette.accent, lineWidth: isKeyboardFocused ? 2 : 0)
+                        .padding(-2.5)
+                        .opacity(isKeyboardFocused ? 1 : 0)
+                )
+                .opacity(isEnabled ? 1 : 0.62)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .frame(width: hitWidth, height: hitHeight)
+            .overlay(
+                StudioSwitchAccessibilityBridge(
+                    title: accessibilityTitle,
+                    help: accessibilityHelp,
+                    isOn: configuration.isOn,
+                    isEnabled: isEnabled,
+                    capsuleSize: CGSize(width: width, height: height),
+                    onToggle: toggleAnimated,
+                    onFocusChanged: { focused in
+                        if isKeyboardFocused != focused {
+                            isKeyboardFocused = focused
+                        }
+                    }
+                )
+            )
+        }
+    }
+}
+
+/// Crisp tactile toggle switch backed by native SwiftUI `Toggle` + AppKit `AXSwitch` semantics.
+struct StudioSwitch: View {
+    var label: String
+    var help: String? = nil
+    @Binding var isOn: Bool
+    var mini: Bool = false
+    var tint: Color = DeckPalette.accentFill
+
+    var body: some View {
+        Toggle(label, isOn: $isOn)
+            .toggleStyle(
+                StudioToggleStyle(
+                    accessibilityTitle: label,
+                    accessibilityHelp: help,
+                    mini: mini,
+                    tint: tint,
+                    showsLabel: false
+                )
+            )
+    }
+}
+
+/// Helper row for settings toggles backed by native SwiftUI `Toggle` + AppKit `AXSwitch` semantics.
 struct StudioToggleRow: View {
     let title: String
     var subtitle: String? = nil
@@ -712,7 +1020,7 @@ struct StudioToggleRow: View {
     var disabled: Bool = false
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 2.5) {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
@@ -720,14 +1028,242 @@ struct StudioToggleRow: View {
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(DeckPalette.textSecondary)
+                        .foregroundStyle(disabled ? DeckPalette.textTertiary : DeckPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 12)
-            StudioSwitch(isOn: $isOn)
         }
+        .toggleStyle(
+            StudioToggleStyle(
+                accessibilityTitle: title,
+                accessibilityHelp: subtitle,
+                showsLabel: true
+            )
+        )
         .disabled(disabled)
-        .opacity(disabled ? 0.55 : 1)
+    }
+}
+
+// MARK: - Accessible Micro Icon Button (>= 24×24 pt Hit Target)
+
+/// Native AppKit `NSControl` backing `DeckIconButton` so micro icon triggers guarantee a
+/// `>= 24×24 pt` interactive hit area, explicit VoiceOver button semantics, native exterior
+/// focus rings, and keyboard Space/Return activation.
+@MainActor
+final class DeckIconButtonControl: DeckInteractiveNSControl {
+    var onAction: (() -> Void)?
+
+    override func handleClick(clickCount: Int) {
+        onAction?()
+    }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+}
+
+private struct DeckIconButtonBridge: NSViewRepresentable {
+    let accessibilityLabel: String
+    let help: String
+    let isEnabled: Bool
+    let focusCornerRadius: CGFloat
+    let onAction: () -> Void
+    let onHoverChanged: ((Bool) -> Void)?
+    let onFocusChanged: (Bool) -> Void
+    let onPressedChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> DeckIconButtonControl {
+        let control = DeckIconButtonControl(frame: .zero)
+        control.focusRingType = .exterior
+        apply(to: control)
+        return control
+    }
+
+    func updateNSView(_ nsView: DeckIconButtonControl, context: Context) {
+        apply(to: nsView)
+    }
+
+    private func apply(to control: DeckIconButtonControl) {
+        control.isEnabled = isEnabled
+        control.focusCornerRadius = focusCornerRadius
+        control.setAccessibilityLabel(accessibilityLabel)
+        control.setAccessibilityTitle(accessibilityLabel)
+        control.setAccessibilityHelp(help)
+        control.setAccessibilityEnabled(isEnabled)
+        control.toolTip = help
+        control.onAction = onAction
+        control.onHoverChanged = onHoverChanged
+        control.onFocusChanged = onFocusChanged
+        control.onPressedChanged = onPressedChanged
+    }
+}
+
+/// Shared accessible micro icon button guaranteeing a `>= 24×24 pt` interactive hit target,
+/// mandatory Chinese VoiceOver label, hover/press feedback, and Full Keyboard Access focus ring.
+struct DeckIconButton<Label: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let accessibilityLabel: String
+    var help: String? = nil
+    var minHitSize: CGFloat = DeckHitTarget.minimumSize
+    var focusCornerRadius: CGFloat = 6
+    var onHoverChanged: ((Bool) -> Void)? = nil
+    var onFocusChanged: ((Bool) -> Void)? = nil
+    let action: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    @State private var isKeyboardFocused = false
+    @State private var isPressed = false
+
+    private var enforcedHitSize: CGFloat {
+        max(DeckHitTarget.minimumSize, minHitSize)
+    }
+
+    var body: some View {
+        label()
+            .frame(minWidth: enforcedHitSize, minHeight: enforcedHitSize)
+            .contentShape(Rectangle())
+            .scaleEffect(isPressed ? 0.94 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: isPressed)
+            .overlay(
+                RoundedRectangle(cornerRadius: focusCornerRadius, style: .continuous)
+                    .strokeBorder(DeckPalette.accent, lineWidth: isKeyboardFocused ? 1.8 : 0)
+                    .padding(-1.5)
+                    .opacity(isKeyboardFocused ? 1 : 0)
+            )
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .overlay(
+                DeckIconButtonBridge(
+                    accessibilityLabel: accessibilityLabel,
+                    help: help ?? accessibilityLabel,
+                    isEnabled: isEnabled,
+                    focusCornerRadius: focusCornerRadius,
+                    onAction: action,
+                    onHoverChanged: onHoverChanged,
+                    onFocusChanged: { focused in
+                        if isKeyboardFocused != focused {
+                            isKeyboardFocused = focused
+                        }
+                        onFocusChanged?(focused)
+                    },
+                    onPressedChanged: { pressed in
+                        if isPressed != pressed {
+                            isPressed = pressed
+                        }
+                    }
+                )
+            )
+    }
+}
+
+// MARK: - Natural Flow-Wrap Layout
+
+/// Reusable horizontal flow-wrap `Layout` so compact pill/chip lists wrap onto subsequent rows
+/// instead of harshly clipping text at the trailing edge of narrow windows.
+public struct WrappingFlowLayout: Layout, Sendable {
+    public var horizontalSpacing: CGFloat
+    public var verticalSpacing: CGFloat
+
+    public init(horizontalSpacing: CGFloat = 6, verticalSpacing: CGFloat = 6) {
+        self.horizontalSpacing = horizontalSpacing
+        self.verticalSpacing = verticalSpacing
+    }
+
+    public struct ArrangedResult: Equatable, Sendable {
+        public let totalSize: CGSize
+        public let frames: [CGRect]
+    }
+
+    public static func arrange(
+        itemSizes: [CGSize],
+        maxWidth: CGFloat,
+        horizontalSpacing: CGFloat = 6,
+        verticalSpacing: CGFloat = 6
+    ) -> ArrangedResult {
+        guard !itemSizes.isEmpty else {
+            return ArrangedResult(totalSize: .zero, frames: [])
+        }
+        let effectiveMaxWidth = (maxWidth.isFinite && maxWidth > 0) ? maxWidth : .greatestFiniteMagnitude
+        var frames: [CGRect] = []
+        frames.reserveCapacity(itemSizes.count)
+
+        var cursorX: CGFloat = 0
+        var cursorY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var maxRowWidth: CGFloat = 0
+
+        for rawSize in itemSizes {
+            let clampedWidth = min(max(0, rawSize.width), effectiveMaxWidth)
+            let itemHeight = max(0, rawSize.height)
+            if cursorX > 0 && cursorX + clampedWidth > effectiveMaxWidth {
+                maxRowWidth = max(maxRowWidth, cursorX - horizontalSpacing)
+                cursorX = 0
+                cursorY += rowHeight + verticalSpacing
+                rowHeight = 0
+            }
+            frames.append(CGRect(x: cursorX, y: cursorY, width: clampedWidth, height: itemHeight))
+            cursorX += clampedWidth + horizontalSpacing
+            rowHeight = max(rowHeight, itemHeight)
+        }
+
+        if cursorX > 0 {
+            maxRowWidth = max(maxRowWidth, cursorX - horizontalSpacing)
+        }
+        let totalHeight = cursorY + rowHeight
+        let finalWidth = (maxWidth.isFinite && maxWidth > 0) ? maxWidth : maxRowWidth
+        return ArrangedResult(
+            totalSize: CGSize(width: finalWidth, height: totalHeight),
+            frames: frames
+        )
+    }
+
+    public func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        let childProposal = ProposedViewSize(width: proposal.width, height: nil)
+        let sizes = subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            if maxWidth.isFinite && ideal.width > maxWidth {
+                return subview.sizeThatFits(childProposal)
+            }
+            return ideal
+        }
+        return Self.arrange(
+            itemSizes: sizes,
+            maxWidth: maxWidth,
+            horizontalSpacing: horizontalSpacing,
+            verticalSpacing: verticalSpacing
+        ).totalSize
+    }
+
+    public func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let maxWidth = bounds.width > 0 ? bounds.width : (proposal.width ?? .greatestFiniteMagnitude)
+        let childProposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
+        let sizes = subviews.map { subview in
+            let ideal = subview.sizeThatFits(.unspecified)
+            if maxWidth.isFinite && ideal.width > maxWidth {
+                return subview.sizeThatFits(childProposal)
+            }
+            return ideal
+        }
+        let arranged = Self.arrange(
+            itemSizes: sizes,
+            maxWidth: maxWidth,
+            horizontalSpacing: horizontalSpacing,
+            verticalSpacing: verticalSpacing
+        )
+        for (subview, frame) in zip(subviews, arranged.frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
     }
 }

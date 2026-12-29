@@ -3,14 +3,28 @@ import AgentDeckRuntime
 import AppKit
 import SwiftUI
 
+public enum DeckWindowLayout {
+    public static let defaultContentSize = NSSize(width: 1040, height: 660)
+    public static let minimumContentSize = NSSize(width: 900, height: 620)
+}
+
 // Observable UI state also works with standalone Command Line Tools SDKs without SwiftUI macros.
 package final class DeckViewState: ObservableObject {
     @Published package var tab = 0
     @Published package var prompt = ""
     @Published package var newMode = false
     @Published package var newProject: UUID?
+    @Published package var requestedLightingSurface: LightingStudioSurface?
+    @Published package var isHostActionDeckExpanded = false
 
     package init() {}
+
+    package func openLighting(surface: LightingStudioSurface? = nil) {
+        if let surface {
+            requestedLightingSurface = surface
+        }
+        tab = DeckTab.lighting.rawValue
+    }
 }
 
 public enum DeckTab: Int, CaseIterable, Identifiable, Sendable {
@@ -49,7 +63,7 @@ package struct DeckView: View {
     @ObservedObject var ui: DeckViewState
     @ObservedObject var visibility: DeckWindowVisibility
     @ObservedObject var permissions: DeckPermissionsMonitor
-    let onOpenSettings: (SettingsPane) -> Void
+    let onOpenSettings: (SettingsPane?) -> Void
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
     @Namespace private var tabNamespace
     @State private var hoveredTab: DeckTab?
@@ -60,7 +74,7 @@ package struct DeckView: View {
         visibility: DeckWindowVisibility? = nil,
         permissions: DeckPermissionsMonitor? = nil,
         initialTab: Int = 0,
-        onOpenSettings: @escaping (SettingsPane) -> Void = { _ in }
+        onOpenSettings: @escaping (SettingsPane?) -> Void = { _ in }
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
@@ -124,13 +138,18 @@ package struct DeckView: View {
                     onRefresh: { store.input(.refresh) },
                     onOpenPermissions: { onOpenSettings(.permissions) },
                     onOpenLighting: {
-                        withAnimation(.easeInOut(duration: 0.16)) { ui.tab = DeckTab.lighting.rawValue }
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            ui.openLighting(surface: .made90)
+                        }
                     }
                 )
             }
             .ignoresSafeArea(.container, edges: .top)
         }
-        .frame(minWidth: 900, minHeight: 640)
+        .frame(
+            minWidth: DeckWindowLayout.minimumContentSize.width,
+            minHeight: DeckWindowLayout.minimumContentSize.height
+        )
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
         .sheet(item: Binding(get: { commandGateSlice.intent }, set: { if $0 == nil { store.cancelIntent() } })) { intent in
@@ -159,12 +178,13 @@ package struct DeckView: View {
                 store: store,
                 ui: ui,
                 editCommands: { withAnimation(.easeInOut(duration: 0.16)) { ui.tab = DeckTab.commands.rawValue } },
-                openWorkspacesSettings: { onOpenSettings(.workspaces) }
+                openWorkspacesSettings: { onOpenSettings(.workspaces) },
+                openHarnessesSettings: { onOpenSettings(.harnesses) }
             )
         case .commands:
             CommandsView(store: store)
         case .lighting:
-            LightingView(store: store)
+            LightingView(store: store, ui: ui)
         }
     }
 
@@ -283,6 +303,7 @@ package struct DeckView: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("外观：\(appearance.title)（点击切换）")
+            .accessibilityLabel("切换外观，当前为\(appearance.title)")
 
             // Refresh trigger
             Button {
@@ -296,10 +317,11 @@ package struct DeckView: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("刷新会话和工作区（⌘R）")
+            .accessibilityLabel("刷新会话和工作区")
 
-            // Dedicated Settings Window button (⌘,)
+            // Dedicated Settings Window button (⌘,) — opens regular/last-visited pane (never hijacked to Permissions)
             Button {
-                onOpenSettings(missingPermissionCount > 0 ? .permissions : .general)
+                onOpenSettings(nil)
             } label: {
                 ZStack(alignment: .topTrailing) {
                     toolbarSquareIcon(systemName: "gearshape", foreground: DeckPalette.textSecondary)
@@ -314,6 +336,7 @@ package struct DeckView: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help(missingPermissionCount > 0 ? "打开设置（有 \(missingPermissionCount) 项权限待处理 · ⌘,）" : "设置（⌘,）")
+            .accessibilityLabel(missingPermissionCount > 0 ? "打开设置，有 \(missingPermissionCount) 项权限待处理" : "打开设置")
         }
     }
 
@@ -339,6 +362,72 @@ package struct DeckView: View {
 
 // MARK: - Narrowly Observed Top-Bar Telemetry, Toast & Status Bar
 
+package struct DeckTopBarTelemetryPill: Equatable, Identifiable, Sendable {
+    package enum Kind: String, Equatable, Sendable {
+        case error
+        case waitingInput
+        case working
+    }
+
+    package let kind: Kind
+    package let label: String
+    package let count: Int
+    package let tooltip: String
+    package var id: String { kind.rawValue }
+}
+
+package enum DeckTopBarTelemetryModel {
+    package static func pills(
+        errorCount: Int,
+        waitingInputCount: Int,
+        workingCount: Int
+    ) -> [DeckTopBarTelemetryPill] {
+        var items: [DeckTopBarTelemetryPill] = []
+        if errorCount > 0 {
+            items.append(DeckTopBarTelemetryPill(
+                kind: .error,
+                label: "异常",
+                count: errorCount,
+                tooltip: "\(errorCount) 个未查看的异常会话（点击定位）"
+            ))
+        }
+        if waitingInputCount > 0 {
+            items.append(DeckTopBarTelemetryPill(
+                kind: .waitingInput,
+                label: "等待回复",
+                count: waitingInputCount,
+                tooltip: "\(waitingInputCount) 个等待回复会话（点击定位）"
+            ))
+        }
+        if workingCount > 0 {
+            items.append(DeckTopBarTelemetryPill(
+                kind: .working,
+                label: "工作中",
+                count: workingCount,
+                tooltip: "\(workingCount) 个工作中会话（点击定位）"
+            ))
+        }
+        return items
+    }
+
+    @MainActor
+    package static func pills(for surface: DashboardSurfaceModel) -> [DeckTopBarTelemetryPill] {
+        pills(
+            errorCount: surface.errorCount,
+            waitingInputCount: surface.pendingCount,
+            workingCount: surface.runningCount
+        )
+    }
+
+    package static func pills(for snapshot: DeckSurfaceSnapshot) -> [DeckTopBarTelemetryPill] {
+        pills(
+            errorCount: snapshot.unseenErrorCount,
+            waitingInputCount: snapshot.waitingInputCount,
+            workingCount: snapshot.workingCount
+        )
+    }
+}
+
 private struct DeckTopBarTelemetry: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var surface: DashboardSurfaceModel
@@ -347,39 +436,43 @@ private struct DeckTopBarTelemetry: View {
     let onSelectRunning: () -> Void
 
     var body: some View {
+        let pills = DeckTopBarTelemetryModel.pills(for: surface)
         HStack(spacing: 5) {
-            if surface.errorCount > 0 {
+            ForEach(pills) { pill in
                 telemetryCounter(
-                    label: "失败",
-                    dotColor: DeckPalette.signalRed,
-                    count: surface.errorCount,
-                    tooltip: "\(surface.errorCount) 个未查看的失败会话（点击定位）",
-                    action: onSelectError
-                )
-            }
-            if surface.pendingCount > 0 {
-                telemetryCounter(
-                    label: "待处理",
-                    dotColor: DeckPalette.signalAmber,
-                    count: surface.pendingCount,
-                    tooltip: "\(surface.pendingCount) 个等待输入会话（点击定位）",
-                    action: onSelectPending
-                )
-            }
-            if surface.runningCount > 0 {
-                telemetryCounter(
-                    label: "工作中",
-                    dotColor: DeckPalette.signalBlue,
-                    count: surface.runningCount,
-                    tooltip: "\(surface.runningCount) 个运行中会话（点击定位）",
-                    action: onSelectRunning
+                    label: pill.label,
+                    dotColor: dotColor(for: pill.kind),
+                    count: pill.count,
+                    tooltip: pill.tooltip,
+                    action: action(for: pill.kind)
                 )
             }
         }
     }
 
+    private func dotColor(for kind: DeckTopBarTelemetryPill.Kind) -> Color {
+        switch kind {
+        case .error: DeckPalette.signalRed
+        case .waitingInput: DeckPalette.signalAmber
+        case .working: DeckPalette.signalBlue
+        }
+    }
+
+    private func action(for kind: DeckTopBarTelemetryPill.Kind) -> () -> Void {
+        switch kind {
+        case .error: onSelectError
+        case .waitingInput: onSelectPending
+        case .working: onSelectRunning
+        }
+    }
+
     private func telemetryCounter(label: String, dotColor: Color, count: Int, tooltip: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        DeckIconButton(
+            accessibilityLabel: tooltip,
+            help: tooltip,
+            focusCornerRadius: 12,
+            action: action
+        ) {
             HStack(spacing: 4.5) {
                 Circle()
                     .fill(dotColor)
@@ -387,11 +480,14 @@ private struct DeckTopBarTelemetry: View {
                 Text(label)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(DeckPalette.textSecondary)
+                    .lineLimit(1)
                 Text("\(count)")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .contentTransition(.numericText())
                     .foregroundStyle(DeckPalette.textPrimary)
+                    .lineLimit(1)
             }
+            .fixedSize()
             .padding(.horizontal, 8.5)
             .padding(.vertical, 4.5)
             .background(
@@ -406,9 +502,7 @@ private struct DeckTopBarTelemetry: View {
             )
             .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.45), radius: 1, x: 0, y: 0.8)
         }
-        .buttonStyle(TactilePadStyle(scale: 0.96))
-        .help(tooltip)
-        .accessibilityLabel(tooltip)
+        .fixedSize()
     }
 }
 
@@ -432,14 +526,18 @@ private struct DeckToastOverlay: View {
                                 .textSelection(.enabled)
                                 .lineLimit(2)
                             Spacer(minLength: 8)
-                            Button(action: onDismissMessage) {
+                            DeckIconButton(
+                                accessibilityLabel: "关闭提示",
+                                help: "关闭提示",
+                                focusCornerRadius: 12,
+                                action: onDismissMessage
+                            ) {
                                 Image(systemName: "xmark")
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(DeckPalette.textSecondary)
-                                    .frame(width: 20, height: 20)
+                                    .frame(width: 22, height: 22)
                                     .background(DeckPalette.surfaceRecessed, in: Circle())
                             }
-                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -455,7 +553,7 @@ private struct DeckToastOverlay: View {
                         HStack(spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 13))
-                                .foregroundStyle(Color.orange)
+                                .foregroundStyle(DeckPalette.signalAmber)
                             Text(monitorStatusSlice.errors.joined(separator: "  ·  "))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(DeckPalette.textPrimary)
@@ -468,7 +566,7 @@ private struct DeckToastOverlay: View {
                         .background(DeckPalette.surfaceElevated, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Color.orange.opacity(0.40), lineWidth: 1)
+                                .strokeBorder(DeckPalette.signalAmber.opacity(0.45), lineWidth: 1)
                         )
                         .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
                     }
@@ -567,7 +665,7 @@ private struct DeckStatusBar: View {
                     .fill(dotColor)
                     .frame(width: 5.5, height: 5.5)
                 Text(label)
-                    .font(.system(size: 10.5, weight: prominent ? .medium : .regular))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: prominent ? .medium : .regular))
                     .foregroundStyle(prominent ? DeckPalette.textPrimary : DeckPalette.textSecondary)
             }
             .padding(.horizontal, prominent ? 7.5 : 4)
@@ -577,5 +675,6 @@ private struct DeckStatusBar: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(label)
     }
 }

@@ -17,6 +17,10 @@ public struct DeckHarness: RawRepresentable, Codable, Identifiable, Hashable, Se
     package func definition(in catalog: HarnessCatalog) -> HarnessDefinition? { catalog[self] }
     public func displayName(in catalog: HarnessCatalog) -> String { catalog.displayName(for: self) }
     public func shortLabel(in catalog: HarnessCatalog) -> String { catalog.shortLabel(for: self) }
+    public func requiresHostRestartAfterSetup(in catalog: HarnessCatalog = .bundledDefault) -> Bool {
+        if hostMetadata.requiresHostRestartAfterSetup { return true }
+        return catalog[self]?.requiresHostRestartAfterSetup ?? false
+    }
 
     package var definition: HarnessDefinition? { HarnessCatalog.bundledDefault[self] }
     public var displayName: String { HarnessCatalog.bundledDefault.displayName(for: self) }
@@ -37,12 +41,14 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
     package let nativeIDRule: NativeIDRule
     package let driverAliases: [String]
     package let desktopHost: DeckHostKind?
+    package let requiresHostRestartAfterSetup: Bool
 
     static let observerDefault = Self(
         processHost: false,
         nativeIDRule: .fullRemainder,
         driverAliases: [],
-        desktopHost: nil
+        desktopHost: nil,
+        requiresHostRestartAfterSetup: false
     )
 
     static let byHarnessID: [String: Self] = [
@@ -50,25 +56,43 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
             processHost: true,
             nativeIDRule: .firstSegment,
             driverAliases: ["claudeagent"],
-            desktopHost: nil
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: false
         ),
         "codex": .init(
             processHost: true,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
-            desktopHost: .codexDesktop
+            desktopHost: .codexDesktop,
+            requiresHostRestartAfterSetup: false
         ),
         "agy": .init(
             processHost: true,
             nativeIDRule: .fullRemainder,
             driverAliases: ["antigravity"],
-            desktopHost: nil
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: false
         ),
         "pi": .init(
             processHost: true,
             nativeIDRule: .omitPID,
             driverAliases: [],
-            desktopHost: nil
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: false
+        ),
+        "dsh": .init(
+            processHost: false,
+            nativeIDRule: .fullRemainder,
+            driverAliases: [],
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: true
+        ),
+        "dsh-desktop": .init(
+            processHost: false,
+            nativeIDRule: .fullRemainder,
+            driverAliases: [],
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: true
         )
     ]
 
@@ -86,6 +110,41 @@ public struct HarnessDefinition: Identifiable, Equatable, Sendable {
     public let setupHint: String?
     public let launch: [String]?
     let hostMetadata: DeckHarnessHostMetadata
+
+    public init(
+        id: DeckHarness,
+        displayName: String,
+        shortLabel: String? = nil,
+        setupHint: String? = nil,
+        launch: [String]? = nil
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.shortLabel = shortLabel
+        self.setupHint = setupHint
+        self.launch = launch
+        self.hostMetadata = DeckHarnessHostMetadata.forHarness(id)
+    }
+
+    init(
+        id: DeckHarness,
+        displayName: String,
+        shortLabel: String?,
+        setupHint: String?,
+        launch: [String]?,
+        hostMetadata: DeckHarnessHostMetadata
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.shortLabel = shortLabel
+        self.setupHint = setupHint
+        self.launch = launch
+        self.hostMetadata = hostMetadata
+    }
+
+    public var requiresHostRestartAfterSetup: Bool {
+        hostMetadata.requiresHostRestartAfterSetup || (setupHint?.nonEmptyTrimmed != nil)
+    }
 
     package var processHost: Bool { hostMetadata.processHost }
     package var nativeIDRule: DeckHarnessHostMetadata.NativeIDRule { hostMetadata.nativeIDRule }

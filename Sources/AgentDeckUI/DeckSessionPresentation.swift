@@ -58,7 +58,7 @@ struct DeckSessionSignal {
         let attentionState = session.effectiveAttentionState
         switch session.state {
         case .stale:
-            dotColor = DeckPalette.textTertiary
+            dotColor = DeckPalette.statusIdleDot
             textColor = DeckPalette.textTertiary
             compactLabel = session.state.title
             detailLabel = compactLabel
@@ -74,8 +74,8 @@ struct DeckSessionSignal {
             dotColor = DeckPalette.signalAmber
             textColor = DeckPalette.signalAmber
             let pending = session.pendingBlockers.count
-            compactLabel = pending > 0 ? "待处理 \(pending)" : session.state.title
-            detailLabel = pending > 0 ? "等待输入 · \(pending)" : session.state.title
+            compactLabel = pending > 0 ? "等待回复 \(pending)" : session.state.title
+            detailLabel = pending > 0 ? "等待回复 · \(pending)" : session.state.title
             hasActiveSignal = true
         case .working:
             dotColor = DeckPalette.signalBlue
@@ -91,14 +91,14 @@ struct DeckSessionSignal {
                 detailLabel = "待验收"
                 hasActiveSignal = true
             } else {
-                dotColor = DeckPalette.textTertiary.opacity(0.55)
+                dotColor = DeckPalette.statusIdleDot
                 textColor = mutedTextColor
                 compactLabel = session.state.title
                 detailLabel = session.state.title
                 hasActiveSignal = false
             }
         case .idle:
-            dotColor = DeckPalette.textTertiary.opacity(0.55)
+            dotColor = DeckPalette.statusIdleDot
             textColor = mutedTextColor
             compactLabel = session.state.title
             detailLabel = session.state.title

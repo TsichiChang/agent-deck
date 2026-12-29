@@ -3,30 +3,36 @@ import AgentDeckRuntime
 import AppKit
 import SwiftUI
 
-// MARK: - Pane 1: General & Menu Bar
+// MARK: - Pane 1: General, Notifications & Updates
 
 struct SettingsGeneralPane: View {
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
+    @ObservedObject var permissions: DeckPermissionsMonitor
     @ObservedObject var navigation: SettingsNavigationState
     @ObservedObject var loginManager: LaunchAtLoginManager
     @ObservedObject var updater: AppUpdater
     @Binding var appearanceRaw: String
+    let openLightingSurface: (LightingStudioSurface) -> Void
 
     @MainActor
     init(
         store: DeckStore,
+        permissions: DeckPermissionsMonitor,
         navigation: SettingsNavigationState,
         loginManager: LaunchAtLoginManager,
         updater: AppUpdater,
-        appearanceRaw: Binding<String>
+        appearanceRaw: Binding<String>,
+        openLightingSurface: @escaping (LightingStudioSurface) -> Void = { _ in }
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
+        self.permissions = permissions
         self.navigation = navigation
         self.loginManager = loginManager
         self.updater = updater
         self._appearanceRaw = appearanceRaw
+        self.openLightingSurface = openLightingSurface
     }
 
     private var preferences: DeckPreferences {
@@ -77,7 +83,7 @@ struct SettingsGeneralPane: View {
                         }
                     },
                     onConfigureLightBar: {
-                        navigation.navigate(to: .menuBarLight, highlight: "menubar-light")
+                        openLightingSurface(.macMenuBar)
                     }
                 )
             }
@@ -138,8 +144,58 @@ struct SettingsGeneralPane: View {
             }
             .settingsSearchHighlight(["launch-window", "login-item"], highlightedID: navigation.highlightedEntryID)
 
+            notificationsCard
+                .settingsSearchHighlight(["notifications"], highlightedID: navigation.highlightedEntryID)
+
             softwareUpdatesCard
                 .settingsSearchHighlight(["software-updates"], highlightedID: navigation.highlightedEntryID)
+        }
+    }
+
+    private var notificationsCard: some View {
+        StudioSectionCard(
+            "系统通知",
+            icon: "bell.badge.fill",
+            trailing: {
+                if preferences.notifications && permissions.snapshot.notifications.isGranted {
+                    Button("测试通知") {
+                        permissions.sendTestNotification { feedback in
+                            navigation.showNotice(feedback)
+                        }
+                    }
+                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                }
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                StudioToggleRow(
+                    title: "接收会话通知",
+                    subtitle: "在需要回复、完成或异常时提醒。通知不含会话标题。",
+                    isOn: Binding(
+                        get: { preferences.notifications },
+                        set: { value in store.edit(.notifications(value)) }
+                    )
+                )
+
+                if preferences.notifications && !permissions.snapshot.notifications.isGranted {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DeckPalette.signalAmber)
+                        Text("请允许 AgentDeck 发送通知。")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DeckPalette.textSecondary)
+                        Spacer()
+                        Button("前往授权") {
+                            navigation.navigate(to: .permissions, highlight: "perm-notifications")
+                        }
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                    }
+                    .padding(10)
+                    .background(DeckPalette.surfaceRecessed, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
+                }
+            }
         }
     }
 
@@ -260,13 +316,13 @@ struct SettingsGeneralPane: View {
                         .foregroundStyle(DeckPalette.textPrimary)
                     if let size = update.formattedSize {
                         Text(size)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                     Spacer(minLength: 4)
                     if let published = update.publishedAt {
                         Text(published.formatted(date: .abbreviated, time: .omitted))
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                 }
@@ -282,7 +338,7 @@ struct SettingsGeneralPane: View {
                 }
                 if !update.canInstallAutomatically {
                     Text("该版本未附带适配当前架构或 SHA-256 校验包，请点击下方按钮前往 GitHub 手动下载。")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: DeckTypography.minimumMetadataSize))
                         .foregroundStyle(DeckPalette.signalAmber)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -490,6 +546,7 @@ private struct SettingsMenuBarStyleSectionContent: View {
                 Spacer(minLength: 4)
                 Button("配置灯带与屏幕…", action: onConfigureLightBar)
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                    .help("在主窗口灯光工作室中配置 Mac 顶部灯带")
             }
         }
     }
@@ -611,113 +668,5 @@ private struct SettingsMenuBarStyleSectionContent: View {
         .accessibilityLabel(style.title)
         .accessibilityHint(style.subtitle)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-// MARK: - Pane 3: MADE90 Hardware Lighting
-
-struct SettingsHardwarePane: View {
-    let store: DeckStore
-    @ObservedObject private var preferencesSlice: DeckPreferencesSlice
-    @ObservedObject var navigation: SettingsNavigationState
-    let openLighting: () -> Void
-
-    @MainActor
-    init(
-        store: DeckStore,
-        navigation: SettingsNavigationState,
-        openLighting: @escaping () -> Void
-    ) {
-        self.store = store
-        self.preferencesSlice = store.preferencesSlice
-        self.navigation = navigation
-        self.openLighting = openLighting
-    }
-
-    private var preferences: DeckPreferences {
-        preferencesSlice.preferences
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            StudioSectionCard(
-                "MADE90 顶部 201 颗灯带",
-                icon: "sparkles",
-                subtitleContent: {
-                    Made90KeyboardLightSubtitleView(
-                        surface: store.dashboardSurface,
-                        feedbackBannerSlice: store.feedbackBannerSlice,
-                        defaultSubtitle: "仅作用于 MelGeek MADE90 键盘，独立于 Mac 屏幕顶部灯带。"
-                    )
-                }
-            ) {
-                VStack(alignment: .leading, spacing: 11) {
-                    StudioToggleRow(
-                        title: "同步到 MADE90 键盘",
-                        subtitle: preferences.lighting.lightBarSyncHint,
-                        isOn: Binding(
-                            get: { preferences.nativeAmbient },
-                            set: { value in store.edit(.nativeAmbient(value)) }
-                        )
-                    )
-
-                    StudioDivider()
-
-                    StudioToggleRow(
-                        title: "跟随会话状态",
-                        subtitle: "关闭后 MADE90 顶部灯带不响应会话状态（不影响 Mac 顶部灯带）。",
-                        isOn: Binding(
-                            get: { preferences.ambientEnabled },
-                            set: { value in store.edit(.ambientEnabled(value)) }
-                        )
-                    )
-
-                    if preferences.nativeAmbient {
-                        SurfaceDrivenAmbientLightBar(
-                            surface: store.dashboardSurface,
-                            live: store.ambientLive,
-                            height: 14,
-                            showBezel: true
-                        )
-                    }
-
-                    StudioDivider()
-
-                    HStack(spacing: 8) {
-                        Text("调整 MADE90 灯带颜色、优先级与过渡动效")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(DeckPalette.textSecondary)
-                        Spacer(minLength: 6)
-                        Button {
-                            openLighting()
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("打开 MADE90 灯光台")
-                                Image(systemName: "arrow.right")
-                                    .font(.system(size: 10, weight: .bold))
-                            }
-                        }
-                        .buttonStyle(DeckProminentButtonStyle(compact: true))
-                    }
-                }
-            }
-            .settingsSearchHighlight(["made90-ambient"], highlightedID: navigation.highlightedEntryID)
-
-            Made90KeyMatrixSectionCard(
-                isEnabled: Binding(
-                    get: { preferences.lighting.keyMatrixEnabled },
-                    set: { value in store.edit(.keyMatrixEnabled(value)) }
-                ),
-                backgroundColorHex: preferences.lighting.keyMatrixBackgroundColor,
-                surface: store.dashboardSurface,
-                onSelectPresetHex: { hex in
-                    _ = store.edit(.keyMatrixBackgroundColor(hex))
-                },
-                onPickCustomHex: { hex in
-                    _ = store.edit(.keyMatrixBackgroundColor(hex))
-                }
-            )
-            .settingsSearchHighlight(["made90-key-matrix"], highlightedID: navigation.highlightedEntryID)
-        }
     }
 }

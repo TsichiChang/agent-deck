@@ -20,7 +20,7 @@ struct Made90KeyboardLightSubtitleView: View {
     }
 }
 
-/// Shared MADE90 97-key matrix status light card used by both `LightingView` and `SettingsHardwarePane`.
+/// MADE90 97-key matrix status light card displayed in the unified `LightingView`.
 struct Made90KeyMatrixSectionCard: View {
     static let backgroundPresets: [(title: String, hex: String)] = [
         ("纯黑", "000000"),
@@ -110,7 +110,7 @@ private struct Made90BoundKeyCountBadge: View {
     var body: some View {
         QuietStatusLabel(
             title: isEnabled ? "已绑定 \(surface.snapshot.keyColors.count) 个按键" : "原厂背光",
-            dotColor: isEnabled ? DeckPalette.signalGreen : DeckPalette.textTertiary.opacity(0.45),
+            dotColor: isEnabled ? DeckPalette.signalGreen : DeckPalette.statusIdleDot,
             textColor: DeckPalette.textSecondary
         )
         .padding(.horizontal, 9)

@@ -12,6 +12,7 @@ import SwiftUI
         let window: NSWindow
         let menuBar: MenuBarController
         let settingsWindow: SettingsWindowController
+        let harnessOnboarding: HarnessOnboardingController
         let updater: AppUpdater
         let hotkeyCenter: HotkeyCenter
         let quickSwitcher: QuickSwitcherPanelController
@@ -42,7 +43,8 @@ import SwiftUI
             hostResolver: HostResolver.live(t3Host: t3Host),
             hostRouter: HostRouter(t3Host: t3Host),
             harnessCatalog: monitorRuntime.harnessCatalog,
-            harnessCatalogProvider: { [monitorRuntime] in monitorRuntime.harnessCatalog }
+            harnessCatalogProvider: { [monitorRuntime] in monitorRuntime.harnessCatalog },
+            made90PresenceProbe: .live
         )
         syncActivationPolicy(menuBarIconEnabled: store.preferences.menuBarIconEnabled, activateIfNeeded: false)
         let initialT3AcpScanEnabled = store.isT3Enabled
@@ -64,8 +66,8 @@ import SwiftUI
         window.toolbar = NSToolbar()
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .none
-        window.setContentSize(NSSize(width: 1040, height: 740))
-        window.minSize = NSSize(width: 900, height: 640)
+        window.setContentSize(DeckWindowLayout.defaultContentSize)
+        window.minSize = DeckWindowLayout.minimumContentSize
         window.isReleasedWhenClosed = false
         window.center()
 
@@ -82,14 +84,17 @@ import SwiftUI
             onErrorMessage: { [weak store] message in store?.message = message }
         )
 
+        let harnessOnboarding = HarnessOnboardingController(service: monitorRuntime.makeSetupService())
+        store.attachHarnessOnboarding(harnessOnboarding)
+
         let settingsWindow = SettingsWindowController(
             store: store,
             permissions: permissions,
             hotkeyCenter: hotkeyCenter,
-            harnessOnboarding: HarnessOnboardingController(service: monitorRuntime.makeSetupService()),
+            harnessOnboarding: harnessOnboarding,
             updater: updater,
             onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
-            onOpenLighting: { [weak self] in self?.showDashboard(tab: .lighting) }
+            onOpenLighting: { [weak self] surface in self?.showDashboard(tab: .lighting, lightingSurface: surface) }
         )
 
         let menuBar = MenuBarController(
@@ -101,20 +106,24 @@ import SwiftUI
                 openQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
                 inspectSession: { [weak self] targetSession in
                     guard let self, let appSession = self.session else { return }
-                    appSession.store.selectSession(targetSession.id)
+                    appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
                     self.showDashboard(tab: .dashboard)
                 },
                 prepareCommand: { [weak self] targetSession, prompt in
                     guard let self, let appSession = self.session else { return }
-                    appSession.store.selectSession(targetSession.id)
+                    appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
                     appSession.store.prepareSend(prompt)
                     self.showDashboard(tab: .dashboard)
                 },
-                openSettings: { [weak self] pane in self?.openSettings(pane: pane) },
+                openSettings: { [weak self] pane, entryID in
+                    self?.openSettings(pane: pane, highlight: entryID)
+                },
                 openUpdates: { [weak self] triggerCheck in self?.openUpdates(triggerCheck: triggerCheck) },
-                openLighting: { [weak self] in self?.showDashboard(tab: .lighting) },
+                openLighting: { [weak self] surface in
+                    self?.showDashboard(tab: .lighting, lightingSurface: surface)
+                },
                 quit: { [weak self] in self?.quit() }
             )
         )
@@ -168,6 +177,7 @@ import SwiftUI
             window: window,
             menuBar: menuBar,
             settingsWindow: settingsWindow,
+            harnessOnboarding: harnessOnboarding,
             updater: updater,
             hotkeyCenter: hotkeyCenter,
             quickSwitcher: quickSwitcher,
@@ -185,9 +195,14 @@ import SwiftUI
         syncWindowVisibility()
         store.startMonitoring()
         catalogSyncTask = Task { [weak self, monitorRuntime] in
-            guard let prepared = try? await monitorRuntime.prepareAsync() else { return }
+            if let prepared = try? await monitorRuntime.prepareAsync(),
+               !Task.isCancelled,
+               let self,
+               let appSession = self.session {
+                appSession.store.updateHarnessCatalog(prepared.harnessCatalog)
+            }
             guard !Task.isCancelled, let self, let appSession = self.session else { return }
-            appSession.store.updateHarnessCatalog(prepared.harnessCatalog)
+            await appSession.harnessOnboarding.refresh()
         }
     }
 
@@ -279,7 +294,10 @@ import SwiftUI
     func windowDidDeminiaturize(_ notification: Notification) { syncWindowVisibility() }
     func applicationDidHide(_ notification: Notification) { windowVisibility.update(false) }
     func applicationDidUnhide(_ notification: Notification) { syncWindowVisibility() }
-    func applicationDidBecomeActive(_ notification: Notification) { permissions.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        permissions.refresh()
+        session?.store.refreshMade90Detection()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
@@ -322,8 +340,11 @@ import SwiftUI
         }
     }
 
-    private func showDashboard(tab: DeckTab? = nil) {
+    private func showDashboard(tab: DeckTab? = nil, lightingSurface: LightingStudioSurface? = nil) {
         guard let session else { return }
+        if let lightingSurface {
+            deckUI.requestedLightingSurface = lightingSurface
+        }
         if let tab { deckUI.tab = tab.rawValue }
         let wasVisible = session.window.isVisible
         NSApp.activate(ignoringOtherApps: true)
@@ -344,8 +365,8 @@ import SwiftUI
         openUpdates(triggerCheck: true)
     }
 
-    private func openSettings(pane: SettingsPane?) {
-        session?.settingsWindow.open(pane: pane)
+    private func openSettings(pane: SettingsPane?, highlight entryID: String? = nil) {
+        session?.settingsWindow.open(pane: pane, highlight: entryID)
     }
 
     private func openUpdates(triggerCheck: Bool) {

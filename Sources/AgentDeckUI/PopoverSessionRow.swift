@@ -5,6 +5,14 @@ import SwiftUI
 
 // MARK: - Two-Tier Progressive Popover Session Row
 
+package struct PopoverQuietRowTitleWidthKey: PreferenceKey {
+    package static let defaultValue: [String: CGFloat] = [:]
+
+    package static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, next in next })
+    }
+}
+
 struct PopoverSessionRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: DeckSurfaceSessionItem
@@ -72,11 +80,19 @@ struct PopoverSessionRow: View {
             )
 
             if showQuickCommandTrigger {
-                Button(action: onToggleQuickCommands) {
+                DeckIconButton(
+                    accessibilityLabel: drawerOpen
+                        ? "收起「\(session.title)」快捷命令"
+                        : "向「\(session.title)」发送快捷命令",
+                    help: drawerOpen ? "收起快捷命令（Esc）" : "发送快捷命令（⌘K）",
+                    focusCornerRadius: 6,
+                    onHoverChanged: { cmdHovered = $0 },
+                    action: onToggleQuickCommands
+                ) {
                     Image(systemName: drawerOpen ? "chevron.up" : "paperplane")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle((drawerOpen || cmdHovered) ? DeckPalette.accent : DeckPalette.textSecondary)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 24)
                         .background(
                             (drawerOpen || cmdHovered)
                                 ? DeckPalette.accentSoft
@@ -84,9 +100,6 @@ struct PopoverSessionRow: View {
                             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                         )
                 }
-                .buttonStyle(.plain)
-                .onHover { cmdHovered = $0 }
-                .help(drawerOpen ? "收起快捷命令（Esc）" : "发送快捷命令（⌘K）")
                 .transition(.opacity)
             }
         }
@@ -141,26 +154,72 @@ struct PopoverSessionRow: View {
 
     @ViewBuilder
     private var compactRowContent: some View {
-        HStack(spacing: 5) {
-            Text(session.title)
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(DeckPalette.textPrimary.opacity(0.92))
-                .lineLimit(1)
-            if let firstAnchor = anchorLabels.first {
-                AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
-            }
+        Group {
             if let subtitle = item.subtitle {
-                Text("· \(subtitle)")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(DeckPalette.textTertiary)
-                    .lineLimit(1)
-            }
-            if isFavorite {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 7.5))
-                    .foregroundStyle(DeckPalette.textTertiary)
+                ViewThatFits(in: .horizontal) {
+                    // Preserve ultra-compact single-line height only when full title and subtitle both fit cleanly.
+                    HStack(spacing: 5) {
+                        compactTitleLabel(untruncated: true)
+                        if let firstAnchor = anchorLabels.first {
+                            AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
+                                .fixedSize()
+                        }
+                        Text("· \(subtitle)")
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
+                            .foregroundStyle(DeckPalette.textTertiary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        if isFavorite {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 7.5))
+                                .foregroundStyle(DeckPalette.textTertiary)
+                                .fixedSize()
+                        }
+                    }
+
+                    // Otherwise give the title full horizontal priority on line 1 and place muted workspace/source below.
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        HStack(spacing: 4) {
+                            compactTitleLabel(untruncated: false)
+                                .layoutPriority(2)
+                            if let firstAnchor = anchorLabels.first {
+                                AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
+                                    .fixedSize()
+                            }
+                            if isFavorite {
+                                Image(systemName: "pin.fill")
+                                    .font(.system(size: 7.5))
+                                    .foregroundStyle(DeckPalette.textTertiary)
+                                    .fixedSize()
+                            }
+                        }
+
+                        Text(subtitle)
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
+                            .foregroundStyle(DeckPalette.textTertiary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            } else {
+                HStack(spacing: 4) {
+                    compactTitleLabel(untruncated: false)
+                        .layoutPriority(2)
+                    if let firstAnchor = anchorLabels.first {
+                        AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
+                            .fixedSize()
+                    }
+                    if isFavorite {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 7.5))
+                            .foregroundStyle(DeckPalette.textTertiary)
+                            .fixedSize()
+                    }
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .layoutPriority(1)
 
         Spacer(minLength: 4)
 
@@ -172,11 +231,28 @@ struct PopoverSessionRow: View {
                         .foregroundStyle(DeckPalette.textTertiary)
                 }
                 Text(DeckTimeFormatter.shortRelative(session.updatedAt) ?? session.state.title)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
             }
             .fixedSize()
         }
+    }
+
+    private func compactTitleLabel(untruncated: Bool) -> some View {
+        Text(session.title)
+            .font(.system(size: 12, weight: .regular))
+            .foregroundStyle(DeckPalette.textPrimary.opacity(0.92))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: untruncated, vertical: false)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: PopoverQuietRowTitleWidthKey.self,
+                        value: [session.id: proxy.size.width]
+                    )
+                }
+            )
     }
 
     @ViewBuilder
@@ -199,14 +275,14 @@ struct PopoverSessionRow: View {
 
             if let subtitleLine {
                 Text(subtitleLine)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.textSecondary)
                     .lineLimit(1)
             }
 
             if let blocking = item.blockingSummary {
                 Text(blocking)
-                    .font(.system(size: 10))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(
                         session.state == .error
                             ? DeckPalette.signalRed
@@ -237,7 +313,7 @@ struct PopoverSessionRow: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(
                     focused
-                        ? DeckPalette.accent
+                        ? DeckPalette.accentFill
                         : (scheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045))
                 )
         )

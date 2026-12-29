@@ -74,13 +74,15 @@ public struct SettingsAnchorDraft: Equatable, Sendable {
     }
 }
 
-// MARK: - Pane 3: Workspaces & Spatial Anchors
+// MARK: - Pane 3: Workspaces, Spatial Anchors & Hotkeys
 
 struct SettingsWorkspacesAndAnchorsPane: View {
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
+    @ObservedObject var permissions: DeckPermissionsMonitor
     @ObservedObject var hotkeyCenter: HotkeyCenter
     @ObservedObject var navigation: SettingsNavigationState
+    let openQuickSwitcher: () -> Void
 
     @State private var projectPath = ""
     @State private var showManualProjectInput = false
@@ -90,13 +92,17 @@ struct SettingsWorkspacesAndAnchorsPane: View {
     @MainActor
     init(
         store: DeckStore,
+        permissions: DeckPermissionsMonitor,
         hotkeyCenter: HotkeyCenter,
-        navigation: SettingsNavigationState
+        navigation: SettingsNavigationState,
+        openQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
+        self.permissions = permissions
         self.hotkeyCenter = hotkeyCenter
         self.navigation = navigation
+        self.openQuickSwitcher = openQuickSwitcher
     }
 
     private var preferences: DeckPreferences {
@@ -139,25 +145,28 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                         )
 
                         if preferences.watchAllT3Projects && !preferencesSlice.discoveredProjects.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(preferencesSlice.discoveredProjects) { project in
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "folder")
-                                                .font(.system(size: 9.5))
-                                                .foregroundStyle(DeckPalette.textTertiary)
-                                            Text(project.name)
-                                                .font(.system(size: 11, weight: .medium))
-                                                .foregroundStyle(DeckPalette.textPrimary)
-                                        }
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3.5)
-                                        .background(DeckPalette.surfaceRecessed, in: Capsule())
-                                        .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
-                                        .help(project.path)
+                            WrappingFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                                ForEach(preferencesSlice.discoveredProjects) { project in
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "folder")
+                                            .font(.system(size: 9.5))
+                                            .foregroundStyle(DeckPalette.textTertiary)
+                                        Text(project.name)
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(DeckPalette.textPrimary)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                     }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3.5)
+                                    .background(DeckPalette.surfaceRecessed, in: Capsule())
+                                    .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
+                                    .help(project.path)
+                                    .accessibilityElement(children: .combine)
+                                    .accessibilityLabel("已发现 T3 工作区 \(project.name)")
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
 
@@ -174,7 +183,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                                             .font(.system(size: 12.5, weight: .semibold))
                                             .foregroundStyle(DeckPalette.textPrimary)
                                         Text(project.path)
-                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                             .foregroundStyle(DeckPalette.textTertiary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
@@ -189,6 +198,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                                     }
                                     .buttonStyle(DeckSecondaryButtonStyle(compact: true, destructive: true))
                                     .help("从列表移除，保留本地文件")
+                                    .accessibilityLabel("移除工作区「\(project.name)」")
                                 }
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 8)
@@ -219,7 +229,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                                     navigation.showNotice("已添加工作区")
                                 }
                             }
-                            .buttonStyle(DeckProminentButtonStyle(compact: true))
+                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                             .disabled(projectPath.nonEmptyTrimmed == nil)
 
                             Button("选择文件夹…") {
@@ -257,6 +267,14 @@ struct SettingsWorkspacesAndAnchorsPane: View {
             .settingsSearchHighlight(["watch-all-t3", "manual-projects"], highlightedID: navigation.highlightedEntryID)
 
             anchorStudioSection
+
+            SettingsHotkeysSectionView(
+                store: store,
+                permissions: permissions,
+                hotkeyCenter: hotkeyCenter,
+                navigation: navigation,
+                openQuickSwitcher: openQuickSwitcher
+            )
         }
         .alert("清空快捷入口", isPresented: $confirmClearAnchors) {
             Button("取消", role: .cancel) {}
@@ -397,7 +415,8 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                 .overlay(RoundedRectangle(cornerRadius: 10.5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.8))
 
                 if preferences.anchors.isEmpty {
-                    Text("添加入口后，可以为它绑定快捷键和键盘指示灯。")
+                    let showKeyHint = preferencesSlice.made90Detected || preferences.lighting.keyMatrixEnabled
+                    Text(showKeyHint ? "添加入口后，可以为它绑定快捷键和 MADE90 键盘指示灯。" : "添加入口后，可以为它绑定全局快捷键，随时一键直达。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -453,13 +472,20 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                     .help("没有活跃会话时，用此应用打开工作区")
                 }
 
-                Made90PhysicalKeyPicker(
-                    mode: anchor.indicatorKeyMode,
-                    inferredKey: anchor.shortcut?.inferredKeyCode,
-                    onSelectMode: { selectedMode in
-                        _ = store.edit(.upsertAnchor(SettingsAnchorDraft.updatingIndicatorMode(anchor, to: selectedMode)))
-                    }
-                )
+                if Made90IndicatorPickerVisibility.shouldShow(
+                    made90Detected: preferencesSlice.made90Detected,
+                    keyMatrixEnabled: preferences.lighting.keyMatrixEnabled,
+                    indicatorMode: anchor.indicatorKeyMode
+                ) {
+                    Made90PhysicalKeyPicker(
+                        mode: anchor.indicatorKeyMode,
+                        inferredKey: anchor.shortcut?.inferredKeyCode,
+                        accessibilityLabelText: "「\(anchor.label)」MADE90 指示键",
+                        onSelectMode: { selectedMode in
+                            _ = store.edit(.upsertAnchor(SettingsAnchorDraft.updatingIndicatorMode(anchor, to: selectedMode)))
+                        }
+                    )
+                }
 
                 ShortcutRecorderButton(
                     target: .anchor(anchor.id),
@@ -475,6 +501,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .help("打开此入口")
+                .accessibilityLabel("打开快捷入口「\(anchor.label)」")
 
                 Button {
                     if store.edit(.removeAnchor(anchor.id)) {
@@ -486,6 +513,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true, destructive: true))
                 .help("移除快捷入口")
+                .accessibilityLabel("移除快捷入口「\(anchor.label)」")
             }
 
             if let issue {
@@ -582,7 +610,7 @@ private struct SettingsAnchorLiveSummary: View {
 
         HStack(spacing: 9) {
             Circle()
-                .fill(Color(deckHex: dotHex))
+                .fill(DeckPalette.resolvedStatusDot(hex: dotHex, state: primary?.state))
                 .frame(width: 7.5, height: 7.5)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -593,18 +621,18 @@ private struct SettingsAnchorLiveSummary: View {
 
                     if let primary {
                         Text("\(primary.title) · \(primary.state.title)")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                             .foregroundStyle(DeckPalette.textSecondary)
                             .lineLimit(1)
                     } else {
                         Text("暂无活跃会话")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                 }
 
                 Text(anchor.targetSummary)
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
                     .lineLimit(1)
                     .truncationMode(.middle)

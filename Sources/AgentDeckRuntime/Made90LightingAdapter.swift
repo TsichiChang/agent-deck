@@ -63,6 +63,28 @@ public enum Made90AmbientSource: Equatable, Sendable {
     case surface(DeckSurfaceSnapshot)
 }
 
+/// Read-only, zero-device-open MADE90 hardware presence probe seam.
+/// Bridges hardware detection from `AgentDeckRuntime` into `DeckStore` / `DeckSurfaceSnapshot`
+/// without opening HID handles or exposing `Made90Lighting` to `AgentDeckUI`.
+public struct Made90PresenceProbe: Sendable {
+    public let detect: @Sendable () -> Bool
+
+    public init(detect: @escaping @Sendable () -> Bool) {
+        self.detect = detect
+    }
+
+    /// Production read-only HID presence probe (`IOHIDManagerCopyDevices` + property reads only;
+    /// zero device opens, zero TCC prompts).
+    public static let live = Made90PresenceProbe {
+        Made90HIDDiagnostics.diagnose().candidateCount > 0
+    }
+
+    /// Deterministic offline probe for unit and offscreen UI tests.
+    public static func constant(_ detected: Bool) -> Made90PresenceProbe {
+        Made90PresenceProbe { detected }
+    }
+}
+
 /// AgentDeck's MADE90 `0xFF60` Display Surface adapter.
 /// Bridges `DeckSurfaceSnapshot` & `Made90AmbientEngine` spatial waveforms into `Made90LightingController`.
 @MainActor
@@ -215,7 +237,12 @@ public final class Made90LightingAdapter: DisplaySurface {
         if state.active || frame.output != .releaseNative || previous?.output != .releaseNative {
             controller.apply(frame.output)
         }
-        refresh(from: state, forceLive: !frame.needsAnimation || previous?.label != frame.label)
+        refresh(
+            from: state,
+            forceLive: !frame.needsAnimation
+                || previous?.label != frame.label
+                || previous?.activeState != frame.activeState
+        )
     }
 
     /// Evaluates the current source and waits for any due HID reports.
@@ -296,7 +323,12 @@ public final class Made90LightingAdapter: DisplaySurface {
                 : "顶部 201 颗氛围灯已接管"
             publishStatus("\(zonePrefix)（\(targetText) · \(modeText) · \(ackText)）。")
             publishLive(
-                AmbientLiveSnapshot(rgb: lastFrame?.rgb, label: modeText, hardwareActive: true),
+                AmbientLiveSnapshot(
+                    rgb: lastFrame?.rgb,
+                    label: modeText,
+                    hardwareActive: true,
+                    activeState: lastFrame?.activeState
+                ),
                 force: forceLive
             )
             return
@@ -307,7 +339,12 @@ public final class Made90LightingAdapter: DisplaySurface {
             let modeText = lastFrame?.label ?? "原厂灯效"
             publishStatus("顶部氛围灯（\(targetText) · \(modeText)）。")
             publishLive(
-                AmbientLiveSnapshot(rgb: nil, label: modeText, hardwareActive: false),
+                AmbientLiveSnapshot(
+                    rgb: nil,
+                    label: modeText,
+                    hardwareActive: false,
+                    activeState: lastFrame?.activeState
+                ),
                 force: true
             )
             return
@@ -370,7 +407,14 @@ public final class Made90LightingAdapter: DisplaySurface {
         let visible = activeCallbacks.windowVisibleProvider?() ?? true
         if !visible {
             lastLiveMirrorAt = nil
-            liveSink(AmbientLiveSnapshot(rgb: nil, label: snapshot.label, hardwareActive: snapshot.hardwareActive))
+            liveSink(
+                AmbientLiveSnapshot(
+                    rgb: nil,
+                    label: snapshot.label,
+                    hardwareActive: snapshot.hardwareActive,
+                    activeState: snapshot.activeState
+                )
+            )
             return
         }
         let now = nowProvider()

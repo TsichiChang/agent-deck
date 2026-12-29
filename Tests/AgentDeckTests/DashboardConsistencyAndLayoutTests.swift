@@ -1,0 +1,837 @@
+@testable import AgentDeckDomain
+@testable import AgentDeckRuntime
+@testable import AgentDeckUI
+import AppKit
+import SwiftUI
+import XCTest
+
+@MainActor
+final class DashboardConsistencyAndLayoutTests: XCTestCase {
+    private let baseTimestamp = "2026-12-21T07:00:00.000Z"
+
+    private final class RecordingHostRouter: HostRouting, @unchecked Sendable {
+        private let lock = NSLock()
+        private var jumpedIDs: [String] = []
+
+        var jumpedSessionIDs: [String] {
+            lock.withLock { jumpedIDs }
+        }
+
+        @MainActor
+        func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
+            lock.withLock { jumpedIDs.append(session.id) }
+            guard session.host.supportsJump else {
+                return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
+            }
+            return .jumped(host: session.host.kind, detail: session.id)
+        }
+
+        @MainActor
+        func jumpToT3Thread(
+            threadId: String,
+            environmentId: String?,
+            fallbackWorkspacePath: String?,
+            t3Enabled: Bool
+        ) async -> HostJumpOutcome {
+            .jumped(host: .t3, detail: threadId)
+        }
+
+        @MainActor
+        func openNewSessionInHost(
+            workspacePath: String,
+            preferredHost: DeckHostKind,
+            t3Enabled: Bool
+        ) async -> HostJumpOutcome {
+            .jumped(host: preferredHost, detail: workspacePath)
+        }
+    }
+
+    private struct StaticHostResolver: SessionHostResolving {
+        let map: [String: DeckHost]
+
+        func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+            var resolved: [String: DeckHost] = [:]
+            for session in snapshot.sessions {
+                resolved[session.sessionId] = map[session.sessionId]
+                    ?? .statusOnly(kind: .terminalApp, terminalName: "Terminal", bundleId: "com.apple.Terminal")
+            }
+            return ResolvedSnapshotHosts(hostsBySessionID: resolved)
+        }
+    }
+
+    private func makeStore(
+        hosts: [String: DeckHost] = [:],
+        router: any HostRouting = NoopHostRouter(),
+        readStateStore: InMemorySessionReadStateStore = InMemorySessionReadStateStore(),
+        projects: [DeckProject] = []
+    ) -> DeckStore {
+        DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: projects)),
+            defaultProject: nil,
+            hostResolver: StaticHostResolver(map: hosts),
+            hostRouter: router,
+            readStateStore: readStateStore
+        )
+    }
+
+    // MARK: - Slice 1: Unified Status Terminology & Count Parity
+
+    func testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue() throws {
+        let project = DeckProject(path: "/Users/dev/agent-deck")
+        let store = makeStore(
+            hosts: [
+                "claude:err-1": .t3(T3ThreadIdentity(threadId: "t3-err", workspaceRoot: project.path)),
+                "codex:wait-1": .codexDesktop(nativeSessionId: "wait-1", workspacePath: project.path),
+                "agy:fin-1": .vscode(workspacePath: project.path),
+                "pi:901:work-1": .tmux(paneId: "%1", socketPath: nil, outerAppBundleId: nil)
+            ],
+            projects: [project]
+        )
+
+        var waitAgg = TestSupport.aggregate(
+            id: "codex:wait-1",
+            harness: .codex,
+            state: .waitingInput,
+            reason: "permission_approval",
+            cwd: project.path,
+            title: "等待批准命令",
+            updatedAt: baseTimestamp
+        )
+        waitAgg.instances[0].pendingBlockers = [
+            MonitorPendingBlocker(blockerId: "b-1", kind: "permission_approval", summary: "确认执行测试"),
+            MonitorPendingBlocker(blockerId: "b-2", kind: "permission_approval", summary: "确认写入文件")
+        ]
+
+        let snapshot = MonitorSnapshot(
+            capturedAt: baseTimestamp,
+            sessions: [
+                TestSupport.aggregate(
+                    id: "claude:err-1",
+                    harness: .claude,
+                    state: .error,
+                    reason: "tool_failed",
+                    cwd: project.path,
+                    title: "构建脚本异常",
+                    updatedAt: baseTimestamp
+                ),
+                waitAgg,
+                TestSupport.aggregate(
+                    id: "agy:fin-1",
+                    harness: .agy,
+                    state: .finished,
+                    reason: "turn_completed",
+                    cwd: project.path,
+                    title: "已完成代码审查",
+                    updatedAt: baseTimestamp
+                ),
+                TestSupport.aggregate(
+                    id: "pi:901:work-1",
+                    harness: .pi,
+                    state: .working,
+                    reason: "running",
+                    cwd: project.path,
+                    title: "正在跑集成测试",
+                    updatedAt: baseTimestamp
+                )
+            ]
+        )
+        store.ingestSnapshot(snapshot)
+
+        // Top-bar telemetry explicitly separates 异常 (1), 等待回复 (1), 工作中 (1)
+        // and NEVER labels waitingInput-only count as 待处理.
+        let pills = DeckTopBarTelemetryModel.pills(for: store.dashboardSurface)
+        XCTAssertEqual(pills.map(\.label), ["异常", "等待回复", "工作中"])
+        XCTAssertEqual(pills.map(\.count), [1, 1, 1])
+        XCTAssertFalse(pills.contains { $0.label.contains("失败") || $0.label == "待处理" })
+        XCTAssertTrue(pills[0].tooltip.contains("异常"))
+        XCTAssertFalse(pills[0].tooltip.contains("失败"))
+
+        // Menu bar popover "待处理" counts the FULL Attention Queue (unseen error + waitingInput + unseen finished = 3).
+        let popover = PopoverInteractionModel()
+        popover.render(snapshot: store.surfaceSnapshot)
+        XCTAssertEqual(PopoverFilter.attention.title, "待处理")
+        XCTAssertEqual(popover.snapshot.attentionQueue.count, 3)
+        XCTAssertEqual(popover.partitionItems(in: store).attention.count, 3)
+        XCTAssertEqual(store.dashboardSurface.pendingCount, 1, "Top-bar 等待回复 counts waiting_input only")
+        XCTAssertNotEqual(
+            store.dashboardSurface.pendingCount,
+            popover.snapshot.attentionQueue.count,
+            "Waiting-input count and full Attention Queue count are distinct metrics and must never share the same label"
+        )
+
+        // Session signal labels avoid 「失败」 and never label waitingInput blockers as 「待处理」.
+        let waitingSession = try XCTUnwrap(store.sessions.first { $0.id == "codex:wait-1" })
+        let waitingSignal = DeckSessionSignal(session: waitingSession)
+        XCTAssertEqual(waitingSignal.compactLabel, "等待回复 2")
+        XCTAssertFalse(waitingSignal.compactLabel.contains("待处理"))
+
+        let errorSession = try XCTUnwrap(store.sessions.first { $0.id == "claude:err-1" })
+        let errorSignal = DeckSessionSignal(session: errorSession)
+        XCTAssertEqual(errorSignal.compactLabel, "异常")
+        XCTAssertEqual(DeckState.error.title, "异常")
+
+        // Notification permission scope & settings search copy consistently use 「异常」 rather than 「失败」.
+        XCTAssertTrue(DeckPermissionKind.notifications.scopeSummary.contains("异常"))
+        XCTAssertFalse(DeckPermissionKind.notifications.scopeSummary.contains("失败"))
+        let notifEntry = try XCTUnwrap(SettingsSearchIndex.all.first { $0.id == "notifications" })
+        XCTAssertTrue(notifEntry.subtitle.contains("异常"))
+        XCTAssertFalse(notifEntry.subtitle.contains("失败"))
+        XCTAssertEqual(SessionInspectorPanel.errorCalloutTitle, "异常")
+
+        // Rendered DeckView top bar exposes 「异常」「等待回复」「工作中」 controls without 「失败 / 待处理」.
+        store.selectSession("claude:err-1", acknowledge: false)
+        let ui = DeckViewState()
+        let host = OffscreenViewHost(
+            rootView: DeckView(
+                store: store,
+                ui: ui,
+                visibility: DeckWindowVisibility(isVisible: true),
+                permissions: DeckPermissionsMonitor(
+                    initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+                    signingStatus: .adHoc
+                )
+            ),
+            size: NSSize(width: 1040, height: 740),
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+
+        let errorPillBtn = try XCTUnwrap(host.findControl(exactLabel: "1 个未查看的异常会话（点击定位）", role: .button))
+        let waitingPillBtn = try XCTUnwrap(host.findControl(exactLabel: "1 个等待回复会话（点击定位）", role: .button))
+        let workingPillBtn = try XCTUnwrap(host.findControl(exactLabel: "1 个工作中会话（点击定位）", role: .button))
+        XCTAssertTrue(host.findControls(role: .button, labelContains: "失败").isEmpty)
+        XCTAssertTrue(host.findControls(role: .button, labelContains: "等待输入会话").isEmpty)
+
+        // Clicking top-bar telemetry pill navigates directly to that state's session without clearing unread error.
+        XCTAssertTrue(waitingPillBtn.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.selectedID, "codex:wait-1")
+        XCTAssertTrue(workingPillBtn.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.selectedID, "pi:901:work-1")
+        XCTAssertTrue(errorPillBtn.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.selectedID, "claude:err-1")
+        XCTAssertEqual(store.errorCount, 1, "Top-bar error locator previews without clearing unread error")
+    }
+
+    // MARK: - Slice 2: Subtitle Case-Insensitive Deduplication & Inspector Source Metadata
+
+    func testCardSubtitleDeduplicatesHarnessNameCaseInsensitivelyAndInspectorAlwaysShowsSourceMetadata() throws {
+        let claudeSameDir = DeckSession(
+            sessionId: "claude:same-dir",
+            harness: .claude,
+            state: .working,
+            title: "修复过滤栏折行",
+            cwd: "/Users/dev/claude",
+            host: .t3(T3ThreadIdentity(threadId: "t3-1", workspaceRoot: "/Users/dev/claude"))
+        )
+        let agyUpperDir = DeckSession(
+            sessionId: "agy:upper-dir",
+            harness: .agy,
+            state: .working,
+            title: "检查同步状态",
+            cwd: "/Users/dev/AGY",
+            host: .t3(T3ThreadIdentity(threadId: "t3-2", workspaceRoot: "/Users/dev/AGY"))
+        )
+        let agyDisplayNameDir = DeckSession(
+            sessionId: "agy:display-dir",
+            harness: .agy,
+            state: .idle,
+            title: "清理缓存",
+            cwd: "/Users/dev/Antigravity",
+            host: .t3(T3ThreadIdentity(threadId: "t3-3", workspaceRoot: "/Users/dev/Antigravity"))
+        )
+        let claudeDifferentDir = DeckSession(
+            sessionId: "claude:other-dir",
+            harness: .claude,
+            state: .working,
+            title: "补齐单元测试",
+            cwd: "/Users/dev/claude-code",
+            host: .t3(T3ThreadIdentity(threadId: "t3-4", workspaceRoot: "/Users/dev/claude-code"))
+        )
+
+        // Single-host snapshot: matching workspace directories are deduplicated from card subtitle.
+        let singleHostSnapshot = DeckSurfaceSnapshot(
+            sessions: [claudeSameDir, agyUpperDir, agyDisplayNameDir, claudeDifferentDir],
+            attentionQueue: []
+        )
+        XCTAssertNil(singleHostSnapshot.projectedItem(for: claudeSameDir).subtitle)
+        XCTAssertNil(singleHostSnapshot.projectedItem(for: agyUpperDir).subtitle)
+        XCTAssertNil(singleHostSnapshot.projectedItem(for: agyDisplayNameDir).subtitle)
+        XCTAssertEqual(singleHostSnapshot.projectedItem(for: claudeDifferentDir).subtitle, "claude-code")
+
+        // Mixed-host snapshot: matching workspace is dropped, while distinguishing Host label is preserved.
+        let cursorOther = DeckSession(
+            sessionId: "codex:mixed",
+            harness: .codex,
+            state: .idle,
+            title: "检查构建产物",
+            cwd: "/Users/dev/CODEX",
+            host: .cursor(workspacePath: "/Users/dev/CODEX")
+        )
+        let mixedSnapshot = DeckSurfaceSnapshot(
+            sessions: [claudeSameDir, cursorOther],
+            attentionQueue: []
+        )
+        XCTAssertEqual(mixedSnapshot.projectedItem(for: claudeSameDir).subtitle, "T3")
+        XCTAssertEqual(mixedSnapshot.projectedItem(for: cursorOther).subtitle, "Cursor")
+
+        // Inspector ALWAYS shows structured workspace & Host source metadata directly below title,
+        // even when card subtitle is nil (single Host + workspace matches Harness).
+        let deduplicatedItem = singleHostSnapshot.projectedItem(for: claudeSameDir)
+        let sourceMeta = SessionInspectorSourceMetadata(item: deduplicatedItem)
+        XCTAssertEqual(sourceMeta.workspaceLabel, "claude")
+        XCTAssertEqual(sourceMeta.hostLabel, "T3 Code")
+
+        let unspecifiedSession = DeckSession(
+            sessionId: "pi:unspecified",
+            harness: .pi,
+            state: .idle,
+            title: "临时排查",
+            cwd: nil,
+            host: .statusOnly(kind: .iterm2, terminalName: "iTerm2", bundleId: "com.googlecode.iterm2")
+        )
+        let unspecifiedItem = DeckSurfaceSnapshot(sessions: [unspecifiedSession], attentionQueue: [])
+            .projectedItem(for: unspecifiedSession)
+        let unspecifiedMeta = SessionInspectorSourceMetadata(item: unspecifiedItem)
+        XCTAssertEqual(unspecifiedMeta.workspaceLabel, DeckProject.unspecifiedPath)
+        XCTAssertEqual(unspecifiedMeta.hostLabel, "iTerm2")
+
+        let ui = DeckViewState()
+        let metadataProbe = InspectorMetadataProbe()
+        let inspectorHost = OffscreenViewHost(
+            rootView: SessionInspectorPanel(
+                ui: ui,
+                selectedItem: deduplicatedItem,
+                hasVisibleItems: true,
+                projectFilter: nil,
+                allProjects: [claudeSameDir.project],
+                canCreateNewT3Session: true,
+                canUseQuickCommandsOnSelectedSession: true,
+                isSending: false,
+                onToggleFavorite: { _ in },
+                onOpenSelection: {},
+                onAcknowledge: { _ in },
+                onOpenNewSessionInHost: { _ in },
+                onPrepareNew: { _, _ in },
+                onPrepareSend: { _ in }
+            )
+            .padding(16)
+            .frame(width: 332)
+            .onPreferenceChange(SessionInspectorRenderedMetadataKey.self) { metadata in
+                metadataProbe.latest = metadata
+            },
+            size: NSSize(width: 332, height: 520),
+            appearance: .aqua
+        )
+        defer { inspectorHost.teardown() }
+
+        XCTAssertEqual(metadataProbe.latest, SessionInspectorSourceMetadata(item: deduplicatedItem))
+        XCTAssertEqual(metadataProbe.latest?.workspaceLabel, "claude")
+        XCTAssertEqual(metadataProbe.latest?.hostLabel, "T3 Code")
+    }
+
+    // MARK: - Slice 3: Single-Click Preview vs Double-Click Jump & Explicit Acknowledge
+
+    func testSingleClickPreviewsWithoutAcknowledgingWhileDoubleClickJumpsAndInspectorExplicitlyAcknowledges() async throws {
+        let project = DeckProject(path: "/Users/dev/agent-deck")
+        let router = RecordingHostRouter()
+        let readStateStore = InMemorySessionReadStateStore()
+        let store = makeStore(
+            hosts: [
+                "claude:err-jump": .t3(T3ThreadIdentity(threadId: "t3-err", workspaceRoot: project.path)),
+                "agy:fin-jump": .vscode(workspacePath: project.path),
+                "agy:fin-open-btn": .vscode(workspacePath: project.path),
+                "codex:wait-jump": .codexDesktop(nativeSessionId: "wait-1", workspacePath: project.path),
+                "pi:901:err-readonly": .statusOnly(kind: .terminalApp, terminalName: "Terminal", bundleId: "com.apple.Terminal")
+            ],
+            router: router,
+            readStateStore: readStateStore,
+            projects: [project]
+        )
+
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: baseTimestamp,
+            sessions: [
+                TestSupport.aggregate(
+                    id: "claude:err-jump",
+                    harness: .claude,
+                    state: .error,
+                    reason: "tool_failed",
+                    cwd: project.path,
+                    title: "可跳转异常任务",
+                    updatedAt: baseTimestamp
+                ),
+                TestSupport.aggregate(
+                    id: "agy:fin-jump",
+                    harness: .agy,
+                    state: .finished,
+                    reason: "turn_completed",
+                    cwd: project.path,
+                    title: "待验收完成任务",
+                    updatedAt: baseTimestamp
+                ),
+                TestSupport.aggregate(
+                    id: "codex:wait-jump",
+                    harness: .codex,
+                    state: .waitingInput,
+                    reason: "permission_approval",
+                    cwd: project.path,
+                    title: "等待输入任务",
+                    updatedAt: baseTimestamp
+                ),
+                TestSupport.aggregate(
+                    id: "pi:901:err-readonly",
+                    harness: .pi,
+                    state: .error,
+                    reason: "command_failed",
+                    cwd: project.path,
+                    title: "只读终端异常",
+                    updatedAt: baseTimestamp
+                )
+            ]
+        ))
+
+        XCTAssertEqual(store.errorCount, 2)
+        XCTAssertEqual(store.finishedCount, 1)
+        XCTAssertEqual(store.pendingCount, 1)
+
+        // Start with waitingInput selected so single-clicking error/finished cards switches selection.
+        store.selectSession("codex:wait-jump", acknowledge: false)
+        let ui = DeckViewState()
+        let host = OffscreenViewHost(
+            rootView: DashboardView(store: store, ui: ui, editCommands: {}),
+            size: NSSize(width: 1040, height: 740),
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+
+        func cardControl(sessionID: String) throws -> NSControl {
+            try XCTUnwrap(
+                host.accessibleControls().first {
+                    $0.accessibilityIdentifier() == "session-deck-card-\(sessionID)"
+                }
+            )
+        }
+
+        // 1. Single-click on unseen error card selects for preview WITHOUT clearing unread or jumping.
+        let errCardControl = try cardControl(sessionID: "claude:err-jump")
+        host.sendClick(to: errCardControl, clickCount: 1)
+        store.flushPersistence()
+
+        XCTAssertEqual(store.selectedID, "claude:err-jump")
+        XCTAssertEqual(store.errorCount, 2)
+        XCTAssertEqual(store.sessions.first { $0.id == "claude:err-jump" }?.hasUnseenError, true)
+        XCTAssertTrue(readStateStore.watermarks.isEmpty)
+        XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
+
+        // 2. Single-click on unseen finished card selects for preview WITHOUT clearing unread or jumping.
+        let finCardControl = try cardControl(sessionID: "agy:fin-jump")
+        host.sendClick(to: finCardControl, clickCount: 1)
+        store.flushPersistence()
+
+        XCTAssertEqual(store.selectedID, "agy:fin-jump")
+        XCTAssertEqual(store.finishedCount, 1)
+        XCTAssertEqual(store.sessions.first { $0.id == "agy:fin-jump" }?.hasUnseenFinished, true)
+        XCTAssertTrue(readStateStore.watermarks.isEmpty)
+        XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
+
+        // 3. Inspector exposes explicit 「标为已验收」 for unseen finished session and clears it on press.
+        let finSession = try XCTUnwrap(store.sessions.first { $0.id == "agy:fin-jump" })
+        XCTAssertEqual(SessionInspectorPanel.explicitAcknowledgeTitle(for: finSession), "标为已验收")
+        let markAcceptedBtn = try XCTUnwrap(
+            host.findControl(exactLabel: "标为已验收", role: .button)
+        )
+        XCTAssertTrue(markAcceptedBtn.accessibilityPerformPress())
+        host.pumpLayout()
+        store.flushPersistence()
+
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertEqual(store.sessions.first { $0.id == "agy:fin-jump" }?.hasUnseenFinished, false)
+        XCTAssertNotNil(readStateStore.watermarks["agy:fin-jump"])
+        XCTAssertNil(host.findControl(exactLabel: "标为已验收", role: .button))
+
+        // 4. Status-only error card: double-click does NOT jump or falsely clear unread,
+        //    and inspector still offers explicit 「标为已读」.
+        let readonlyCardControl = try cardControl(sessionID: "pi:901:err-readonly")
+        host.sendClick(to: readonlyCardControl, clickCount: 2)
+        store.flushPersistence()
+
+        XCTAssertEqual(store.selectedID, "pi:901:err-readonly")
+        XCTAssertEqual(store.sessions.first { $0.id == "pi:901:err-readonly" }?.hasUnseenError, true)
+        XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
+
+        let markReadBtn = try XCTUnwrap(
+            host.findControl(exactLabel: "标为已读", role: .button)
+        )
+        XCTAssertTrue(markReadBtn.accessibilityPerformPress())
+        host.pumpLayout()
+        store.flushPersistence()
+
+        XCTAssertEqual(store.sessions.first { $0.id == "pi:901:err-readonly" }?.hasUnseenError, false)
+        XCTAssertNotNil(readStateStore.watermarks["pi:901:err-readonly"])
+        XCTAssertEqual(store.errorCount, 1)
+
+        // 5. Double-click on jumpable unseen error card jumps directly to Host AND clears unread.
+        let jumpableErrCard = try cardControl(sessionID: "claude:err-jump")
+        host.sendClick(to: jumpableErrCard, clickCount: 2)
+        await TestSupport.waitUntil(timeout: .seconds(2)) {
+            router.jumpedSessionIDs.contains("claude:err-jump")
+        }
+        store.flushPersistence()
+
+        XCTAssertEqual(store.selectedID, "claude:err-jump")
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertEqual(store.sessions.first { $0.id == "claude:err-jump" }?.hasUnseenError, false)
+        XCTAssertNotNil(readStateStore.watermarks["claude:err-jump"])
+
+        // 6. Clicking the card's progressive open-in-host button jumps & acknowledges unread state.
+        var freshFinished = TestSupport.aggregate(
+            id: "agy:fin-open-btn",
+            harness: .agy,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: project.path,
+            title: "卡片打开按钮测试",
+            updatedAt: "2026-12-21T07:05:00.000Z"
+        )
+        freshFinished.instances[0].turnGeneration = 2
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-21T07:05:00.000Z",
+            sessions: [
+                TestSupport.aggregate(
+                    id: "codex:wait-jump",
+                    harness: .codex,
+                    state: .waitingInput,
+                    reason: "permission_approval",
+                    cwd: project.path,
+                    title: "等待输入任务",
+                    updatedAt: baseTimestamp
+                ),
+                freshFinished
+            ]
+        ))
+        // Single-click selects for preview (showing open button) without clearing unread finished.
+        host.pumpLayout()
+        let openBtnCard = try cardControl(sessionID: "agy:fin-open-btn")
+        host.sendClick(to: openBtnCard, clickCount: 1)
+        XCTAssertEqual(store.finishedCount, 1)
+        let cardOpenBtn = try XCTUnwrap(
+            host.findControl(exactLabel: "在 VS Code 中打开「卡片打开按钮测试」", role: .button)
+        )
+        XCTAssertTrue(cardOpenBtn.accessibilityPerformPress())
+        await TestSupport.waitUntil(timeout: .seconds(2)) {
+            router.jumpedSessionIDs.contains("agy:fin-open-btn")
+        }
+        store.flushPersistence()
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertNotNil(readStateStore.watermarks["agy:fin-open-btn"])
+
+        // 7. Double-click on waitingInput card jumps to Host while preserving it in Attention Queue per rules.
+        let waitSession = try XCTUnwrap(store.sessions.first { $0.id == "codex:wait-jump" })
+        XCTAssertNil(SessionInspectorPanel.explicitAcknowledgeTitle(for: waitSession))
+        let waitCard = try cardControl(sessionID: "codex:wait-jump")
+        host.sendClick(to: waitCard, clickCount: 2)
+        await TestSupport.waitUntil(timeout: .seconds(2)) {
+            router.jumpedSessionIDs.contains("codex:wait-jump")
+        }
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:wait-jump"])
+    }
+
+    // MARK: - Slice 4: Narrow-Width Dashboard Toolbar (1040px & 900px) Single-Line Harness Pills
+
+    func testDashboardHarnessFilterPillsStaySingleLineWithZeroWordWrapAt1040pxAnd900px() throws {
+        let projectA = DeckProject(path: "/Users/dev/agent-deck")
+        let projectB = DeckProject(path: "/Users/dev/long-workspace-repository-name")
+        let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
+        let store = makeStore(
+            hosts: [
+                "claude:s1": .t3(T3ThreadIdentity(threadId: "t3-1", workspaceRoot: projectA.path)),
+                "agy:s2": .cursor(workspacePath: projectA.path),
+                "codex:s3": .codexDesktop(nativeSessionId: "s3", workspacePath: projectB.path),
+                "pi:901:s4": .tmux(paneId: "%1", socketPath: nil, outerAppBundleId: nil),
+                "dsh:s5": .statusOnly(kind: .unknownTerminal, terminalName: "DSH", bundleId: nil)
+            ],
+            projects: [projectA, projectB]
+        )
+
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: baseTimestamp,
+            sessions: [
+                TestSupport.aggregate(id: "claude:s1", harness: .claude, state: .waitingInput, reason: "approval", cwd: projectA.path, title: "Claude 会话", updatedAt: baseTimestamp),
+                TestSupport.aggregate(id: "agy:s2", harness: .agy, state: .error, reason: "failed", cwd: projectA.path, title: "AGY 会话", updatedAt: baseTimestamp),
+                TestSupport.aggregate(id: "codex:s3", harness: .codex, state: .working, reason: "running", cwd: projectB.path, title: "Codex 会话", updatedAt: baseTimestamp),
+                TestSupport.aggregate(id: "pi:901:s4", harness: .pi, state: .finished, reason: "turn_completed", cwd: projectB.path, title: "Pi 会话", updatedAt: baseTimestamp),
+                TestSupport.aggregate(id: "dsh:s5", harness: dsh, state: .idle, reason: "idle", cwd: projectA.path, title: "DSH 会话", updatedAt: baseTimestamp)
+            ]
+        ))
+
+        let expectedPillIDs: [(id: String, title: String)] = [
+            ("all", "全部"),
+            ("agy", "AGY"),
+            ("claude", "Claude"),
+            ("codex", "Codex"),
+            ("pi", "Pi"),
+            ("dsh", "DSH Web")
+        ]
+
+        let singleLineTextMaxHeight: CGFloat = 19
+        let singleLineControlMaxHeight: CGFloat = 28
+        for windowSize in [NSSize(width: 1040, height: 740), NSSize(width: 900, height: 640)] {
+            let ui = DeckViewState()
+            let frameProbe = HarnessPillFrameProbe()
+            let host = OffscreenViewHost(
+                rootView: DashboardView(store: store, ui: ui, editCommands: {})
+                    .onPreferenceChange(DashboardHarnessPillFramesKey.self) { frames in
+                        frameProbe.frames = frames
+                    },
+                size: windowSize,
+                appearance: .aqua
+            )
+            defer { host.teardown() }
+
+            var pillRects: [(title: String, rect: NSRect)] = []
+            for pill in expectedPillIDs {
+                let control = try XCTUnwrap(
+                    host.findControl(exactLabel: "筛选 Harness：\(pill.title)", role: .button),
+                    "Expected harness filter pill control '\(pill.title)' at window width \(Int(windowSize.width))"
+                )
+                let controlRect = host.frameInHost(control)
+                let textFrame = try XCTUnwrap(
+                    frameProbe.frames[pill.id],
+                    "Expected measured text frame for pill '\(pill.title)' at window width \(Int(windowSize.width))"
+                )
+                let naturalTextWidth = ceil((pill.title as NSString).size(withAttributes: [
+                    .font: NSFont.systemFont(ofSize: DeckTypography.minimumMetadataSize, weight: .semibold)
+                ]).width)
+
+                XCTAssertLessThanOrEqual(
+                    textFrame.height,
+                    singleLineTextMaxHeight,
+                    "Pill text '\(pill.title)' wrapped to multiple lines at \(Int(windowSize.width))px (text height \(textFrame.height) > \(singleLineTextMaxHeight))"
+                )
+                XCTAssertGreaterThanOrEqual(
+                    textFrame.width,
+                    naturalTextWidth - 1.5,
+                    "Pill text '\(pill.title)' was squeezed or truncated at \(Int(windowSize.width))px (text width \(textFrame.width), natural \(naturalTextWidth))"
+                )
+                XCTAssertLessThanOrEqual(
+                    controlRect.height,
+                    singleLineControlMaxHeight,
+                    "Pill control '\(pill.title)' height exceeded single-line cap at \(Int(windowSize.width))px (height \(controlRect.height))"
+                )
+                XCTAssertGreaterThanOrEqual(controlRect.height, DeckHitTarget.minimumSize)
+                pillRects.append((pill.title, controlRect))
+            }
+
+            // All pills in the harness SegmentedPillBar must sit on the same horizontal row.
+            let firstMidY = try XCTUnwrap(pillRects.first?.rect.midY)
+            for entry in pillRects {
+                XCTAssertEqual(
+                    entry.rect.midY,
+                    firstMidY,
+                    accuracy: 2.0,
+                    "Pill '\(entry.title)' must stay aligned on a single horizontal line at \(Int(windowSize.width))px"
+                )
+            }
+
+            // Pressing the Claude pill activates the Claude harness filter cleanly.
+            let claudePill = try XCTUnwrap(host.findControl(exactLabel: "筛选 Harness：Claude", role: .button))
+            XCTAssertTrue(claudePill.accessibilityPerformPress())
+            host.pumpLayout()
+            XCTAssertEqual(store.harnessFilter, .claude)
+            let allPill = try XCTUnwrap(host.findControl(exactLabel: "筛选 Harness：全部", role: .button))
+            XCTAssertTrue(allPill.accessibilityPerformPress())
+            host.pumpLayout()
+            XCTAssertNil(store.harnessFilter)
+        }
+    }
+
+    // MARK: - Slice 5: 376px Menu Bar Popover Quiet Row Title Readability
+
+    func testPopoverQuietRowPrioritizesReadableTitleWidthAt376px() throws {
+        let project = DeckProject(path: "/Users/dev/agent-deck")
+        let mediumTitle = "统一主控制台状态术语与窄宽排版"
+        let veryLongTitle = "统一主控制台与菜单栏浮窗状态术语统计及窄宽排版优化验证"
+        let quietMedium = DeckSession(
+            sessionId: "claude:quiet-medium",
+            harness: .claude,
+            state: .finished,
+            reason: "turn_completed",
+            title: mediumTitle,
+            cwd: project.path,
+            workspaceRoot: project.path,
+            project: project,
+            updatedAt: baseTimestamp,
+            host: .t3(T3ThreadIdentity(threadId: "t3-q1", workspaceRoot: project.path)),
+            hasUnseenFinished: false
+        )
+        let quietVeryLong = DeckSession(
+            sessionId: "agy:quiet-verylong",
+            harness: .agy,
+            state: .finished,
+            reason: "turn_completed",
+            title: veryLongTitle,
+            cwd: project.path,
+            workspaceRoot: project.path,
+            project: project,
+            updatedAt: baseTimestamp,
+            host: .vscode(workspacePath: project.path),
+            hasUnseenFinished: false
+        )
+        let quietShort = DeckSession(
+            sessionId: "codex:quiet-short",
+            harness: .codex,
+            state: .idle,
+            reason: "idle",
+            title: "修 lint",
+            cwd: project.path,
+            workspaceRoot: project.path,
+            project: project,
+            updatedAt: baseTimestamp,
+            host: .cursor(workspacePath: project.path)
+        )
+
+        let snapshot = DeckSurfaceSnapshot(sessions: [quietMedium, quietVeryLong, quietShort], attentionQueue: [])
+        let mediumItem = snapshot.projectedItem(for: quietMedium)
+        let veryLongItem = snapshot.projectedItem(for: quietVeryLong)
+        let shortItem = snapshot.projectedItem(for: quietShort)
+        XCTAssertEqual(mediumItem.subtitle, "agent-deck · T3")
+        XCTAssertEqual(veryLongItem.subtitle, "agent-deck · VS Code")
+        XCTAssertEqual(shortItem.subtitle, "agent-deck · Cursor")
+
+        let layoutProbe = PopoverQuietRowLayoutProbe()
+        let host = OffscreenViewHost(
+            rootView: VStack(spacing: 4) {
+                PopoverSessionRow(
+                    item: mediumItem,
+                    emphasized: false,
+                    focused: false,
+                    drawerOpen: false,
+                    canSendCommand: true,
+                    onOpenSession: {},
+                    onToggleQuickCommands: {},
+                    onInspect: {},
+                    onToggleFavorite: {}
+                )
+                PopoverSessionRow(
+                    item: veryLongItem,
+                    emphasized: false,
+                    focused: false,
+                    drawerOpen: false,
+                    canSendCommand: false,
+                    onOpenSession: {},
+                    onToggleQuickCommands: {},
+                    onInspect: {},
+                    onToggleFavorite: {}
+                )
+                PopoverSessionRow(
+                    item: shortItem,
+                    emphasized: false,
+                    focused: false,
+                    drawerOpen: false,
+                    canSendCommand: false,
+                    onOpenSession: {},
+                    onToggleQuickCommands: {},
+                    onInspect: {},
+                    onToggleFavorite: {}
+                )
+            }
+            .padding(.horizontal, 12)
+            .frame(width: 376)
+            .onPreferenceChange(PopoverQuietRowTitleWidthKey.self) { widths in
+                layoutProbe.titleWidths = widths
+            },
+            size: NSSize(width: 376, height: 180),
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+
+        let measuredMediumWidth = try XCTUnwrap(layoutProbe.titleWidths[mediumItem.id])
+        let mediumNaturalWidth = ceil((mediumTitle as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: 12, weight: .regular)
+        ]).width)
+        XCTAssertGreaterThanOrEqual(
+            measuredMediumWidth,
+            mediumNaturalWidth - 1.0,
+            "15-char title must render completely without truncation at 376px (measured \(measuredMediumWidth), natural \(mediumNaturalWidth))"
+        )
+
+        let measuredVeryLongWidth = try XCTUnwrap(layoutProbe.titleWidths[veryLongItem.id])
+        XCTAssertGreaterThanOrEqual(
+            measuredVeryLongWidth,
+            200,
+            "Long title at 376px must claim the full middle column width (>= 200pt) instead of splitting width with workspace subtitle (measured \(measuredVeryLongWidth))"
+        )
+
+        // Also verify quiet row title readability inside the full 376px MenuBarPopoverView container.
+        let popoverStore = makeStore(
+            hosts: [
+                "claude:quiet-medium": .t3(T3ThreadIdentity(threadId: "t3-q1", workspaceRoot: project.path)),
+                "agy:quiet-verylong": .vscode(workspacePath: project.path)
+            ],
+            projects: [project]
+        )
+        popoverStore.ingestSnapshot(MonitorSnapshot(
+            capturedAt: baseTimestamp,
+            sessions: [
+                TestSupport.aggregate(id: "claude:quiet-medium", harness: .claude, state: .finished, reason: "turn_completed", cwd: project.path, title: mediumTitle, updatedAt: baseTimestamp),
+                TestSupport.aggregate(id: "agy:quiet-verylong", harness: .agy, state: .finished, reason: "turn_completed", cwd: project.path, title: veryLongTitle, updatedAt: baseTimestamp)
+            ]
+        ))
+        popoverStore.acknowledgeSession("claude:quiet-medium")
+        popoverStore.acknowledgeSession("agy:quiet-verylong")
+        let interaction = PopoverInteractionModel()
+        interaction.render(snapshot: popoverStore.surfaceSnapshot)
+        let fullPopoverProbe = PopoverQuietRowLayoutProbe()
+        let fullPopoverHost = OffscreenViewHost(
+            rootView: MenuBarPopoverView(
+                store: popoverStore,
+                visibility: DeckWindowVisibility(isVisible: true),
+                permissions: DeckPermissionsMonitor(
+                    initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+                    signingStatus: .adHoc
+                ),
+                interaction: interaction,
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                onOpenDashboard: {},
+                onInspectSession: { _ in },
+                onPrepareCommand: { _, _ in },
+                onOpenSettings: { _, _ in },
+                onOpenLighting: { _ in },
+                onDismissIfUnpinned: {},
+                onQuit: {}
+            )
+            .onPreferenceChange(PopoverQuietRowTitleWidthKey.self) { widths in
+                fullPopoverProbe.titleWidths = widths
+            },
+            size: NSSize(width: 376, height: 460),
+            appearance: .aqua
+        )
+        defer { fullPopoverHost.teardown() }
+
+        let fullPopoverLongWidth = try XCTUnwrap(fullPopoverProbe.titleWidths["agy:quiet-verylong"])
+        XCTAssertGreaterThanOrEqual(
+            fullPopoverLongWidth,
+            200,
+            "Full 376px MenuBarPopoverView quiet row must give long titles >= 200pt width (got \(fullPopoverLongWidth))"
+        )
+    }
+}
+
+@MainActor
+private final class InspectorMetadataProbe {
+    var latest: SessionInspectorSourceMetadata?
+}
+
+@MainActor
+private final class HarnessPillFrameProbe {
+    var frames: [String: CGRect] = [:]
+}
+
+@MainActor
+private final class PopoverQuietRowLayoutProbe {
+    var titleWidths: [String: CGFloat] = [:]
+}

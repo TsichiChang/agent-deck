@@ -3,6 +3,48 @@ import AgentDeckRuntime
 import AppKit
 import SwiftUI
 
+/// Single source of truth for the Menu Bar Popover bottom "快捷键" control tile.
+/// When 0 shortcuts are configured, communicates the zero-binding state and routes clicks
+/// directly to Settings → Workspaces & Hotkeys (`global-hotkeys`) instead of toggling an
+/// empty master switch.
+public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
+    public enum TapAction: Equatable, Sendable {
+        case openHotkeySettings
+        case toggleGlobalHotkeys(nextEnabled: Bool)
+    }
+
+    public let configuredBindingCount: Int
+    public let isActive: Bool
+    public let subtitle: String
+    public let accessibilityLabel: String
+    public let helpText: String
+    public let tapAction: TapAction
+
+    public init(preferences: DeckPreferences, isT3Enabled: Bool) {
+        let count = preferences.configuredShortcuts(includeT3: isT3Enabled).count
+        self.configuredBindingCount = count
+        if count == 0 {
+            self.isActive = false
+            self.subtitle = "未录制"
+            self.accessibilityLabel = "快捷键，尚未录制，前往录制首个快捷键"
+            self.helpText = "尚未录制快捷键，点击前往「工作区与快捷键」录制首个快捷键"
+            self.tapAction = .openHotkeySettings
+        } else if preferences.globalHotkeys {
+            self.isActive = true
+            self.subtitle = "已开启"
+            self.accessibilityLabel = "快捷键，已开启，共 \(count) 条绑定"
+            self.helpText = "关闭全局快捷键（已保留 \(count) 条绑定）"
+            self.tapAction = .toggleGlobalHotkeys(nextEnabled: false)
+        } else {
+            self.isActive = false
+            self.subtitle = "已关闭"
+            self.accessibilityLabel = "快捷键，已关闭，共 \(count) 条绑定"
+            self.helpText = "开启全局快捷键（\(count) 条绑定）"
+            self.tapAction = .toggleGlobalHotkeys(nextEnabled: true)
+        }
+    }
+}
+
 struct MenuBarPopoverView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
@@ -13,15 +55,16 @@ struct MenuBarPopoverView: View {
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject private var monitorStatusSlice: MonitorStatusSlice
+    @ObservedObject private var onboardingSlice: HarnessOnboardingSlice
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
 
     let onOpenDashboard: () -> Void
     let onOpenQuickSwitcher: () -> Void
     let onInspectSession: (DeckSession) -> Void
     let onPrepareCommand: (DeckSession, String) -> Void
-    let onOpenSettings: (SettingsPane) -> Void
+    let onOpenSettings: (SettingsPane?, String?) -> Void
     let onOpenUpdates: (Bool) -> Void
-    let onOpenLighting: () -> Void
+    let onOpenLighting: (LightingStudioSurface?) -> Void
     let onDismissIfUnpinned: () -> Void
     let onQuit: () -> Void
 
@@ -36,9 +79,9 @@ struct MenuBarPopoverView: View {
         onOpenQuickSwitcher: @escaping () -> Void = {},
         onInspectSession: @escaping (DeckSession) -> Void,
         onPrepareCommand: @escaping (DeckSession, String) -> Void,
-        onOpenSettings: @escaping (SettingsPane) -> Void,
+        onOpenSettings: @escaping (SettingsPane?, String?) -> Void,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
-        onOpenLighting: @escaping () -> Void,
+        onOpenLighting: @escaping (LightingStudioSurface?) -> Void,
         onDismissIfUnpinned: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -50,6 +93,7 @@ struct MenuBarPopoverView: View {
         self.preferencesSlice = store.preferencesSlice
         self.commandGateSlice = store.commandGateSlice
         self.monitorStatusSlice = store.monitorStatusSlice
+        self.onboardingSlice = store.onboardingSlice
         self.onOpenDashboard = onOpenDashboard
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
         self.onInspectSession = onInspectSession
@@ -111,13 +155,23 @@ struct MenuBarPopoverView: View {
         return project.name
     }
 
-    private var currentLightingLabel: String {
-        if !preferences.ambientEnabled { return "已关闭" }
-        let cfg = preferences.lighting
-        if cfg.matchesPreset(.standard) { return "默认" }
-        if cfg.matchesPreset(.focus) { return "静谧专注" }
-        if cfg.matchesPreset(.minimal) { return "极简纯色" }
-        return "自定义"
+    private var lightingTile: PopoverLightingTilePresentation {
+        PopoverLightingTilePresentation(preferences: preferences)
+    }
+
+    private var hotkeysTile: PopoverHotkeysTilePresentation {
+        PopoverHotkeysTilePresentation(
+            preferences: preferences,
+            isT3Enabled: preferencesSlice.isT3Enabled
+        )
+    }
+
+    private func openHotkeySettings() {
+        onOpenSettings(.workspaces, "global-hotkeys")
+    }
+
+    private func openLighting(surface: LightingStudioSurface) {
+        onOpenLighting(surface)
     }
 
     private var totalAttentionCount: Int {
@@ -137,7 +191,7 @@ struct MenuBarPopoverView: View {
     }
 
     private var showAmbientStrip: Bool {
-        interaction.snapshot.ambientEnabled && !interaction.snapshot.sessions.isEmpty
+        SimulatedLightBarVisibility.shouldShowInPopover(snapshot: interaction.snapshot)
     }
 
     private var refreshTooltip: String {
@@ -210,16 +264,17 @@ struct MenuBarPopoverView: View {
                 onOpenUpdates(false)
             }
             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-            Button {
+            DeckIconButton(
+                accessibilityLabel: "忽略此版本提醒",
+                help: "忽略此版本提醒",
+                focusCornerRadius: 12
+            ) {
                 updater.skipAvailableVersion()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
-                    .foregroundStyle(DeckPalette.textTertiary)
-                    .frame(width: 18, height: 18)
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(DeckPalette.textSecondary)
             }
-            .buttonStyle(.plain)
-            .help("忽略此版本提醒")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
@@ -278,7 +333,9 @@ struct MenuBarPopoverView: View {
     // MARK: - Ultra-Slim Luminous Ambient Optical Strip
 
     private var ambientHairlineStrip: some View {
-        Button(action: onOpenLighting) {
+        Button {
+            openLighting(surface: .made90)
+        } label: {
             AmbientLightBarView(
                 live: store.ambientLive,
                 snapshot: interaction.snapshot,
@@ -291,7 +348,7 @@ struct MenuBarPopoverView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
-        .help("打开灯光设置")
+        .help("打开 MADE90 灯光台")
     }
 
     // MARK: - Adaptive Filter Toolbar
@@ -507,7 +564,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Button("前往授权") { onOpenSettings(.permissions) }
+                    Button("前往授权") { onOpenSettings(.permissions, nil) }
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                         .buttonStyle(.plain)
@@ -586,7 +643,7 @@ struct MenuBarPopoverView: View {
                                 ? "↩ 打开会话 · ⌘K 指令 · Esc 返回"
                                 : "↩ 打开会话 · Esc 返回"
                             Text(hint)
-                                .font(.system(size: 10))
+                                .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textTertiary)
                         }
                         Spacer()
@@ -687,24 +744,26 @@ struct MenuBarPopoverView: View {
     }
 
     private var emptyPopoverState: some View {
-        VStack(spacing: 7) {
+        let presentation = ColdStartEmptyStatePresentation.make(from: onboardingSlice.projection)
+        return VStack(spacing: 7) {
             Image(systemName: "rectangle.stack")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(DeckPalette.textTertiary)
 
-            Text("暂无活跃会话")
+            Text(presentation.title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(DeckPalette.textPrimary)
 
-            Text("启动已接入的 Agent 后即可查看。")
+            Text(presentation.subtitle)
                 .font(.system(size: 11))
                 .foregroundStyle(DeckPalette.textSecondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 7) {
                 Button("刷新") { store.input(.refresh) }
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                Button("接入 Agent…") { onOpenSettings(.harnesses) }
+                Button(presentation.primaryButtonTitle) { onOpenSettings(presentation.primaryButtonTarget, nil) }
                     .buttonStyle(DeckProminentButtonStyle(compact: true))
             }
             .padding(.top, 3)
@@ -717,84 +776,131 @@ struct MenuBarPopoverView: View {
     // MARK: - Streamlined Control Center Quick Modules
 
     private var quickControlsSection: some View {
-        VStack(spacing: 7) {
+        let tile = lightingTile
+        return VStack(spacing: 7) {
             HStack(spacing: 6) {
                 Menu {
-                    Button {
-                        applyLightingPreset(.standard)
-                    } label: {
-                        HStack {
-                            Text("默认")
-                            if preferences.ambientEnabled && preferences.lighting.matchesPreset(.standard) {
-                                Image(systemName: "checkmark")
+                    Section("Mac 顶部灯带") {
+                        Button {
+                            PopoverLightingMenuActions.toggleMacTopLight(in: store)
+                        } label: {
+                            HStack {
+                                Text("启用 Mac 顶部灯带")
+                                if tile.isMacLightActive { Image(systemName: "checkmark") }
                             }
                         }
-                    }
-                    Button {
-                        applyLightingPreset(.focus)
-                    } label: {
-                        HStack {
-                            Text("静谧专注")
-                            if preferences.ambientEnabled && preferences.lighting.matchesPreset(.focus) {
-                                Image(systemName: "checkmark")
+                        Button {
+                            PopoverLightingMenuActions.applyMacTopLightPreset(.standard, in: store)
+                        } label: {
+                            HStack {
+                                Text("默认")
+                                if tile.isMacLightActive && preferences.menuBarLighting.matchesMenuBarPreset(.standard) {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
-                    }
-                    Button {
-                        applyLightingPreset(.minimal)
-                    } label: {
-                        HStack {
-                            Text("极简纯色")
-                            if preferences.ambientEnabled && preferences.lighting.matchesPreset(.minimal) {
-                                Image(systemName: "checkmark")
+                        Button {
+                            PopoverLightingMenuActions.applyMacTopLightPreset(.menuBarSoft, in: store)
+                        } label: {
+                            HStack {
+                                Text("柔和护眼")
+                                if tile.isMacLightActive && preferences.menuBarLighting.matchesMenuBarPreset(.menuBarSoft) {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
-                    }
-                    Divider()
-                    Button {
-                        store.edit(.ambientEnabled(false))
-                    } label: {
-                        HStack {
-                            Text("关闭灯效")
-                            if !preferences.ambientEnabled { Image(systemName: "checkmark") }
+                        Button {
+                            PopoverLightingMenuActions.applyMacTopLightPreset(.minimal, in: store)
+                        } label: {
+                            HStack {
+                                Text("极简纯色")
+                                if tile.isMacLightActive && preferences.menuBarLighting.matchesMenuBarPreset(.minimal) {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        Button("Mac 顶部灯带设置…") {
+                            openLighting(surface: .macMenuBar)
                         }
                     }
-                    Divider()
-                    Button {
-                        _ = store.edit(.menuBarLightEnabled(!preferences.menuBarLightEnabled))
-                    } label: {
-                        HStack {
-                            Text("Mac 顶部灯带")
-                            if preferences.menuBarLightEnabled { Image(systemName: "checkmark") }
+
+                    Section("MADE90 键盘") {
+                        Button {
+                            PopoverLightingMenuActions.toggleMade90AmbientSync(in: store)
+                        } label: {
+                            HStack {
+                                Text("同步到 MADE90 键盘")
+                                if tile.isMade90Active { Image(systemName: "checkmark") }
+                            }
+                        }
+                        Button {
+                            PopoverLightingMenuActions.applyMade90Preset(.standard, in: store)
+                        } label: {
+                            HStack {
+                                Text("默认")
+                                if tile.isMade90Active && preferences.lighting.matchesPreset(.standard) {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        Button {
+                            PopoverLightingMenuActions.applyMade90Preset(.focus, in: store)
+                        } label: {
+                            HStack {
+                                Text("静谧专注")
+                                if tile.isMade90Active && preferences.lighting.matchesPreset(.focus) {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        Button {
+                            PopoverLightingMenuActions.applyMade90Preset(.minimal, in: store)
+                        } label: {
+                            HStack {
+                                Text("极简纯色")
+                                if tile.isMade90Active && preferences.lighting.matchesPreset(.minimal) {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                        Button("MADE90 灯光台…") {
+                            openLighting(surface: .made90)
                         }
                     }
-                    Button("Mac 顶部灯带设置…") { onOpenSettings(.menuBarLight) }
-                    Button("MADE90 灯光设置…") { onOpenLighting() }
                 } label: {
                     controlCenterModule(
                         icon: "sparkles",
                         title: "灯效",
-                        value: currentLightingLabel,
-                        active: preferences.ambientEnabled,
+                        value: tile.subtitle,
+                        active: tile.isActive,
                         hasChevron: true
                     )
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
+                .accessibilityLabel("灯效，\(tile.subtitle)")
 
+                let hotkeys = hotkeysTile
                 Button {
-                    store.edit(.hotkeys(!preferences.globalHotkeys))
+                    switch hotkeys.tapAction {
+                    case .openHotkeySettings:
+                        openHotkeySettings()
+                    case .toggleGlobalHotkeys(let nextEnabled):
+                        _ = store.edit(.hotkeys(nextEnabled))
+                    }
                 } label: {
                     controlCenterModule(
                         icon: "command",
                         title: "快捷键",
-                        value: preferences.globalHotkeys ? "已开启" : "已关闭",
-                        active: preferences.globalHotkeys,
+                        value: hotkeys.subtitle,
+                        active: hotkeys.isActive,
                         hasChevron: false
                     )
                 }
                 .buttonStyle(TactilePadStyle(scale: 0.97))
+                .help(hotkeys.helpText)
+                .accessibilityLabel(hotkeys.accessibilityLabel)
 
                 Button {
                     store.edit(.notifications(!preferences.notifications))
@@ -863,7 +969,7 @@ struct MenuBarPopoverView: View {
                     .fill(
                         active
                             ? LinearGradient(
-                                colors: [DeckPalette.accent, DeckPalette.accent.opacity(0.86)],
+                                colors: [DeckPalette.accentFill, DeckPalette.accentFill.opacity(0.86)],
                                 startPoint: .top,
                                 endPoint: .bottom
                             )
@@ -883,7 +989,7 @@ struct MenuBarPopoverView: View {
                             )
                     )
                     .shadow(
-                        color: active ? DeckPalette.accent.opacity(scheme == .dark ? 0.36 : 0.25) : .clear,
+                        color: active ? DeckPalette.accentFill.opacity(scheme == .dark ? 0.36 : 0.25) : .clear,
                         radius: 4,
                         x: 0,
                         y: 1.5
@@ -935,7 +1041,7 @@ struct MenuBarPopoverView: View {
             PopoverFooterButton(title: "控制台", shortcut: "⌘O", icon: "square.grid.2x2", action: onOpenDashboard)
             Spacer()
             PopoverFooterButton(title: "设置…", shortcut: "⌘,", icon: "gearshape", badgeDot: missingPermissionCount > 0) {
-                onOpenSettings(missingPermissionCount > 0 ? .permissions : .general)
+                onOpenSettings(nil, nil)
             }
             PopoverFooterButton(title: "退出", shortcut: "⌘Q", icon: nil, action: onQuit)
         }
@@ -965,10 +1071,6 @@ struct MenuBarPopoverView: View {
         Rectangle()
             .fill(scheme == .dark ? Color.white.opacity(0.085) : Color.black.opacity(0.085))
             .frame(height: 1)
-    }
-
-    private func applyLightingPreset(_ preset: AmbientLightingConfig) {
-        store.edit(.applyLightingPreset(preset))
     }
 
     private func popoverIconButton(
@@ -1047,6 +1149,7 @@ private struct PopoverFooterButton: View {
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .onHover { hovered = $0 }
     }
 }

@@ -17,11 +17,10 @@ struct SettingsWindowView: View {
     @ObservedObject var updater: AppUpdater
     @ObservedObject var visibility: DeckWindowVisibility
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
-    @FocusState private var searchFocused: Bool
     @State private var hoveredPane: SettingsPane?
 
     let openQuickSwitcher: () -> Void
-    let openLighting: () -> Void
+    let openLighting: (LightingStudioSurface) -> Void
 
     @MainActor
     init(
@@ -34,7 +33,7 @@ struct SettingsWindowView: View {
         updater: AppUpdater,
         visibility: DeckWindowVisibility,
         openQuickSwitcher: @escaping () -> Void = {},
-        openLighting: @escaping () -> Void
+        openLighting: @escaping (LightingStudioSurface) -> Void = { _ in }
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
@@ -93,27 +92,26 @@ struct SettingsWindowView: View {
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
         .background(keyboardShortcutHooks)
-        .onChange(of: navigation.focusSearchTrigger) { _, _ in
-            searchFocused = true
-        }
         .onChange(of: navigation.selectedPane) { _, _ in
             hotkeyCenter.endRecording()
+            navigation.clearSearchFocus()
         }
     }
 
-    // MARK: - Keyboard Shortcuts (⌘1–⌘8, ⌘F)
+    // MARK: - Keyboard Shortcuts (⌘1–⌘5, ⌘F)
 
     private var keyboardShortcutHooks: some View {
         Group {
             ForEach(SettingsPane.allCases) { pane in
                 Button("") {
                     navigation.searchQuery = ""
+                    navigation.clearSearchFocus()
                     navigation.selectedPane = pane
                 }
                 .keyboardShortcut(KeyEquivalent(Character(String(pane.shortcutNumber))), modifiers: .command)
             }
             Button("") {
-                searchFocused = true
+                navigation.requestSearchFocus()
             }
             .keyboardShortcut("f", modifiers: .command)
         }
@@ -128,27 +126,50 @@ struct SettingsWindowView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Search Box below traffic lights
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(searchFocused ? DeckPalette.accent : DeckPalette.textTertiary)
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(navigation.isSearchFocused ? DeckPalette.accent : DeckPalette.textTertiary)
 
-                TextField("搜索设置…", text: $navigation.searchQuery)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(DeckPalette.textPrimary)
-                    .focused($searchFocused)
-                    .onSubmit {
-                        if let first = searchResults.first {
-                            navigation.navigate(to: first.pane, highlight: first.id)
+                    SettingsSearchTextField(
+                        text: $navigation.searchQuery,
+                        placeholder: "搜索设置…",
+                        isFocused: $navigation.isSearchFocused,
+                        focusTrigger: navigation.focusSearchTrigger,
+                        blurTrigger: navigation.blurSearchTrigger,
+                        onSubmit: {
+                            if let first = searchResults.first {
+                                navigation.activate(first, openLighting: openLighting)
+                            }
+                        },
+                        onEscape: {
+                            if !navigation.searchQuery.isEmpty {
+                                navigation.searchQuery = ""
+                            } else {
+                                navigation.clearSearchFocus()
+                            }
                         }
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    if navigation.searchQuery.isEmpty && !navigation.isSearchFocused {
+                        Text("⌘F")
+                            .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(DeckPalette.textTertiary)
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05),
+                                in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            )
+                            .accessibilityLabel("⌘F")
+                            .accessibilityIdentifier("settings.searchShortcutHint")
                     }
-                    .onExitCommand {
-                        if !navigation.searchQuery.isEmpty {
-                            navigation.searchQuery = ""
-                        } else {
-                            searchFocused = false
-                        }
-                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    navigation.requestSearchFocus()
+                }
 
                 if !navigation.searchQuery.isEmpty {
                     if !searchResults.isEmpty {
@@ -156,25 +177,17 @@ struct SettingsWindowView: View {
                             .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
-                    Button {
+                    DeckIconButton(
+                        accessibilityLabel: "清空设置搜索",
+                        help: "清空搜索（Esc）",
+                        focusCornerRadius: 12
+                    ) {
                         navigation.searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
-                    .buttonStyle(.plain)
-                    .help("清空搜索（Esc）")
-                } else if !searchFocused {
-                    Text("⌘F")
-                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(DeckPalette.textTertiary)
-                        .padding(.horizontal, 4.5)
-                        .padding(.vertical, 1.5)
-                        .background(
-                            scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.05),
-                            in: RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        )
                 }
             }
             .padding(.horizontal, 9)
@@ -185,7 +198,7 @@ struct SettingsWindowView: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                    .strokeBorder(searchFocused ? DeckPalette.accent.opacity(0.65) : DeckPalette.borderStrong, lineWidth: searchFocused ? 1.25 : 0.8)
+                    .strokeBorder(navigation.isSearchFocused ? DeckPalette.accent.opacity(0.65) : DeckPalette.borderStrong, lineWidth: navigation.isSearchFocused ? 1.25 : 0.8)
             )
             .padding(.top, 42)
             .padding(.horizontal, 12)
@@ -207,12 +220,12 @@ struct SettingsWindowView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(DeckPalette.textSecondary)
                 Text("v\(appVersion)")
-                    .font(.system(size: 10.5, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
                 if !permissions.signingStatus.isStable {
                     Text("临时签名")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                         .foregroundStyle(DeckPalette.textTertiary)
                 }
             }
@@ -233,8 +246,8 @@ struct SettingsWindowView: View {
 
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sidebarGroup(title: "应用与设备", panes: [.general, .menuBarLight, .hardware, .harnesses, .workspaces])
-            sidebarGroup(title: "快捷操作与权限", panes: [.automation, .profiles, .permissions])
+            sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
+            sidebarGroup(title: "工作区与系统", panes: [.workspaces, .profiles, .permissions])
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
@@ -326,12 +339,6 @@ struct SettingsWindowView: View {
                         .foregroundStyle(DeckPalette.signalGreen)
                 }
             }
-        case .menuBarLight:
-            if preferencesSlice.preferences.menuBarLightEnabled {
-                Circle()
-                    .fill(DeckPalette.signalGreen)
-                    .frame(width: 5.5, height: 5.5)
-            }
         case .harnesses:
             if let report = harnessOnboarding.report {
                 let installed = report.harnesses.filter { $0.status == .installed }.count
@@ -344,8 +351,6 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
-        case .hardware:
-            SettingsHardwareSidebarDot(surface: store.dashboardSurface)
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
                 Text("\(preferencesSlice.preferences.profiles.count)")
@@ -363,8 +368,6 @@ struct SettingsWindowView: View {
                         .foregroundStyle(DeckPalette.signalAmber)
                 }
             }
-        default:
-            EmptyView()
         }
     }
 
@@ -393,26 +396,35 @@ struct SettingsWindowView: View {
                 .padding(.vertical, 24)
             } else {
                 ForEach(searchResults) { entry in
+                    let isHighlightedInPane = entry.pane == navigation.selectedPane && navigation.highlightedEntryID == entry.id
                     Button {
-                        navigation.navigate(to: entry.pane, highlight: entry.id)
+                        navigation.activate(entry, openLighting: openLighting)
                     } label: {
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: entry.pane.icon)
+                            Image(systemName: entry.destination.icon)
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(DeckPalette.textSecondary)
                                 .frame(width: 18, height: 18)
                                 .padding(.top, 1)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.title)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(DeckPalette.textPrimary)
-                                    .lineLimit(1)
-                                Text(entry.pane.title)
-                                    .font(.system(size: 10, weight: .medium))
+                                HStack(spacing: 4) {
+                                    Text(entry.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(DeckPalette.textPrimary)
+                                        .lineLimit(1)
+                                    if entry.lightingSurface != nil {
+                                        Spacer(minLength: 2)
+                                        Image(systemName: "arrow.up.forward")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(DeckPalette.textTertiary)
+                                    }
+                                }
+                                Text(entry.destination.displayTitle)
+                                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                                     .foregroundStyle(DeckPalette.textTertiary)
                                 Text(entry.subtitle)
-                                    .font(.system(size: 10.5))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize))
                                     .foregroundStyle(DeckPalette.textSecondary)
                                     .lineLimit(2)
                             }
@@ -422,7 +434,7 @@ struct SettingsWindowView: View {
                         .padding(.vertical, 7)
                         .background(
                             RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                                .fill(navigation.selectedPane == entry.pane && navigation.highlightedEntryID == entry.id
+                                .fill(isHighlightedInPane
                                       ? DeckPalette.accentSoft
                                       : (scheme == .dark ? Color.white.opacity(0.05) : Color.white.opacity(0.6)))
                         )
@@ -446,11 +458,31 @@ struct SettingsWindowView: View {
             VStack(spacing: 0) {
                 detailHeader
                 StudioDivider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 13) {
-                        paneContent
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 13) {
+                            paneContent
+                        }
+                        .padding(18)
                     }
-                    .padding(18)
+                    .onAppear {
+                        if let entryID = navigation.highlightedEntryID {
+                            DispatchQueue.main.async {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    proxy.scrollTo(entryID, anchor: .center)
+                                }
+                            }
+                        }
+                    }
+                    .onChange(of: navigation.highlightedEntryID) { _, nextID in
+                        if let nextID {
+                            DispatchQueue.main.async {
+                                withAnimation(.easeOut(duration: 0.18)) {
+                                    proxy.scrollTo(nextID, anchor: .center)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .background(DeckPalette.canvas)
@@ -459,17 +491,22 @@ struct SettingsWindowView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 12.5))
-                        .foregroundStyle(Color(deckHex: "22C55E"))
+                        .foregroundStyle(DeckPalette.signalGreen)
                     Text(notice)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(DeckPalette.textPrimary)
                     Spacer(minLength: 4)
-                    Button { navigation.inlineNotice = nil } label: {
+                    DeckIconButton(
+                        accessibilityLabel: "关闭通知",
+                        help: "关闭通知",
+                        focusCornerRadius: 12
+                    ) {
+                        navigation.inlineNotice = nil
+                    } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9.5, weight: .bold))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(DeckPalette.textSecondary)
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8.5)
@@ -535,24 +572,6 @@ struct SettingsWindowView: View {
                 .disabled(harnessOnboarding.isBusy)
             }
 
-        case .menuBarLight:
-            let enabled = preferencesSlice.preferences.menuBarLightEnabled
-            QuietStatusLabel(
-                title: enabled ? "已开启" : "未开启",
-                dotColor: enabled ? DeckPalette.signalGreen : DeckPalette.textTertiary.opacity(0.5),
-                textColor: enabled ? DeckPalette.textSecondary : DeckPalette.textTertiary
-            )
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(DeckPalette.surfaceRecessed, in: Capsule())
-            .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
-
-        case .hardware:
-            SettingsHardwareHeaderBadge(
-                surface: store.dashboardSurface,
-                feedbackBannerSlice: store.feedbackBannerSlice
-            )
-
         case .permissions:
             HStack(spacing: 8) {
                 if missingPermissionCount > 0 {
@@ -587,15 +606,12 @@ struct SettingsWindowView: View {
         case .general:
             SettingsGeneralPane(
                 store: store,
+                permissions: permissions,
                 navigation: navigation,
                 loginManager: loginManager,
                 updater: updater,
-                appearanceRaw: $appearanceRaw
-            )
-        case .menuBarLight:
-            SettingsMenuBarLightPane(
-                store: store,
-                navigation: navigation
+                appearanceRaw: $appearanceRaw,
+                openLightingSurface: openLighting
             )
         case .harnesses:
             SettingsHarnessesPane(
@@ -605,18 +621,6 @@ struct SettingsWindowView: View {
             )
         case .workspaces:
             SettingsWorkspacesAndAnchorsPane(
-                store: store,
-                hotkeyCenter: hotkeyCenter,
-                navigation: navigation
-            )
-        case .hardware:
-            SettingsHardwarePane(
-                store: store,
-                navigation: navigation,
-                openLighting: openLighting
-            )
-        case .automation:
-            SettingsAutomationPane(
                 store: store,
                 permissions: permissions,
                 hotkeyCenter: hotkeyCenter,
@@ -653,34 +657,6 @@ private struct SettingsMonitorStatusPill: View {
         .padding(.vertical, 4)
         .background(DeckPalette.surfaceRecessed, in: Capsule())
         .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
-    }
-}
-
-private struct SettingsHardwareSidebarDot: View {
-    @ObservedObject var surface: DashboardSurfaceModel
-
-    var body: some View {
-        let status = surface.snapshot.keyboardLightStatus
-        if status == .waiting || status == .connected {
-            Circle()
-                .fill(status == .connected ? DeckPalette.signalGreen : DeckPalette.signalAmber)
-                .frame(width: 5.5, height: 5.5)
-        }
-    }
-}
-
-private struct SettingsHardwareHeaderBadge: View {
-    @ObservedObject var surface: DashboardSurfaceModel
-    @ObservedObject var feedbackBannerSlice: FeedbackBannerSlice
-
-    var body: some View {
-        let status = surface.snapshot.keyboardLightStatus
-        SettingsHardwareStatusBadge(
-            label: status.title,
-            enabled: status == .waiting,
-            active: status == .connected,
-            help: feedbackBannerSlice.ambientMessage
-        )
     }
 }
 

@@ -1,56 +1,194 @@
 import AgentDeckDomain
 import AgentDeckRuntime
+import Combine
 import SwiftUI
 
-/// Dedicated lighting studio tab focused on low cognitive load & tactile optical feedback.
+/// Unified Mac-first dual-surface lighting studio covering both `Mac 顶部灯带` and `MADE90 键盘`.
 struct LightingView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
+    private let ui: DeckViewState?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @StateObject private var localPreview = LocalAmbientPreviewModel()
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
+    @State private var selectedSurface: LightingStudioSurface
+    @State private var draggingStateKey: AmbientStateKey?
+    @State private var dropTargetStateKey: AmbientStateKey?
     @State private var showFineTransition = false
     @State private var showKeyColors = false
 
     @MainActor
-    init(store: DeckStore) {
+    init(
+        store: DeckStore,
+        ui: DeckViewState? = nil,
+        initialSurface: LightingStudioSurface? = nil
+    ) {
         self.store = store
+        self.ui = ui
         self.preferencesSlice = store.preferencesSlice
+        let initialLighting = store.preferencesSlice.preferences.lighting
         _lightingDraft = StateObject(wrappedValue: DebouncedPreferenceDraft(
-            initialValue: store.preferencesSlice.preferences.lighting,
+            initialValue: initialLighting,
             debounceInterval: .milliseconds(220),
             normalize: { $0.normalized() },
             onCommit: { [weak store] updated in
                 store?.edit(.updateLighting(updated))
             }
         ))
+        let resolvedSurface = initialSurface
+            ?? ui?.requestedLightingSurface
+            ?? LightingStudioSurface.defaultSurface(
+                made90Detected: store.preferencesSlice.made90Detected,
+                nativeAmbientEnabled: store.preferencesSlice.preferences.nativeAmbient,
+                keyMatrixEnabled: initialLighting.keyMatrixEnabled
+            )
+        _selectedSurface = State(initialValue: resolvedSurface)
     }
 
     private var preferences: DeckPreferences { preferencesSlice.preferences }
     private var lighting: AmbientLightingConfig { lightingDraft.value }
 
+    private var requestedSurfacePublisher: AnyPublisher<LightingStudioSurface?, Never> {
+        ui?.$requestedLightingSurface.eraseToAnyPublisher() ?? Empty().eraseToAnyPublisher()
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                opticalPreviewStage
-                masterSection
-                if preferences.ambientEnabled {
-                    stateRulesSection
-                    transitionSection
+        VStack(spacing: 0) {
+            surfaceSwitcherBar
+            StudioDivider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch selectedSurface {
+                    case .macMenuBar:
+                        MacMenuBarLightStudioContent(
+                            store: store,
+                            cardSpacing: 14
+                        )
+                    case .made90:
+                        opticalPreviewStage
+                        masterSection
+                        if preferences.ambientEnabled {
+                            stateRulesSection
+                            transitionSection
+                        }
+                        keyMatrixSection
+                        keypadColorsSection
+                    }
                 }
-                keyMatrixSection
-                keypadColorsSection
+                .padding(20)
             }
-            .padding(20)
         }
         .onAppear {
             lightingDraft.syncExternal(preferences.lighting)
+            if let requested = ui?.requestedLightingSurface {
+                selectedSurface = requested
+                ui?.requestedLightingSurface = nil
+            }
+        }
+        .onReceive(requestedSurfacePublisher) { requested in
+            guard let requested else { return }
+            if selectedSurface != requested {
+                selectedSurface = requested
+            }
+            ui?.requestedLightingSurface = nil
         }
         .onChange(of: preferences.lighting) { _, updated in
             lightingDraft.syncExternal(updated)
         }
         .onDisappear {
             lightingDraft.flush()
+        }
+    }
+
+    // MARK: - Dual-Surface Studio Switcher Bar
+
+    private var surfaceSwitcherBar: some View {
+        HStack(spacing: 12) {
+            SegmentedPillBar(style: .recessed, spacing: 3, padding: 3, cornerRadius: 10.5) {
+                ForEach(LightingStudioSurface.allCases) { surface in
+                    surfaceTabButton(surface)
+                }
+            }
+
+            Text(selectedSurface.shortSubtitle)
+                .font(.system(size: 11.5))
+                .foregroundStyle(DeckPalette.textSecondary)
+                .lineLimit(1)
+
+            Spacer(minLength: 8)
+
+            studioSurfaceStatusBadge
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(DeckPalette.chrome.opacity(0.65))
+    }
+
+    private func surfaceTabButton(_ surface: LightingStudioSurface) -> some View {
+        let selected = selectedSurface == surface
+        let isSurfaceActive: Bool = switch surface {
+        case .macMenuBar:
+            preferences.menuBarLightEnabled
+        case .made90:
+            (preferences.nativeAmbient && preferences.ambientEnabled) || lighting.keyMatrixEnabled
+        }
+        return Button {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.84)) {
+                selectedSurface = surface
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: surface.icon)
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                Text(surface.title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                Circle()
+                    .fill(isSurfaceActive ? DeckPalette.signalGreen : DeckPalette.statusIdleDot)
+                    .frame(width: 5.5, height: 5.5)
+            }
+            .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5.5)
+            .background {
+                if selected {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(DeckPalette.surfaceElevated)
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
+                    }
+                    .overlay(SpecularRimBorder(cornerRadius: 7.5, lineWidth: 0.85, emphasis: 1.2))
+                    .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.55), radius: 1, x: 0, y: 0.8)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(surface.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var studioSurfaceStatusBadge: some View {
+        switch selectedSurface {
+        case .macMenuBar:
+            QuietStatusLabel(
+                title: preferences.menuBarLightEnabled ? "已开启" : "未开启",
+                dotColor: preferences.menuBarLightEnabled ? DeckPalette.signalGreen : DeckPalette.statusIdleDot,
+                textColor: DeckPalette.textSecondary
+            )
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(DeckPalette.surfaceRecessed, in: Capsule())
+            .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
+
+        case .made90:
+            Made90StudioHeaderStatusBadge(
+                surface: store.dashboardSurface,
+                made90Detected: preferencesSlice.made90Detected
+            )
         }
     }
 
@@ -61,6 +199,9 @@ struct LightingView: View {
             VStack(alignment: .leading, spacing: 12) {
                 AmbientLivePreviewHeader(
                     live: store.ambientLive,
+                    surface: store.dashboardSurface,
+                    localPreview: localPreview,
+                    lighting: lighting,
                     localActive: preferences.ambientEnabled,
                     onDemo: { triggerPreview(.transitionDemo()) },
                     onReset: {
@@ -261,7 +402,7 @@ struct LightingView: View {
     private var stateRulesSection: some View {
         StudioSectionCard(
             "状态优先级",
-            subtitle: "多个会话同时运行时，灯带显示排在最前的状态。用箭头调整顺序。",
+            subtitle: "多个会话同时运行时，灯带显示排在最前的状态。可拖拽或用上下箭头调整顺序。",
             icon: "list.number"
         ) {
             VStack(spacing: 9) {
@@ -277,8 +418,17 @@ struct LightingView: View {
                         onChange: { updated in mutateLighting { $0.setRule(updated, for: key) } },
                         onStageChange: { updated in stageLighting { $0.setRule(updated, for: key) } },
                         onCommitChange: { flushLightingDraft() },
-                        onPreview: { triggerPreview(.state(key)) }
+                        onPreview: { triggerPreview(.state(key)) },
+                        showDragHandle: true,
+                        isDropTargeted: dropTargetStateKey == key && draggingStateKey != key
                     )
+                    .ambientPriorityReorderable(
+                        key: key,
+                        draggingKey: $draggingStateKey,
+                        dropTargetKey: $dropTargetStateKey
+                    ) { source, target in
+                        mutateLighting { $0.movePriority(source, toTarget: target, activeOnly: false) }
+                    }
                 }
             }
         }
@@ -506,11 +656,42 @@ struct LightingView: View {
         if !preferences.ambientEnabled {
             store.edit(.ambientEnabled(true))
         }
-        // Always animate immediately on the local optical preview stage
-        localPreview.trigger(request, config: lighting)
-        // Mirror to physical MADE90 hardware when enabled
+        // Mirror directly to physical MADE90 hardware when active; otherwise animate locally.
         if preferences.nativeAmbient {
             store.previewAmbient(request)
         }
+        if !store.ambientLive.hasHardwareFrame {
+            localPreview.trigger(request, config: lighting)
+        }
+    }
+}
+
+private struct Made90StudioHeaderStatusBadge: View {
+    @ObservedObject var surface: DashboardSurfaceModel
+    let made90Detected: Bool
+
+    var body: some View {
+        let status = surface.snapshot.keyboardLightStatus
+        let (title, dotColor): (String, Color) = switch status {
+        case .connected:
+            ("键盘灯已连接", DeckPalette.signalGreen)
+        case .waiting:
+            ("键盘灯未就绪", DeckPalette.signalAmber)
+        case .factory:
+            ("原厂灯效", DeckPalette.statusIdleDot)
+        case .disabled:
+            made90Detected
+                ? ("已检测到 MADE90", DeckPalette.signalBlue)
+                : ("未检测到 MADE90", DeckPalette.statusIdleDot)
+        }
+        QuietStatusLabel(
+            title: title,
+            dotColor: dotColor,
+            textColor: DeckPalette.textSecondary
+        )
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(DeckPalette.surfaceRecessed, in: Capsule())
+        .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
     }
 }

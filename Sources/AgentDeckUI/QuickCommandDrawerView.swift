@@ -80,19 +80,22 @@ struct QuickCommandDrawerView: View {
                     .background(DeckPalette.inputWell, in: RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 7.5, style: .continuous).strokeBorder(DeckPalette.borderStrong, lineWidth: 0.8))
 
-                Button {
+                DeckIconButton(
+                    accessibilityLabel: "发送自定义指令",
+                    help: "发送自定义指令",
+                    focusCornerRadius: 7
+                ) {
                     onSelectCommand(promptText)
                 } label: {
                     Image(systemName: "paperplane.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(canSubmitCustom ? Color.white : DeckPalette.textTertiary)
                         .frame(width: 26, height: 24)
                         .background(
-                            canSubmitCustom ? DeckPalette.accent : DeckPalette.textTertiary.opacity(0.35),
+                            canSubmitCustom ? DeckPalette.accentFill : DeckPalette.surfaceRecessed,
                             in: RoundedRectangle(cornerRadius: 7, style: .continuous)
                         )
                 }
-                .buttonStyle(.plain)
                 .disabled(!canSubmitCustom)
             }
         }
