@@ -246,7 +246,7 @@ struct SettingsAutomationPane: View {
                             )
                             if let issue = hotkeyCenter.issuesByTarget[.t3Sidebar(digit: digit)] {
                                 Text(issue.message)
-                                    .font(.system(size: 10))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize))
                                     .foregroundStyle(DeckPalette.signalRed)
                                     .lineLimit(2)
                             }

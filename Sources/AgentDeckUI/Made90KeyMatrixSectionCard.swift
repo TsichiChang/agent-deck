@@ -110,7 +110,7 @@ private struct Made90BoundKeyCountBadge: View {
     var body: some View {
         QuietStatusLabel(
             title: isEnabled ? "已绑定 \(surface.snapshot.keyColors.count) 个按键" : "原厂背光",
-            dotColor: isEnabled ? DeckPalette.signalGreen : DeckPalette.textTertiary.opacity(0.45),
+            dotColor: isEnabled ? DeckPalette.signalGreen : DeckPalette.statusIdleDot,
             textColor: DeckPalette.textSecondary
         )
         .padding(.horizontal, 9)

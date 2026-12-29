@@ -72,11 +72,19 @@ struct PopoverSessionRow: View {
             )
 
             if showQuickCommandTrigger {
-                Button(action: onToggleQuickCommands) {
+                DeckIconButton(
+                    accessibilityLabel: drawerOpen
+                        ? "收起「\(session.title)」快捷命令"
+                        : "向「\(session.title)」发送快捷命令",
+                    help: drawerOpen ? "收起快捷命令（Esc）" : "发送快捷命令（⌘K）",
+                    focusCornerRadius: 6,
+                    onHoverChanged: { cmdHovered = $0 },
+                    action: onToggleQuickCommands
+                ) {
                     Image(systemName: drawerOpen ? "chevron.up" : "paperplane")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle((drawerOpen || cmdHovered) ? DeckPalette.accent : DeckPalette.textSecondary)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 24)
                         .background(
                             (drawerOpen || cmdHovered)
                                 ? DeckPalette.accentSoft
@@ -84,9 +92,6 @@ struct PopoverSessionRow: View {
                             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                         )
                 }
-                .buttonStyle(.plain)
-                .onHover { cmdHovered = $0 }
-                .help(drawerOpen ? "收起快捷命令（Esc）" : "发送快捷命令（⌘K）")
                 .transition(.opacity)
             }
         }
@@ -151,7 +156,7 @@ struct PopoverSessionRow: View {
             }
             if let subtitle = item.subtitle {
                 Text("· \(subtitle)")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.textTertiary)
                     .lineLimit(1)
             }
@@ -172,7 +177,7 @@ struct PopoverSessionRow: View {
                         .foregroundStyle(DeckPalette.textTertiary)
                 }
                 Text(DeckTimeFormatter.shortRelative(session.updatedAt) ?? session.state.title)
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textTertiary)
             }
             .fixedSize()
@@ -199,14 +204,14 @@ struct PopoverSessionRow: View {
 
             if let subtitleLine {
                 Text(subtitleLine)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.textSecondary)
                     .lineLimit(1)
             }
 
             if let blocking = item.blockingSummary {
                 Text(blocking)
-                    .font(.system(size: 10))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(
                         session.state == .error
                             ? DeckPalette.signalRed
@@ -237,7 +242,7 @@ struct PopoverSessionRow: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(
                     focused
-                        ? DeckPalette.accent
+                        ? DeckPalette.accentFill
                         : (scheme == .dark ? Color.white.opacity(0.065) : Color.black.opacity(0.045))
                 )
         )

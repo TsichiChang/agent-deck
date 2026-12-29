@@ -108,7 +108,7 @@ package struct HarnessSetupPreviewSheet: View {
                         Text(confirmation.isUninstall ? "确认移除" : "确认写入")
                     }
                 }
-                .buttonStyle(DeckProminentButtonStyle(tint: confirmation.isUninstall ? DeckPalette.signalRed : DeckPalette.accent))
+                .buttonStyle(DeckProminentButtonStyle(tint: confirmation.isUninstall ? DeckPalette.signalRed : DeckPalette.accentFill))
                 .disabled(!confirmation.canConfirm || isBusy)
             }
         }
@@ -275,7 +275,7 @@ package struct HarnessSetupPreviewSheet: View {
             if let content = file.content, expandedFileIDs.contains(file.id) {
                 ScrollView(.horizontal, showsIndicators: true) {
                     Text(content)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .textSelection(.enabled)
                         .padding(8)

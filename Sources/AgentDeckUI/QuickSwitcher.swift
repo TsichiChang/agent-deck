@@ -598,14 +598,17 @@ struct QuickSwitcherView: View {
             .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 24)
 
             if !model.query.isEmpty {
-                Button {
+                DeckIconButton(
+                    accessibilityLabel: "清空搜索内容",
+                    help: "清空搜索（Esc）",
+                    focusCornerRadius: 12
+                ) {
                     model.query = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 13))
                         .foregroundStyle(DeckPalette.textTertiary)
                 }
-                .buttonStyle(.plain)
             }
 
             SegmentedPillBar(style: .translucent, spacing: 2, padding: 2, cornerRadius: 8) {
@@ -679,13 +682,13 @@ struct QuickSwitcherView: View {
         } label: {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(Color(deckHex: item.projected.stateColorHex))
+                    .fill(DeckPalette.resolvedStatusDot(hex: item.projected.stateColorHex, state: session.state))
                     .frame(width: 7.5, height: 7.5)
 
                 KeycapBadge(
                     text: item.projected.harnessLabel,
                     highlighted: selected,
-                    accent: DeckPalette.accent,
+                    accent: DeckPalette.accentFill,
                     fontSize: 9.5
                 )
 
@@ -715,7 +718,7 @@ struct QuickSwitcherView: View {
 
                 if !session.host.supportsJump {
                     Text("仅查看")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                         .foregroundStyle(DeckPalette.textTertiary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -759,7 +762,7 @@ struct QuickSwitcherView: View {
             Button("Esc 关闭", action: onClose)
                 .buttonStyle(.plain)
         }
-        .font(.system(size: 10.5, weight: .medium))
+        .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
         .foregroundStyle(DeckPalette.textTertiary)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

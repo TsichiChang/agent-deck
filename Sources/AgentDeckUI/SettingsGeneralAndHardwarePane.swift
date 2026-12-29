@@ -260,13 +260,13 @@ struct SettingsGeneralPane: View {
                         .foregroundStyle(DeckPalette.textPrimary)
                     if let size = update.formattedSize {
                         Text(size)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                     Spacer(minLength: 4)
                     if let published = update.publishedAt {
                         Text(published.formatted(date: .abbreviated, time: .omitted))
-                            .font(.system(size: 10.5))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textTertiary)
                     }
                 }
@@ -282,7 +282,7 @@ struct SettingsGeneralPane: View {
                 }
                 if !update.canInstallAutomatically {
                     Text("该版本未附带适配当前架构或 SHA-256 校验包，请点击下方按钮前往 GitHub 手动下载。")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: DeckTypography.minimumMetadataSize))
                         .foregroundStyle(DeckPalette.signalAmber)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -161,6 +161,7 @@ struct SessionInspectorPanel: View {
                 }
                 .buttonStyle(TactilePadStyle(scale: 0.94))
                 .help(isFav ? "取消置顶" : "置顶该会话")
+                .accessibilityLabel(isFav ? "取消置顶「\(session.title)」" : "置顶「\(session.title)」")
             }
 
             // Title + Compact Inline Metadata
@@ -182,7 +183,7 @@ struct SessionInspectorPanel: View {
 
                 if let workspacePath = session.workspacePath {
                     Text(workspacePath)
-                        .font(.system(size: 10.5, design: .monospaced))
+                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                         .foregroundStyle(DeckPalette.textTertiary)
                         .lineLimit(1)
                         .truncationMode(.middle)

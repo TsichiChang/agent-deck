@@ -83,9 +83,11 @@ private struct HostActionPad: View {
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(isHovered && !disabled ? DeckPalette.surfaceElevated : DeckPalette.surface)
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(DeckPalette.surfaceSheen(for: scheme, elevated: isHovered && !disabled))
+                        .fill(disabled ? DeckPalette.surfaceRecessed : (isHovered ? DeckPalette.surfaceElevated : DeckPalette.surface))
+                    if !disabled {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(DeckPalette.surfaceSheen(for: scheme, elevated: isHovered))
+                    }
                 }
             )
             .overlay(
@@ -113,7 +115,6 @@ private struct HostActionPad: View {
         }
         .buttonStyle(TactilePadStyle(scale: 0.975))
         .disabled(disabled)
-        .opacity(disabled ? 0.56 : 1)
         .onHover { isHovered = $0 }
         .help(promptPreview)
     }

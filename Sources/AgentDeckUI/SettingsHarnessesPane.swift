@@ -98,7 +98,7 @@ struct SettingsHarnessesPane: View {
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(DeckPalette.textPrimary)
                                 Text(backupDir)
-                                    .font(.system(size: 11, design: .monospaced))
+                                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                     .foregroundStyle(DeckPalette.textSecondary)
                                     .textSelection(.enabled)
                             }
@@ -391,10 +391,9 @@ struct SettingsHarnessesPane: View {
                             )
                         }
                     }
-
                     if let detectionMessage = presentation.detectionMessage {
                         Text(detectionMessage)
-                            .font(.system(size: 11))
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -487,7 +486,7 @@ struct SettingsHarnessesPane: View {
                             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                         }
                     }
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                     .foregroundStyle(DeckPalette.textSecondary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -497,7 +496,7 @@ struct SettingsHarnessesPane: View {
 
             ForEach(item.manualGuidance, id: \.self) { guidance in
                 Text(guidance)
-                    .font(.system(size: 11))
+                    .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.signalAmber)
                     .fixedSize(horizontal: false, vertical: true)
             }
