@@ -849,7 +849,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         switcherModel.resetForPresentation()
         switcherHost.pumpLayout()
 
-        // 7. SettingsWindowView across all 8 panes + search mode
+        // 7. SettingsWindowView across all 5 panes + search mode
         let settingsHost = OffscreenViewHost(
             rootView: SettingsWindowView(
                 store: store,
@@ -860,7 +860,7 @@ final class InteractiveFunctionalTests: XCTestCase {
                 harnessOnboarding: onboarding,
                 updater: updater,
                 visibility: visibility,
-                openLighting: {}
+                openLighting: { _ in }
             ),
             size: NSSize(width: 840, height: 660)
         )
@@ -1003,14 +1003,25 @@ final class InteractiveFunctionalTests: XCTestCase {
         let nav = SettingsNavigationState()
         let login = LaunchAtLoginManager()
         let updater = AppUpdater.live(onTerminateForInstall: {})
+        let permissions = DeckPermissionsMonitor(
+            initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+            signingStatus: .adHoc,
+            probes: DeckPermissionProbes(
+                checkAccessibility: { true },
+                hasBundleIdentifier: { true },
+                checkNotifications: { $0(.granted) }
+            )
+        )
         let size = NSSize(width: 720, height: 900)
         let makeView = {
             SettingsGeneralPane(
                 store: store,
+                permissions: permissions,
                 navigation: nav,
                 loginManager: login,
                 updater: updater,
-                appearanceRaw: .constant(DeckAppearance.system.rawValue)
+                appearanceRaw: .constant(DeckAppearance.system.rawValue),
+                openLightingSurface: { _ in }
             )
             .environment(\.deckWindowVisible, false)
         }
@@ -1043,60 +1054,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         )
     }
 
-    /// Regression #3: `SettingsHardwarePane` reads `store.surfaceSnapshot.keyColors.count` and
-    /// `store.surfaceSnapshot.keyboardLightStatus` directly in `body` without observing `store.dashboardSurface`.
-    @MainActor
-    func testHostedSettingsHardwarePaneReactsToLiveKeyMatrixBoundCount() throws {
-        let dir = try makeTempDir(prefix: "e2e-reg-hardware")
-        let repo = dir.appendingPathComponent("alpha", isDirectory: true)
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-
-        var prefs = DeckPreferences(projects: [DeckProject(path: repo.path)])
-        prefs.nativeAmbient = false
-        prefs.lighting.keyMatrixEnabled = true
-        prefs.anchors = [
-            DeckAnchor(label: "Alpha", target: .workspace(path: repo.path, preferredHost: .t3), indicatorKey: .numpad2)
-        ]
-
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: prefs),
-            defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
-        )
-        let nav = SettingsNavigationState()
-        let size = NSSize(width: 720, height: 700)
-        let makeView = {
-            SettingsHardwarePane(store: store, navigation: nav, openLighting: {})
-                .environment(\.deckWindowVisible, false)
-        }
-
-        let liveHost = OffscreenViewHost(rootView: makeView(), size: size)
-        defer { liveHost.teardown() }
-        let before = liveHost.renderSnapshotData()
-
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T15:02:00.000Z",
-            sessions: [
-                TestSupport.aggregate(id: "claude:k2", harness: .claude, state: .waitingInput, cwd: repo.path, title: "Waiting Key")
-            ]
-        ))
-        XCTAssertEqual(store.surfaceSnapshot.keyColors.count, 1)
-
-        let afterLive = liveHost.renderSnapshotData()
-        let freshHost = OffscreenViewHost(rootView: makeView(), size: size)
-        defer { freshHost.teardown() }
-        let expectedFresh = freshHost.renderSnapshotData()
-
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh SettingsHardwarePane renders '已绑定 1 个按键'")
-        XCTAssertNotEqual(
-            before,
-            afterLive,
-            "REGRESSION vs a5525fc: SettingsHardwarePane does not observe store.dashboardSurface, so Made90KeyMatrixSectionCard.boundKeyCount stays frozen"
-        )
-    }
-
-    /// Regression #3b (`LightingView.swift:199` & `SettingsGeneralAndHardwarePane.swift:572`):
+    /// Regression #3b (`LightingView.swift`):
     /// Master card subtitle switches between `feedbackBannerSlice.ambientMessage` and default subtitle when
     /// `surfaceSnapshot.keyboardLightStatus` flips between `.factory`, `.waiting`, and `.connected`
     /// without `ambientMessage` changing.
@@ -1118,27 +1076,17 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
         store.ambientMessage = "等待接入 MADE90 键盘（测试提示）"
-        let nav = SettingsNavigationState()
         let size = NSSize(width: 760, height: 700)
 
         let makeLighting = {
-            LightingView(store: store).environment(\.deckWindowVisible, false)
-        }
-        let makeSettingsHW = {
-            SettingsHardwarePane(store: store, navigation: nav, openLighting: {})
-                .environment(\.deckWindowVisible, false)
+            LightingView(store: store, initialSurface: .made90).environment(\.deckWindowVisible, false)
         }
 
         let liveLighting = OffscreenViewHost(rootView: makeLighting(), size: size)
-        let liveSettingsHW = OffscreenViewHost(rootView: makeSettingsHW(), size: size)
-        defer {
-            liveLighting.teardown()
-            liveSettingsHW.teardown()
-        }
+        defer { liveLighting.teardown() }
 
         XCTAssertEqual(store.surfaceSnapshot.keyboardLightStatus, .factory)
         let lightingBefore = liveLighting.renderSnapshotData()
-        let hwBefore = liveSettingsHW.renderSnapshotData()
 
         // 1. Live working session flips keyboardLightStatus `.factory -> .waiting` without mutating ambientMessage
         store.ingestSnapshot(MonitorSnapshot(
@@ -1150,40 +1098,26 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertEqual(store.surfaceSnapshot.keyboardLightStatus, .waiting)
 
         let lightingWaiting = liveLighting.renderSnapshotData()
-        let hwWaiting = liveSettingsHW.renderSnapshotData()
         let freshLightingWaiting = OffscreenViewHost(rootView: makeLighting(), size: size)
-        let freshHWWaiting = OffscreenViewHost(rootView: makeSettingsHW(), size: size)
-        defer {
-            freshLightingWaiting.teardown()
-            freshHWWaiting.teardown()
-        }
+        defer { freshLightingWaiting.teardown() }
         XCTAssertNotEqual(lightingBefore, lightingWaiting)
         XCTAssertEqual(lightingWaiting, freshLightingWaiting.renderSnapshotData())
-        XCTAssertNotEqual(hwBefore, hwWaiting)
-        XCTAssertEqual(hwWaiting, freshHWWaiting.renderSnapshotData())
 
         // 2. Hardware connects -> flips keyboardLightStatus `.waiting -> .connected` without mutating ambientMessage
         store.ambientLive.update(AmbientLiveSnapshot(rgb: nil, label: "MADE90 已连接", hardwareActive: true))
         XCTAssertEqual(store.surfaceSnapshot.keyboardLightStatus, .connected)
 
         let lightingConnected = liveLighting.renderSnapshotData()
-        let hwConnected = liveSettingsHW.renderSnapshotData()
         let freshLightingConnected = OffscreenViewHost(rootView: makeLighting(), size: size)
-        let freshHWConnected = OffscreenViewHost(rootView: makeSettingsHW(), size: size)
-        defer {
-            freshLightingConnected.teardown()
-            freshHWConnected.teardown()
-        }
+        defer { freshLightingConnected.teardown() }
         XCTAssertNotEqual(lightingWaiting, lightingConnected)
         XCTAssertEqual(lightingConnected, freshLightingConnected.renderSnapshotData())
-        XCTAssertNotEqual(hwWaiting, hwConnected)
-        XCTAssertEqual(hwConnected, freshHWConnected.renderSnapshotData())
     }
 
-    /// Regression #4: `SettingsMenuBarLightPane` reads `MenuBarStatusSignature(snapshot: store.surfaceSnapshot)`
+    /// Regression #4: `MacMenuBarLightStudioContent` reads `MenuBarStatusSignature(snapshot: store.surfaceSnapshot)`
     /// inside `simulatedMenuBarPreview` without observing `store.dashboardSurface`.
     @MainActor
-    func testHostedSettingsMenuBarLightPaneReactsToLiveSessionState() throws {
+    func testHostedMacMenuBarLightStudioReactsToLiveSessionState() throws {
         let dir = try makeTempDir(prefix: "e2e-reg-menubar-light")
         let repo = dir.appendingPathComponent("alpha", isDirectory: true)
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -1197,10 +1131,9 @@ final class InteractiveFunctionalTests: XCTestCase {
             defaultProject: nil,
             readStateStore: InMemorySessionReadStateStore()
         )
-        let nav = SettingsNavigationState()
         let size = NSSize(width: 720, height: 800)
         let makeView = {
-            SettingsMenuBarLightPane(store: store, navigation: nav)
+            MacMenuBarLightStudioContent(store: store)
                 .environment(\.deckWindowVisible, false)
         }
 
@@ -1221,11 +1154,11 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh SettingsMenuBarLightPane renders working preview instead of fallback error preview")
+        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh MacMenuBarLightStudioContent renders working preview instead of fallback error preview")
         XCTAssertNotEqual(
             before,
             afterLive,
-            "REGRESSION vs a5525fc: SettingsMenuBarLightPane does not observe store.dashboardSurface, so simulatedMenuBarPreview stays frozen on fallback '异常'"
+            "REGRESSION vs a5525fc: MacMenuBarLightStudioContent does not observe store.dashboardSurface, so simulatedMenuBarPreview stays frozen on fallback '异常'"
         )
     }
 
@@ -1247,11 +1180,25 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
         let nav = SettingsNavigationState()
+        let permissions = DeckPermissionsMonitor(
+            initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+            signingStatus: .adHoc,
+            probes: DeckPermissionProbes(
+                checkAccessibility: { true },
+                hasBundleIdentifier: { true },
+                checkNotifications: { $0(.granted) }
+            )
+        )
         let hotkeyCenter = HotkeyCenter(store: store, backend: InteractiveHotkeyBackend())
         let size = NSSize(width: 760, height: 800)
         let makeView = {
-            SettingsWorkspacesAndAnchorsPane(store: store, hotkeyCenter: hotkeyCenter, navigation: nav)
-                .environment(\.deckWindowVisible, false)
+            SettingsWorkspacesAndAnchorsPane(
+                store: store,
+                permissions: permissions,
+                hotkeyCenter: hotkeyCenter,
+                navigation: nav
+            )
+            .environment(\.deckWindowVisible, false)
         }
 
         let liveHost = OffscreenViewHost(rootView: makeView(), size: size)
@@ -1528,7 +1475,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             updater: updater,
             loginManager: loginManager,
             notificationCenter: center,
-            onOpenLighting: {}
+            onOpenLighting: { _ in }
         )
         defer { controller.close() }
 
@@ -2352,9 +2299,9 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
 
-        // 1. SettingsPane ⌘1–⌘8 all 8 panes + SettingsSearchIndex + SettingsWindowController lifecycle
-        XCTAssertEqual(SettingsPane.allCases.count, 8)
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...8))
+        // 1. SettingsPane ⌘1–⌘5 all 5 panes + SettingsSearchIndex + SettingsWindowController lifecycle
+        XCTAssertEqual(SettingsPane.allCases.count, 5)
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...5))
 
         let nav = SettingsNavigationState()
         for pane in SettingsPane.allCases {
@@ -2412,10 +2359,10 @@ final class InteractiveFunctionalTests: XCTestCase {
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: onboarding,
             updater: updater,
-            onOpenLighting: {}
+            onOpenLighting: { _ in }
         )
         // Navigate via SettingsWindowController across panes and close cleanly
-        settingsController.open(pane: .automation, highlight: "global-hotkeys")
+        settingsController.open(pane: .workspaces, highlight: "global-hotkeys")
         settingsController.open(pane: .permissions)
         settingsController.close()
 

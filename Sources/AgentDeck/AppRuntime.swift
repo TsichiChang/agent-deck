@@ -94,7 +94,7 @@ import SwiftUI
             harnessOnboarding: harnessOnboarding,
             updater: updater,
             onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
-            onOpenLighting: { [weak self] in self?.showDashboard(tab: .lighting, lightingSurface: .made90) }
+            onOpenLighting: { [weak self] surface in self?.showDashboard(tab: .lighting, lightingSurface: surface) }
         )
 
         let menuBar = MenuBarController(

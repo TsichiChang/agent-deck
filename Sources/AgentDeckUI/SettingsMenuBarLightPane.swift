@@ -4,29 +4,9 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Reusable Mac Menu Bar Light Strip Studio Content
+// MARK: - Mac Menu Bar Light Strip Studio Content
 
-struct SettingsMenuBarLightPane: View {
-    let store: DeckStore
-    @ObservedObject var navigation: SettingsNavigationState
-
-    @MainActor
-    init(store: DeckStore, navigation: SettingsNavigationState) {
-        self.store = store
-        self.navigation = navigation
-    }
-
-    var body: some View {
-        MacMenuBarLightStudioContent(
-            store: store,
-            highlightedEntryID: navigation.highlightedEntryID,
-            onNotice: { navigation.showNotice($0) }
-        )
-    }
-}
-
-/// Shared Mac Top Light configuration surface used by both the unified Lighting Studio (`LightingView`)
-/// and the legacy Settings pane (`SettingsMenuBarLightPane` until retired in #18).
+/// Mac Top Light configuration surface owned by the unified Lighting Studio (`LightingView`).
 struct MacMenuBarLightStudioContent: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

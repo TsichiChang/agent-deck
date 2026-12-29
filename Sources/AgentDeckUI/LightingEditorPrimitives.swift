@@ -220,7 +220,7 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
 // MARK: - Canonical Lighting Transition Presets
 
 /// Unified transition timing & easing presets shared by MADE90 (`LightingView`) and
-/// Mac Menu Bar Light Strip (`SettingsMenuBarLightPane`).
+/// Mac Menu Bar Light Strip (`MacMenuBarLightStudioContent`).
 ///
 /// Resolves the former `0.25s` vs `0.26s` `urgentTransitionSeconds` drift on `.extraSoft`:
 /// `0.26s` is canonical because it aligns to the `0.02s` fine-tuning slider step grid
@@ -491,7 +491,7 @@ enum AmbientStateRuleRowLayout: Equatable, Sendable {
     case compact
 }
 
-/// Configurable per-state lighting rule editor shared by `LightingView` and `SettingsMenuBarLightPane`.
+/// Configurable per-state lighting rule editor shared by `LightingView` and `MacMenuBarLightStudioContent`.
 struct AmbientStateRuleEditorRow: View {
     @Environment(\.colorScheme) private var scheme
     let rank: Int

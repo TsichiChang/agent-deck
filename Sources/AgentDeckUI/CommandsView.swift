@@ -134,7 +134,7 @@ struct CommandsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 guideBullet(icon: "hand.tap", text: "在控制台或菜单栏选择会话，再点击命令。")
-                guideBullet(icon: "command", text: "在「设置 → 快捷键与通知」绑定快捷键。")
+                guideBullet(icon: "command", text: "在「设置 → 工作区与快捷键」绑定快捷键。")
             }
 
             Spacer(minLength: 0)

@@ -1,6 +1,185 @@
 import AgentDeckDomain
 import AgentDeckRuntime
+import AppKit
 import SwiftUI
+
+// MARK: - Explicit-Focus Settings Search TextField
+
+/// AppKit search input for the Settings sidebar that refuses automatic initial/key-view focus
+/// when the Settings window opens or switches panes, accepting first responder only on explicit
+/// user click, accessibility focus, or `⌘F`.
+final class NonAutoFocusingSearchTextField: NSTextField {
+    var allowsFocusAcquisition: Bool = false
+    var onFocusStateChanged: (() -> Void)?
+
+    override var acceptsFirstResponder: Bool {
+        allowsFocusAcquisition
+    }
+
+    override var canBecomeKeyView: Bool {
+        allowsFocusAcquisition
+    }
+
+    var isCurrentlyFocused: Bool {
+        guard let responder = window?.firstResponder else { return false }
+        if responder === self { return true }
+        if let editor = currentEditor(), responder === editor { return true }
+        if let textView = responder as? NSTextView, textView.delegate === self { return true }
+        return false
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        allowsFocusAcquisition = true
+        if !isCurrentlyFocused {
+            window?.makeFirstResponder(self)
+        }
+        super.mouseDown(with: event)
+        onFocusStateChanged?()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let acquired = super.becomeFirstResponder()
+        if acquired {
+            onFocusStateChanged?()
+        }
+        return acquired
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        allowsFocusAcquisition = false
+        onFocusStateChanged?()
+    }
+
+    override func setAccessibilityFocused(_ flag: Bool) {
+        if flag {
+            focusExplicitly()
+        } else {
+            resignExplicitFocus()
+        }
+        super.setAccessibilityFocused(flag)
+    }
+
+    func focusExplicitly() {
+        allowsFocusAcquisition = true
+        guard let window else { return }
+        if !isCurrentlyFocused {
+            if window.makeFirstResponder(self), let editor = currentEditor() {
+                editor.selectedRange = NSRange(location: 0, length: stringValue.utf16.count)
+            }
+        }
+        onFocusStateChanged?()
+    }
+
+    func resignExplicitFocus() {
+        allowsFocusAcquisition = false
+        if isCurrentlyFocused {
+            window?.makeFirstResponder(nil)
+        }
+        onFocusStateChanged?()
+    }
+}
+
+struct SettingsSearchTextField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    @Binding var isFocused: Bool
+    let focusTrigger: Int
+    let blurTrigger: Int
+    let onSubmit: () -> Void
+    let onEscape: () -> Void
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var parent: SettingsSearchTextField
+        var lastFocusTrigger: Int
+        var lastBlurTrigger: Int
+
+        init(_ parent: SettingsSearchTextField) {
+            self.parent = parent
+            self.lastFocusTrigger = parent.focusTrigger
+            self.lastBlurTrigger = parent.blurTrigger
+        }
+
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            if parent.text != field.stringValue {
+                parent.text = field.stringValue
+            }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+                parent.onSubmit()
+                return true
+            }
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                parent.onEscape()
+                return true
+            }
+            return false
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NonAutoFocusingSearchTextField {
+        let field = NonAutoFocusingSearchTextField(frame: .zero)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = .systemFont(ofSize: 12)
+        field.textColor = DeckPalette.textPrimaryNSColor
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12),
+                .foregroundColor: DeckPalette.textTertiaryNSColor
+            ]
+        )
+        field.lineBreakMode = .byTruncatingTail
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.required, for: .vertical)
+        field.setAccessibilityLabel("搜索设置")
+        field.identifier = NSUserInterfaceItemIdentifier("settings.searchField")
+        field.delegate = context.coordinator
+        field.onFocusStateChanged = { [weak field, weak coordinator = context.coordinator] in
+            DispatchQueue.main.async {
+                guard let field, let coordinator else { return }
+                let focused = field.isCurrentlyFocused
+                if coordinator.parent.isFocused != focused {
+                    coordinator.parent.isFocused = focused
+                }
+            }
+        }
+        return field
+    }
+
+    func updateNSView(_ nsView: NonAutoFocusingSearchTextField, context: Context) {
+        context.coordinator.parent = self
+        if nsView.stringValue != text {
+            nsView.stringValue = text
+        }
+        if context.coordinator.lastBlurTrigger != blurTrigger {
+            context.coordinator.lastBlurTrigger = blurTrigger
+            nsView.resignExplicitFocus()
+        }
+        if context.coordinator.lastFocusTrigger != focusTrigger {
+            context.coordinator.lastFocusTrigger = focusTrigger
+            if nsView.window != nil {
+                nsView.focusExplicitly()
+            } else {
+                DispatchQueue.main.async {
+                    nsView.focusExplicitly()
+                }
+            }
+        }
+    }
+}
 
 // MARK: - Shared Settings Chrome
 
@@ -11,33 +190,6 @@ extension View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(active ? DeckPalette.accent.opacity(0.65) : .clear, lineWidth: 2)
         )
-    }
-}
-
-struct SettingsHardwareStatusBadge: View {
-    let label: String
-    let enabled: Bool
-    let active: Bool
-    let help: String
-
-    private var dotColor: Color {
-        active ? DeckPalette.signalGreen : (enabled ? DeckPalette.signalAmber : DeckPalette.statusIdleDot)
-    }
-
-    var body: some View {
-        HStack(spacing: 4.5) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 5.5, height: 5.5)
-            Text(label)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(enabled ? DeckPalette.textPrimary : DeckPalette.textTertiary)
-        }
-        .padding(.horizontal, 8.5)
-        .padding(.vertical, 3.5)
-        .background(DeckPalette.surfaceRecessed, in: Capsule())
-        .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
-        .help(help)
     }
 }
 
@@ -207,9 +359,22 @@ struct ShortcutRecorderButton: View {
 
 // MARK: - MADE90 97-Key Physical Indicator Picker
 
+/// Progressive visibility contract for the MADE90 physical indicator-key picker on
+/// `Anchor` and `Attention Queue` shortcut rows.
+public enum Made90IndicatorPickerVisibility {
+    public static func shouldShow(
+        made90Detected: Bool,
+        keyMatrixEnabled: Bool,
+        indicatorMode: DeckKeyIndicatorMode
+    ) -> Bool {
+        made90Detected || keyMatrixEnabled || indicatorMode.explicitKey != nil
+    }
+}
+
 struct Made90PhysicalKeyPicker: View {
     let mode: DeckKeyIndicatorMode
     let inferredKey: DeckKeyCode?
+    var accessibilityLabelText: String = "MADE90 指示键"
     let onSelectMode: (DeckKeyIndicatorMode) -> Void
 
     private var hasExplicitCustomization: Bool {
@@ -306,6 +471,7 @@ struct Made90PhysicalKeyPicker: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("选择 MADE90 上显示状态的按键。组合键和 F13–F20 需手动指定。")
+        .accessibilityLabel(accessibilityLabelText)
     }
 
     private func keyMenuItem(_ key: DeckKeyCode) -> some View {

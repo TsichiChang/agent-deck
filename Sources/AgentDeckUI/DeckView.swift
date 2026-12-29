@@ -63,7 +63,7 @@ package struct DeckView: View {
     @ObservedObject var ui: DeckViewState
     @ObservedObject var visibility: DeckWindowVisibility
     @ObservedObject var permissions: DeckPermissionsMonitor
-    let onOpenSettings: (SettingsPane) -> Void
+    let onOpenSettings: (SettingsPane?) -> Void
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
     @Namespace private var tabNamespace
     @State private var hoveredTab: DeckTab?
@@ -74,7 +74,7 @@ package struct DeckView: View {
         visibility: DeckWindowVisibility? = nil,
         permissions: DeckPermissionsMonitor? = nil,
         initialTab: Int = 0,
-        onOpenSettings: @escaping (SettingsPane) -> Void = { _ in }
+        onOpenSettings: @escaping (SettingsPane?) -> Void = { _ in }
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
@@ -319,9 +319,9 @@ package struct DeckView: View {
             .help("刷新会话和工作区（⌘R）")
             .accessibilityLabel("刷新会话和工作区")
 
-            // Dedicated Settings Window button (⌘,)
+            // Dedicated Settings Window button (⌘,) — opens regular/last-visited pane (never hijacked to Permissions)
             Button {
-                onOpenSettings(missingPermissionCount > 0 ? .permissions : .general)
+                onOpenSettings(nil)
             } label: {
                 ZStack(alignment: .topTrailing) {
                     toolbarSquareIcon(systemName: "gearshape", foreground: DeckPalette.textSecondary)
@@ -675,5 +675,6 @@ private struct DeckStatusBar: View {
         }
         .buttonStyle(.plain)
         .help(help)
+        .accessibilityLabel(label)
     }
 }

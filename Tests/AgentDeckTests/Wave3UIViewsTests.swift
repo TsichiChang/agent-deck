@@ -336,19 +336,26 @@ final class Wave3UIViewsTests: XCTestCase {
             harnessOnboarding: onboarding,
             updater: updater,
             visibility: visibility,
-            openLighting: {}
+            openLighting: { _ in }
         )
         _ = SettingsGeneralPane(
             store: store,
+            permissions: permissions,
             navigation: navigation,
             loginManager: loginManager,
             updater: updater,
-            appearanceRaw: .constant(DeckAppearance.system.rawValue)
+            appearanceRaw: .constant(DeckAppearance.system.rawValue),
+            openLightingSurface: { _ in }
         )
-        _ = SettingsHardwarePane(store: store, navigation: navigation, openLighting: {})
-        _ = SettingsMenuBarLightPane(store: store, navigation: navigation)
-        _ = SettingsWorkspacesAndAnchorsPane(store: store, hotkeyCenter: hotkeyCenter, navigation: navigation)
-        _ = SettingsAutomationPane(
+        _ = MacMenuBarLightStudioContent(store: store)
+        _ = SettingsWorkspacesAndAnchorsPane(
+            store: store,
+            permissions: permissions,
+            hotkeyCenter: hotkeyCenter,
+            navigation: navigation,
+            openQuickSwitcher: {}
+        )
+        _ = SettingsHotkeysSectionView(
             store: store,
             permissions: permissions,
             hotkeyCenter: hotkeyCenter,
