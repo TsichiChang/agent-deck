@@ -375,7 +375,9 @@ extension OnboardingWelcomeTests {
         try press("重新检测", in: host)
         await TestSupport.waitUntil { !flow.projection.detectedHarnesses.isEmpty }
         host.pumpLayout()
-        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "已选 5 项"))
+        let expectedSelectedCount = HarnessCatalog.bundledDefault.definitions.count - 1
+        XCTAssertGreaterThanOrEqual(expectedSelectedCount, 6)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "已选 \(expectedSelectedCount) 项"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂不接入"))
     }
 }

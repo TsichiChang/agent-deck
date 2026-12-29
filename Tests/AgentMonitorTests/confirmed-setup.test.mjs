@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -96,5 +96,119 @@ test('DSH conflict stays visible without disclosing the profile or changing it d
       rpc('confirm-setup', preview, 75)
     }
     assert.equal(await readFile(file, 'utf8'), original)
+  }
+})
+
+test('OpenClaw confirmed setup preserves JSON5 comments and secrets, backs up original, and uninstalls cleanly without secret leakage', async t => {
+  const { home, rpc } = await fixture(t, ['openclaw'])
+  const dir = home + '/.openclaw'
+  await mkdir(dir, { recursive: true })
+  const file = dir + '/openclaw.json'
+  const original = `{
+  // Keep this comment
+  gateway: {
+    auth: {
+      token: 'PRIVATE_VALUE',
+    },
+  },
+  plugins: {
+    load: {
+      paths: ['/custom/plugin'],
+    },
+  },
+}\n`
+  await writeFile(file, original, { mode: 0o644 })
+
+  const preview = rpc('preview-setup')
+  assert.equal(preview.hasChanges, true)
+  assert.equal(preview.needsBackup, true)
+  assert.equal(preview.files[0].action, 'update')
+  assert.equal(preview.files[0].content, undefined)
+  assert.equal(await readFile(file, 'utf8'), original)
+
+  // Stale preview rejected if openclaw.json changes before confirm
+  await writeFile(file, original.replace('/custom/plugin', '/custom/changed'), { mode: 0o644 })
+  rpc('confirm-setup', preview, 75)
+  await writeFile(file, original, { mode: 0o644 })
+
+  const fresh = rpc('preview-setup')
+  const { applied, inspection } = rpc('confirm-setup', fresh)
+  assert.equal(applied.backupDir, fresh.backupDir)
+  assert.equal(await readFile(fresh.backupDir + '/.openclaw/openclaw.json', 'utf8'), original)
+  assert.equal((await stat(file)).mode & 0o777, 0o600)
+  assert.equal(inspection.harnesses[0].status, 'installed')
+  assert.match(await readFile(file, 'utf8'), /\/\/ Keep this comment/)
+  assert.match(await readFile(file, 'utf8'), /src\/adapters\/openclaw-plugin/)
+
+  const removal = rpc('preview-uninstall')
+  assert.equal(removal.files[0].action, 'update')
+  const removed = rpc('confirm-uninstall', removal)
+  assert.equal(removed.inspection.harnesses[0].status, 'not_installed')
+  assert.equal(await readFile(file, 'utf8'), original)
+})
+
+test('OpenClaw corrupted JSON5, symlink, and conflict skip safely without leaking secrets or blocking batch setup', async t => {
+  const cases = [
+    {
+      name: 'corrupted JSON5',
+      expectedStatus: 'invalid_config',
+      async setup(home, file) {
+        const broken = '{ gateway: { auth: { token: "PRIVATE_VALUE" } } /* broken'
+        await writeFile(file, broken, { mode: 0o600 })
+        return broken
+      },
+    },
+    {
+      name: 'symlink',
+      expectedStatus: 'invalid_config',
+      async setup(home, file) {
+        const external = home + '/outside-openclaw.json'
+        const content = '{ gateway: { auth: { token: "PRIVATE_VALUE" } } }\n'
+        await writeFile(external, content, { mode: 0o600 })
+        await symlink(external, file)
+        return { external, content }
+      },
+    },
+    {
+      name: 'manual conflict',
+      expectedStatus: 'conflict',
+      async setup(home, file) {
+        const manual = '{ gateway: { auth: { token: "PRIVATE_VALUE" } }, plugins: { load: { paths: ["/manual/src/adapters/openclaw-plugin"] } } }\n'
+        await writeFile(file, manual, { mode: 0o600 })
+        return manual
+      },
+    },
+  ]
+
+  for (const scenario of cases) {
+    for (const harnesses of [['openclaw'], ['openclaw', 'claude']]) {
+      const { home, rpc } = await fixture(t, harnesses)
+      const dir = home + '/.openclaw'
+      await mkdir(dir, { recursive: true })
+      const file = dir + '/openclaw.json'
+      const prepared = await scenario.setup(home, file)
+
+      const preview = rpc('preview-setup')
+      const ocFile = preview.files.find(row => row.path === file)
+      assert.equal(ocFile.status, scenario.expectedStatus, scenario.name)
+      assert.equal(ocFile.action, 'skip', scenario.name)
+      assert.equal(ocFile.content, undefined, scenario.name)
+      assert.equal(ocFile.reason, undefined, scenario.name)
+      assert.equal(preview.hasChanges, harnesses.length === 2, scenario.name)
+
+      if (preview.hasChanges) {
+        const { applied } = rpc('confirm-setup', preview)
+        assert.deepEqual(applied.skipped.map(row => row.path), [file], scenario.name)
+        assert.deepEqual(applied.created.map(row => row.harness), ['claude'], scenario.name)
+      } else {
+        rpc('confirm-setup', preview, 75)
+      }
+
+      if (typeof prepared === 'string') {
+        assert.equal(await readFile(file, 'utf8'), prepared, scenario.name)
+      } else {
+        assert.equal(await readFile(prepared.external, 'utf8'), prepared.content, scenario.name)
+      }
+    }
   }
 })

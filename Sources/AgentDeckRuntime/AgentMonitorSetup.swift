@@ -396,7 +396,7 @@ public struct HarnessPreviewConfirmation: Identifiable, Equatable, Sendable {
     public var changingFiles: [HarnessPlannedFile] {
         plan.files.filter { $0.action == .create || $0.action == .update || $0.action == .delete }
     }
-    public var canConfirm: Bool { operation != nil && plan.hasChanges && !plan.hasErrors }
+    public var canConfirm: Bool { operation != nil && plan.hasChanges }
 }
 
 public protocol AgentMonitorSetupServing: Sendable {
