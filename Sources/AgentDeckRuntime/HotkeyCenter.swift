@@ -435,6 +435,8 @@ public final class HotkeyCenter: ObservableObject {
     private let backend: any HotkeyPlatformBackend
     private var hasInstalledKeyDownMonitor = false
     private var activeRecordingCommitHandler: ((HotkeyShortcut?, HotkeyBindOutcome) -> Void)?
+    // A rejected replacement can coexist with a successful registration or a separate rollback failure.
+    package private(set) var registrationFailures: [DeckHotkeyTarget: HotkeyConflictKind] = [:]
     private var tokenByTarget: [DeckHotkeyTarget: HotkeyRegistrationToken] = [:]
     private var comboByToken: [HotkeyRegistrationToken: HotkeyKeyCombo] = [:]
     private var nextToken: HotkeyRegistrationToken = 1
@@ -866,9 +868,6 @@ public final class HotkeyCenter: ObservableObject {
         }
 
         var nextIssues: [DeckHotkeyTarget: HotkeyConflictKind] = [:]
-        if let preservedTarget, let preservedIssue {
-            nextIssues[preservedTarget] = preservedIssue
-        }
 
         // 2. Register new or changed shortcuts
         for (target, shortcut) in desiredList {
@@ -904,12 +903,17 @@ public final class HotkeyCenter: ObservableObject {
             }
         }
 
+        registrationFailures = nextIssues
+        if let preservedTarget, let preservedIssue {
+            nextIssues[preservedTarget] = preservedIssue
+        }
         issuesByTarget = nextIssues
         updateSummaryMessage()
     }
 
     public func unregisterAll() {
         backend.unregisterAll()
+        registrationFailures.removeAll()
         tokenByTarget.removeAll()
         comboByToken.removeAll()
         activeTargetsByToken.removeAll()
@@ -934,17 +938,18 @@ public final class HotkeyCenter: ObservableObject {
         return .carbonRegistrationFailed(status: code, message: message)
     }
 
+    package func isRegistered(_ target: DeckHotkeyTarget) -> Bool {
+        guard let token = tokenByTarget[target], let shortcut = currentShortcut(for: target) else { return false }
+        return comboByToken[token] == shortcut.combo
+    }
+
     public func registrationFailed(for target: DeckHotkeyTarget) -> Bool {
-        guard let issue = issuesByTarget[target] else { return false }
-        if issue.isCarbonRegistrationFailure { return true }
-        // Rejecting a proposed replacement leaves the old shortcut registered.
-        return store.preferences.globalHotkeys && (!target.requiresT3Integration || store.isT3Enabled)
-            && currentShortcut(for: target) != nil && tokenByTarget[target] == nil
+        registrationFailures[target] != nil
     }
 
     private func updateSummaryMessage() {
         let summary = bindingSummary
-        let failure = issuesByTarget.first { registrationFailed(for: $0.key) }?.value.message
+        let failure = registrationFailures.values.first?.message
         if store.feedbackBannerSlice.hotkeyRegistrationFailure != failure {
             store.feedbackBannerSlice.hotkeyRegistrationFailure = failure
         }

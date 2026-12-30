@@ -1004,6 +1004,30 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         backend.failingCombos = [:]
         center.sync()
         check("已开启，共 1 条绑定")
+
+        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        defer { cards.teardown() }
+        let replacement = try XCTUnwrap(HotkeyShortcut.functionKey(16))
+        backend.failingCombos[replacement.combo] = OSStatus(eventHotKeyExistsErr)
+        func replaceKey() {
+            center.beginRecording(for: target)
+            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: replacement.keyCode)))
+            cards.pumpLayout()
+            XCTAssertEqual(store.preferences.shortcut(for: target), key)
+            XCTAssertFalse(cards.findAccessibilityElements(labelContains: "其他应用正在使用 F16").isEmpty)
+        }
+        replaceKey()
+        XCTAssertEqual(backend.registeredCombos, [key.combo])
+        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "F14 仍生效").isEmpty)
+        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "注册失败").isEmpty)
+        check("已开启，共 1 条绑定")
+
+        backend.failingCombos[key.combo] = OSStatus(eventHotKeyExistsErr)
+        replaceKey()
+        XCTAssertTrue(backend.registeredCombos.isEmpty)
+        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "注册失败，其他应用正在使用 F14").isEmpty)
+        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "仍生效").isEmpty)
+        check("注册失败，其他应用正在使用 F14")
         XCTAssertEqual(center.bind(nil, to: target), .unbound)
         check("尚未录制")
     }

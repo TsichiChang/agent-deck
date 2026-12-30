@@ -91,13 +91,20 @@ private struct CommandShortcutRecorder: View {
     let isFirst: Bool
 
     private var status: String {
-        if let issue = hotkeyCenter.issuesByTarget[target] {
-            if hotkeyCenter.registrationFailed(for: target) { return "注册失败，\(issue.message)" }
-            return issue.message
+        let issue = hotkeyCenter.issuesByTarget[target]
+        if let failure = hotkeyCenter.registrationFailures[target] {
+            let attempt = issue == failure ? "" : (issue?.message ?? "")
+            return "\(attempt)注册失败，\(failure.message)"
         }
-        guard hotkeyCenter.currentShortcut(for: target) != nil else { return "未录制快捷键" }
-        if let pending = hotkeyCenter.bindingSummary.pendingCommandMessage { return pending }
-        return hotkeyCenter.activeTargetsByToken.values.contains(target) ? "已生效" : "暂未生效"
+        guard let shortcut = hotkeyCenter.currentShortcut(for: target) else {
+            return issue?.message ?? "未录制快捷键"
+        }
+        if let pending = hotkeyCenter.bindingSummary.pendingCommandMessage {
+            return (issue?.message ?? "") + pending
+        }
+        guard hotkeyCenter.isRegistered(target) else { return "暂未生效" }
+        if let issue { return "\(issue.message)\(shortcut.displayString) 仍生效。" }
+        return "已生效"
     }
 
     var body: some View {
