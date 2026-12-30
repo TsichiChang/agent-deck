@@ -68,7 +68,7 @@ final class MenuBarLightTests: XCTestCase {
         for query in ["隐藏菜单栏", "菜单栏图标"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-style" && $0.pane == .general }, query)
         }
-        XCTAssertTrue(SettingsSearchIndex.search("MADE90").contains { $0.id == "made90-ambient" && $0.destination == .lightingStudio(.made90) })
+        XCTAssertTrue(SettingsSearchIndex.search("MADE90").contains { $0.id == "made90-ambient" && $0.destination == .settingsPane(.made90) })
         XCTAssertNotEqual(LightingStudioSurface.macMenuBar, LightingStudioSurface.made90)
     }
 

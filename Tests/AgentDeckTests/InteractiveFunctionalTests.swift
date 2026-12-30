@@ -860,7 +860,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         switcherModel.resetForPresentation()
         switcherHost.pumpLayout()
 
-        // 7. SettingsWindowView across all 5 panes + search mode
+        // 7. SettingsWindowView across all panes + search mode
         let settingsHost = OffscreenViewHost(
             rootView: SettingsWindowView(
                 store: store,
@@ -958,13 +958,13 @@ final class InteractiveFunctionalTests: XCTestCase {
         )
         let size = NSSize(width: 900, height: 900)
         let liveHost = OffscreenViewHost(
-            rootView: LightingView(store: store).environment(\.deckWindowVisible, false),
+            rootView: Made90LightingEditor(store: store).environment(\.deckWindowVisible, false),
             size: size
         )
         defer { liveHost.teardown() }
 
         XCTAssertEqual(store.surfaceSnapshot.keyColors.count, 0)
-        let before = liveHost.renderSnapshotData()
+        XCTAssertNotNil(liveHost.findAccessibilityElement(exactLabel: "已绑定 0 个按键"))
 
         // Live session arrives in anchored workspace -> surfaceSnapshot.keyColors.count transitions 0 -> 1.
         store.ingestSnapshot(MonitorSnapshot(
@@ -975,20 +975,9 @@ final class InteractiveFunctionalTests: XCTestCase {
         ))
         XCTAssertEqual(store.surfaceSnapshot.keyColors.count, 1)
 
-        let afterLive = liveHost.renderSnapshotData()
-        let freshHost = OffscreenViewHost(
-            rootView: LightingView(store: store).environment(\.deckWindowVisible, false),
-            size: size
-        )
-        defer { freshHost.teardown() }
-        let expectedFresh = freshHost.renderSnapshotData()
-
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: LightingView renders differently for '已绑定 1 个按键' vs '已绑定 0 个按键'")
-        XCTAssertNotEqual(
-            before,
-            afterLive,
-            "REGRESSION vs a5525fc: LightingView does not observe store.dashboardSurface, so boundKeyCount stays frozen on '已绑定 0 个按键' after live sessions arrive"
-        )
+        liveHost.pumpLayout()
+        XCTAssertNotNil(liveHost.findAccessibilityElement(exactLabel: "已绑定 1 个按键"))
+        XCTAssertNil(liveHost.findAccessibilityElement(exactLabel: "已绑定 0 个按键"))
     }
 
     /// Regression #2: `SettingsGeneralPane` reads `MenuBarStatusSignature(snapshot: store.surfaceSnapshot)`
@@ -2322,9 +2311,8 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
 
-        // 1. SettingsPane ⌘1–⌘5 all 5 panes + SettingsSearchIndex + SettingsWindowController lifecycle
-        XCTAssertEqual(SettingsPane.allCases.count, 5)
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...5))
+        // 1. SettingsPane shortcuts + SettingsSearchIndex + SettingsWindowController lifecycle
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...SettingsPane.allCases.count))
 
         let nav = SettingsNavigationState()
         for pane in SettingsPane.allCases {

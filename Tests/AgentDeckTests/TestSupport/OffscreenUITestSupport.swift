@@ -131,6 +131,10 @@ struct OffscreenAccessibilityElement {
         return invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
     }
 
+    func accessibilityPerformIncrement() -> Bool {
+        invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformIncrement))
+    }
+
     private func invokeObject(_ selector: Selector) -> AnyObject? {
         guard let nsObject = object as? NSObject, nsObject.responds(to: selector) else {
             return nil

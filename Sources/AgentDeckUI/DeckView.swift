@@ -199,11 +199,7 @@ package struct DeckView: View {
                 missingPermissionCount: missingPermissionCount,
                 onRefresh: { store.input(.refresh) },
                 onOpenPermissions: { onOpenSettings(.permissions) },
-                onOpenLighting: {
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        ui.openLighting(surface: .made90)
-                    }
-                }
+                onOpenLighting: { onOpenSettings(.made90) }
             )
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -675,7 +671,7 @@ private struct DeckStatusBar: View {
                                 status.title,
                                 dotColor: ready ? DeckPalette.signalGreen : DeckPalette.signalAmber,
                                 prominent: !ready,
-                                help: feedbackBannerSlice.ambientMessage,
+                                help: "\(feedbackBannerSlice.ambientMessage) 点击打开 MADE90 键盘设置。",
                                 action: onOpenLighting
                             )
                         }

@@ -251,7 +251,9 @@ struct SettingsWindowView: View {
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
             sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
-            sidebarGroup(title: "工作区与系统", panes: [.workspaces, .profiles, .permissions])
+            sidebarGroup(title: "工作区与命令", panes: [.workspaces])
+            sidebarGroup(title: "灯光", panes: [.made90])
+            sidebarGroup(title: "系统", panes: [.profiles, .permissions])
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
@@ -276,7 +278,8 @@ struct SettingsWindowView: View {
         let hovered = hoveredPane == pane
 
         return Button {
-            withAnimation(.easeInOut(duration: 0.14)) {
+            let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
+            withAnimation(animate ? .easeInOut(duration: 0.14) : nil) {
                 navigation.selectedPane = pane
             }
         } label: {
@@ -337,6 +340,8 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
+        case .made90:
+            EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
                 Text("\(preferencesSlice.preferences.profiles.count)")
@@ -445,11 +450,17 @@ struct SettingsWindowView: View {
                 detailHeader
                 StudioDivider()
                 ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 13) {
+                    Group {
+                        if navigation.selectedPane == .made90 {
                             paneContent
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 13) {
+                                    paneContent
+                                }
+                                .padding(18)
+                            }
                         }
-                        .padding(18)
                     }
                     .onChange(of: navigation.highlightedEntryID, initial: true) { _, entryID in
                         guard let entryID else { return }
@@ -523,6 +534,11 @@ struct SettingsWindowView: View {
     @ViewBuilder
     private var detailHeaderTrailing: some View {
         switch navigation.selectedPane {
+        case .made90:
+            Made90StudioHeaderStatusBadge(
+                surface: store.dashboardSurface,
+                conflictingDevices: preferencesSlice.made90Conflict
+            )
         case .harnesses:
             HStack(spacing: 8) {
                 SettingsMonitorStatusPill(monitorStatusSlice: store.monitorStatusSlice)
@@ -598,6 +614,8 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 openQuickSwitcher: openQuickSwitcher
             )
+        case .made90:
+            Made90LightingEditor(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
             SettingsProfilesPane(
                 store: store,
