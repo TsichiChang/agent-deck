@@ -398,9 +398,9 @@ struct MenuBarPopoverView: View {
                         }
                     }
                 }
-            }
 
-            Spacer(minLength: 4)
+                Spacer(minLength: 4)
+            }
 
             if activeHostKinds.count > 1 || interaction.selectedHostKind != nil {
                 Menu {
@@ -490,6 +490,7 @@ struct MenuBarPopoverView: View {
                 .fixedSize()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.top, showAmbientStrip ? 2 : 8)
         .padding(.bottom, 6)

@@ -808,7 +808,36 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         }
     }
 
-    // MARK: - Slice 5: 376px Menu Bar Popover Quiet Row Title Readability
+    // MARK: - Menu Bar Popover Layout
+
+    func testPopoverWorkspaceMenuLeadsWhenStatusFiltersAreHidden() throws {
+        let project = DeckProject(path: "/Users/dev/agent-deck")
+        let store = makeStore(projects: [project, DeckProject(path: "/Users/dev/other")])
+        let interaction = PopoverInteractionModel()
+        store.registerSurface(interaction)
+
+        func showSession(_ state: DeckState) {
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [
+                TestSupport.aggregate(id: "claude:layout", harness: .claude, state: state, cwd: project.path, title: "检查浮窗布局")
+            ]))
+        }
+
+        showSession(.idle)
+        let host = makePopoverHost(store: store, interaction: interaction, height: 320)
+        defer { host.teardown() }
+
+        func workspaceFrame() throws -> NSRect {
+            let menu = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "全部工作区"))
+            return host.window.convertFromScreen(menu.accessibilityFrame())
+        }
+
+        let width = host.window.contentLayoutRect.width
+        XCTAssertLessThan(try workspaceFrame().maxX, width / 4)
+
+        showSession(.working)
+        host.pumpLayout()
+        XCTAssertGreaterThan(try workspaceFrame().minX, width * 3 / 4)
+    }
 
     func testPopoverQuietRowPrioritizesReadableTitleWidthAt376px() throws {
         let project = DeckProject(path: "/Users/dev/agent-deck")
@@ -945,9 +974,25 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         let interaction = PopoverInteractionModel()
         interaction.render(snapshot: popoverStore.surfaceSnapshot)
         let fullPopoverProbe = PopoverQuietRowLayoutProbe()
-        let fullPopoverHost = OffscreenViewHost(
+        let fullPopoverHost = makePopoverHost(
+            store: popoverStore, interaction: interaction, height: 460, probe: fullPopoverProbe
+        )
+        defer { fullPopoverHost.teardown() }
+
+        let fullPopoverLongWidth = try XCTUnwrap(fullPopoverProbe.titleWidths["agy:quiet-verylong"])
+        XCTAssertGreaterThanOrEqual(
+            fullPopoverLongWidth,
+            200,
+            "Full 376px MenuBarPopoverView quiet row must give long titles >= 200pt width (got \(fullPopoverLongWidth))"
+        )
+    }
+    private func makePopoverHost(
+        store: DeckStore, interaction: PopoverInteractionModel, height: CGFloat,
+        probe: PopoverQuietRowLayoutProbe? = nil
+    ) -> OffscreenViewHost<some View> {
+        OffscreenViewHost(
             rootView: MenuBarPopoverView(
-                store: popoverStore,
+                store: store,
                 visibility: DeckWindowVisibility(isVisible: true),
                 permissions: DeckPermissionsMonitor(
                     initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
@@ -964,18 +1009,10 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
                 onQuit: {}
             )
             .onPreferenceChange(PopoverQuietRowTitleWidthKey.self) { widths in
-                fullPopoverProbe.titleWidths = widths
+                probe?.titleWidths = widths
             },
-            size: NSSize(width: 376, height: 460),
+            size: NSSize(width: 376, height: height),
             appearance: .aqua
-        )
-        defer { fullPopoverHost.teardown() }
-
-        let fullPopoverLongWidth = try XCTUnwrap(fullPopoverProbe.titleWidths["agy:quiet-verylong"])
-        XCTAssertGreaterThanOrEqual(
-            fullPopoverLongWidth,
-            200,
-            "Full 376px MenuBarPopoverView quiet row must give long titles >= 200pt width (got \(fullPopoverLongWidth))"
         )
     }
 }
