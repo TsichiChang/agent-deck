@@ -833,7 +833,17 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .ambientEnabled(let value): next.ambientEnabled = value
         case .color(let state, let raw):
             guard let color = Self.validColor(raw) else { throw Rejection(message: "请输入六位十六进制色值。") }; next.colors[state.rawValue] = color
-        case .resetColors: next.colors.removeAll()
+        case .resetColors:
+            if next.lighting.syncKeyColors {
+                for key in AmbientStateKey.allCases {
+                    var rule = next.lighting.rule(for: key)
+                    rule.color = AmbientLightingConfig.standard.rule(for: key).color
+                    next.lighting.setRule(rule, for: key)
+                }
+                next.colors.removeValue(forKey: DeckState.stale.rawValue)
+            } else {
+                next.colors.removeAll()
+            }
         case .keyMatrixEnabled(let value):
             next.lighting.keyMatrixEnabled = value
         case .keyMatrixBackgroundColor(let raw):
@@ -843,7 +853,8 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .applyLightingPreset(let config):
             next.ambientEnabled = true
             next.lighting = next.lighting.applyingPreset(config.normalized())
-        case .resetLighting: next.lighting = .standard
+        case .resetLighting:
+            next.lighting = AmbientLightingConfig(syncKeyColors: next.lighting.syncKeyColors)
         case .updateMenuBarLighting(let config): next.menuBarLighting = config.normalized()
         case .applyMenuBarLightingPreset(let config):
             next.menuBarLighting = next.menuBarLighting.applyingMenuBarPreset(config.normalized())

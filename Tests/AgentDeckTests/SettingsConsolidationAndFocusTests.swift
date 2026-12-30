@@ -1298,6 +1298,213 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
+    func testAppearanceEditsSyncedSessionColorAndIndicatorWithoutAKeyboard() throws {
+        let dir = try makeTempDir(prefix: "session-colors")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        var prefs = DeckPreferences(projects: [DeckProject(path: dir.path)])
+        prefs.anchors = [
+            DeckAnchor(label: "Test", target: .workspace(path: dir.path, preferredHost: .t3), indicatorKey: .numpad1)
+        ]
+        prefs.lighting.keyMatrixEnabled = true
+        prefs.colors["working"] = "123456"
+        prefs.menuBarLighting = .menuBarSoft
+        try JSONEncoder().encode(prefs).write(to: url)
+        let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T10:00:00.000Z",
+            sessions: [TestSupport.aggregate(id: "claude:color", harness: .claude, state: .working, cwd: dir.path, title: "Test")]
+        ))
+        let host = colorSettingsHost(store: store, in: dir)
+        defer { host.teardown() }
+        let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+        XCTAssertTrue(expand.accessibilityPerformPress())
+        host.pumpLayout()
+        let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+        XCTAssertEqual((sync.accessibilityValue() as? NSNumber)?.boolValue, true)
+        let help = try XCTUnwrap(sync.accessibilityHelp())
+        for term in ["底部色条", "状态按键", "MADE90 顶部灯带", "独立配色", "默认色", "状态未知", "Mac 顶部灯带"] {
+            XCTAssertTrue(help.contains(term), "Explain \(term) alongside the sync switch")
+        }
+        let well = try XCTUnwrap(host.findControl(exactLabel: "工作中颜色") as? NSColorWell)
+        well.color = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
+        XCTAssertTrue(well.sendAction(well.action, to: well.target))
+        host.pumpLayout()
+        XCTAssertEqual(store.dashboardSurface.items.first?.stateColorHex, "FF00FF")
+        XCTAssertEqual(store.surfaceSnapshot.keyColors[.numpad1], DeckColor(r: 255, g: 0, b: 255))
+        let saved = PreferenceStore(url: url).load(defaultProject: nil).value
+        XCTAssertEqual(saved.lighting.rule(for: .working).color, "FF00FF")
+        XCTAssertEqual(saved.colors["working"], "123456")
+        XCTAssertEqual(saved.menuBarLighting, .menuBarSoft)
+    }
+
+    @MainActor
+    func testIndependentSessionColorsSurviveSyncChangesAndMade90PresetsAfterRestart() throws {
+        let dir = try makeTempDir(prefix: "independent-colors")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        let legacy = """
+        {
+            "colors": { "running": "#123456" },
+            "lighting": { "syncKeyColors": false },
+            "menuBarLighting": { "brightness": 0.60 }
+        }
+        """
+        try Data(legacy.utf8).write(to: url)
+        let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
+        store.setKeyIndicatorStates([.numpad1: .working, .numpad2: .stale])
+        let host = colorSettingsHost(store: store, in: dir)
+        defer { host.teardown() }
+        let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+        XCTAssertTrue(expand.accessibilityPerformPress())
+        host.pumpLayout()
+        let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+        XCTAssertEqual((sync.accessibilityValue() as? NSNumber)?.boolValue, false)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "#123456"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "#FFBF58"), "Unconfigured states use their independent defaults")
+
+        let working = try XCTUnwrap(host.findControl(exactLabel: "工作中颜色") as? NSColorWell)
+        working.color = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
+        XCTAssertTrue(working.sendAction(working.action, to: working.target))
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.keyColors[.numpad1], DeckColor(r: 0, g: 255, b: 255))
+        XCTAssertEqual(store.preferences.lighting.rule(for: .working).color, "2484FF")
+
+        XCTAssertTrue(sync.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "2484FF")
+        let unknown = try XCTUnwrap(host.findControl(exactLabel: "状态未知颜色") as? NSColorWell)
+        unknown.color = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        XCTAssertTrue(unknown.sendAction(unknown.action, to: unknown.target))
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.keyColors[.numpad2], DeckColor(r: 255, g: 0, b: 0))
+        XCTAssertEqual(store.preferences.lighting.rules, AmbientLightingConfig.standard.rules)
+        XCTAssertTrue(sync.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "00FFFF")
+        XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
+
+        let restarted = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
+        XCTAssertFalse(restarted.preferences.lighting.syncKeyColors)
+        XCTAssertEqual(restarted.surfaceSnapshot.colorHex(for: .working), "00FFFF")
+        XCTAssertEqual(restarted.surfaceSnapshot.colorHex(for: .stale), "FF0000")
+        XCTAssertEqual(restarted.preferences.lighting.rule(for: .idle).style, .releaseNative)
+        XCTAssertEqual(restarted.preferences.menuBarLighting, AmbientLightingConfig(brightness: 0.60))
+
+        XCTAssertTrue(restarted.edit(.resetLighting))
+        XCTAssertFalse(restarted.preferences.lighting.syncKeyColors, "Resetting keyboard lighting must not turn on color sync in Appearance")
+        XCTAssertEqual(restarted.surfaceSnapshot.colorHex(for: .working), "00FFFF")
+        XCTAssertEqual(restarted.preferences.lighting.rule(for: .idle).style, .breath)
+    }
+
+    @MainActor
+    func testResettingSessionColorsResetsOnlyTheVisiblePalette() throws {
+        let dir = try makeTempDir(prefix: "reset-session-colors")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        var prefs = DeckPreferences(projects: [])
+        prefs.colors = ["working": "123456", "stale": "112233"]
+        prefs.lighting = .focus
+        var working = prefs.lighting.rule(for: .working)
+        working.color = "876543"
+        prefs.lighting.setRule(working, for: .working)
+        prefs.menuBarLighting = .menuBarSoft
+        try JSONEncoder().encode(prefs).write(to: url)
+        let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil)
+        let host = colorSettingsHost(store: store, in: dir)
+        defer { host.teardown() }
+        let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+        XCTAssertTrue(expand.accessibilityPerformPress())
+        host.pumpLayout()
+
+        let reset = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "恢复默认颜色", role: .button))
+        XCTAssertTrue(reset.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.preferences.lighting, .focus, "Restore the five rule colors without resetting motion or brightness")
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .stale), "9BA2AD")
+        let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+        XCTAssertTrue(sync.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "123456")
+
+        XCTAssertTrue(reset.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "58A7FF")
+        let reloaded = PreferenceStore(url: url).load(defaultProject: nil).value
+        XCTAssertEqual(reloaded.lighting.rule(for: .working).color, "2484FF")
+        XCTAssertEqual(reloaded.menuBarLighting, .menuBarSoft)
+    }
+
+    @MainActor
+    func testSessionColorSearchExpandsAndRevealsAllPickersAtSettingsWindowSizes() throws {
+        let dir = try makeTempDir(prefix: "session-color-search")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, made90PresenceProbe: .constant(false))
+        for (width, height, query) in [(740, 560, "状态颜色"), (820, 640, "会话状态颜色"), (960, 720, "状态颜色")] {
+            let navigation = SettingsNavigationState()
+            let host = colorSettingsHost(store: store, in: dir, navigation: navigation, size: NSSize(width: width, height: height))
+            defer { host.teardown() }
+            if width == 820 {
+                navigation.navigate(to: .profiles)
+            } else {
+                navigation.navigate(to: .general, highlight: "software-updates")
+            }
+            host.pumpLayout(duration: 0.28)
+            navigation.requestSearchFocus()
+            navigation.searchQuery = query
+            host.pumpLayout()
+            let result = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "会话状态颜色")
+                .first { $0.searchableTextCandidates().contains { $0.contains("通用与更新") } })
+            XCTAssertTrue(result.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.28)
+            XCTAssertEqual(navigation.selectedPane, .general)
+            let entry = try XCTUnwrap(SettingsSearchIndex.search(query, includeT3: false).first)
+            XCTAssertEqual(navigation.highlightedEntryID, entry.id)
+            let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+            let clip = try XCTUnwrap(sync.enclosingScrollView?.contentView)
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            XCTAssertTrue(viewport.contains(sync.accessibilityFrame()))
+            for name in ["工作中", "等待输入", "已完成", "异常", "空闲", "状态未知"] {
+                let well = try XCTUnwrap(host.findControl(exactLabel: "\(name)颜色", role: .colorWell))
+                XCTAssertTrue(viewport.contains(well.accessibilityFrame()), "\(name) at \(width) × \(height)")
+                let label = try XCTUnwrap(host.findAccessibilityElement(exactLabel: name, role: .staticText))
+                XCTAssertTrue(viewport.contains(label.accessibilityFrame()), "\(name) at \(width) × \(height)")
+            }
+            if width == 740 {
+                let collapse = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+                XCTAssertTrue(collapse.accessibilityPerformPress())
+                host.pumpLayout()
+                XCTAssertNil(host.findControl(exactLabel: "工作中颜色", role: .colorWell))
+                XCTAssertTrue(result.accessibilityPerformPress())
+                host.pumpLayout(duration: 0.28)
+                XCTAssertNotNil(host.findControl(exactLabel: "工作中颜色", role: .colorWell))
+            }
+        }
+    }
+
+    @MainActor
+    private func colorSettingsHost(
+        store: DeckStore,
+        in dir: URL,
+        navigation: SettingsNavigationState = SettingsNavigationState(),
+        size: NSSize = NSSize(width: 740, height: 560)
+    ) -> OffscreenViewHost<SettingsWindowView> {
+        OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: makePermissions(accessibility: .granted, notifications: .granted),
+                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+                navigation: navigation,
+                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+                harnessOnboarding: makeOnboarding(in: dir),
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                visibility: DeckWindowVisibility(isVisible: true)
+            ),
+            size: size
+        )
+    }
+
+    @MainActor
     private func isSearchFocused(
         _ field: NonAutoFocusingSearchTextField,
         in host: OffscreenViewHost<SettingsWindowView>

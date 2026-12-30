@@ -341,6 +341,21 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     }
 
     @MainActor
+    func testMade90KeepsKeyboardBacklightButDoesNotDuplicateSessionColorControls() throws {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, made90PresenceProbe: .constant(false))
+        let host = OffscreenViewHost(
+            rootView: LightingView(store: store, initialSurface: .made90),
+            size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+        XCTAssertNotNil(host.findControl(exactLabel: "用按键显示状态", role: .checkBox))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "其他按键底色"))
+        for label in ["状态颜色", "会话状态颜色", "与顶部灯带同步", "与 MADE90 灯带同步"] {
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: label), label)
+        }
+    }
+
+    @MainActor
     func testMacLightPreviewStaysVisibleWhilePlayingRulesInScrolledWindow() throws {
         for enabled in [true, false] {
             var prefs = DeckPreferences(projects: [])
