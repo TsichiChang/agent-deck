@@ -107,7 +107,10 @@ public enum HotkeyBindOutcome: Equatable, Sendable {
 public struct HotkeyBindingSummary: Equatable, Sendable {
     public let configuredCount: Int
     public let pendingCommandCount: Int
-    public let pendingCommandMessage: String?
+    package let pendingCommandRequirement: String?
+    public var pendingCommandMessage: String? {
+        pendingCommandRequirement.map { "已保存，\($0)" }
+    }
 
     public init(preferences: DeckPreferences, isT3Enabled: Bool) {
         let commandCount = preferences.commands.count {
@@ -116,13 +119,13 @@ public struct HotkeyBindingSummary: Equatable, Sendable {
         configuredCount = preferences.configuredShortcuts(includeT3: isT3Enabled).count + (isT3Enabled ? 0 : commandCount)
         pendingCommandCount = isT3Enabled && preferences.globalHotkeys ? 0 : commandCount
         if pendingCommandCount == 0 {
-            pendingCommandMessage = nil
+            pendingCommandRequirement = nil
         } else if isT3Enabled {
-            pendingCommandMessage = "已保存，开启全局快捷键后生效"
+            pendingCommandRequirement = "开启全局快捷键后生效"
         } else if preferences.globalHotkeys {
-            pendingCommandMessage = "已保存，开启 T3 后生效"
+            pendingCommandRequirement = "开启 T3 后生效"
         } else {
-            pendingCommandMessage = "已保存，开启 T3 和全局快捷键后生效"
+            pendingCommandRequirement = "开启 T3 和全局快捷键后生效"
         }
     }
 }

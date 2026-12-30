@@ -105,9 +105,11 @@ private struct CommandShortcutRecorder: View {
         guard let shortcut = hotkeyCenter.currentShortcut(for: target) else {
             return issue?.message ?? "未录制快捷键"
         }
-        if let pending = hotkeyCenter.bindingSummary.pendingCommandMessage {
-            return (issue?.message ?? "") + pending
+        let summary = hotkeyCenter.bindingSummary
+        if let issue, let requirement = summary.pendingCommandRequirement {
+            return "\(issue.message)原快捷键 \(shortcut.displayString) 仍保留，\(requirement)。"
         }
+        if let pending = summary.pendingCommandMessage { return pending }
         guard hotkeyCenter.isRegistered(target) else { return "暂未生效" }
         if let issue { return "\(issue.message)\(shortcut.displayString) 仍生效。" }
         return "已生效"

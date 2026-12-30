@@ -609,6 +609,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
                               made90PresenceProbe: .constant(false))
         let backend = ControllableHotkeyBackend()
         let center = HotkeyCenter(store: store, backend: backend)
+        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        defer { cards.teardown() }
         let damaged = Data("{bad json".utf8)
         try damaged.write(to: persistence.url)
         for replacement in [HotkeyShortcut.functionKey(16), nil] {
@@ -616,6 +618,12 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
             if case .rejected = result {} else { XCTFail("写入失败却报告 \(result)") }
             XCTAssertTrue(center.latestNoticeMessage(for: result, target: target).contains("未保存"))
             XCTAssertTrue(store.hotkeyMessage?.contains("未保存") == true)
+            cards.pumpLayout()
+            let warning = try XCTUnwrap(cards.findAccessibilityElements(role: .staticText, labelContains: "未保存")
+                .first?.accessibilityLabel())
+            XCTAssertTrue(warning.contains("原快捷键 F14 仍保留"), warning)
+            XCTAssertTrue(warning.contains("开启 T3 和全局快捷键后生效"), warning)
+            XCTAssertFalse(warning.contains("已保存"), warning)
             XCTAssertEqual(store.preferences.shortcut(for: target), f14)
             XCTAssertTrue(backend.registeredCombos.isEmpty)
             XCTAssertFalse(store.preferences.globalHotkeys)
