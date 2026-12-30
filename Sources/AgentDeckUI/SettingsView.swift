@@ -606,7 +606,7 @@ struct SettingsWindowView: View {
                 openQuickSwitcher: openQuickSwitcher
             )
         case .commands:
-            CommandsView(store: store, highlightedEntryID: navigation.highlightedEntryID)
+            CommandsView(store: store, hotkeyCenter: hotkeyCenter, highlightedEntryID: navigation.highlightedEntryID)
         case .macMenuBar:
             MacMenuBarLightStudioContent(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .made90:

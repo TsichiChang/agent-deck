@@ -753,8 +753,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .commandPrompt(let id, let prompt):
             guard let i = next.commands.firstIndex(where: { $0.id == id }) else { throw Rejection(message: "该命令已被替换。") }; next.commands[i].prompt = prompt
         case .resetCommands:
-            next.commands = Self.freshCommands(DeckCommand.defaults)
-            next.hotkeyBindings.t3Commands.removeAll()
+            Self.replaceCommands(with: DeckCommand.defaults, in: &next)
         case .hotkeys(let value): next.globalHotkeys = value
         case .setHotkey(let target, let shortcut):
             switch target {
@@ -879,7 +878,9 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             next.profiles[i].menuBarLighting = next.menuBarLighting.normalized()
         case .applyProfile(let id):
             guard let profile = next.profiles.first(where: { $0.id == id }) else { throw Rejection(message: "该配置方案不存在。") }
-            next.commands = Self.freshCommands(profile.commands); next.colors = profile.colors; next.ambientEnabled = profile.ambientEnabled
+            Self.replaceCommands(with: profile.commands, in: &next)
+            next.colors = profile.colors
+            next.ambientEnabled = profile.ambientEnabled
             if let savedLighting = profile.lighting { next.lighting = savedLighting.normalized() }
             if let savedMenuBar = profile.menuBarLighting { next.menuBarLighting = savedMenuBar.normalized() }
         case .removeProfile(let id): next.profiles.removeAll { $0.id == id }
@@ -909,6 +910,19 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
     private static func freshCommands(_ commands: [DeckCommand]) -> [DeckCommand] {
         commands.map { DeckCommand(title: $0.title, prompt: $0.prompt) }
     }
+
+    // New IDs invalidate pending edits. Transfer shortcuts by position before normalization
+    // prunes the old IDs, keeping the existing UUID-keyed preferences format.
+    private static func replaceCommands(with templates: [DeckCommand], in preferences: inout DeckPreferences) {
+        let replacements = freshCommands(templates)
+        var shortcuts: [UUID: HotkeyShortcut] = [:]
+        for (current, replacement) in zip(preferences.commands, replacements) {
+            shortcuts[replacement.id] = preferences.hotkeyBindings.t3Commands[current.id]
+        }
+        preferences.commands = replacements
+        preferences.hotkeyBindings.t3Commands = shortcuts
+    }
+
     private static func normalizedCommands(_ commands: [DeckCommand]) -> [DeckCommand] {
         var result = Array(commands.prefix(DeckCommand.defaults.count))
         if result.count < DeckCommand.defaults.count { result += DeckCommand.defaults.dropFirst(result.count) }

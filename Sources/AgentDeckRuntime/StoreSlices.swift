@@ -122,6 +122,7 @@ public final class FeedbackBannerSlice: ObservableObject {
     @Published public private(set) var message: String?
     @Published public internal(set) var retrySessionID: String?
     @Published public private(set) var hotkeyMessage: String?
+    @Published public internal(set) var hotkeyRegistrationFailure: String?
     @Published public private(set) var ambientMessage: String
 
     init(

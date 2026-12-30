@@ -4,13 +4,15 @@ import SwiftUI
 
 struct CommandsView: View {
     let store: DeckStore
+    let hotkeyCenter: HotkeyCenter?
     let highlightedEntryID: String?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
 
     @MainActor
-    init(store: DeckStore, highlightedEntryID: String? = nil) {
+    init(store: DeckStore, hotkeyCenter: HotkeyCenter? = nil, highlightedEntryID: String? = nil) {
         self.highlightedEntryID = highlightedEntryID
         self.store = store
+        self.hotkeyCenter = hotkeyCenter
         self.preferencesSlice = store.preferencesSlice
     }
 
@@ -26,8 +28,8 @@ struct CommandsView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(DeckPalette.textPrimary)
                     Text(preferencesSlice.isT3Enabled
-                         ? "在「工作区与快捷键」录制快捷键。从控制台或菜单栏选择 T3 会话，确认目标和正文后发送。"
-                         : "未开启 T3 时也可以编辑命令。开启后，在控制台或菜单栏选择 T3 会话，确认目标和正文后发送。")
+                         ? "从控制台、菜单栏或快捷键发起发送，确认目标会话和正文后才会发送。"
+                         : "未开启 T3 时也可以编辑命令和录制快捷键。录制不会自动开启全局快捷键。")
                         .font(.system(size: 12))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -45,7 +47,6 @@ struct CommandsView: View {
                 // so closing, switching profiles or sending never races a pending card draft.
                 CommandEditorCard(
                     index: index,
-                    hotkeyDisplay: preferences.hotkeyBindings.t3Commands[command.id]?.displayString,
                     title: Binding(
                         get: { preferences.commands[index].title },
                         set: { store.edit(.commandTitle(command.id, $0)) }
@@ -54,28 +55,68 @@ struct CommandsView: View {
                         get: { preferences.commands[index].prompt },
                         set: { store.edit(.commandPrompt(command.id, $0)) }
                     )
-                )
+                ) {
+                    if let hotkeyCenter {
+                        CommandShortcutRecorder(
+                            target: .t3HostCommand(command.id),
+                            hotkeyCenter: hotkeyCenter,
+                            highlightedEntryID: highlightedEntryID,
+                            isFirst: index == 0
+                        )
+                    } else {
+                        Text(preferences.shortcut(for: .t3HostCommand(command.id))?.displayString ?? "未录制快捷键")
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(DeckPalette.textSecondary)
+                    }
+                }
                 .settingsSearchHighlight(index == 0 ? ["quick-commands"] : [], highlightedID: highlightedEntryID)
             }
         }
     }
 }
 
-private struct CommandEditorCard: View {
+private struct CommandShortcutRecorder: View {
+    let target: DeckHotkeyTarget
+    @ObservedObject var hotkeyCenter: HotkeyCenter
+    let highlightedEntryID: String?
+    let isFirst: Bool
+
+    private var status: String {
+        if let issue = hotkeyCenter.issuesByTarget[target] {
+            if hotkeyCenter.registrationFailed(for: target) { return "注册失败，\(issue.message)" }
+            return issue.message
+        }
+        guard hotkeyCenter.currentShortcut(for: target) != nil else { return "未录制快捷键" }
+        if let pending = hotkeyCenter.bindingSummary.pendingCommandMessage { return pending }
+        return hotkeyCenter.activeTargetsByToken.values.contains(target) ? "已生效" : "暂未生效"
+    }
+
+    var body: some View {
+        if hotkeyCenter.activeRecordingTarget != target {
+            Text(status)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(hotkeyCenter.issuesByTarget[target] == nil ? DeckPalette.textSecondary : DeckPalette.signalRed)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        ShortcutRecorderButton(target: target, hotkeyCenter: hotkeyCenter)
+            .settingsSearchHighlight(isFirst ? ["command-hotkeys"] : [], highlightedID: highlightedEntryID, cornerRadius: 8)
+            .layoutPriority(1)
+    }
+}
+
+private struct CommandEditorCard<Shortcut: View>: View {
     @Environment(\.colorScheme) private var scheme
     let index: Int
-    let hotkeyDisplay: String?
     @Binding var title: String
     @Binding var prompt: String
+    @ViewBuilder let shortcut: () -> Shortcut
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 KeycapBadge(text: "C\(index + 1)", highlighted: false, fontSize: 11)
                 Spacer()
-                Text(hotkeyDisplay ?? "未录制快捷键")
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(DeckPalette.textSecondary)
+                shortcut()
             }
 
             // Title input
