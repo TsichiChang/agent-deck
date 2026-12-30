@@ -43,6 +43,15 @@ struct CommandsView: View {
                 .fixedSize()
                 .help("恢复全部七条命令的默认名称和正文")
             }
+            if let failure = preferencesSlice.backgroundWriteFailure {
+                HStack {
+                    Text(failure)
+                        .foregroundStyle(DeckPalette.signalRed)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("重试保存配置", action: store.retryPreferenceWrite)
+                        .fixedSize()
+                }
+            }
             if let resetError {
                 Text("恢复默认失败。\(resetError)")
                     .foregroundStyle(DeckPalette.signalRed)

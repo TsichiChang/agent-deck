@@ -2556,6 +2556,38 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     @MainActor
+    func testBackgroundCommandWriteFailureOffersRetryWithLatestValues() throws {
+        let dir = try makeTempDir().appendingPathComponent("settings")
+        let url = dir.appendingPathComponent("preferences.json")
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        let store = DeckStore(persistence: persistence, defaultProject: nil,
+                              readStateStore: InMemorySessionReadStateStore(), made90PresenceProbe: .constant(false))
+        let center = HotkeyCenter(store: store)
+        let host = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        defer { host.teardown() }
+        // Preflight sees a missing file. The background writer cannot create a directory over a file.
+        try Data("blocked".utf8).write(to: dir)
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first {
+            $0.string == DeckCommand.defaults[0].prompt
+        })
+        for value in ["原输入", "最新输入"] {
+            editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            store.flushPersistence()
+            host.pumpLayout()
+            XCTAssertEqual(editor.string, value)
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: "未保存").isEmpty)
+        }
+        let retry = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "重试保存配置", role: .button))
+        XCTAssertEqual(try Data(contentsOf: dir), Data("blocked".utf8))
+        try FileManager.default.removeItem(at: dir)
+        XCTAssertTrue(retry.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "重试保存配置").isEmpty)
+        XCTAssertEqual(PreferenceStore(url: url).load(defaultProject: nil).value.commands.first?.prompt, "最新输入")
+        XCTAssertNil(store.intent)
+    }
+
+    @MainActor
     func testRejectedResetAndStaleRetryCannotReplaceNewCommands() throws {
         let url = try makeTempDir().appendingPathComponent("preferences.json")
         let persistence = PreferenceStore(url: url, writeMode: .asynchronous)

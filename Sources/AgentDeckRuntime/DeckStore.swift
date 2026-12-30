@@ -294,7 +294,25 @@ public final class DeckStore: ObservableObject {
             message = "已读记录保存失败，重启后可能再次提醒。"
         }
         if let prefError = preferenceWriteErrors.take() {
-            message = "配置未保存：\(prefError.localizedDescription)"
+            reportWriteFailure(prefError)
+        }
+    }
+
+    private func reportWriteFailure(_ error: any Error) {
+        let failure = "配置未保存：\(error.localizedDescription)"
+        preferencesSlice.backgroundWriteFailure = failure
+        message = failure
+    }
+
+    package func retryPreferenceWrite() {
+        guard let failure = preferencesSlice.backgroundWriteFailure else { return }
+        do {
+            // Retry the latest accepted preferences, never an earlier snapshot of the command list.
+            try persistence.saveSynchronously(preferences)
+            preferencesSlice.backgroundWriteFailure = nil
+            if message == failure { message = nil }
+        } catch {
+            reportWriteFailure(error)
         }
     }
 
@@ -1124,6 +1142,10 @@ public final class DeckStore: ObservableObject {
             return false
         }
         preferencesSlice.recordCommandEdit(edit)
+        if let failure = preferencesSlice.backgroundWriteFailure {
+            preferencesSlice.backgroundWriteFailure = nil
+            if message == failure { message = nil }
+        }
         let activeIDs = Set(preferences.projects.map(\.id))
         let removed = Set(previous.projects.map(\.id)).subtracting(activeIDs)
         let previousT3Enabled = previous.isT3Enabled(detectedAvailable: t3Availability.isAvailable)

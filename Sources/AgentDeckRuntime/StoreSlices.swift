@@ -17,6 +17,7 @@ public final class DeckPreferencesSlice: ObservableObject {
         package var prompt: String?
         package var message: String
     }
+    @Published package internal(set) var backgroundWriteFailure: String?
     @Published package private(set) var unsavedCommands: [UUID: UnsavedCommand] = [:]
 
     func recordCommandEdit(_ edit: PreferenceEdit, failure: String? = nil) {
