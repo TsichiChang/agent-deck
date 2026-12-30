@@ -8,6 +8,27 @@ extension DeckSurfaceSnapshot {
         return ambientEnabled && nativeAmbientEnabled && ambientHardwareDetected
             ? conditions : "当前仅在窗口内预览。" + conditions
     }
+
+    func made90Status(conflictingDevices: Bool) -> (title: String, dotColor: Color, subtitle: String) {
+        if conflictingDevices {
+            return ("检测到多个接口", DeckPalette.signalAmber, "检测到多个 MADE90 接口。请只保留一条连接，当前仅在窗口内预览。")
+        }
+        guard ambientHardwareDetected else {
+            return ("未连接 · 本地预览", DeckPalette.statusIdleDot,
+                    "未连接 MADE90。可离线编辑并在窗口内预览，通过 USB 或 2.4 GHz 接收器连接后沿用已保存的设置。")
+        }
+        let advice = ambientEnabled && nativeAmbientEnabled ? "" : made90PreviewHint
+        switch keyboardLightStatus {
+        case .waiting:
+            return ("键盘灯未就绪", DeckPalette.signalAmber, "已检测到 MADE90，键盘灯尚未就绪。可先在窗口内预览。" + advice)
+        case .connected:
+            return ("键盘灯已连接", DeckPalette.signalGreen, "键盘灯已连接。光幕和按键背光独立于 Mac 顶部灯带。" + advice)
+        case .factory:
+            return ("原厂灯效", DeckPalette.statusIdleDot, "键盘正在使用原厂灯效。" + advice)
+        case .disabled:
+            return ("已检测到 MADE90", DeckPalette.signalBlue, "已检测到 MADE90。" + advice)
+        }
+    }
 }
 
 /// Narrow leaf observer for MADE90 master-card hardware status subtitle so parent lighting editors
@@ -16,27 +37,8 @@ struct Made90KeyboardLightSubtitleView: View {
     @ObservedObject var surface: DashboardSurfaceModel
     let conflictingDevices: Bool
 
-    private var subtitle: String {
-        let snapshot = surface.snapshot
-        if conflictingDevices {
-            return "检测到多个 MADE90 接口。请只保留一条连接，当前可在窗口内预览。"
-        }
-        if !snapshot.ambientHardwareDetected {
-            return "未连接 MADE90。可离线编辑并在窗口内预览，通过 USB 或 2.4 GHz 接收器连接后沿用已保存的设置。"
-        }
-        if !snapshot.ambientEnabled || !snapshot.nativeAmbientEnabled {
-            return "已检测到 MADE90。" + snapshot.made90PreviewHint
-        }
-        switch snapshot.keyboardLightStatus {
-        case .waiting: return "已检测到 MADE90，键盘灯尚未就绪。可先在窗口内预览，就绪后自动同步。"
-        case .connected: return "键盘灯已连接。光幕和按键背光独立于 Mac 顶部灯带。"
-        case .factory: return "键盘正在使用原厂灯效。"
-        case .disabled: return "已检测到 MADE90。" + snapshot.made90PreviewHint
-        }
-    }
-
     var body: some View {
-        Text(subtitle)
+        Text(surface.snapshot.made90Status(conflictingDevices: conflictingDevices).subtitle)
             .font(.system(size: 11.5))
             .foregroundStyle(DeckPalette.textSecondary)
             .fixedSize(horizontal: false, vertical: true)

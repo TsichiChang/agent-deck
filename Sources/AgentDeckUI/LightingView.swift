@@ -433,22 +433,10 @@ struct Made90StudioHeaderStatusBadge: View {
     let conflictingDevices: Bool
 
     var body: some View {
-        let snapshot = surface.snapshot
-        let (title, dotColor): (String, Color) = if conflictingDevices {
-            ("检测到多个接口", DeckPalette.signalAmber)
-        } else if !snapshot.ambientHardwareDetected {
-            ("未连接 · 本地预览", DeckPalette.statusIdleDot)
-        } else {
-            switch snapshot.keyboardLightStatus {
-            case .connected: ("键盘灯已连接", DeckPalette.signalGreen)
-            case .waiting: ("键盘灯未就绪", DeckPalette.signalAmber)
-            case .factory: ("原厂灯效", DeckPalette.statusIdleDot)
-            case .disabled: ("已检测到 MADE90", DeckPalette.signalBlue)
-            }
-        }
+        let status = surface.snapshot.made90Status(conflictingDevices: conflictingDevices)
         QuietStatusLabel(
-            title: title,
-            dotColor: dotColor,
+            title: status.title,
+            dotColor: status.dotColor,
             textColor: DeckPalette.textSecondary
         )
         .padding(.horizontal, 9)

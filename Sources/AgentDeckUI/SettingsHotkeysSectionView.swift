@@ -8,27 +8,28 @@ import SwiftUI
 /// inside `SettingsHotkeysSectionView`. Guarantees accurate zero-binding guidance copy whenever
 /// 0 shortcuts are configured (never misleadingly claiming "原有绑定已保留").
 public struct GlobalHotkeysStatusPresentation: Equatable, Sendable {
-    public let activeBindingCount: Int
+    public let configuredBindingCount: Int
     public let subtitle: String
     public let pausedBannerMessage: String?
 
     public init(
         globalHotkeysEnabled: Bool,
-        activeBindingCount: Int,
+        configuredBindingCount: Int,
+        registeredBindingCount: Int,
         runtimeMessage: String?
     ) {
-        self.activeBindingCount = activeBindingCount
+        self.configuredBindingCount = configuredBindingCount
         if let runtimeMessage, !runtimeMessage.isEmpty {
             self.subtitle = runtimeMessage
         } else {
             self.subtitle = HotkeyCenter.statusMessage(
                 globalHotkeysEnabled: globalHotkeysEnabled,
-                configuredBindingCount: activeBindingCount,
-                activeCount: globalHotkeysEnabled ? activeBindingCount : 0
+                configuredBindingCount: configuredBindingCount,
+                activeCount: registeredBindingCount
             )
         }
-        if !globalHotkeysEnabled && activeBindingCount > 0 {
-            self.pausedBannerMessage = "全局快捷键已关闭，已保留 \(activeBindingCount) 条绑定暂未生效。"
+        if !globalHotkeysEnabled && configuredBindingCount > 0 {
+            self.pausedBannerMessage = "全局快捷键已关闭，已保留 \(configuredBindingCount) 条绑定暂未生效。"
         } else {
             self.pausedBannerMessage = nil
         }
@@ -73,7 +74,8 @@ struct SettingsHotkeysSectionView: View {
         let summary = hotkeyCenter.bindingSummary
         return GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: preferences.globalHotkeys,
-            activeBindingCount: summary.configuredCount,
+            configuredBindingCount: summary.configuredCount,
+            registeredBindingCount: hotkeyCenter.activeTargetsByToken.count,
             runtimeMessage: feedbackBannerSlice.hotkeyMessage ?? summary.pendingCommandMessage
         )
     }

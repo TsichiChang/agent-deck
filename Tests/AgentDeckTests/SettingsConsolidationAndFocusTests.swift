@@ -766,6 +766,31 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
+    func testMade90HeaderAndPreviewAdviceAgreeForFactoryModeAndMultipleInterfaces() throws {
+        let dir = try makeTempDir(prefix: "made90-status")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for (count, badge, advice) in [(0, "未连接 · 本地预览", "未连接 MADE90"),
+                                       (1, "原厂灯效", "键盘正在使用原厂灯效"),
+                                       (2, "检测到多个接口", "请只保留一条连接")] {
+            var preferences = DeckPreferences(projects: [])
+            preferences.nativeAmbient = true
+            preferences.ambientEnabled = false
+            let store = DeckStore(
+                persistence: InMemoryPreferenceStore(initial: preferences),
+                defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                made90PresenceProbe: Made90PresenceProbe(candidateCount: { count })
+            )
+            let navigation = SettingsNavigationState()
+            navigation.navigate(to: .made90)
+            let host = makeMade90SettingsHost(store: store, navigation: navigation, directory: dir,
+                                               size: NSSize(width: 740, height: 560))
+            defer { host.teardown() }
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: badge), badge)
+            XCTAssertFalse(host.findAccessibilityElements(role: .staticText, labelContains: advice).isEmpty, advice)
+        }
+    }
+
+    @MainActor
     func testMade90SidebarOpensKeyboardSettingsWithoutHardwareOrT3() throws {
         let dir = try makeTempDir(prefix: "made90-sidebar")
         defer { try? FileManager.default.removeItem(at: dir) }

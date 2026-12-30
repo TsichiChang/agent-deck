@@ -860,6 +860,27 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
     }
 
     @MainActor
+    func testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing() throws {
+        var prefs = DeckPreferences(projects: [])
+        prefs.globalHotkeys = true
+        prefs.hotkeyBindings.quickSwitcher = .functionKey(14)
+        let fixture = MacMenuBarSettingsFixture(
+            persistence: InMemoryPreferenceStore(initial: prefs), backend: ControllableHotkeyBackend()
+        )
+        fixture.navigation.navigate(to: .workspaces)
+        let host = fixture.host()
+        defer { host.teardown() }
+        func subtitle() throws -> String {
+            host.pumpLayout()
+            let toggle = try XCTUnwrap(host.findControl(exactLabel: "启用全局快捷键", subrole: .switch))
+            return try XCTUnwrap(toggle.accessibilityHelp())
+        }
+        XCTAssertEqual(try subtitle(), "已有 0 个快捷键生效。")
+        fixture.hotkeys.sync()
+        XCTAssertEqual(try subtitle(), "已有 1 个快捷键生效。")
+    }
+
+    @MainActor
     func testZeroBindingCopyNeverClaimsExistingBindingsRetainedAndPausedWithBindingsShowsClearStatusCue() throws {
         var initialPrefs = DeckPreferences(projects: [])
         initialPrefs.globalHotkeys = false
@@ -884,7 +905,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
 
         let zeroOffPresentation = GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: false,
-            activeBindingCount: 0,
+            configuredBindingCount: 0,
+            registeredBindingCount: 0,
             runtimeMessage: nil
         )
         XCTAssertTrue(zeroOffPresentation.subtitle.contains("尚未录制快捷键"))
@@ -909,7 +931,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
 
         let pausedPresentation = GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: false,
-            activeBindingCount: 1,
+            configuredBindingCount: 1,
+            registeredBindingCount: 0,
             runtimeMessage: store.hotkeyMessage
         )
         XCTAssertNotNil(pausedPresentation.pausedBannerMessage)
