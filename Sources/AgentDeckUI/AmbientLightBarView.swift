@@ -378,7 +378,7 @@ struct AmbientLivePreviewHeader: View {
                 )
             }
             .buttonStyle(TactilePadStyle(scale: 0.96))
-            .help("在窗口中演示过渡。键盘已连接并开启同步时，也会在键盘上演示。")
+            .help(surface.snapshot.made90PreviewHint)
 
             Button(action: onReset) {
                 Text("重置灯光")

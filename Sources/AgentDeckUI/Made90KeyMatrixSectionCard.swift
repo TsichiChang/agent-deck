@@ -2,6 +2,14 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
+extension DeckSurfaceSnapshot {
+    var made90PreviewHint: String {
+        let conditions = "在键盘上试灯需连接 MADE90、开启同步并选择「跟随会话状态」。"
+        return ambientEnabled && nativeAmbientEnabled && ambientHardwareDetected
+            ? conditions : "当前仅在窗口内预览。" + conditions
+    }
+}
+
 /// Narrow leaf observer for MADE90 master-card hardware status subtitle so parent lighting editors
 /// remain insulated from unrelated monitor and feedback ticks.
 struct Made90KeyboardLightSubtitleView: View {
@@ -16,11 +24,14 @@ struct Made90KeyboardLightSubtitleView: View {
         if !snapshot.ambientHardwareDetected {
             return "未连接 MADE90。可离线编辑并在窗口内预览，通过 USB 或 2.4 GHz 接收器连接后沿用已保存的设置。"
         }
+        if !snapshot.ambientEnabled || !snapshot.nativeAmbientEnabled {
+            return "已检测到 MADE90。" + snapshot.made90PreviewHint
+        }
         switch snapshot.keyboardLightStatus {
         case .waiting: return "已检测到 MADE90，键盘灯尚未就绪。可先在窗口内预览，就绪后自动同步。"
         case .connected: return "键盘灯已连接。光幕和按键背光独立于 Mac 顶部灯带。"
         case .factory: return "键盘正在使用原厂灯效。"
-        case .disabled: return "已检测到 MADE90。开启同步后，键盘光幕将跟随会话状态。"
+        case .disabled: return "已检测到 MADE90。" + snapshot.made90PreviewHint
         }
     }
 

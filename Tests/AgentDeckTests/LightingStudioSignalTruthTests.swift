@@ -96,6 +96,39 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     }
 
     @MainActor
+    func testMade90PreviewExplainsAndHonorsBothSwitchesOnDetectedKeyboard() async throws {
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(true)
+        )
+        await store.refreshMade90DetectionAsync()
+        var previews = 0
+        store.ambientPreviewRequested = { _ in previews += 1 }
+        let host = OffscreenViewHost(rootView: Made90LightingEditor(store: store), size: NSSize(width: 511, height: 500))
+        defer { host.teardown() }
+        for (sync, follow) in [(false, true), (true, false), (true, true)] {
+            XCTAssertTrue(store.edit(.nativeAmbient(sync)))
+            XCTAssertTrue(store.edit(.ambientEnabled(follow)))
+            host.pumpLayout()
+            let demo = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览过渡", role: .button))
+            let hint = try XCTUnwrap(demo.accessibilityHelp())
+            XCTAssertTrue(hint.contains("跟随会话状态") && hint.contains("同步") && hint.contains("连接"), hint)
+            if !sync || !follow {
+                XCTAssertFalse(host.findAccessibilityElements(role: .staticText, labelContains: "跟随会话状态").isEmpty)
+                if !follow {
+                    XCTAssertTrue(hint.contains("仅在窗口内预览"))
+                    XCTAssertFalse(host.findAccessibilityElements(role: .staticText, labelContains: "仅在窗口内预览").isEmpty)
+                }
+            }
+            XCTAssertTrue(demo.accessibilityPerformPress())
+            XCTAssertEqual(previews, sync && follow ? 1 : 0)
+            XCTAssertEqual(store.preferences.nativeAmbient, sync)
+            XCTAssertEqual(store.preferences.ambientEnabled, follow)
+        }
+    }
+
+    @MainActor
     func testMade90OfflineEditsSurviveReconnectAndPreferenceReload() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

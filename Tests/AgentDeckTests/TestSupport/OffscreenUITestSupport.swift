@@ -56,6 +56,11 @@ struct OffscreenAccessibilityElement {
         return Self.extractNonEmptyString(invokeObject(#selector(NSAccessibilityProtocol.accessibilityLabel)))
     }
 
+    func accessibilityHelp() -> String? {
+        if let proto = object as? any NSAccessibilityProtocol { return proto.accessibilityHelp() }
+        return invokeObject(#selector(NSAccessibilityProtocol.accessibilityHelp)) as? String
+    }
+
     func accessibilityTitle() -> String? {
         if let proto = object as? any NSAccessibilityProtocol {
             return Self.extractNonEmptyString(proto.accessibilityTitle())
