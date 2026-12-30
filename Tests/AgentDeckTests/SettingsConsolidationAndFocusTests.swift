@@ -243,7 +243,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             let sidebar = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "快捷命令", role: .button))
             XCTAssertTrue(sidebar.accessibilityPerformPress())
             host.pumpLayout(duration: 0.2)
-            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "F14"))
+            let recorder = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制「C1 ·").first)
+            XCTAssertEqual(recorder.accessibilityValue() as? String, "F14")
             XCTAssertEqual(navigation.selectedPane.shortcutNumber, 4)
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "C7 命令正文", role: .textArea))
 
@@ -257,6 +258,23 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             XCTAssertEqual(navigation.highlightedEntryID, "quick-commands")
             let first = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "C1 命令正文", role: .textArea))
             XCTAssertTrue(host.window.convertToScreen(host.window.contentLayoutRect).contains(first.accessibilityFrame()))
+
+            navigation.searchQuery = ""
+            navigation.navigate(to: .workspaces, highlight: enabled ? "t3-sidebar-hotkeys" : "global-hotkeys")
+            host.pumpLayout(duration: 0.25)
+            XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "录制「C").isEmpty)
+            for label in ["下一条待处理", "搜索会话", "控制台"] {
+                XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "录制「\(label)」快捷键", role: .button))
+            }
+            let sidebarRecorder = host.findAccessibilityElement(exactLabel: "录制「T3 侧边栏 ⌘1」快捷键", role: .button)
+            XCTAssertEqual(sidebarRecorder != nil, enabled)
+            let link = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "前往快捷命令", role: .button))
+            XCTAssertTrue(link.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.25)
+            XCTAssertEqual(navigation.selectedPane, .commands)
+            XCTAssertEqual(navigation.highlightedEntryID, "command-hotkeys")
+            let linked = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制「C1 ·").first)
+            XCTAssertTrue(host.window.convertToScreen(host.window.contentLayoutRect).contains(linked.accessibilityFrame()))
         }
 
         for size in [NSSize(width: 740, height: 560), NSSize(width: 820, height: 640), NSSize(width: 960, height: 720)] {
@@ -1298,6 +1316,30 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             workspacesTopY,
             "Selecting 't3-sidebar-hotkeys' must scroll to the bottom section"
         )
+
+        // Search still reaches the recorder while T3 is off. Sidebar navigation stays in Workspaces.
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
+        for query in ["命令录制", "录制命令快捷键", "快捷命令快捷键", "command hotkey"] {
+            XCTAssertEqual(SettingsSearchIndex.search(query, includeT3: false).first?.pane, .commands, query)
+        }
+        navigation.searchQuery = "命令录制"
+        host.pumpLayout()
+        let record = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制命令快捷键").first)
+        XCTAssertTrue(record.accessibilityPerformPress())
+        host.pumpLayout(duration: 0.28)
+        XCTAssertEqual(navigation.selectedPane, .commands)
+        XCTAssertEqual(navigation.highlightedEntryID, "command-hotkeys")
+        _ = try detailScrollOffset(showing: "录制「C1 ·")
+
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
+        navigation.searchQuery = "T3 侧边栏导航"
+        host.pumpLayout()
+        let sidebar = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "T3 侧边栏导航").first)
+        XCTAssertTrue(sidebar.accessibilityPerformPress())
+        host.pumpLayout(duration: 0.28)
+        XCTAssertEqual(navigation.selectedPane, .workspaces)
+        XCTAssertEqual(navigation.highlightedEntryID, "t3-sidebar-hotkeys")
+        _ = try detailScrollOffset(showing: "录制「T3 侧边栏 ⌘1」")
 
         // 3. A quick change of results across panes must leave the latest target visible.
         navigation.activate(quickSwitcherEntry, openLighting: { _ in })

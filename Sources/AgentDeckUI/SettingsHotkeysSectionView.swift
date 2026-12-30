@@ -70,11 +70,11 @@ struct SettingsHotkeysSectionView: View {
     }
 
     private var statusPresentation: GlobalHotkeysStatusPresentation {
-        let activeCount = preferences.configuredShortcuts(includeT3: preferencesSlice.isT3Enabled).count
+        let summary = hotkeyCenter.bindingSummary
         return GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: preferences.globalHotkeys,
-            activeBindingCount: activeCount,
-            runtimeMessage: feedbackBannerSlice.hotkeyMessage
+            activeBindingCount: summary.configuredCount,
+            runtimeMessage: feedbackBannerSlice.hotkeyMessage ?? summary.pendingCommandMessage
         )
     }
 
@@ -176,6 +176,21 @@ struct SettingsHotkeysSectionView: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) }
                     )
+
+                    StudioDivider()
+
+                    HStack {
+                        Text("在 C1–C7 命令卡片上录制或解除快捷键。")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DeckPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("前往快捷命令") {
+                            navigation.navigate(to: .commands, highlight: "command-hotkeys")
+                        }
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                        .fixedSize()
+                    }
                 }
             }
             .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
@@ -184,11 +199,11 @@ struct SettingsHotkeysSectionView: View {
                 t3HotkeysSection
             } else {
                 StudioSectionCard(
-                    "T3 快捷键",
+                    "T3 侧边栏导航",
                     icon: "macwindow"
                 ) {
                     HStack {
-                        Text("开启 T3 集成后，可为侧边栏会话和命令绑定快捷键。")
+                        Text("开启 T3 集成后，可为侧边栏会话绑定快捷键。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(DeckPalette.textSecondary)
                         Spacer()
@@ -214,8 +229,8 @@ struct SettingsHotkeysSectionView: View {
 
     private var t3HotkeysSection: some View {
         StudioSectionCard(
-            "T3 快捷键",
-            subtitle: "按侧边栏位置切换会话，或为命令绑定快捷键。",
+            "T3 侧边栏导航",
+            subtitle: "按 T3 侧边栏中的位置切换会话。",
             icon: "macwindow.badge.plus"
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -266,24 +281,6 @@ struct SettingsHotkeysSectionView: View {
                         .padding(9)
                         .background(DeckPalette.surfaceRecessed.opacity(0.6), in: RoundedRectangle(cornerRadius: 9.5, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 9.5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
-                    }
-                }
-
-                StudioDivider()
-
-                Text("快捷命令（确认后发送）")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DeckPalette.textSecondary)
-
-                VStack(spacing: 7) {
-                    ForEach(Array(preferences.commands.enumerated()), id: \.element.id) { index, cmd in
-                        SettingsHotkeyBindingRow(
-                            title: "C\(index + 1) · \(cmd.title)",
-                            target: .t3HostCommand(cmd.id),
-                            hotkeyCenter: hotkeyCenter,
-                            onNotice: { navigation.showNotice($0) }
-                        )
-                        .help(cmd.prompt)
                     }
                 }
             }
