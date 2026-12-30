@@ -22,6 +22,10 @@ _Avoid_: thread, conversation, process, run
 由特定 **Host** 对外开放的可选会话控制动作（如新建 **Session** 或投递预设消息）；不支持外部控制的 **Host** 仅提供状态展示与界面跳转。
 _Avoid_: write command, macro, mutation, CLI command
 
+**快捷命令**:
+带有名称和正文、可重复使用的预设消息，可按需绑定快捷键。向指定 **Session** 发送这条消息属于 **Host Action**。
+_Avoid_: 快捷键、终端命令、发送动作
+
 ### Navigation & Presentation
 
 **Attention Queue**:

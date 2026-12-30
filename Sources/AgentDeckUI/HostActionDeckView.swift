@@ -62,6 +62,7 @@ struct HostActionDeckView: View {
     package static let expandToggleLabel = "展开快捷命令"
     package static let collapseToggleLabel = "收起快捷命令"
     package static let editCommandsLabel = "编辑快捷命令"
+    static let editCommandsHelp = "在「设置 → 工作区与命令 → 快捷命令」编辑 C1–C7"
 
     let mode: HostActionDeckPresentationMode
     let commands: [DeckCommand]
@@ -195,7 +196,7 @@ struct HostActionDeckView: View {
                     let editHighlighted = isEditHovered || isEditFocused
                     DeckIconButton(
                         accessibilityLabel: Self.editCommandsLabel,
-                        help: "前往「命令」标签自定义 \(commands.count) 个快捷命令",
+                        help: Self.editCommandsHelp,
                         focusCornerRadius: 7,
                         onHoverChanged: { isEditHovered = $0 },
                         onFocusChanged: { isEditFocused = $0 },
@@ -327,7 +328,7 @@ private struct EditCommandsPad: View {
     var body: some View {
         DeckIconButton(
             accessibilityLabel: "编辑命令",
-            help: "前往「命令」标签自定义 7 个快捷命令键",
+            help: HostActionDeckView.editCommandsHelp,
             focusCornerRadius: 10,
             onHoverChanged: { isHovered = $0 },
             onFocusChanged: { isFocused = $0 },

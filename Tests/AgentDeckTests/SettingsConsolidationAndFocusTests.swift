@@ -2,24 +2,19 @@
 @testable import AgentDeckRuntime
 @testable import AgentDeckUI
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import ServiceManagement
 import SwiftUI
 import XCTest
 
 final class SettingsConsolidationAndFocusTests: XCTestCase {
-    // MARK: - Slice 1: Settings Sidebar, Search Routing & Preference JSON Compatibility
-
-    func testSettingsPaneShortcutsFollowSidebarOrder() {
-        XCTAssertEqual(
-            SettingsPane.allCases,
-            [.general, .harnesses, .workspaces, .macMenuBar, .profiles, .permissions]
-        )
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), [1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(
-            SettingsPane.allCases.map(\.title),
-            ["通用与更新", "接入 Agent", "工作区与快捷键", "Mac 顶部灯带", "配置方案", "权限与安全"]
-        )
+    func testSettingsShortcutsFollowSidebarOrderWithCommandsFourth() {
+        XCTAssertEqual(SettingsPane.allCases.prefix(5), [.general, .harnesses, .workspaces, .commands, .macMenuBar])
+        XCTAssertEqual(SettingsPane.allCases.prefix(5).map(\.title), ["通用与更新", "接入 Agent", "工作区与快捷键", "快捷命令", "Mac 顶部灯带"])
+        XCTAssertEqual(SettingsPane.allCases.suffix(2), [.profiles, .permissions])
+        XCTAssertEqual(SettingsPane.allCases.suffix(2).map(\.title), ["配置方案", "权限与安全"])
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...SettingsPane.allCases.count))
         // Retired duplicate lighting & automation panes must not exist in raw values.
         XCTAssertNil(SettingsPane(rawValue: "menuBarLight"))
         XCTAssertNil(SettingsPane(rawValue: "hardware"))
@@ -209,6 +204,88 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertEqual(v04.anchors[0].indicatorKeyMode, .explicit(.numpad1))
     }
 
+    @MainActor
+    func testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3() throws {
+        let dir = try makeTempDir(prefix: "settings-commands")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let navigation = SettingsNavigationState()
+        let host = OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: makePermissions(accessibility: .granted, notifications: .granted),
+                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+                navigation: navigation,
+                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+                harnessOnboarding: makeOnboarding(in: dir),
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                visibility: DeckWindowVisibility(isVisible: true)
+            ),
+            size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+
+        XCTAssertTrue(store.edit(.setHotkey(.t3HostCommand(store.preferences.commands[0].id), .functionKey(14))))
+        for enabled in [false, true] {
+            XCTAssertTrue(store.edit(.t3IntegrationEnabled(enabled)))
+            navigation.searchQuery = ""
+            navigation.navigate(to: .general)
+            host.pumpLayout()
+            let sidebar = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "快捷命令", role: .button))
+            XCTAssertTrue(sidebar.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.2)
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "F14"))
+            XCTAssertEqual(navigation.selectedPane.shortcutNumber, 4)
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "C7 命令正文", role: .textArea))
+
+            navigation.navigate(to: .general)
+            navigation.searchQuery = "快捷命令"
+            host.pumpLayout()
+            let result = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "快捷命令").first)
+            XCTAssertTrue(result.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.25)
+            XCTAssertEqual(navigation.selectedPane.title, "快捷命令")
+            XCTAssertEqual(navigation.highlightedEntryID, "quick-commands")
+            let first = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "C1 命令正文", role: .textArea))
+            XCTAssertTrue(host.window.convertToScreen(host.window.contentLayoutRect).contains(first.accessibilityFrame()))
+        }
+
+        for size in [NSSize(width: 740, height: 560), NSSize(width: 820, height: 640), NSSize(width: 960, height: 720)] {
+            host.window.setContentSize(size)
+            navigation.navigate(to: .general)
+            navigation.searchQuery = "更新"
+            host.pumpLayout()
+            let shortcut = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.window.windowNumber,
+                context: nil, characters: "4", charactersIgnoringModifiers: "4",
+                isARepeat: false, keyCode: UInt16(kVK_ANSI_4)
+            ))
+            XCTAssertTrue(host.window.performKeyEquivalent(with: shortcut))
+            host.pumpLayout()
+            XCTAssertEqual(navigation.selectedPane, .commands)
+            XCTAssertTrue(navigation.searchQuery.isEmpty)
+
+            let detail = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
+                $0.frame.width < $1.frame.width
+            })
+            let document = try XCTUnwrap(detail.documentView)
+            XCTAssertLessThanOrEqual(document.frame.width, detail.contentSize.width + 1)
+            let bottom = document.isFlipped ? document.bounds.maxY - detail.contentSize.height : 0
+            document.scroll(NSPoint(x: 0, y: bottom))
+            host.pumpLayout()
+            let viewport = host.window.convertToScreen(detail.convert(detail.bounds, to: nil))
+            let last = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "C7 命令正文", role: .textArea))
+            XCTAssertTrue(viewport.contains(last.accessibilityFrame()), "C7 正文需完整可见，窗口大小 \(size)")
+        }
+    }
+
     // MARK: - Slice 2: Offscreen 820x640 Settings Search Explicit-Focus Contract
 
     @MainActor
@@ -300,6 +377,66 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertFalse(navigation.isSearchFocused)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "⌘F"))
         XCTAssertFalse(searchField.acceptsFirstResponder)
+    }
+
+    @MainActor
+    func testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft() throws {
+        let project = DeckProject(path: "/tmp/command-edit")
+        let id = "claude:command-edit"
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [project])),
+            defaultProject: nil,
+            hostResolver: StaticHostResolver(hostBySessionID: [
+                id: .t3(T3ThreadIdentity(threadId: "edit", workspaceRoot: project.path))
+            ]),
+            hostRouter: NoopHostRouter(),
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T08:00:00.000Z", sessions: [
+            TestSupport.aggregate(id: id, harness: .claude, state: .working, cwd: project.path, title: "当前会话")
+        ]))
+        store.filter = project.id
+        store.selectSession(id, acknowledge: false)
+        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
+        let settings = SettingsWindowController(
+            store: store, permissions: permissions,
+            hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+            harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
+            updater: AppUpdater.live(onTerminateForInstall: {}),
+            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
+        )
+        let host = OffscreenViewHost(rootView: DeckView(
+            store: store, permissions: permissions, onOpenSettings: { settings.open(pane: $0) }
+        ))
+        defer { settings.close(); host.teardown() }
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable })
+        editor.insertText("保留草稿", replacementRange: NSRange(location: 0, length: 0))
+        host.pumpLayout()
+
+        func press(_ label: String) throws {
+            let button = try XCTUnwrap(host.findControl(exactLabel: label, role: .button))
+            XCTAssertTrue(button.accessibilityPerformPress())
+            host.pumpLayout()
+        }
+        try press("编辑快捷命令")
+        let window = try XCTUnwrap(settings.settingsWindow)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(settings.currentPane, .commands)
+
+        settings.open(pane: .general)
+        settings.navigation.searchQuery = "软件更新"
+        try press("展开快捷命令")
+        try press("编辑命令")
+        XCTAssertTrue(settings.settingsWindow === window)
+        XCTAssertEqual(settings.currentPane, .commands)
+        XCTAssertTrue(settings.navigation.searchQuery.isEmpty)
+        XCTAssertNotNil(host.findControl(exactLabel: "收起快捷命令", role: .button))
+        XCTAssertEqual(store.selectedID, id)
+        XCTAssertEqual(store.filter, project.id)
+        XCTAssertTrue(host.allViews().compactMap { $0 as? NSTextView }.contains { $0.string == "保留草稿" })
+        XCTAssertNil(store.commandGateSlice.intent)
     }
 
     // MARK: - Slice 3: Settings Entry Buttons Never Hijacked by Missing Permissions
