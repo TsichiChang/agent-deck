@@ -965,6 +965,79 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
+    func testMacAdvancedControlsFitBelowFixedPreviewAndPersistAtAllSettingsSizes() throws {
+        let dir = try makeTempDir(prefix: "mac-advanced")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for size in [MacMenuBarSettingsFixture.standard, MacMenuBarSettingsFixture.legacy, MacMenuBarSettingsFixture.minimum] {
+            let url = dir.appendingPathComponent("preferences-\(size.width).json")
+            let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+            var prefs = DeckPreferences(projects: [])
+            prefs.menuBarLightEnabled = false
+            var working = prefs.menuBarLighting.rule(for: .working)
+            working.maxBrightness = 0.70
+            prefs.menuBarLighting.setRule(working, for: .working)
+            try persistence.saveSynchronously(prefs)
+            let fixture = MacMenuBarSettingsFixture(persistence: persistence)
+            fixture.navigation.navigate(to: .macMenuBar)
+            let host = fixture.host(size: size)
+            defer { host.teardown() }
+
+            for state in ["工作中", "异常"] {
+                let expand = try XCTUnwrap(host.findControl(exactLabel: "展开「\(state)」精细参数"))
+                let scroll = try XCTUnwrap(expand.enclosingScrollView)
+                let clip = scroll.contentView
+                let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+                expand.scrollToVisible(expand.bounds.insetBy(dx: 0, dy: -120))
+                waitForSettledScroll(in: host, clip: clip, targetFrame: expand.accessibilityFrame)
+                XCTAssertTrue(expand.accessibilityPerformPress())
+                host.pumpLayout(duration: 0.35)
+                XCTAssertLessThanOrEqual(try XCTUnwrap(scroll.documentView).frame.width, clip.bounds.width + 1)
+                let slider = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "最高亮度", role: .slider))
+                XCTAssertGreaterThan(slider.accessibilityFrame().width, 100)
+                XCTAssertTrue(viewport.contains(slider.accessibilityFrame()), "\(state) \(size) \(slider.accessibilityFrame())")
+                if state == "工作中" {
+                    let slow = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "慢", role: .button))
+                    XCTAssertTrue(viewport.contains(slow.accessibilityFrame()))
+                    XCTAssertTrue(slow.accessibilityPerformPress())
+                    host.pumpLayout()
+                    XCTAssertTrue(slider.accessibilityPerformIncrement())
+                } else {
+                    let stepper = try XCTUnwrap(host.findAccessibilityElements(role: .incrementor).first)
+                    XCTAssertTrue(viewport.contains(stepper.accessibilityFrame()))
+                    XCTAssertEqual((stepper.accessibilityValue() as? NSNumber)?.intValue, 5)
+                    // NSStepperCell can return false after incrementing. Verify the displayed and reloaded values.
+                    _ = stepper.accessibilityPerformIncrement()
+                    host.pumpLayout()
+                    XCTAssertEqual((stepper.accessibilityValue() as? NSNumber)?.intValue, 6)
+                }
+                host.pumpLayout()
+                let offset = clip.bounds.origin.y
+                XCTAssertGreaterThan(offset, 0)
+                let demo = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览「\(state)」灯效", role: .button))
+                XCTAssertTrue(viewport.contains(demo.accessibilityFrame()))
+                XCTAssertTrue(demo.accessibilityPerformPress())
+                host.pumpLayout()
+                let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
+                XCTAssertTrue(host.window.frame.contains(preview.accessibilityFrame()))
+                XCTAssertGreaterThanOrEqual(preview.accessibilityFrame().minY, viewport.maxY)
+                XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
+                XCTAssertFalse(fixture.store.preferences.menuBarLightEnabled)
+                let collapse = try XCTUnwrap(host.findControl(exactLabel: "收起「\(state)」精细参数"))
+                XCTAssertTrue(collapse.accessibilityPerformPress())
+                host.pumpLayout(duration: 0.35)
+            }
+            fixture.navigation.navigate(to: .general)
+            host.pumpLayout()
+            fixture.store.flushPersistence()
+            let saved = PreferenceStore(url: url).load(defaultProject: nil).value
+            XCTAssertGreaterThan(saved.menuBarLighting.rule(for: .working).maxBrightness, 0.70)
+            XCTAssertEqual(saved.menuBarLighting.rule(for: .working).periodSeconds, 4.6)
+            XCTAssertEqual(saved.menuBarLighting.rule(for: .error).flashCount, 6)
+            XCTAssertEqual(saved.lighting, .standard)
+        }
+    }
+
+    @MainActor
     func testMade90RulesAndAdvancedSlidersFitTheSettingsColumn() throws {
         let dir = try makeTempDir(prefix: "made90-rules")
         defer { try? FileManager.default.removeItem(at: dir) }
