@@ -243,10 +243,9 @@ struct SettingsWindowView: View {
 
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
-            sidebarGroup(title: "工作区与命令", panes: [.workspaces, .commands])
-            sidebarGroup(title: "灯光", panes: [.macMenuBar, .made90])
-            sidebarGroup(title: "系统", panes: [.profiles, .permissions])
+            ForEach(SettingsPane.groups, id: \.title) { group in
+                sidebarGroup(title: group.title, panes: group.panes)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)

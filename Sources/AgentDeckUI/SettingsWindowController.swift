@@ -17,42 +17,33 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
 
     public var id: String { rawValue }
 
-    public var title: String {
-        switch self {
-        case .general: "通用与更新"
-        case .harnesses: "接入 Agent"
-        case .workspaces: "工作区与快捷键"
-        case .commands: "快捷命令"
-        case .macMenuBar: "Mac 顶部灯带"
-        case .made90: "MADE90 键盘"
-        case .profiles: "配置方案"
-        case .permissions: "权限与安全"
-        }
+    struct SidebarGroup: Sendable {
+        let title: String
+        let panes: [SettingsPane]
     }
 
-    public var subtitle: String {
-        switch self {
-        case .general: "外观、菜单栏、启动、通知与软件更新"
-        case .harnesses: "配置会话监控、只读插件和 T3 集成"
-        case .workspaces: "管理工作区、快捷入口与全局快捷键"
-        case .commands: "编辑 C1–C7 的名称和正文，录制快捷键"
-        case .macMenuBar: "选择显示屏幕，设置灯效和状态优先级"
-        case .made90: "设置顶部 201 颗光幕和 97 键背光"
-        case .profiles: "保存或切换命令和灯光设置"
-        case .permissions: "管理辅助功能和通知权限"
-        }
-    }
+    static let groups = [
+        SidebarGroup(title: "常规与接入", panes: [.general, .harnesses]),
+        SidebarGroup(title: "工作区与命令", panes: [.workspaces, .commands]),
+        SidebarGroup(title: "灯光", panes: [.macMenuBar, .made90]),
+        SidebarGroup(title: "系统", panes: [.profiles, .permissions])
+    ]
+    public static let allCases = groups.flatMap(\.panes)
 
-    public var icon: String {
+    public var title: String { details.title }
+    public var subtitle: String { details.subtitle }
+    public var icon: String { details.icon }
+
+    private var details: (title: String, subtitle: String, icon: String) {
         switch self {
-        case .general: "gearshape.fill"
-        case .harnesses: "point.3.connected.trianglepath.dotted"
-        case .workspaces: "folder.fill"
-        case .commands: "command"
-        case .macMenuBar: "rectangle.topthird.inset.filled"
-        case .made90: "keyboard.fill"
-        case .profiles: "tray.full.fill"
-        case .permissions: "checkmark.shield.fill"
+        case .general: ("通用与更新", "外观、菜单栏、启动、通知与软件更新", "gearshape.fill")
+        case .harnesses: ("接入 Agent", "配置会话监控、只读插件和 T3 集成", "point.3.connected.trianglepath.dotted")
+        case .workspaces: ("工作区与快捷键", "管理工作区、快捷入口与全局快捷键", "folder.fill")
+        case .commands: ("快捷命令", "编辑 C1–C7 的名称和正文，录制快捷键", "command")
+        case .macMenuBar: ("Mac 顶部灯带", "选择显示屏幕，设置灯效和状态优先级", "rectangle.topthird.inset.filled")
+        case .made90: ("MADE90 键盘", "设置顶部 201 颗光幕和 97 键背光", "keyboard.fill")
+        case .profiles: ("配置方案", "保存或切换命令和灯光设置", "tray.full.fill")
+        case .permissions: ("权限与安全", "管理辅助功能和通知权限", "checkmark.shield.fill")
         }
     }
 
