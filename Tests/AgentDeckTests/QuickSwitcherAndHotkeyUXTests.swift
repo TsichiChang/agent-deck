@@ -594,6 +594,37 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
     }
 
     @MainActor
+    func testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let persistence = PreferenceStore(url: dir.appendingPathComponent("preferences.json"), writeMode: .asynchronous)
+        var prefs = DeckPreferences(projects: [])
+        prefs.t3IntegrationEnabled = false
+        let target = DeckHotkeyTarget.t3HostCommand(prefs.commands[1].id)
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        prefs.hotkeyBindings.t3Commands[prefs.commands[1].id] = f14
+        try persistence.saveSynchronously(prefs)
+        let store = DeckStore(t3Host: .noop(availability: .available()), persistence: persistence,
+                              defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                              made90PresenceProbe: .constant(false))
+        let backend = ControllableHotkeyBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+        let damaged = Data("{bad json".utf8)
+        try damaged.write(to: persistence.url)
+        for replacement in [HotkeyShortcut.functionKey(16), nil] {
+            let result = center.bind(replacement, to: target)
+            if case .rejected = result {} else { XCTFail("写入失败却报告 \(result)") }
+            XCTAssertTrue(center.latestNoticeMessage(for: result, target: target).contains("未保存"))
+            XCTAssertTrue(store.hotkeyMessage?.contains("未保存") == true)
+            XCTAssertEqual(store.preferences.shortcut(for: target), f14)
+            XCTAssertTrue(backend.registeredCombos.isEmpty)
+            XCTAssertFalse(store.preferences.globalHotkeys)
+            store.flushPersistence()
+            XCTAssertEqual(try Data(contentsOf: persistence.url), damaged)
+        }
+    }
+
+    @MainActor
     func testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey() throws {
         var preferences = DeckPreferences(projects: [])
         preferences.t3IntegrationEnabled = false

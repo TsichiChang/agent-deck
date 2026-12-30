@@ -2509,6 +2509,97 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     @MainActor
+    func testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput() throws {
+        let url = try makeTempDir().appendingPathComponent("preferences.json")
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        try persistence.saveSynchronously(DeckPreferences(projects: []))
+        let store = DeckStore(t3Host: .noop(availability: .unavailable), persistence: persistence,
+                              defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                              made90PresenceProbe: .constant(false))
+        let center = HotkeyCenter(store: store)
+        func openEditor() -> OffscreenViewHost<some View> {
+            OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        }
+        let original = try Data(contentsOf: url)
+        let damaged = Data("{invalid".utf8)
+        try damaged.write(to: url)
+        let c2 = store.preferences.commands[1]
+        let host = openEditor()
+        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.string == c2.prompt })
+        for text in ["临时正文", "最后的正文"] {
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            host.pumpLayout()
+            XCTAssertEqual(editor.string, text)
+        }
+        let name = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue == c2.title })
+        XCTAssertTrue(host.makeFirstResponder(name))
+        let input = try XCTUnwrap(name.currentEditor() as? NSTextView)
+        input.insertText("新名称", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        host.teardown()
+        let reopened = openEditor()
+        defer { reopened.teardown() }
+        XCTAssertTrue(reopened.allViews().compactMap { $0 as? NSTextView }.contains { $0.string == "最后的正文" })
+        XCTAssertTrue(reopened.allViews().compactMap { $0 as? NSTextField }.contains { $0.stringValue == "新名称" })
+        XCTAssertFalse(reopened.findAccessibilityElements(labelContains: "未保存").isEmpty)
+        XCTAssertEqual(store.preferences.commands[1], c2)
+        store.flushPersistence()
+        XCTAssertEqual(try Data(contentsOf: url), damaged)
+        try original.write(to: url)
+        let retry = try XCTUnwrap(reopened.findAccessibilityElement(exactLabel: "重试保存 C2", role: .button))
+        XCTAssertTrue(retry.accessibilityPerformPress())
+        reopened.pumpLayout()
+        let saved = persistence.load(defaultProject: nil).value.commands[1]
+        XCTAssertEqual(saved.title, "新名称")
+        XCTAssertEqual(saved.prompt, "最后的正文")
+        XCTAssertTrue(reopened.findAccessibilityElements(labelContains: "重试保存").isEmpty)
+        XCTAssertNil(store.intent)
+    }
+
+    @MainActor
+    func testRejectedResetAndStaleRetryCannotReplaceNewCommands() throws {
+        let url = try makeTempDir().appendingPathComponent("preferences.json")
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        var prefs = DeckPreferences(projects: [])
+        prefs.commands[0].prompt = "方案内容"
+        try persistence.saveSynchronously(prefs)
+        let store = DeckStore(t3Host: .noop(availability: .unavailable), persistence: persistence,
+                              defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                              made90PresenceProbe: .constant(false))
+        XCTAssertTrue(store.edit(.saveProfile("原方案")))
+        let profile = try XCTUnwrap(store.preferences.profiles.first)
+        let center = HotkeyCenter(store: store)
+        let host = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        defer { host.teardown() }
+        let reset = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "恢复默认", role: .button))
+        for next in ["正常保存", DeckCommand.defaults[0].prompt, "方案内容"] {
+            store.flushPersistence()
+            let original = try Data(contentsOf: url)
+            try Data("{bad json".utf8).write(to: url)
+            let current = store.preferences.commands[0]
+            XCTAssertTrue(reset.accessibilityPerformPress())
+            host.pumpLayout()
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: "恢复默认失败").isEmpty)
+            let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.string == current.prompt })
+            editor.insertText("待保存", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            host.pumpLayout()
+            let retry = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "重试保存 C1", role: .button))
+            try original.write(to: url)
+            if next == "正常保存" {
+                editor.insertText(next, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            } else if next == "方案内容" {
+                XCTAssertTrue(store.edit(.applyProfile(profile.id)))
+            } else {
+                XCTAssertTrue(reset.accessibilityPerformPress())
+            }
+            _ = retry.accessibilityPerformPress()
+            host.pumpLayout()
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "重试保存").isEmpty)
+            XCTAssertEqual(persistence.load(defaultProject: nil).value.commands[0].prompt, next)
+            XCTAssertNil(store.intent)
+        }
+    }
+
+    @MainActor
     func testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3() throws {
         _ = NSApplication.shared
         let url = try makeTempDir().appendingPathComponent("preferences.json")

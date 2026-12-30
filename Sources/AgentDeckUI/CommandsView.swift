@@ -7,6 +7,7 @@ struct CommandsView: View {
     let hotkeyCenter: HotkeyCenter?
     let highlightedEntryID: String?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
+    @State private var resetError: String?
 
     @MainActor
     init(store: DeckStore, hotkeyCenter: HotkeyCenter? = nil, highlightedEntryID: String? = nil) {
@@ -36,23 +37,31 @@ struct CommandsView: View {
                 }
                 Spacer(minLength: 0)
                 Button("恢复默认") {
-                    store.edit(.resetCommands)
+                    resetError = store.edit(.resetCommands) ? nil : store.message
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .fixedSize()
                 .help("恢复全部七条命令的默认名称和正文")
+            }
+            if let resetError {
+                Text("恢复默认失败。\(resetError)")
+                    .foregroundStyle(DeckPalette.signalRed)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onChange(of: preferences.commands) { self.resetError = nil }
             }
             ForEach(Array(preferences.commands.enumerated()), id: \.element.id) { index, command in
                 // PreferenceStore coalesces writes in the background. Publish the edit immediately
                 // so closing, switching profiles or sending never races a pending card draft.
                 CommandEditorCard(
                     index: index,
+                    saveError: preferencesSlice.unsavedCommands[command.id]?.message,
+                    retry: { store.retryCommandEdit(command.id) },
                     title: Binding(
-                        get: { preferences.commands[index].title },
+                        get: { preferencesSlice.unsavedCommands[command.id]?.title ?? preferences.commands[index].title },
                         set: { store.edit(.commandTitle(command.id, $0)) }
                     ),
                     prompt: Binding(
-                        get: { preferences.commands[index].prompt },
+                        get: { preferencesSlice.unsavedCommands[command.id]?.prompt ?? preferences.commands[index].prompt },
                         set: { store.edit(.commandPrompt(command.id, $0)) }
                     )
                 ) {
@@ -107,6 +116,8 @@ private struct CommandShortcutRecorder: View {
 private struct CommandEditorCard<Shortcut: View>: View {
     @Environment(\.colorScheme) private var scheme
     let index: Int
+    let saveError: String?
+    let retry: () -> Void
     @Binding var title: String
     @Binding var prompt: String
     @ViewBuilder let shortcut: () -> Shortcut
@@ -145,6 +156,19 @@ private struct CommandEditorCard<Shortcut: View>: View {
                 .frame(height: 76)
                 .background(DeckPalette.inputWell, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 1))
+
+            if let saveError {
+                HStack {
+                    Text(saveError)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DeckPalette.signalRed)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("重试保存", action: retry)
+                        .accessibilityLabel("重试保存 C\(index + 1)")
+                        .fixedSize()
+                }
+            }
         }
         .padding(14)
         .background(

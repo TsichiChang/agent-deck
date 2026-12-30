@@ -76,6 +76,7 @@ public enum HotkeyConflictKind: Equatable, Sendable {
     case reservedAppMenuShortcut(description: String)
     case systemSymbolicHotKey(description: String)
     case carbonRegistrationFailed(status: Int32, message: String)
+    case preferenceWriteFailed(message: String)
 
     public var message: String {
         switch self {
@@ -85,7 +86,7 @@ public enum HotkeyConflictKind: Equatable, Sendable {
             description
         case .systemSymbolicHotKey(let description):
             description
-        case .carbonRegistrationFailed(_, let message):
+        case .carbonRegistrationFailed(_, let message), .preferenceWriteFailed(let message):
             message
         }
     }
@@ -763,10 +764,7 @@ public final class HotkeyCenter: ObservableObject {
 
         guard let shortcut else {
             lastBindAutoEnabledGlobalHotkeys = false
-            issuesByTarget.removeValue(forKey: target)
-            withSuppressedSync {
-                applyShortcutInPreferences(nil, for: target)
-            }
+            guard saveShortcut(nil, for: target) else { return rejectWrite(for: target) }
             sync()
             let msg = "已解除「\(targetTitle)」快捷键绑定。"
             lastFeedback = msg
@@ -789,11 +787,8 @@ public final class HotkeyCenter: ObservableObject {
         } else {
             didAutoEnableGlobalHotkeys = !store.preferences.globalHotkeys
         }
-        withSuppressedSync {
-            if didAutoEnableGlobalHotkeys {
-                _ = store.edit(.hotkeys(true))
-            }
-            applyShortcutInPreferences(shortcut, for: target)
+        guard saveShortcut(shortcut, for: target, globalHotkeys: didAutoEnableGlobalHotkeys ? true : nil) else {
+            return rejectWrite(for: target)
         }
         issuesByTarget.removeValue(forKey: target)
         sync()
@@ -802,11 +797,8 @@ public final class HotkeyCenter: ObservableObject {
             // Revert un-registrable binding and any speculative globalHotkeys auto-enable so failed
             // shortcut isn't persisted as active, while retaining the error badge.
             lastBindAutoEnabledGlobalHotkeys = false
-            withSuppressedSync {
-                applyShortcutInPreferences(previousShortcut, for: target)
-                if didAutoEnableGlobalHotkeys {
-                    _ = store.edit(.hotkeys(false))
-                }
+            guard saveShortcut(previousShortcut, for: target, globalHotkeys: didAutoEnableGlobalHotkeys ? false : nil) else {
+                return rejectWrite(for: target)
             }
             sync(preservingIssueFor: target, issue: registrationIssue)
             lastFeedback = registrationIssue.message
@@ -821,8 +813,17 @@ public final class HotkeyCenter: ObservableObject {
         return .bound(shortcut)
     }
 
-    private func applyShortcutInPreferences(_ shortcut: HotkeyShortcut?, for target: DeckHotkeyTarget) {
-        _ = store.edit(.setHotkey(target, shortcut))
+    private func saveShortcut(_ shortcut: HotkeyShortcut?, for target: DeckHotkeyTarget, globalHotkeys: Bool? = nil) -> Bool {
+        withSuppressedSync { store.edit(.setHotkey(target, shortcut, globalHotkeys: globalHotkeys)) }
+    }
+
+    private func rejectWrite(for target: DeckHotkeyTarget) -> HotkeyBindOutcome {
+        let issue = HotkeyConflictKind.preferenceWriteFailed(message: store.message ?? "快捷键未保存，请重试。")
+        lastBindAutoEnabledGlobalHotkeys = false
+        issuesByTarget[target] = issue
+        lastFeedback = issue.message
+        store.hotkeyMessage = issue.message
+        return .rejected(issue)
     }
 
     /// Synchronizes desired active shortcuts against the platform backend, unregistering removed/disabled keys

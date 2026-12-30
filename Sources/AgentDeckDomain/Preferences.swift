@@ -440,7 +440,7 @@ public enum PreferenceEdit {
     case watchAllT3Projects(Bool)
     case commandTitle(UUID, String), commandPrompt(UUID, String), resetCommands
     case hotkeys(Bool), notifications(Bool), nativeAmbient(Bool)
-    case setHotkey(DeckHotkeyTarget, HotkeyShortcut?)
+    case setHotkey(DeckHotkeyTarget, HotkeyShortcut?, globalHotkeys: Bool? = nil)
     case setAttentionIndicatorMode(DeckKeyIndicatorMode)
     case upsertAnchor(DeckAnchor), removeAnchor(UUID), clearAnchors
     case clearAllHotkeys
@@ -702,10 +702,11 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
 
     public func apply(_ edit: PreferenceEdit, to current: DeckPreferences) throws -> DeckPreferences {
         let next = try Self.reduce(edit, to: current)
-        switch writeMode {
-        case .synchronous:
+        switch (writeMode, edit) {
+        case (.synchronous, _), (_, .setHotkey):
+            // Registration and its success notice must reflect a completed binding write.
             try writer.writeSynchronously(next)
-        case .asynchronous:
+        case (.asynchronous, _):
             try writer.verifyWritableOrThrow()
             writer.enqueueWrite(next, onError: nil)
         }
@@ -755,7 +756,8 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .resetCommands:
             Self.replaceCommands(with: DeckCommand.defaults, in: &next)
         case .hotkeys(let value): next.globalHotkeys = value
-        case .setHotkey(let target, let shortcut):
+        case .setHotkey(let target, let shortcut, let globalHotkeys):
+            if let globalHotkeys { next.globalHotkeys = globalHotkeys }
             switch target {
             case .attentionQueue:
                 next.hotkeyBindings.attentionQueue = shortcut

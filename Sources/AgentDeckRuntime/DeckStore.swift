@@ -1107,11 +1107,23 @@ public final class DeckStore: ObservableObject {
     public func addProject(_ path: String) -> Bool { edit(.addProject(path)) }
     public func removeProject(_ id: UUID) { edit(.removeProject(id)) }
 
+    package func retryCommandEdit(_ id: UUID) {
+        guard let draft = preferencesSlice.unsavedCommands[id] else { return }
+        if let title = draft.title { edit(.commandTitle(id, title)) }
+        if let prompt = draft.prompt { edit(.commandPrompt(id, prompt)) }
+    }
+
     @discardableResult
     public func edit(_ edit: PreferenceEdit) -> Bool {
         let previous = preferences
         do { preferences = try persistence.apply(edit, to: previous) }
-        catch { message = "配置未保存：\(error.localizedDescription)"; return false }
+        catch {
+            let failure = "配置未保存：\(error.localizedDescription)"
+            message = failure
+            preferencesSlice.recordCommandEdit(edit, failure: failure)
+            return false
+        }
+        preferencesSlice.recordCommandEdit(edit)
         let activeIDs = Set(preferences.projects.map(\.id))
         let removed = Set(previous.projects.map(\.id)).subtracting(activeIDs)
         let previousT3Enabled = previous.isT3Enabled(detectedAvailable: t3Availability.isAvailable)

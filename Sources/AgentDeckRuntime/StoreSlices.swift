@@ -10,6 +10,35 @@ import Foundation
 @MainActor
 public final class DeckPreferencesSlice: ObservableObject {
     @Published public private(set) var preferences: DeckPreferences
+
+    // Only failed fields are kept. They must never become the source for a Host Action.
+    package struct UnsavedCommand {
+        package var title: String?
+        package var prompt: String?
+        package var message: String
+    }
+    @Published package private(set) var unsavedCommands: [UUID: UnsavedCommand] = [:]
+
+    func recordCommandEdit(_ edit: PreferenceEdit, failure: String? = nil) {
+        switch edit {
+        case .resetCommands, .applyProfile:
+            if failure == nil { unsavedCommands.removeAll() }
+        case .commandTitle(let id, let text), .commandPrompt(let id, let text):
+            guard failure != nil || unsavedCommands[id] != nil,
+                  preferences.commands.contains(where: { $0.id == id }) else { return }
+            var draft = unsavedCommands[id] ?? UnsavedCommand(message: "")
+            if let failure { draft.message = failure }
+            if case .commandTitle = edit {
+                draft.title = failure == nil ? nil : text
+            } else {
+                draft.prompt = failure == nil ? nil : text
+            }
+            unsavedCommands[id] = draft.title == nil && draft.prompt == nil ? nil : draft
+        default:
+            break
+        }
+    }
+
     @Published public private(set) var availableHosts: [DeckHostKind]
     @Published public private(set) var t3Available: Bool
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
