@@ -302,7 +302,6 @@ struct AmbientLivePreviewHeader: View {
     let localActive: Bool
     let onDemo: () -> Void
     let onReset: () -> Void
-    let canDemo: Bool
 
     private var mirrorsKeyboard: Bool { live.hardwareActive && live.hasHardwareFrame }
 
@@ -312,7 +311,7 @@ struct AmbientLivePreviewHeader: View {
             config: lighting
         )
         return AmbientPreviewHeaderPresentation.resolve(
-            ambientEnabled: localActive,
+            ambientEnabled: localActive || localPreview.isPreviewActive,
             mirrorsKeyboard: mirrorsKeyboard,
             hardwareLabel: live.label,
             snapshot: surface.snapshot,
@@ -362,27 +361,24 @@ struct AmbientLivePreviewHeader: View {
                 .background(
                     ZStack {
                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(DeckPalette.accentFill.opacity(canDemo ? 1.0 : 0.35))
-                        if canDemo {
-                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.18), Color.clear],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
+                            .fill(DeckPalette.accentFill)
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.18), Color.clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
                                 )
-                        }
+                            )
                     }
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .strokeBorder(Color.white.opacity(canDemo ? 0.28 : 0.10), lineWidth: 0.8)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
                 )
             }
             .buttonStyle(TactilePadStyle(scale: 0.96))
-            .disabled(!canDemo)
-            .help("演示状态间的过渡。同步开启时，键盘灯带也会变化。")
+            .help("在窗口中演示过渡。键盘已连接并开启同步时，也会在键盘上演示。")
 
             Button(action: onReset) {
                 Text("重置灯光")
@@ -862,7 +858,7 @@ final class OpticalLightBarNSView: NSView {
             localPreview.configure(
                 activity: activity,
                 config: config,
-                visible: windowVisible && !hasHardwareFrame && ambientEnabled,
+                visible: windowVisible && !hasHardwareFrame,
                 frameInterval: interval,
                 previewOnly: true
             )
@@ -931,7 +927,7 @@ final class OpticalLightBarNSView: NSView {
             }
         }
 
-        let wantsLocalPreviewFrames = !hasHardwareFrame && ambientEnabled && windowVisible && (observedLocalPreview?.isPreviewActive == true)
+        let wantsLocalPreviewFrames = !hasHardwareFrame && windowVisible && (observedLocalPreview?.isPreviewActive == true)
         if wantsLocalPreviewFrames, let localPreview = observedLocalPreview {
             if localPreviewFrameCancellable == nil {
                 localPreviewFrameCancellable = localPreview.frameSubject.sink { [weak self] output in
@@ -1012,7 +1008,7 @@ final class OpticalLightBarNSView: NSView {
         let targetMode: RenderMode
         if hasHardwareFrame {
             targetMode = .hardwareFrames
-        } else if !ambientEnabled {
+        } else if !ambientEnabled && observedLocalPreview?.isPreviewActive != true {
             targetMode = .nativeFallback
         } else if !windowVisible {
             targetMode = fallbackHex != nil ? .hiddenStatic : .nativeFallback

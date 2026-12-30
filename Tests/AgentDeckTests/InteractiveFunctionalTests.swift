@@ -958,13 +958,13 @@ final class InteractiveFunctionalTests: XCTestCase {
         )
         let size = NSSize(width: 900, height: 900)
         let liveHost = OffscreenViewHost(
-            rootView: LightingView(store: store).environment(\.deckWindowVisible, false),
+            rootView: Made90LightingEditor(store: store).environment(\.deckWindowVisible, false),
             size: size
         )
         defer { liveHost.teardown() }
 
         XCTAssertEqual(store.surfaceSnapshot.keyColors.count, 0)
-        let before = liveHost.renderSnapshotData()
+        XCTAssertNotNil(liveHost.findAccessibilityElement(exactLabel: "已绑定 0 个按键"))
 
         // Live session arrives in anchored workspace -> surfaceSnapshot.keyColors.count transitions 0 -> 1.
         store.ingestSnapshot(MonitorSnapshot(
@@ -975,26 +975,15 @@ final class InteractiveFunctionalTests: XCTestCase {
         ))
         XCTAssertEqual(store.surfaceSnapshot.keyColors.count, 1)
 
-        let afterLive = liveHost.renderSnapshotData()
-        let freshHost = OffscreenViewHost(
-            rootView: LightingView(store: store).environment(\.deckWindowVisible, false),
-            size: size
-        )
-        defer { freshHost.teardown() }
-        let expectedFresh = freshHost.renderSnapshotData()
-
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: LightingView renders differently for '已绑定 1 个按键' vs '已绑定 0 个按键'")
-        XCTAssertNotEqual(
-            before,
-            afterLive,
-            "REGRESSION vs a5525fc: LightingView does not observe store.dashboardSurface, so boundKeyCount stays frozen on '已绑定 0 个按键' after live sessions arrive"
-        )
+        liveHost.pumpLayout()
+        XCTAssertNotNil(liveHost.findAccessibilityElement(exactLabel: "已绑定 1 个按键"))
+        XCTAssertNil(liveHost.findAccessibilityElement(exactLabel: "已绑定 0 个按键"))
     }
 
     /// Regression #2: `SettingsGeneralPane` reads `MenuBarStatusSignature(snapshot: store.surfaceSnapshot)`
     /// directly in `body` without observing `store.dashboardSurface`.
     @MainActor
-    func testHostedSettingsGeneralPaneReactsToLiveMenuBarStatusHint() throws {
+    func testHostedSettingsGeneralPaneReactsToLiveMenuBarIconCount() throws {
         let dir = try makeTempDir(prefix: "e2e-reg-general")
         let repo = dir.appendingPathComponent("alpha", isDirectory: true)
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -1031,8 +1020,7 @@ final class InteractiveFunctionalTests: XCTestCase {
                 navigation: nav,
                 loginManager: login,
                 updater: updater,
-                appearanceRaw: .constant(DeckAppearance.system.rawValue),
-                openLightingSurface: { _ in }
+                appearanceRaw: .constant(DeckAppearance.system.rawValue)
             )
             .environment(\.deckWindowVisible, false)
         }
@@ -1057,11 +1045,11 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh SettingsGeneralPane reflects new menu bar status count & disabled lightBar hint")
+        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh SettingsGeneralPane reflects the new menu bar status count")
         XCTAssertNotEqual(
             before,
             afterLive,
-            "REGRESSION vs a5525fc: SettingsGeneralPane does not observe store.dashboardSurface, so menu bar style previews and lightBarHint stay frozen on live session updates"
+            "REGRESSION vs a5525fc: SettingsGeneralPane does not observe store.dashboardSurface, so menu bar style previews stay frozen on live session updates"
         )
     }
 
@@ -1152,7 +1140,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { liveHost.teardown() }
         let before = liveHost.renderSnapshotData()
 
-        // Live working session arrives -> simulatedMenuBarPreview should transition from fallback red (.error) to blue (.working).
+        // Live working session arrives -> simulatedMenuBarPreview should transition from idle to blue (.working).
         store.ingestSnapshot(MonitorSnapshot(
             capturedAt: "2026-12-25T15:03:00.000Z",
             sessions: [
@@ -1165,11 +1153,11 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh MacMenuBarLightStudioContent renders working preview instead of fallback error preview")
+        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh MacMenuBarLightStudioContent renders the working preview after an idle interval")
         XCTAssertNotEqual(
             before,
             afterLive,
-            "REGRESSION vs a5525fc: MacMenuBarLightStudioContent does not observe store.dashboardSurface, so simulatedMenuBarPreview stays frozen on fallback '异常'"
+            "REGRESSION vs a5525fc: MacMenuBarLightStudioContent does not observe store.dashboardSurface, so simulatedMenuBarPreview stays idle"
         )
     }
 
@@ -2630,6 +2618,8 @@ final class InteractiveFunctionalTests: XCTestCase {
 
         // 1. SettingsPane numbered shortcuts + SettingsSearchIndex + SettingsWindowController lifecycle
         XCTAssertEqual(SettingsPane.commands.shortcutNumber, 4)
+        XCTAssertEqual(SettingsPane.macMenuBar.shortcutNumber, 5)
+        XCTAssertEqual(SettingsPane.made90.shortcutNumber, 6)
 
         let nav = SettingsNavigationState()
         for pane in SettingsPane.allCases {

@@ -10,11 +10,13 @@ import XCTest
 
 final class SettingsConsolidationAndFocusTests: XCTestCase {
     func testSettingsShortcutsFollowSidebarOrderWithCommandsFourth() {
-        XCTAssertEqual(SettingsPane.allCases.prefix(4), [.general, .harnesses, .workspaces, .commands])
-        XCTAssertEqual(SettingsPane.allCases.prefix(4).map(\.title), ["通用与更新", "接入 Agent", "工作区与快捷键", "快捷命令"])
-        XCTAssertEqual(SettingsPane.allCases.suffix(2), [.profiles, .permissions])
-        XCTAssertEqual(SettingsPane.allCases.suffix(2).map(\.title), ["配置方案", "权限与安全"])
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...SettingsPane.allCases.count))
+        XCTAssertEqual(SettingsPane.allCases, [
+            .general, .harnesses, .workspaces, .commands, .macMenuBar, .made90, .profiles, .permissions
+        ])
+        XCTAssertEqual(SettingsPane.allCases.map(\.title), [
+            "通用与更新", "接入 Agent", "工作区与快捷键", "快捷命令", "Mac 顶部灯带", "MADE90 键盘", "配置方案", "权限与安全"
+        ])
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...8))
         // Retired duplicate lighting & automation panes must not exist in raw values.
         XCTAssertNil(SettingsPane(rawValue: "menuBarLight"))
         XCTAssertNil(SettingsPane(rawValue: "hardware"))
@@ -22,17 +24,17 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsSearchPreservesHistoricalKeywordsAndRoutesToPaneOrLightingStudio() throws {
-        // 1. MADE90 historical queries route directly to Lighting Studio (.made90)
+    func testSettingsSearchPreservesHistoricalKeywordsAndRoutesToSettingsPanes() throws {
+        // 1. MADE90 historical queries route to the keyboard settings pane
         for query in ["MADE90", "0xFF60", "光幕", "201"] {
             let results = SettingsSearchIndex.search(query)
             let entry = try XCTUnwrap(
                 results.first(where: { $0.id == "made90-ambient" }),
                 "Expected query '\(query)' to match made90-ambient"
             )
-            XCTAssertEqual(entry.destination, .lightingStudio(.made90))
-            XCTAssertNil(entry.pane)
-            XCTAssertEqual(entry.lightingSurface, .made90)
+            XCTAssertEqual(entry.destination, .settingsPane(.made90))
+            XCTAssertEqual(entry.pane, .made90)
+            XCTAssertNil(entry.lightingSurface)
         }
         for query in ["97 键", "按键灯", "按键背光", "made90"] {
             let results = SettingsSearchIndex.search(query)
@@ -40,19 +42,19 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "made90-key-matrix" }),
                 "Expected query '\(query)' to match made90-key-matrix"
             )
-            XCTAssertEqual(entry.destination, .lightingStudio(.made90))
+            XCTAssertEqual(entry.destination, .settingsPane(.made90))
         }
 
-        // 2. Mac Top Light historical queries route directly to Lighting Studio (.macMenuBar)
+        // 2. Mac Top Light queries keep the user in Settings.
         for query in ["Mac 顶部灯带", "Mac顶部灯带", "菜单栏灯带", "屏幕顶部", "menu bar light"] {
             let results = SettingsSearchIndex.search(query)
             let entry = try XCTUnwrap(
                 results.first(where: { $0.id == "menubar-light" }),
                 "Expected query '\(query)' to match menubar-light"
             )
-            XCTAssertEqual(entry.destination, .lightingStudio(.macMenuBar))
-            XCTAssertNil(entry.pane)
-            XCTAssertEqual(entry.lightingSurface, .macMenuBar)
+            XCTAssertEqual(entry.destination, .settingsPane(.macMenuBar))
+            XCTAssertEqual(entry.pane, .macMenuBar)
+            XCTAssertNil(entry.lightingSurface)
         }
         for query in ["多屏", "指定屏幕", "外接", "display"] {
             let results = SettingsSearchIndex.search(query)
@@ -60,7 +62,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "menubar-light-displays" }),
                 "Expected query '\(query)' to match menubar-light-displays"
             )
-            XCTAssertEqual(entry.destination, .lightingStudio(.macMenuBar))
+            XCTAssertEqual(entry.destination, .settingsPane(.macMenuBar))
         }
 
         // 3. Notifications moved cleanly into General (.general)
@@ -100,18 +102,21 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertFalse(excludedT3IDs.contains("watch-all-t3"))
         XCTAssertFalse(excludedT3IDs.contains("t3-sidebar-hotkeys"))
 
-        // 5. Navigation state routes search activation to either Settings pane or Lighting Studio surface
+        // 5. Lighting searches select and highlight the matching Settings control without opening the main window.
         let nav = SettingsNavigationState()
         var openedSurfaces: [LightingStudioSurface] = []
 
         let made90Entry = try XCTUnwrap(SettingsSearchIndex.search("MADE90").first(where: { $0.id == "made90-ambient" }))
         nav.activate(made90Entry) { openedSurfaces.append($0) }
-        XCTAssertEqual(openedSurfaces, [.made90])
-        XCTAssertEqual(nav.selectedPane, .general, "Activating a Lighting Studio entry should not unexpectedly switch Settings pane")
+        XCTAssertTrue(openedSurfaces.isEmpty)
+        XCTAssertEqual(nav.selectedPane, .made90)
+        XCTAssertEqual(nav.highlightedEntryID, "made90-ambient")
 
         let macLightEntry = try XCTUnwrap(SettingsSearchIndex.search("Mac 顶部灯带").first(where: { $0.id == "menubar-light" }))
         nav.activate(macLightEntry) { openedSurfaces.append($0) }
-        XCTAssertEqual(openedSurfaces, [.made90, .macMenuBar])
+        XCTAssertTrue(openedSurfaces.isEmpty)
+        XCTAssertEqual(nav.selectedPane, .macMenuBar)
+        XCTAssertEqual(nav.highlightedEntryID, "menubar-light")
 
         let hotkeyEntry = try XCTUnwrap(SettingsSearchIndex.search("快捷键").first(where: { $0.id == "global-hotkeys" }))
         nav.activate(hotkeyEntry) { openedSurfaces.append($0) }
@@ -589,6 +594,329 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertEqual(controller.currentPane, .workspaces, "Subsequent regular open resumes last-visited pane instead of hijacking to .permissions")
     }
 
+    // MARK: - MADE90 settings
+
+    @MainActor
+    private func makeMade90SettingsHost(
+        store: DeckStore, navigation: SettingsNavigationState, directory: URL, size: NSSize
+    ) -> OffscreenViewHost<SettingsWindowView> {
+        OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: makePermissions(accessibility: .granted, notifications: .granted),
+                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+                navigation: navigation,
+                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+                harnessOnboarding: makeOnboarding(in: directory),
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                visibility: DeckWindowVisibility(isVisible: true)
+            ),
+            size: size
+        )
+    }
+
+    @MainActor
+    func testMade90SidebarOpensKeyboardSettingsWithoutHardwareOrT3() throws {
+        let dir = try makeTempDir(prefix: "made90-sidebar")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let navigation = SettingsNavigationState()
+        let store = DeckStore(
+            t3Host: .noop(availability: .unavailable),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let host = makeMade90SettingsHost(
+            store: store, navigation: navigation, directory: dir, size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+        let sidebar = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "MADE90 键盘", role: .button))
+        XCTAssertTrue(sidebar.accessibilityPerformPress())
+        host.pumpLayout(duration: 0.2)
+        XCTAssertEqual(navigation.selectedPane.title, "MADE90 键盘")
+        XCTAssertNotNil(host.findControl(exactLabel: "同步到键盘", subrole: .switch))
+        XCTAssertNotNil(host.findControl(exactLabel: "用按键显示状态", subrole: .switch))
+        XCTAssertNil(host.findControl(exactLabel: "启用 Mac 顶部灯带", subrole: .switch))
+    }
+
+    @MainActor
+    func testMade90DashboardBadgePopoverStripAndMenuOpenTheSameSettingsWindow() throws {
+        let dir = try makeTempDir(prefix: "made90-routes")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var preferences = DeckPreferences(projects: [DeckProject(path: dir.path)])
+        preferences.nativeAmbient = true
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(initial: preferences),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-25T15:00:00.000Z",
+            sessions: [TestSupport.aggregate(id: "claude:light", harness: .claude, state: .working, cwd: dir.path, title: "Active")]
+        ))
+        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
+        let updater = AppUpdater.live(onTerminateForInstall: {})
+        let controller = SettingsWindowController(
+            store: store, permissions: permissions,
+            hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+            harnessOnboarding: makeOnboarding(in: dir), updater: updater,
+            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
+        )
+        defer { controller.close() }
+        let visibility = DeckWindowVisibility(isVisible: true)
+        let dashboard = OffscreenViewHost(
+            rootView: DeckView(
+                store: store, ui: DeckViewState(), visibility: visibility, permissions: permissions,
+                onOpenSettings: { controller.open(pane: $0) }
+            )
+        )
+        defer { dashboard.teardown() }
+        let badge = try XCTUnwrap(dashboard.findAccessibilityElement(exactLabel: "键盘灯未就绪", role: .button))
+        XCTAssertTrue(badge.accessibilityPerformPress())
+        dashboard.pumpLayout()
+        XCTAssertEqual(controller.currentPane, .made90)
+        let window = try XCTUnwrap(controller.settingsWindow)
+        controller.open(pane: .general)
+        controller.navigation.searchQuery = "通知"
+        controller.close()
+        dashboard.window.orderOut(nil)
+
+        let interaction = PopoverInteractionModel()
+        store.registerSurface(interaction)
+        let popover = OffscreenViewHost(
+            rootView: MenuBarPopoverView(
+                store: store, visibility: visibility, permissions: permissions, interaction: interaction,
+                updater: updater, onOpenDashboard: { XCTFail("不应打开控制台") },
+                onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onOpenSettings: { controller.open(pane: $0, highlight: $1) },
+                onOpenLighting: { _ in XCTFail("不应打开主窗口灯光页") },
+                onDismissIfUnpinned: {}, onQuit: {}
+            ), size: NSSize(width: 396, height: 540)
+        )
+        defer { popover.teardown() }
+        let strip = try XCTUnwrap(popover.findAccessibilityElement(exactLabel: "打开 MADE90 键盘设置", role: .button))
+        XCTAssertTrue(strip.accessibilityPerformPress())
+        popover.pumpLayout()
+        XCTAssertTrue(controller.settingsWindow === window)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(controller.currentPane, .made90)
+        XCTAssertTrue(controller.navigation.searchQuery.isEmpty)
+        XCTAssertFalse(dashboard.window.isVisible)
+
+        // Capture the native menu from the popover and dismiss it before choosing a command.
+        @MainActor final class MenuProbe: NSObject {
+            var menu: NSMenu?
+
+            @objc func opened(_ notification: Notification) {
+                guard let menu = notification.object as? NSMenu else { return }
+                self.menu = menu
+                perform(#selector(cancel), with: nil, afterDelay: 0, inModes: [.eventTracking, .default])
+            }
+
+            @objc func cancel() { menu?.cancelTracking() }
+        }
+
+        func choose(_ title: String) throws {
+            let button = try XCTUnwrap(popover.findAccessibilityElements(role: .menuButton, labelContains: "灯效").first)
+            let probe = MenuProbe()
+            NotificationCenter.default.addObserver(
+                probe, selector: #selector(MenuProbe.opened(_:)), name: NSMenu.didBeginTrackingNotification, object: nil
+            )
+            defer { NotificationCenter.default.removeObserver(probe) }
+            XCTAssertTrue(button.accessibilityPerformPress())
+            popover.pumpLayout()
+            let menu = try XCTUnwrap(probe.menu)
+            let index = try XCTUnwrap(menu.items.firstIndex { $0.title == title }, title)
+            menu.performActionForItem(at: index)
+            popover.pumpLayout()
+        }
+
+        controller.open(pane: .general)
+        controller.close()
+        try choose("静谧专注")
+        XCTAssertTrue(store.preferences.lighting.matchesPreset(.focus))
+        XCTAssertFalse(window.isVisible)
+        try choose("同步到 MADE90 键盘")
+        XCTAssertFalse(store.preferences.nativeAmbient)
+        XCTAssertFalse(window.isVisible)
+        try choose("MADE90 键盘设置…")
+        XCTAssertTrue(controller.settingsWindow === window)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(controller.currentPane, .made90)
+        XCTAssertFalse(dashboard.window.isVisible)
+    }
+
+    private let made90WindowSizes = [
+        NSSize(width: 960, height: 720), NSSize(width: 820, height: 640), NSSize(width: 740, height: 560)
+    ]
+
+    @MainActor
+    func testMade90NarrowModeAndBackgroundControlsRemainAvailableWhenFollowIsOff() throws {
+        let dir = try makeTempDir(prefix: "made90-background")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var initial = DeckPreferences(projects: [])
+        initial.ambientEnabled = false
+        initial.lighting.brightness = 0.65
+        let navigation = SettingsNavigationState()
+        navigation.navigate(to: .made90)
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(initial: initial),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let host = makeMade90SettingsHost(
+            store: store, navigation: navigation, directory: dir, size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+        let slider = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "光幕亮度", role: .slider))
+        XCTAssertGreaterThan(slider.accessibilityFrame().width, 100)
+        XCTAssertTrue(slider.accessibilityPerformIncrement())
+        navigation.navigate(to: .made90, highlight: "made90-key-matrix")
+        host.pumpLayout(duration: 0.25)
+        XCTAssertGreaterThan(store.preferences.lighting.brightness, 0.65)
+        let frame = host.window.frame
+        for label in ["纯黑", "深灰", "深蓝", "暖灰", "自定义底色"] {
+            let item = try XCTUnwrap(host.findAccessibilityElement(exactLabel: label), label)
+            XCTAssertTrue(frame.contains(item.accessibilityFrame()), label)
+        }
+        let keyToggle = try XCTUnwrap(host.findControl(exactLabel: "用按键显示状态", subrole: .switch))
+        XCTAssertTrue(keyToggle.accessibilityHelp()?.contains("工作区与快捷键") == true)
+        XCTAssertFalse(store.preferences.ambientEnabled)
+    }
+
+    @MainActor
+    func testMade90RulesAndAdvancedSlidersFitTheSettingsColumn() throws {
+        let dir = try makeTempDir(prefix: "made90-rules")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for size in made90WindowSizes {
+            let navigation = SettingsNavigationState()
+            navigation.navigate(to: .made90)
+            let store = DeckStore(
+                persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+                defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                made90PresenceProbe: .constant(false)
+            )
+            let host = makeMade90SettingsHost(store: store, navigation: navigation, directory: dir, size: size)
+            defer { host.teardown() }
+            let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
+                $0.frame.width < $1.frame.width
+            })
+            let clip = scroll.contentView
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            XCTAssertEqual(host.window.frame.width, size.width, accuracy: 1)
+            XCTAssertLessThanOrEqual(viewport.width, size.width, "\(viewport)")
+            XCTAssertLessThanOrEqual(try XCTUnwrap(scroll.documentView).frame.width, clip.bounds.width + 1, "\(size)")
+            for (state, titles) in [("异常", ["亮灯时长", "灭灯间隔"]), ("工作中", ["完整周期", "最低亮度"])] {
+                let expand = try XCTUnwrap(host.findControl(exactLabel: "展开「\(state)」精细参数"))
+                expand.scrollToVisible(expand.bounds.insetBy(dx: 0, dy: -150))
+                host.pumpLayout()
+                XCTAssertTrue(viewport.contains(expand.accessibilityFrame()), "\(size) \(state) \(expand.accessibilityFrame())")
+                XCTAssertTrue(expand.accessibilityPerformPress())
+                host.pumpLayout(duration: 0.3)
+                for title in titles {
+                    let slider = try XCTUnwrap(host.findAccessibilityElement(exactLabel: title, role: .slider), title)
+                    let frame = slider.accessibilityFrame()
+                    XCTAssertGreaterThan(frame.width, 100)
+                    XCTAssertTrue(viewport.contains(frame), "\(size) \(title) \(frame)")
+                    XCTAssertTrue(slider.accessibilityPerformIncrement())
+                    host.pumpLayout()
+                }
+            }
+            navigation.navigate(to: .general)
+            host.pumpLayout()
+            let lighting = store.preferences.lighting
+            XCTAssertGreaterThan(lighting.rule(for: .error).flashOnSeconds, 0.50)
+            XCTAssertGreaterThan(lighting.rule(for: .error).flashGapSeconds, 0.25)
+            XCTAssertGreaterThan(lighting.rule(for: .working).periodSeconds, 3.4)
+            XCTAssertGreaterThan(lighting.rule(for: .working).minBrightness, 0.16)
+        }
+    }
+
+    @MainActor
+    func testMade90OfflinePreviewStaysAboveScrolledRulesWithoutChangingSyncOrMode() throws {
+        let dir = try makeTempDir(prefix: "made90-preview")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for size in made90WindowSizes {
+            let navigation = SettingsNavigationState()
+            navigation.navigate(to: .made90)
+            var preferences = DeckPreferences(projects: [])
+            preferences.nativeAmbient = true
+            preferences.ambientEnabled = size.width != 740
+            let store = DeckStore(
+                persistence: InMemoryPreferenceStore(initial: preferences),
+                defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                made90PresenceProbe: .constant(false)
+            )
+            store.ambientPreviewRequested = { _ in XCTFail("未连接键盘时应只在窗口内预览") }
+            let host = makeMade90SettingsHost(store: store, navigation: navigation, directory: dir, size: size)
+            defer { host.teardown() }
+            let clip = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
+                $0.frame.width < $1.frame.width
+            }?.contentView)
+            let move = try XCTUnwrap(host.findControl(exactLabel: "上移「工作中」优先级"))
+            move.scrollToVisible(move.bounds.insetBy(dx: 0, dy: -60))
+            host.pumpLayout()
+            let offset = clip.bounds.origin.y
+            XCTAssertGreaterThan(offset, 0)
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览「工作中」灯效", role: .button))
+            XCTAssertTrue(viewport.contains(preview.accessibilityFrame()))
+            XCTAssertTrue(preview.accessibilityPerformPress())
+            host.pumpLayout()
+            for label in ["MADE90 顶部光幕预览", "预览 · 工作中", "预览过渡", "重置灯光"] {
+                let frame = try XCTUnwrap(host.findAccessibilityElement(exactLabel: label), label).accessibilityFrame()
+                XCTAssertFalse(frame.isEmpty)
+                XCTAssertTrue(host.window.frame.contains(frame), "\(label) \(size)")
+                XCTAssertGreaterThanOrEqual(frame.minY, viewport.maxY)
+            }
+            XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
+            XCTAssertEqual(store.preferences.ambientEnabled, preferences.ambientEnabled)
+            XCTAssertTrue(store.preferences.nativeAmbient)
+        }
+    }
+
+    @MainActor
+    func testMade90SearchRevealsAndHighlightsTheMatchingControl() throws {
+        let dir = try makeTempDir(prefix: "made90-search")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let navigation = SettingsNavigationState()
+        navigation.navigate(to: .macMenuBar)
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let host = makeMade90SettingsHost(
+            store: store, navigation: navigation, directory: dir, size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
+        for (query, entryID, label) in [
+            ("97 键", "made90-key-matrix", "用按键显示状态"),
+            ("光幕", "made90-ambient", "同步到键盘"),
+            ("背光", "made90-key-matrix", "用按键显示状态"),
+            ("201", "made90-ambient", "同步到键盘")
+        ] {
+            navigation.searchQuery = query
+            let first = try XCTUnwrap(SettingsSearchIndex.search(query, includeT3: false).first)
+            XCTAssertEqual(first.id, entryID, query)
+            host.pumpLayout()
+            let button = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: first.title).first, query)
+            XCTAssertTrue(button.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.25)
+            XCTAssertEqual(navigation.selectedPane, .made90)
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "MADE90 顶部光幕预览"))
+            XCTAssertEqual(navigation.highlightedEntryID, entryID)
+            let clip = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
+                $0.frame.width < $1.frame.width
+            }?.contentView)
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            let target = try XCTUnwrap(host.findControl(exactLabel: label, subrole: .switch))
+            XCTAssertTrue(viewport.contains(target.accessibilityFrame()), query)
+        }
+    }
+
     // MARK: - Slice 4: Progressive Hiding of MADE90 Physical Indicator-Key Picker
 
     func testMade90IndicatorPickerVisibilityTruthTable() {
@@ -1019,6 +1347,213 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         host.pumpLayout(duration: 0.28)
         XCTAssertEqual(navigation.selectedPane, .general)
         _ = try detailScrollOffset(showing: "自动检查更新")
+    }
+
+    @MainActor
+    func testAppearanceEditsSyncedSessionColorAndIndicatorWithoutAKeyboard() throws {
+        let dir = try makeTempDir(prefix: "session-colors")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        var prefs = DeckPreferences(projects: [DeckProject(path: dir.path)])
+        prefs.anchors = [
+            DeckAnchor(label: "Test", target: .workspace(path: dir.path, preferredHost: .t3), indicatorKey: .numpad1)
+        ]
+        prefs.lighting.keyMatrixEnabled = true
+        prefs.colors["working"] = "123456"
+        prefs.menuBarLighting = .menuBarSoft
+        try JSONEncoder().encode(prefs).write(to: url)
+        let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T10:00:00.000Z",
+            sessions: [TestSupport.aggregate(id: "claude:color", harness: .claude, state: .working, cwd: dir.path, title: "Test")]
+        ))
+        let host = colorSettingsHost(store: store, in: dir)
+        defer { host.teardown() }
+        let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+        XCTAssertTrue(expand.accessibilityPerformPress())
+        host.pumpLayout()
+        let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+        XCTAssertEqual((sync.accessibilityValue() as? NSNumber)?.boolValue, true)
+        let help = try XCTUnwrap(sync.accessibilityHelp())
+        for term in ["底部色条", "状态按键", "MADE90 顶部灯带", "独立配色", "默认色", "状态未知", "Mac 顶部灯带"] {
+            XCTAssertTrue(help.contains(term), "Explain \(term) alongside the sync switch")
+        }
+        let well = try XCTUnwrap(host.findControl(exactLabel: "工作中颜色") as? NSColorWell)
+        well.color = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 1)
+        XCTAssertTrue(well.sendAction(well.action, to: well.target))
+        host.pumpLayout()
+        XCTAssertEqual(store.dashboardSurface.items.first?.stateColorHex, "FF00FF")
+        XCTAssertEqual(store.surfaceSnapshot.keyColors[.numpad1], DeckColor(r: 255, g: 0, b: 255))
+        let saved = PreferenceStore(url: url).load(defaultProject: nil).value
+        XCTAssertEqual(saved.lighting.rule(for: .working).color, "FF00FF")
+        XCTAssertEqual(saved.colors["working"], "123456")
+        XCTAssertEqual(saved.menuBarLighting, .menuBarSoft)
+    }
+
+    @MainActor
+    func testIndependentSessionColorsSurviveSyncChangesAndMade90PresetsAfterRestart() throws {
+        let dir = try makeTempDir(prefix: "independent-colors")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        let legacy = """
+        {
+            "colors": { "running": "#123456" },
+            "lighting": { "syncKeyColors": false },
+            "menuBarLighting": { "brightness": 0.60 }
+        }
+        """
+        try Data(legacy.utf8).write(to: url)
+        let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
+        store.setKeyIndicatorStates([.numpad1: .working, .numpad2: .stale])
+        let host = colorSettingsHost(store: store, in: dir)
+        defer { host.teardown() }
+        let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+        XCTAssertTrue(expand.accessibilityPerformPress())
+        host.pumpLayout()
+        let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+        XCTAssertEqual((sync.accessibilityValue() as? NSNumber)?.boolValue, false)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "#123456"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "#FFBF58"), "Unconfigured states use their independent defaults")
+
+        let working = try XCTUnwrap(host.findControl(exactLabel: "工作中颜色") as? NSColorWell)
+        working.color = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
+        XCTAssertTrue(working.sendAction(working.action, to: working.target))
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.keyColors[.numpad1], DeckColor(r: 0, g: 255, b: 255))
+        XCTAssertEqual(store.preferences.lighting.rule(for: .working).color, "2484FF")
+
+        XCTAssertTrue(sync.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "2484FF")
+        let unknown = try XCTUnwrap(host.findControl(exactLabel: "状态未知颜色") as? NSColorWell)
+        unknown.color = NSColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+        XCTAssertTrue(unknown.sendAction(unknown.action, to: unknown.target))
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.keyColors[.numpad2], DeckColor(r: 255, g: 0, b: 0))
+        XCTAssertEqual(store.preferences.lighting.rules, AmbientLightingConfig.standard.rules)
+        XCTAssertTrue(sync.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "00FFFF")
+        XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
+
+        let restarted = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
+        XCTAssertFalse(restarted.preferences.lighting.syncKeyColors)
+        XCTAssertEqual(restarted.surfaceSnapshot.colorHex(for: .working), "00FFFF")
+        XCTAssertEqual(restarted.surfaceSnapshot.colorHex(for: .stale), "FF0000")
+        XCTAssertEqual(restarted.preferences.lighting.rule(for: .idle).style, .releaseNative)
+        XCTAssertEqual(restarted.preferences.menuBarLighting, AmbientLightingConfig(brightness: 0.60))
+
+        XCTAssertTrue(restarted.edit(.resetLighting))
+        XCTAssertFalse(restarted.preferences.lighting.syncKeyColors, "Resetting keyboard lighting must not turn on color sync in Appearance")
+        XCTAssertEqual(restarted.surfaceSnapshot.colorHex(for: .working), "00FFFF")
+        XCTAssertEqual(restarted.preferences.lighting.rule(for: .idle).style, .breath)
+    }
+
+    @MainActor
+    func testResettingSessionColorsResetsOnlyTheVisiblePalette() throws {
+        let dir = try makeTempDir(prefix: "reset-session-colors")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        var prefs = DeckPreferences(projects: [])
+        prefs.colors = ["working": "123456", "stale": "112233"]
+        prefs.lighting = .focus
+        var working = prefs.lighting.rule(for: .working)
+        working.color = "876543"
+        prefs.lighting.setRule(working, for: .working)
+        prefs.menuBarLighting = .menuBarSoft
+        try JSONEncoder().encode(prefs).write(to: url)
+        let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil)
+        let host = colorSettingsHost(store: store, in: dir)
+        defer { host.teardown() }
+        let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+        XCTAssertTrue(expand.accessibilityPerformPress())
+        host.pumpLayout()
+
+        let reset = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "恢复默认颜色", role: .button))
+        XCTAssertTrue(reset.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.preferences.lighting, .focus, "Restore the five rule colors without resetting motion or brightness")
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .stale), "9BA2AD")
+        let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+        XCTAssertTrue(sync.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "123456")
+
+        XCTAssertTrue(reset.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "58A7FF")
+        let reloaded = PreferenceStore(url: url).load(defaultProject: nil).value
+        XCTAssertEqual(reloaded.lighting.rule(for: .working).color, "2484FF")
+        XCTAssertEqual(reloaded.menuBarLighting, .menuBarSoft)
+    }
+
+    @MainActor
+    func testSessionColorSearchExpandsAndRevealsAllPickersAtSettingsWindowSizes() throws {
+        let dir = try makeTempDir(prefix: "session-color-search")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, made90PresenceProbe: .constant(false))
+        for (width, height, query) in [(740, 560, "状态颜色"), (820, 640, "会话状态颜色"), (960, 720, "状态颜色")] {
+            let navigation = SettingsNavigationState()
+            let host = colorSettingsHost(store: store, in: dir, navigation: navigation, size: NSSize(width: width, height: height))
+            defer { host.teardown() }
+            if width == 820 {
+                navigation.navigate(to: .profiles)
+            } else {
+                navigation.navigate(to: .general, highlight: "software-updates")
+            }
+            host.pumpLayout(duration: 0.28)
+            navigation.requestSearchFocus()
+            navigation.searchQuery = query
+            host.pumpLayout()
+            let result = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "会话状态颜色")
+                .first { $0.searchableTextCandidates().contains { $0.contains("通用与更新") } })
+            XCTAssertTrue(result.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.28)
+            XCTAssertEqual(navigation.selectedPane, .general)
+            let entry = try XCTUnwrap(SettingsSearchIndex.search(query, includeT3: false).first)
+            XCTAssertEqual(navigation.highlightedEntryID, entry.id)
+            let sync = try XCTUnwrap(host.findControl(exactLabel: "与 MADE90 灯带同步", role: .checkBox))
+            let clip = try XCTUnwrap(sync.enclosingScrollView?.contentView)
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            XCTAssertTrue(viewport.contains(sync.accessibilityFrame()))
+            for name in ["工作中", "等待输入", "已完成", "异常", "空闲", "状态未知"] {
+                let well = try XCTUnwrap(host.findControl(exactLabel: "\(name)颜色", role: .colorWell))
+                XCTAssertTrue(viewport.contains(well.accessibilityFrame()), "\(name) at \(width) × \(height)")
+                let label = try XCTUnwrap(host.findAccessibilityElement(exactLabel: name, role: .staticText))
+                XCTAssertTrue(viewport.contains(label.accessibilityFrame()), "\(name) at \(width) × \(height)")
+            }
+            if width == 740 {
+                let collapse = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
+                XCTAssertTrue(collapse.accessibilityPerformPress())
+                host.pumpLayout()
+                XCTAssertNil(host.findControl(exactLabel: "工作中颜色", role: .colorWell))
+                XCTAssertTrue(result.accessibilityPerformPress())
+                host.pumpLayout(duration: 0.28)
+                XCTAssertNotNil(host.findControl(exactLabel: "工作中颜色", role: .colorWell))
+            }
+        }
+    }
+
+    @MainActor
+    private func colorSettingsHost(
+        store: DeckStore,
+        in dir: URL,
+        navigation: SettingsNavigationState = SettingsNavigationState(),
+        size: NSSize = NSSize(width: 740, height: 560)
+    ) -> OffscreenViewHost<SettingsWindowView> {
+        OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: makePermissions(accessibility: .granted, notifications: .granted),
+                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+                navigation: navigation,
+                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+                harnessOnboarding: makeOnboarding(in: dir),
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                visibility: DeckWindowVisibility(isVisible: true)
+            ),
+            size: size
+        )
     }
 
     @MainActor

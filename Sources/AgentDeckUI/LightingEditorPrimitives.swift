@@ -471,6 +471,7 @@ struct LightingSliderRow: View {
             Slider(value: value, in: range, step: step) { editing in
                 if !editing { onCommit() }
             }
+            .accessibilityLabel(title)
             Text(readout)
                 .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
                 .foregroundStyle(readoutColor)
@@ -548,29 +549,41 @@ struct AmbientStateRuleEditorRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: isStudio ? 10 : 8) {
-            HStack(spacing: isStudio ? 10 : 8) {
-                if showDragHandle {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
-                        .frame(width: 14, height: isStudio ? 24 : 22)
-                        .accessibilityHidden(true)
-                        .help("拖拽调整状态优先级顺序")
+            if isStudio {
+                WrappingFlowLayout(horizontalSpacing: 16, verticalSpacing: 8) {
+                    HStack(spacing: 8) {
+                        priorityControls
+                        trailingActions
+                    }
+                    HStack(spacing: 10) {
+                        colorControl
+                        stylePicker
+                        studioQuickControl
+                    }
                 }
-                accentBar
-                rankControls
-                enableSwitch
-                stateTitleView
-                colorControl
-                stylePicker
-
-                if isStudio {
-                    studioQuickControl
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        priorityControls
+                        colorControl
+                        stylePicker
+                        Spacer(minLength: 4)
+                        trailingActions
+                    }
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            priorityControls
+                            Spacer(minLength: 4)
+                            trailingActions
+                        }
+                        HStack(spacing: 8) {
+                            colorControl
+                            stylePicker
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.leading, 22)
+                    }
                 }
-
-                Spacer(minLength: 4)
-
-                trailingActions
             }
 
             if expanded && canExpandFineControls {
@@ -602,6 +615,22 @@ struct AmbientStateRuleEditorRow: View {
     }
 
     // MARK: - Row Header Components
+
+    @ViewBuilder
+    private var priorityControls: some View {
+        if showDragHandle {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
+                .frame(width: 14, height: isStudio ? 24 : 22)
+                .accessibilityHidden(true)
+                .help("拖拽调整状态优先级顺序")
+        }
+        accentBar
+        rankControls
+        enableSwitch
+        stateTitleView
+    }
 
     private var accentBar: some View {
         RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -703,7 +732,7 @@ struct AmbientStateRuleEditorRow: View {
                 set: { var next = rule; next.color = $0.deckHex; onStageChange(next) }
             ), supportsOpacity: false)
             .labelsHidden()
-            .frame(width: isStudio ? 30 : 28)
+            .frame(width: isStudio ? 30 : 48)
         }
     }
 
@@ -737,6 +766,7 @@ struct AmbientStateRuleEditorRow: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .disabled(!rule.enabled)
+                .accessibilityLabel("预览「\(stateKey.title)」灯效")
             } else {
                 Button(action: onPreview) {
                     Image(systemName: "play.fill")

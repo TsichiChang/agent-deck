@@ -247,8 +247,9 @@ package struct OnboardingWelcomeView: View {
             }
             .buttonStyle(DeckSecondaryButtonStyle())
         } else {
-            Text("工作中、等待回复或执行出错时，屏幕顶部会亮起不同颜色。")
+            Text("屏幕顶部用颜色提示会话状态。稍后可在「设置 → 灯光 → Mac 顶部灯带」选择屏幕和灯效。")
                 .foregroundStyle(DeckPalette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             menuBarIllustration
             HStack(spacing: 18) {
                 StudioToggleRow(

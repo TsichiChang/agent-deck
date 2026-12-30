@@ -344,8 +344,7 @@ final class Wave3UIViewsTests: XCTestCase {
             navigation: navigation,
             loginManager: loginManager,
             updater: updater,
-            appearanceRaw: .constant(DeckAppearance.system.rawValue),
-            openLightingSurface: { _ in }
+            appearanceRaw: .constant(DeckAppearance.system.rawValue)
         )
         _ = MacMenuBarLightStudioContent(store: store)
         _ = SettingsWorkspacesAndAnchorsPane(

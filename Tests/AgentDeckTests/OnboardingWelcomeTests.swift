@@ -169,6 +169,7 @@ extension OnboardingWelcomeTests {
         let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "MADE90").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "设置 → 灯光 → Mac 顶部灯带").isEmpty)
         let previous = store.preferences
         let frame = NSRect(x: -16000, y: -16000, width: 900, height: 24)
         guard !NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else {

@@ -85,6 +85,94 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testMade90SettingsTrackPlugAndUnplugWhileSyncIsOff() async throws {
+        let presence = MutablePresenceBox(false)
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: Made90PresenceProbe { presence.detected }
+        )
+        let host = OffscreenViewHost(
+            rootView: Made90LightingEditor(store: store).environment(\.deckWindowVisible, true),
+            size: NSSize(width: 511, height: 500)
+        )
+        defer { host.teardown() }
+        presence.detected = true
+        await TestSupport.waitUntil { store.made90Detected }
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "已检测到 MADE90").isEmpty)
+        presence.detected = false
+        await TestSupport.waitUntil { !store.made90Detected }
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "未连接 MADE90").isEmpty)
+        XCTAssertFalse(store.preferences.nativeAmbient)
+    }
+
+    @MainActor
+    func testMade90OfflineEditsSurviveReconnectAndPreferenceReload() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("preferences.json")
+        let presence = MutablePresenceBox(false)
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        var initial = DeckPreferences(projects: [])
+        initial.menuBarLighting = .menuBarSoft
+        try persistence.saveSynchronously(initial)
+        let store = DeckStore(
+            persistence: persistence, defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: Made90PresenceProbe { presence.detected }
+        )
+        let host = OffscreenViewHost(rootView: Made90LightingEditor(store: store), size: NSSize(width: 511, height: 500))
+        defer { host.teardown() }
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "未连接 MADE90").isEmpty)
+        for label in ["同步到键盘", "用按键显示状态"] {
+            let toggle = try XCTUnwrap(host.findControl(exactLabel: label, subrole: .switch))
+            XCTAssertTrue(toggle.isEnabled)
+            XCTAssertTrue(toggle.accessibilityPerformPress())
+            host.pumpLayout()
+        }
+        for label in ["深蓝", "静谧专注", "上移「工作中」优先级"] {
+            let button = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: label).first, label)
+            XCTAssertTrue(button.accessibilityPerformPress())
+            host.pumpLayout()
+        }
+        let edited = store.preferences.lighting
+        XCTAssertEqual(edited.brightness, 0.8, accuracy: 0.001)
+        XCTAssertEqual(edited.priorityOrder, [.error, .waitingInput, .working, .finished, .idle])
+        XCTAssertTrue(edited.keyMatrixEnabled)
+        XCTAssertEqual(edited.keyMatrixBackgroundColor, "0B1320")
+
+        presence.detected = true
+        await store.refreshMade90DetectionAsync()
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "已检测到 MADE90").isEmpty)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "灯带同步已关闭").isEmpty)
+        store.ambientLive.update(AmbientLiveSnapshot(rgb: nil, label: "已接管", hardwareActive: true))
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "键盘灯已连接").isEmpty)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "未连接 MADE90").isEmpty)
+        XCTAssertEqual(store.preferences.lighting, edited)
+
+        presence.detected = false
+        store.ambientLive.update(.inactive)
+        await store.refreshMade90DetectionAsync()
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "未连接 MADE90").isEmpty)
+        XCTAssertTrue(store.preferences.nativeAmbient)
+        XCTAssertEqual(store.preferences.lighting, edited)
+        store.flushPersistence()
+        let reloaded = DeckStore(
+            persistence: PreferenceStore(url: url, writeMode: .synchronous),
+            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(true)
+        )
+        XCTAssertTrue(reloaded.preferences.nativeAmbient)
+        XCTAssertEqual(reloaded.preferences.lighting, edited)
+        XCTAssertEqual(reloaded.preferences.menuBarLighting, .menuBarSoft)
+    }
+
     func testLightingStudioDefaultSurfaceTruthTable() {
         // No hardware detected & hardware sync off -> Mac Top Light first
         XCTAssertEqual(
@@ -253,32 +341,49 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     }
 
     @MainActor
+    func testMade90KeepsKeyboardBacklightButDoesNotDuplicateSessionColorControls() throws {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, made90PresenceProbe: .constant(false))
+        let host = OffscreenViewHost(
+            rootView: LightingView(store: store, initialSurface: .made90),
+            size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+        XCTAssertNotNil(host.findControl(exactLabel: "用按键显示状态", role: .checkBox))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "其他按键底色"))
+        for label in ["状态颜色", "会话状态颜色", "与顶部灯带同步", "与 MADE90 灯带同步"] {
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: label), label)
+        }
+    }
+
+    @MainActor
     func testMacLightPreviewStaysVisibleWhilePlayingRulesInScrolledWindow() throws {
-        for enabled in [true, false] {
+        let scenarios = [
+            (MacMenuBarSettingsFixture.standard, true, false, "当前无活跃状态，灯带熄灭"),
+            (MacMenuBarSettingsFixture.legacy, true, true, "当前预览：工作中"),
+            (MacMenuBarSettingsFixture.minimum, false, true, "Mac 顶部灯带未开启")
+        ]
+        for (size, enabled, hasSession, expected) in scenarios {
             var prefs = DeckPreferences(projects: [])
             prefs.menuBarLightEnabled = enabled
-            let store = DeckStore(
-                persistence: InMemoryPreferenceStore(initial: prefs),
-                defaultProject: nil,
-                readStateStore: InMemorySessionReadStateStore(),
-                made90PresenceProbe: .constant(false)
-            )
-            let host = OffscreenViewHost(
-                rootView: DeckView(store: store, initialTab: DeckTab.lighting.rawValue),
-                size: enabled ? DeckWindowLayout.minimumContentSize : DeckWindowLayout.defaultContentSize,
-                appearance: enabled ? .aqua : .darkAqua
-            )
+            let fixture = MacMenuBarSettingsFixture(persistence: InMemoryPreferenceStore(initial: prefs))
+            let store = fixture.store
+            if hasSession {
+                store.ingestSnapshot(MonitorSnapshot(
+                    capturedAt: "2026-12-29T10:00:00.000Z",
+                    sessions: [TestSupport.aggregate(id: "claude:trial", harness: .claude, state: .working,
+                                                     cwd: "/tmp/preview", title: "Working")]
+                ))
+                XCTAssertEqual(store.surfaceSnapshot.workingCount, 1)
+            }
+            let original = store.surfaceSnapshot
+            fixture.navigation.navigate(to: .macMenuBar, highlight: "menubar-light-rules")
+            let host = fixture.host(size: size, appearance: enabled ? .aqua : .darkAqua)
             defer { host.teardown() }
-
+            host.pumpLayout(duration: 0.25)
             let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
                 $0.frame.width < $1.frame.width
             })
             let clip = scroll.contentView
-            let document = try XCTUnwrap(scroll.documentView)
-            clip.scroll(to: NSPoint(x: 0, y: document.frame.height - clip.bounds.height))
-            scroll.reflectScrolledClipView(clip)
-            host.pumpLayout()
-
             let offset = clip.bounds.origin.y
             XCTAssertGreaterThan(offset, 0)
             let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
@@ -296,8 +401,14 @@ final class LightingStudioSignalTruthTests: XCTestCase {
                 XCTAssertTrue(host.window.frame.contains(caption.accessibilityFrame()))
                 XCTAssertGreaterThanOrEqual(caption.accessibilityFrame().minY, viewport.maxY)
                 XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
-                XCTAssertEqual(store.preferencesSlice.preferences.menuBarLightEnabled, enabled)
+                XCTAssertEqual(store.surfaceSnapshot, original)
             }
+            host.pumpLayout(duration: 3.15)
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: expected).isEmpty, expected)
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "当前预览：异常").isEmpty)
+            XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
+            XCTAssertEqual(store.surfaceSnapshot, original)
+            XCTAssertEqual(store.preferences.menuBarLightEnabled, enabled)
         }
     }
 

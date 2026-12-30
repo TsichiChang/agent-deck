@@ -53,7 +53,6 @@ struct SettingsGeneralPane: View {
     @ObservedObject var loginManager: LaunchAtLoginManager
     @ObservedObject var updater: AppUpdater
     @Binding var appearanceRaw: String
-    let openLightingSurface: (LightingStudioSurface) -> Void
 
     @MainActor
     init(
@@ -62,8 +61,7 @@ struct SettingsGeneralPane: View {
         navigation: SettingsNavigationState,
         loginManager: LaunchAtLoginManager,
         updater: AppUpdater,
-        appearanceRaw: Binding<String>,
-        openLightingSurface: @escaping (LightingStudioSurface) -> Void = { _ in }
+        appearanceRaw: Binding<String>
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
@@ -72,7 +70,6 @@ struct SettingsGeneralPane: View {
         self.loginManager = loginManager
         self.updater = updater
         self._appearanceRaw = appearanceRaw
-        self.openLightingSurface = openLightingSurface
     }
 
     private var preferences: DeckPreferences {
@@ -94,21 +91,23 @@ struct SettingsGeneralPane: View {
                         appearanceOptionCard(mode)
                     }
                 }
+                StudioDivider()
+                SettingsSessionColors(
+                    preferencesSlice: preferencesSlice,
+                    highlightedID: $navigation.highlightedEntryID,
+                    edit: { store.edit($0) }
+                )
             }
             .settingsSearchHighlight(["appearance"], highlightedID: navigation.highlightedEntryID)
 
             StudioSectionCard(
-                "菜单栏与屏幕灯带",
-                subtitle: "菜单栏图标与屏幕顶部灯带相互独立，可同时启用或单独开启。",
+                "菜单栏图标",
                 icon: "menubar.rectangle"
             ) {
                 SettingsMenuBarStyleSectionContent(
                     surface: store.dashboardSurface,
                     menuBarIconEnabled: preferences.menuBarIconEnabled,
                     menuBarStyle: preferences.menuBarStyle,
-                    menuBarLightEnabled: preferences.menuBarLightEnabled,
-                    menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
-                    menuBarLighting: preferences.menuBarLighting,
                     onToggleIcon: { enabled in
                         if store.edit(.menuBarIconEnabled(enabled)) {
                             navigation.showNotice(enabled ? "已开启菜单栏图标" : "已隐藏菜单栏图标，并在程序坞显示")
@@ -116,14 +115,6 @@ struct SettingsGeneralPane: View {
                     },
                     onSelectStyle: { style in
                         _ = store.edit(.menuBarStyle(style))
-                    },
-                    onToggleLightBar: { enabled in
-                        if store.edit(.menuBarLightEnabled(enabled)) {
-                            navigation.showNotice(enabled ? "已开启 Mac 顶部灯带" : "已关闭 Mac 顶部灯带")
-                        }
-                    },
-                    onConfigureLightBar: {
-                        openLightingSurface(.macMenuBar)
                     }
                 )
             }
@@ -506,18 +497,12 @@ struct SettingsGeneralPane: View {
 }
 
 private struct SettingsMenuBarStyleSectionContent: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var surface: DashboardSurfaceModel
     let menuBarIconEnabled: Bool
     let menuBarStyle: MenuBarDisplayStyle
-    let menuBarLightEnabled: Bool
-    let menuBarLightDisplayTarget: ScreenLightDisplayTarget
-    let menuBarLighting: AmbientLightingConfig
     let onToggleIcon: (Bool) -> Void
     let onSelectStyle: (MenuBarDisplayStyle) -> Void
-    let onToggleLightBar: (Bool) -> Void
-    let onConfigureLightBar: () -> Void
 
     var body: some View {
         let status = MenuBarStatusSignature(snapshot: surface.snapshot)
@@ -541,55 +526,13 @@ private struct SettingsMenuBarStyleSectionContent: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
-
-            StudioDivider()
-
-            StudioToggleRow(
-                title: "启用 Mac 顶部灯带",
-                subtitle: "在屏幕顶部的菜单栏内用灯光提示会话状态，关闭菜单栏图标后仍可使用。",
-                isOn: Binding(
-                    get: { menuBarLightEnabled },
-                    set: { onToggleLightBar($0) }
-                )
-            )
-
-            HStack(spacing: 8) {
-                Text(lightBarHint(status))
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(DeckPalette.textSecondary)
-                Spacer(minLength: 4)
-                Button("配置灯带与屏幕…", action: onConfigureLightBar)
-                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                    .help("在主窗口灯光工作室中配置 Mac 顶部灯带")
-            }
         }
-    }
-
-    private func lightBarHint(_ status: MenuBarStatusSignature) -> String {
-        if !menuBarLightEnabled {
-            return "开启后可单独配置亮度、颜色、动效及多显示器展示范围。"
-        }
-        if reduceTransparency { return "系统已开启「降低透明度」，屏幕顶部灯带暂不可用。" }
-        if status.indicator.count > 0 && status.lightBar == nil {
-            return "当前状态的顶部灯带已关闭。"
-        }
-        let targetText: String
-        switch menuBarLightDisplayTarget.mode {
-        case .all:
-            targetText = "所有屏幕"
-        case .specific:
-            let count = menuBarLightDisplayTarget.displayIDs.count
-            targetText = count > 0 ? "已指定 \(count) 个屏幕" : "未选择屏幕"
-        }
-        return "展示范围：\(targetText) · 随会话状态变色，独立于 MADE90 键盘。"
     }
 
     private func menuBarStyleCard(_ style: MenuBarDisplayStyle, status: MenuBarStatusSignature) -> some View {
         let selected = menuBarStyle == style
         let (tone, count) = status.indicator
         let previewTone: MenuBarSemanticTone = count > 0 ? tone : .running
-        let previewLight = MenuBarLight(tone: previewTone, lighting: menuBarLighting)
-        let tint = Color(deckHex: previewLight?.rule.color ?? "2484FF")
 
         return SelectableOptionCard(
             selected: selected,
@@ -626,26 +569,10 @@ private struct SettingsMenuBarStyleSectionContent: View {
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 6.5)
-                .background {
-                    ZStack {
-                        scheme == .dark ? Color.black.opacity(0.35) : Color.black.opacity(0.055)
-                        if menuBarLightEnabled {
-                            LinearGradient(
-                                colors: [tint.opacity(0.94), tint.opacity(0.45), tint.opacity(0.08)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            .mask(
-                                LinearGradient(
-                                    colors: [.white.opacity(0.3), .white, .white.opacity(0.3)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                }
+                .background(
+                    scheme == .dark ? Color.black.opacity(0.35) : Color.black.opacity(0.055),
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {

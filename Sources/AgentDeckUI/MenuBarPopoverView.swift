@@ -348,9 +348,7 @@ struct MenuBarPopoverView: View {
     // MARK: - Ultra-Slim Luminous Ambient Optical Strip
 
     private var ambientHairlineStrip: some View {
-        Button {
-            openLighting(surface: .made90)
-        } label: {
+        Button(action: openMade90Settings) {
             AmbientLightBarView(
                 live: store.ambientLive,
                 snapshot: interaction.snapshot,
@@ -363,7 +361,12 @@ struct MenuBarPopoverView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
-        .help("打开 MADE90 灯光台")
+        .accessibilityLabel("打开 MADE90 键盘设置")
+        .help("打开 MADE90 键盘设置")
+    }
+
+    private func openMade90Settings() {
+        onOpenSettings(.made90, nil)
     }
 
     // MARK: - Adaptive Filter Toolbar
@@ -839,7 +842,7 @@ struct MenuBarPopoverView: View {
                             }
                         }
                         Button("Mac 顶部灯带设置…") {
-                            openLighting(surface: .macMenuBar)
+                            onOpenSettings(.macMenuBar, nil)
                         }
                     }
 
@@ -882,9 +885,7 @@ struct MenuBarPopoverView: View {
                                 }
                             }
                         }
-                        Button("MADE90 灯光台…") {
-                            openLighting(surface: .made90)
-                        }
+                        Button("MADE90 键盘设置…", action: openMade90Settings)
                     }
                 } label: {
                     controlCenterModule(

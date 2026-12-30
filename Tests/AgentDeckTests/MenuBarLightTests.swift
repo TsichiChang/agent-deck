@@ -58,17 +58,17 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertTrue(migrated.menuBarLightEnabled)
         XCTAssertEqual(migrated.menuBarLightDisplayTarget, .all)
 
-        // Search entries remain discoverable for both general menu bar icon and unified Lighting Studio surfaces.
+        // Search entries remain discoverable for both the menu bar icon and the separate light strip settings.
         for query in ["菜单栏灯带", "灯箱", "屏幕顶部", "menu bar light"] {
-            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light" && $0.destination == .lightingStudio(.macMenuBar) }, query)
+            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light" && $0.destination == .settingsPane(.macMenuBar) }, query)
         }
         for query in ["多屏", "指定屏幕", "外接", "display"] {
-            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light-displays" && $0.destination == .lightingStudio(.macMenuBar) }, query)
+            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light-displays" && $0.destination == .settingsPane(.macMenuBar) }, query)
         }
         for query in ["隐藏菜单栏", "菜单栏图标"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-style" && $0.pane == .general }, query)
         }
-        XCTAssertTrue(SettingsSearchIndex.search("MADE90").contains { $0.id == "made90-ambient" && $0.destination == .lightingStudio(.made90) })
+        XCTAssertTrue(SettingsSearchIndex.search("MADE90").contains { $0.id == "made90-ambient" && $0.destination == .settingsPane(.made90) })
         XCTAssertNotEqual(LightingStudioSurface.macMenuBar, LightingStudioSurface.made90)
     }
 
