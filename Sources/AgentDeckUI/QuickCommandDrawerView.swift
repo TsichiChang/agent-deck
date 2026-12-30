@@ -7,7 +7,7 @@ import SwiftUI
 struct QuickCommandDrawerView: View {
     @Environment(\.colorScheme) private var scheme
     let session: DeckSession
-    @ObservedObject var preferencesSlice: DeckPreferencesSlice
+    let commands: () -> [DeckCommand]
     @Binding var promptText: String
     let disabled: Bool
     let onSelectCommand: (String) -> Void
@@ -32,11 +32,12 @@ struct QuickCommandDrawerView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
-                    ForEach(Array(preferencesSlice.preferences.commands.enumerated()), id: \.element.id) { idx, cmd in
+                    ForEach(Array(commands().enumerated()), id: \.element.id) { idx, cmd in
                         Button {
-                            let current = preferencesSlice.preferences.commands
-                            guard current.indices.contains(idx) else { return }
-                            onSelectCommand(current[idx].prompt)
+                            // Settings may have changed this slot since the drawer was rendered.
+                            let latest = commands()
+                            guard latest.indices.contains(idx) else { return }
+                            onSelectCommand(latest[idx].prompt)
                         } label: {
                             HStack(spacing: 4) {
                                 Text("C\(idx + 1)")
@@ -54,6 +55,7 @@ struct QuickCommandDrawerView: View {
                         }
                         .buttonStyle(TactilePadStyle(scale: 0.96))
                         .disabled(disabled)
+                        .accessibilityLabel("快捷命令 C\(idx + 1)：\(cmd.title)")
                         .help(cmd.prompt)
                     }
                 }
