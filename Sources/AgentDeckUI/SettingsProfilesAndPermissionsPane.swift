@@ -15,7 +15,7 @@ public enum SettingsPermissionsOrdering {
         signingIsStable: Bool,
         highlightedEntryID: String?
     ) -> Bool {
-        missingPermissionCount > 0 || !signingIsStable || highlightedEntryID == "perm-tcc-reset"
+        missingPermissionCount > 0 || !signingIsStable || highlightedEntryID == SettingsSearchID.permTccReset
     }
 }
 
@@ -151,7 +151,7 @@ struct SettingsProfilesPane: View {
                 }
             }
         }
-        .settingsSearchHighlight(["profiles-save"], highlightedID: navigation.highlightedEntryID)
+        .settingsSearchHighlight([SettingsSearchID.profilesSave], highlightedID: navigation.highlightedEntryID)
         .alert("删除配置方案", isPresented: Binding(
             get: { pendingDeleteProfile != nil },
             set: { if !$0 { pendingDeleteProfile = nil } }
@@ -228,7 +228,7 @@ struct SettingsPermissionsPane: View {
                     }
                 }
             }
-            .settingsSearchHighlight(["perm-accessibility", "perm-notifications"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.permAccessibility, SettingsSearchID.permNotifications], highlightedID: navigation.highlightedEntryID)
 
             // Smart Progressive Troubleshooting Card: auto-expands when issues exist, collapses cleanly when healthy
             VStack(alignment: .leading, spacing: isTroubleshootingExpanded ? 12 : 0) {
@@ -314,7 +314,7 @@ struct SettingsPermissionsPane: View {
             .overlay(
                 SpecularRimBorder(cornerRadius: 14, lineWidth: 0.9, emphasis: 1.0)
             )
-            .settingsSearchHighlight(["perm-tcc-reset"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.permTccReset], highlightedID: navigation.highlightedEntryID)
             .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.55), radius: 1, x: 0, y: 0.5)
             .shadow(color: DeckPalette.cardShadow(for: scheme), radius: scheme == .dark ? 8 : 5, x: 0, y: 2)
         }

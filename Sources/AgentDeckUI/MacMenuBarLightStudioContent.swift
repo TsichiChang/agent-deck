@@ -79,13 +79,13 @@ struct MacMenuBarLightStudioContent: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: cardSpacing) {
                     masterCard
-                        .settingsSearchHighlight(["menubar-light"], highlightedID: highlightedEntryID)
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLight], highlightedID: highlightedEntryID)
                     displayTargetCard
-                        .settingsSearchHighlight(["menubar-light-displays"], highlightedID: highlightedEntryID)
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLightDisplays], highlightedID: highlightedEntryID)
                     stateRulesCard
-                        .settingsSearchHighlight(["menubar-light-rules"], highlightedID: highlightedEntryID)
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLightRules], highlightedID: highlightedEntryID)
                     transitionCard
-                        .settingsSearchHighlight(["menubar-light-transition"], highlightedID: highlightedEntryID)
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLightTransition], highlightedID: highlightedEntryID)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)

@@ -42,11 +42,11 @@ struct Made90LightingEditor: View {
                 VStack(alignment: .leading, spacing: 16) {
                     scenarioPresets
                     masterSection
-                        .settingsSearchHighlight(["made90-ambient"], highlightedID: highlightedEntryID)
+                        .settingsSearchHighlight([SettingsSearchID.made90Ambient], highlightedID: highlightedEntryID)
                     stateRulesSection
                     transitionSection
                     keyMatrixSection
-                        .settingsSearchHighlight(["made90-key-matrix"], highlightedID: highlightedEntryID)
+                        .settingsSearchHighlight([SettingsSearchID.made90KeyMatrix], highlightedID: highlightedEntryID)
                 }
                 .padding(18)
             }

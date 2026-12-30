@@ -72,7 +72,10 @@ struct CommandsView: View {
                         number: index + 1
                     )
                 }
-                .settingsSearchHighlight([SettingsSearchID.command(SettingsSearchID.quickCommands, number: index + 1)], highlightedID: highlightedEntryID)
+                .settingsSearchHighlight(
+                    [SettingsSearchID.command(SettingsSearchID.quickCommands, number: index + 1)],
+                    highlightedID: highlightedEntryID
+                )
             }
         }
     }
@@ -109,7 +112,10 @@ private struct CommandShortcutRecorder: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         ShortcutRecorderButton(target: target, hotkeyCenter: hotkeyCenter)
-            .settingsSearchHighlight([SettingsSearchID.command(SettingsSearchID.commandHotkeys, number: number)], highlightedID: highlightedEntryID, cornerRadius: 8)
+            .settingsSearchHighlight(
+                [SettingsSearchID.command(SettingsSearchID.commandHotkeys, number: number)],
+                highlightedID: highlightedEntryID, cornerRadius: 8
+            )
             .layoutPriority(1)
     }
 }

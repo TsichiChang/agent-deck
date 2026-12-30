@@ -94,7 +94,32 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
     }
 }
 
-enum SettingsSearchID {
+package enum SettingsSearchID {
+    static let made90Ambient = "made90-ambient"
+    static let made90KeyMatrix = "made90-key-matrix"
+    static let appearance = "appearance"
+    static let menuBarStyle = "menubar-style"
+    static let launchWindow = "launch-window"
+    static let loginItem = "login-item"
+    static let notifications = "notifications"
+    package static let softwareUpdates = "software-updates"
+    static let sessionColors = "session-colors"
+    static let menuBarLight = "menubar-light"
+    static let menuBarLightDisplays = "menubar-light-displays"
+    static let menuBarLightRules = "menubar-light-rules"
+    static let menuBarLightTransition = "menubar-light-transition"
+    static let harnessOnboarding = "harness-onboarding"
+    static let t3HostIntegration = "t3-host-integration"
+    static let watchAllT3 = "watch-all-t3"
+    static let manualProjects = "manual-projects"
+    static let anchors = "anchors"
+    static let globalHotkeys = "global-hotkeys"
+    static let quickSwitcher = "quick-switcher"
+    static let t3SidebarHotkeys = "t3-sidebar-hotkeys"
+    static let profilesSave = "profiles-save"
+    static let permAccessibility = "perm-accessibility"
+    static let permNotifications = "perm-notifications"
+    static let permTccReset = "perm-tcc-reset"
     static let quickCommands = "quick-commands"
     static let commandHotkeys = "command-hotkeys"
 
@@ -113,46 +138,46 @@ public enum SettingsSearchIndex {
     public static func entries(catalog: HarnessCatalog = .bundledDefault) -> [SettingsSearchEntry] {
         [
             // MADE90 keyboard — keep “背光” ahead of legacy screen-light aliases.
-            SettingsSearchEntry(id: "made90-ambient", pane: .made90, title: "MADE90 顶部光幕", subtitle: "调整 MelGeek MADE90 顶部 201 颗灯的亮度和同步灯效", keywords: ["made90", "201", "MADE90 顶部 201 颗灯带", "MADE90顶部201颗灯带", "led", "ambient", "0xff60", "light", "rgb", "氛围灯", "光幕", "灯光", "灯箱", "灯控", "硬件", "灯效", "同步", "颜色", "键盘灯光", "灯光工作室"]),
-            SettingsSearchEntry(id: "made90-key-matrix", pane: .made90, title: "MADE90 97 键背光", subtitle: "用按键显示状态，设置其他按键的静默底色", keywords: ["made90", "97", "按键背光", "97 键按键背光", "97键按键背光", "key", "matrix", "backlight", "background", "0xff60", "按键灯", "矩阵", "底色", "背光", "指示灯", "状态指示键", "灯控", "硬件", "状态灯", "97 键", "键盘灯光", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.made90Ambient, pane: .made90, title: "MADE90 顶部光幕", subtitle: "调整 MelGeek MADE90 顶部 201 颗灯的亮度和同步灯效", keywords: ["made90", "201", "MADE90 顶部 201 颗灯带", "MADE90顶部201颗灯带", "led", "ambient", "0xff60", "light", "rgb", "氛围灯", "光幕", "灯光", "灯箱", "灯控", "硬件", "灯效", "同步", "颜色", "键盘灯光", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.made90KeyMatrix, pane: .made90, title: "MADE90 97 键背光", subtitle: "用按键显示状态，设置其他按键的静默底色", keywords: ["made90", "97", "按键背光", "97 键按键背光", "97键按键背光", "key", "matrix", "backlight", "background", "0xff60", "按键灯", "矩阵", "底色", "背光", "指示灯", "状态指示键", "灯控", "硬件", "状态灯", "97 键", "键盘灯光", "灯光工作室"]),
 
             // General & Updates (including Menu Bar Style & Notifications)
-            SettingsSearchEntry(id: "appearance", pane: .general, title: "外观", subtitle: "跟随系统、浅色或深色", keywords: ["theme", "dark", "light", "appearance", "暗黑", "深色", "浅色", "主题"]),
-            SettingsSearchEntry(id: "menubar-style", pane: .general, title: "菜单栏图标", subtitle: "显示或隐藏菜单栏图标，选择图标样式", keywords: ["menubar", "menu bar", "status", "icon", "badge", "hide", "隐藏菜单栏", "菜单栏图标", "光点"]),
-            SettingsSearchEntry(id: "launch-window", pane: .general, title: "启动时打开控制台", subtitle: "关闭后仅在后台运行或显示菜单栏图标", keywords: ["startup", "launch", "window", "silent", "静默", "启动", "窗口", "主控制台"]),
-            SettingsSearchEntry(id: "login-item", pane: .general, title: "登录时自动启动", subtitle: "登录 Mac 后启动 AgentDeck", keywords: ["login", "autostart", "boot", "smappservice", "开机", "自启", "登录"]),
-            SettingsSearchEntry(id: "notifications", pane: .general, title: "系统通知", subtitle: "在需要回复、完成或异常时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅", "异常"]),
-            SettingsSearchEntry(id: "software-updates", pane: .general, title: "软件更新", subtitle: "通过 GitHub Releases 自动检查并安装新版本", keywords: ["update", "upgrade", "release", "github", "version", "auto", "更新", "升级", "版本", "自动更新", "检查更新"]),
-            SettingsSearchEntry(id: "session-colors", pane: .general, title: "会话状态颜色", subtitle: "调整会话卡片底部色条和键盘状态按键的配色", keywords: ["外观", "状态色", "状态未知", "同步", "session", "color"]),
+            SettingsSearchEntry(id: SettingsSearchID.appearance, pane: .general, title: "外观", subtitle: "跟随系统、浅色或深色", keywords: ["theme", "dark", "light", "appearance", "暗黑", "深色", "浅色", "主题"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarStyle, pane: .general, title: "菜单栏图标", subtitle: "显示或隐藏菜单栏图标，选择图标样式", keywords: ["menubar", "menu bar", "status", "icon", "badge", "hide", "隐藏菜单栏", "菜单栏图标", "光点"]),
+            SettingsSearchEntry(id: SettingsSearchID.launchWindow, pane: .general, title: "启动时打开控制台", subtitle: "关闭后仅在后台运行或显示菜单栏图标", keywords: ["startup", "launch", "window", "silent", "静默", "启动", "窗口", "主控制台"]),
+            SettingsSearchEntry(id: SettingsSearchID.loginItem, pane: .general, title: "登录时自动启动", subtitle: "登录 Mac 后启动 AgentDeck", keywords: ["login", "autostart", "boot", "smappservice", "开机", "自启", "登录"]),
+            SettingsSearchEntry(id: SettingsSearchID.notifications, pane: .general, title: "系统通知", subtitle: "在需要回复、完成或异常时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅", "异常"]),
+            SettingsSearchEntry(id: SettingsSearchID.softwareUpdates, pane: .general, title: "软件更新", subtitle: "通过 GitHub Releases 自动检查并安装新版本", keywords: ["update", "upgrade", "release", "github", "version", "auto", "更新", "升级", "版本", "自动更新", "检查更新"]),
+            SettingsSearchEntry(id: SettingsSearchID.sessionColors, pane: .general, title: "会话状态颜色", subtitle: "调整会话卡片底部色条和键盘状态按键的配色", keywords: ["外观", "状态色", "状态未知", "同步", "session", "color"]),
 
             // Mac 顶部灯带
-            SettingsSearchEntry(id: "menubar-light", pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "屏幕灯带", "菜单栏与屏幕灯带", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
-            SettingsSearchEntry(id: "menubar-light-displays", pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在所有屏幕或指定屏幕上显示灯带", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
-            SettingsSearchEntry(id: "menubar-light-rules", pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "试灯", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
-            SettingsSearchEntry(id: "menubar-light-transition", pane: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLight, pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "屏幕灯带", "菜单栏与屏幕灯带", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightDisplays, pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在所有屏幕或指定屏幕上显示灯带", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightRules, pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "试灯", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightTransition, pane: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),
 
             // Harnesses (Integration Health & Onboarding + T3 Host Integration)
-            SettingsSearchEntry(id: "harness-onboarding", pane: .harnesses, title: "接入 Agent", subtitle: "检查接入状态，配置或移除只读插件", keywords: ["harness", "hook", "extension", "setup", "uninstall", "backup", "agent-monitor", "接入", "健康", "备份", "卸载", "预览", "插件"] + catalog.definitions.flatMap { [$0.id.rawValue, $0.displayName, catalog.shortLabel(for: $0.id)] }),
-            SettingsSearchEntry(id: "t3-host-integration", pane: .harnesses, title: "T3 集成", subtitle: "在 T3 中打开会话、发送指令或新建会话", keywords: ["t3", "t3code", "host", "deep link", "sqlite", "action", "宿主", "集成", "开关", "自动探测", "cli", "自动检测"]),
+            SettingsSearchEntry(id: SettingsSearchID.harnessOnboarding, pane: .harnesses, title: "接入 Agent", subtitle: "检查接入状态，配置或移除只读插件", keywords: ["harness", "hook", "extension", "setup", "uninstall", "backup", "agent-monitor", "接入", "健康", "备份", "卸载", "预览", "插件"] + catalog.definitions.flatMap { [$0.id.rawValue, $0.displayName, catalog.shortLabel(for: $0.id)] }),
+            SettingsSearchEntry(id: SettingsSearchID.t3HostIntegration, pane: .harnesses, title: "T3 集成", subtitle: "在 T3 中打开会话、发送指令或新建会话", keywords: ["t3", "t3code", "host", "deep link", "sqlite", "action", "宿主", "集成", "开关", "自动探测", "cli", "自动检测"]),
 
             // Workspaces, Anchors & Hotkeys
-            SettingsSearchEntry(id: "watch-all-t3", pane: .workspaces, title: "自动发现 T3 工作区", subtitle: "显示本机 T3 的所有工作区", keywords: ["t3", "project", "auto", "discover", "workspace", "自动发现", "项目", "目录", "工程", "监听"], requiresT3: true),
-            SettingsSearchEntry(id: "manual-projects", pane: .workspaces, title: "本地工作区", subtitle: "添加或移除文件夹", keywords: ["folder", "path", "add", "remove", "文件夹", "路径", "添加", "项目", "目录", "手动"]),
-            SettingsSearchEntry(id: "anchors", pane: .workspaces, title: "快捷入口", subtitle: "用快捷键打开工作区或常用会话", keywords: ["anchor", "workspace", "session", "pin", "f13", "f20", "t3 app", "codex app", "锚点", "工作区", "钉住", "新建", "空间锚点", "固定", "按键灯", "97"]),
-            SettingsSearchEntry(id: "global-hotkeys", pane: .workspaces, title: "全局快捷键", subtitle: "打开控制台或下一条待处理会话", keywords: ["hotkey", "shortcut", "global", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "attention", "quick switcher", "快捷键", "热键", "录制", "待处理", "速切", "attention queue", "anchor", "组合键", "单键"]),
-            SettingsSearchEntry(id: "quick-switcher", pane: .workspaces, title: "搜索会话", subtitle: "用快捷键打开搜索，按回车跳转", keywords: ["quick", "switcher", "panel", "search", "jump", "速切", "浮窗", "检索", "跳转", "速切浮窗", "quick switcher"]),
-            SettingsSearchEntry(id: "t3-sidebar-hotkeys", pane: .workspaces, title: "T3 侧边栏导航", subtitle: "用快捷键切换 T3 侧边栏会话", keywords: ["t3", "cmd", "1", "9", "sidebar", "T3快捷键", "侧边栏快捷键", "转发", "快切"], requiresT3: true),
+            SettingsSearchEntry(id: SettingsSearchID.watchAllT3, pane: .workspaces, title: "自动发现 T3 工作区", subtitle: "显示本机 T3 的所有工作区", keywords: ["t3", "project", "auto", "discover", "workspace", "自动发现", "项目", "目录", "工程", "监听"], requiresT3: true),
+            SettingsSearchEntry(id: SettingsSearchID.manualProjects, pane: .workspaces, title: "本地工作区", subtitle: "添加或移除文件夹", keywords: ["folder", "path", "add", "remove", "文件夹", "路径", "添加", "项目", "目录", "手动"]),
+            SettingsSearchEntry(id: SettingsSearchID.anchors, pane: .workspaces, title: "快捷入口", subtitle: "用快捷键打开工作区或常用会话", keywords: ["anchor", "workspace", "session", "pin", "f13", "f20", "t3 app", "codex app", "锚点", "工作区", "钉住", "新建", "空间锚点", "固定", "按键灯", "97"]),
+            SettingsSearchEntry(id: SettingsSearchID.globalHotkeys, pane: .workspaces, title: "全局快捷键", subtitle: "打开控制台或下一条待处理会话", keywords: ["hotkey", "shortcut", "global", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "attention", "quick switcher", "快捷键", "热键", "录制", "待处理", "速切", "attention queue", "anchor", "组合键", "单键"]),
+            SettingsSearchEntry(id: SettingsSearchID.quickSwitcher, pane: .workspaces, title: "搜索会话", subtitle: "用快捷键打开搜索，按回车跳转", keywords: ["quick", "switcher", "panel", "search", "jump", "速切", "浮窗", "检索", "跳转", "速切浮窗", "quick switcher"]),
+            SettingsSearchEntry(id: SettingsSearchID.t3SidebarHotkeys, pane: .workspaces, title: "T3 侧边栏导航", subtitle: "用快捷键切换 T3 侧边栏会话", keywords: ["t3", "cmd", "1", "9", "sidebar", "T3快捷键", "侧边栏快捷键", "转发", "快切"], requiresT3: true),
 
             SettingsSearchEntry(id: SettingsSearchID.quickCommands, pane: .commands, title: "快捷命令", subtitle: "编辑名称和正文，恢复默认命令", keywords: ["command", "prompt", "预设消息", "编辑命令", "指令"] + commandLabels),
             SettingsSearchEntry(id: SettingsSearchID.commandHotkeys, pane: .commands, title: "录制命令快捷键", subtitle: "在 C1–C7 卡片上录制、更换或解除按键", keywords: ["command", "hotkey", "shortcut", "host action", "命令录制", "快捷命令快捷键", "录制快捷键", "录制快捷命令", "T3 命令", "绑定", "冲突"] + commandLabels),
 
             // Profiles
-            SettingsSearchEntry(id: "profiles-save", pane: .profiles, title: "配置方案", subtitle: "保存或切换命令、配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),
+            SettingsSearchEntry(id: SettingsSearchID.profilesSave, pane: .profiles, title: "配置方案", subtitle: "保存或切换命令、配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),
 
             // Permissions
-            SettingsSearchEntry(id: "perm-accessibility", pane: .permissions, title: "辅助功能", subtitle: "使用快捷键切换 T3 侧边栏会话时需要", keywords: ["accessibility", "ax", "privacy", "辅助功能", "权限", "快切", "⌘1"]),
-            SettingsSearchEntry(id: "perm-notifications", pane: .permissions, title: "通知权限", subtitle: "允许 AgentDeck 发送系统通知", keywords: ["notification", "permission", "通知权限", "系统通知", "横幅"]),
-            SettingsSearchEntry(id: "perm-tcc-reset", pane: .permissions, title: "签名与授权排查", subtitle: "重置辅助功能授权或重启应用", keywords: ["tcc", "tccutil", "sign", "codesign", "relaunch", "finder", "清理", "签名", "重启", "访达", "缓存", "旧授权"])
+            SettingsSearchEntry(id: SettingsSearchID.permAccessibility, pane: .permissions, title: "辅助功能", subtitle: "使用快捷键切换 T3 侧边栏会话时需要", keywords: ["accessibility", "ax", "privacy", "辅助功能", "权限", "快切", "⌘1"]),
+            SettingsSearchEntry(id: SettingsSearchID.permNotifications, pane: .permissions, title: "通知权限", subtitle: "允许 AgentDeck 发送系统通知", keywords: ["notification", "permission", "通知权限", "系统通知", "横幅"]),
+            SettingsSearchEntry(id: SettingsSearchID.permTccReset, pane: .permissions, title: "签名与授权排查", subtitle: "重置辅助功能授权或重启应用", keywords: ["tcc", "tccutil", "sign", "codesign", "relaunch", "finder", "清理", "签名", "重启", "访达", "缓存", "旧授权"])
         ]
     }
 

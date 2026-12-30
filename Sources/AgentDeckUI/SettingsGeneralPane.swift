@@ -98,7 +98,7 @@ struct SettingsGeneralPane: View {
                     edit: { store.edit($0) }
                 )
             }
-            .settingsSearchHighlight(["appearance"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.appearance], highlightedID: navigation.highlightedEntryID)
 
             StudioSectionCard(
                 "菜单栏图标",
@@ -118,7 +118,7 @@ struct SettingsGeneralPane: View {
                     }
                 )
             }
-            .settingsSearchHighlight(["menubar-style"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.menuBarStyle], highlightedID: navigation.highlightedEntryID)
 
             StudioSectionCard(
                 "启动",
@@ -145,13 +145,13 @@ struct SettingsGeneralPane: View {
                     LaunchAtLoginControls(manager: loginManager)
                 }
             }
-            .settingsSearchHighlight(["launch-window", "login-item"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.launchWindow, SettingsSearchID.loginItem], highlightedID: navigation.highlightedEntryID)
 
             notificationsCard
-                .settingsSearchHighlight(["notifications"], highlightedID: navigation.highlightedEntryID)
+                .settingsSearchHighlight([SettingsSearchID.notifications], highlightedID: navigation.highlightedEntryID)
 
             softwareUpdatesCard
-                .settingsSearchHighlight(["software-updates"], highlightedID: navigation.highlightedEntryID)
+                .settingsSearchHighlight([SettingsSearchID.softwareUpdates], highlightedID: navigation.highlightedEntryID)
         }
     }
 
@@ -190,7 +190,7 @@ struct SettingsGeneralPane: View {
                             .foregroundStyle(DeckPalette.textSecondary)
                         Spacer()
                         Button("前往授权") {
-                            navigation.navigate(to: .permissions, highlight: "perm-notifications")
+                            navigation.navigate(to: .permissions, highlight: SettingsSearchID.permNotifications)
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }

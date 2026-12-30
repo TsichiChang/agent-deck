@@ -7,7 +7,7 @@ struct SettingsSessionColors: View {
     @Binding var highlightedID: String?
     let edit: (PreferenceEdit) -> Void
     @State private var expanded = false
-    private let searchID = "session-colors"
+    private let searchID = SettingsSearchID.sessionColors
 
     private var lighting: AmbientLightingConfig { preferencesSlice.preferences.lighting }
 

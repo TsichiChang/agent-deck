@@ -182,7 +182,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func openHotkeySettings() {
-        onOpenSettings(.workspaces, "global-hotkeys")
+        onOpenSettings(.workspaces, SettingsSearchID.globalHotkeys)
     }
 
     private var totalAttentionCount: Int {

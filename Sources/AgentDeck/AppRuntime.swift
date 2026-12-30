@@ -382,7 +382,7 @@ import SwiftUI
 
     private func openUpdates(triggerCheck: Bool) {
         guard let session else { return }
-        session.settingsWindow.open(pane: .general, highlight: "software-updates")
+        session.settingsWindow.open(pane: .general, highlight: SettingsSearchID.softwareUpdates)
         if triggerCheck, !session.updater.isBusy, session.updater.availableUpdate == nil {
             Task { await session.updater.checkForUpdates(manual: true) }
         }

@@ -188,14 +188,14 @@ struct SettingsHotkeysSectionView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         Button("前往快捷命令") {
-                            navigation.navigate(to: .commands, highlight: "command-hotkeys")
+                            navigation.navigate(to: .commands, highlight: SettingsSearchID.commandHotkeys)
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                         .fixedSize()
                     }
                 }
             }
-            .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.globalHotkeys, SettingsSearchID.quickSwitcher], highlightedID: navigation.highlightedEntryID)
 
             if preferencesSlice.isT3Enabled {
                 t3HotkeysSection
@@ -210,7 +210,7 @@ struct SettingsHotkeysSectionView: View {
                             .foregroundStyle(DeckPalette.textSecondary)
                         Spacer()
                         Button("设置 T3…") {
-                            navigation.navigate(to: .harnesses, highlight: "t3-host-integration")
+                            navigation.navigate(to: .harnesses, highlight: SettingsSearchID.t3HostIntegration)
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
@@ -246,7 +246,7 @@ struct SettingsHotkeysSectionView: View {
                             .foregroundStyle(DeckPalette.textPrimary)
                         Spacer()
                         Button("立即授权") {
-                            navigation.navigate(to: .permissions, highlight: "perm-accessibility")
+                            navigation.navigate(to: .permissions, highlight: SettingsSearchID.permAccessibility)
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
@@ -287,6 +287,6 @@ struct SettingsHotkeysSectionView: View {
                 }
             }
         }
-        .settingsSearchHighlight(["t3-sidebar-hotkeys"], highlightedID: navigation.highlightedEntryID)
+        .settingsSearchHighlight([SettingsSearchID.t3SidebarHotkeys], highlightedID: navigation.highlightedEntryID)
     }
 }
