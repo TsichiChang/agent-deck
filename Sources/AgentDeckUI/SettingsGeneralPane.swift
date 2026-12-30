@@ -91,6 +91,12 @@ struct SettingsGeneralPane: View {
                         appearanceOptionCard(mode)
                     }
                 }
+                StudioDivider()
+                SettingsSessionColors(
+                    preferencesSlice: preferencesSlice,
+                    highlightedID: $navigation.highlightedEntryID,
+                    edit: { store.edit($0) }
+                )
             }
             .settingsSearchHighlight(["appearance"], highlightedID: navigation.highlightedEntryID)
 

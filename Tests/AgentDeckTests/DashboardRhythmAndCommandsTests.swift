@@ -141,6 +141,28 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         )
     }
 
+    func testSessionCardBottomStripShowsCustomColorsEvenForIdleUnknownAndBrightStates() throws {
+        for state in [DeckState.idle, .stale, .working] {
+            let session = DeckSession(sessionId: "claude:color", harness: .claude, state: state, title: "Test", cwd: "/tmp")
+            let snapshot = DeckSurfaceSnapshot(
+                sessions: [session], attentionQueue: [],
+                lighting: AmbientLightingConfig(syncKeyColors: false),
+                colorOverrides: [state.rawValue: "FFFF00"]
+            )
+            let card = SessionDeckCard(
+                item: snapshot.projectedItem(for: session), selected: false, onSelect: {}, onOpenHost: {}
+            )
+            let host = OffscreenViewHost(rootView: card, size: NSSize(width: 280, height: 154), appearance: .aqua)
+            defer { host.teardown() }
+            let pixels = try XCTUnwrap(NSBitmapImageRep(data: host.renderSnapshotData()))
+            let bottom = (pixels.pixelsHigh * 3 / 4)..<pixels.pixelsHigh
+            XCTAssertTrue(bottom.contains { y in
+                guard let pixel = pixels.colorAt(x: pixels.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.redComponent > 0.8 && pixel.greenComponent > 0.8 && pixel.blueComponent < 0.4
+            }, "The \(state.title) card should display the selected yellow along its bottom edge")
+        }
+    }
+
     func testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries() {
         let t3Session = DeckSession(
             sessionId: "claude:t3-1",

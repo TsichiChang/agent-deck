@@ -179,6 +179,7 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "login-item", pane: .general, title: "登录时自动启动", subtitle: "登录 Mac 后启动 AgentDeck", keywords: ["login", "autostart", "boot", "smappservice", "开机", "自启", "登录"]),
             SettingsSearchEntry(id: "notifications", pane: .general, title: "系统通知", subtitle: "在需要回复、完成或异常时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅", "异常"]),
             SettingsSearchEntry(id: "software-updates", pane: .general, title: "软件更新", subtitle: "通过 GitHub Releases 自动检查并安装新版本", keywords: ["update", "upgrade", "release", "github", "version", "auto", "更新", "升级", "版本", "自动更新", "检查更新"]),
+            SettingsSearchEntry(id: "session-colors", pane: .general, title: "会话状态颜色", subtitle: "调整会话卡片底部色条和键盘状态按键的配色", keywords: ["外观", "状态色", "状态未知", "同步", "session", "color"]),
 
             // Mac 顶部灯带
             SettingsSearchEntry(id: "menubar-light", pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
