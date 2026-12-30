@@ -2724,6 +2724,32 @@ final class InteractiveFunctionalTests: XCTestCase {
         checkContent(preferences.commands)
     }
 
+    @MainActor
+    func testSessionColorEditsUseTheCurrentSyncModeAndPreserveTheIndependentPalette() throws {
+        let url = try makeTempDir().appendingPathComponent("preferences.json")
+        let persistence = PreferenceStore(url: url)
+        var initial = DeckPreferences(projects: [])
+        initial.colors["working"] = "ABCDEF"
+        initial.menuBarLighting = .menuBarSoft
+        try persistence.saveSynchronously(initial)
+        let store = DeckStore(persistence: persistence, defaultProject: nil,
+                              readStateStore: InMemorySessionReadStateStore(), made90PresenceProbe: .constant(false))
+        XCTAssertTrue(store.edit(.sessionColor(.working, "#11aa33")))
+        XCTAssertTrue(store.edit(.sessionColor(.stale, "005599")))
+        XCTAssertFalse(store.edit(.sessionColor(.working, "bad")))
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "11AA33")
+        var lighting = store.preferences.lighting
+        lighting.syncKeyColors = false
+        XCTAssertTrue(store.edit(.updateLighting(lighting)))
+        XCTAssertEqual(store.surfaceSnapshot.colorHex(for: .working), "ABCDEF")
+        XCTAssertTrue(store.edit(.sessionColor(.working, "#fedcba")))
+        let saved = PreferenceStore(url: url).load(defaultProject: nil).value
+        XCTAssertEqual(saved.colors["working"], "FEDCBA")
+        XCTAssertEqual(saved.colors["stale"], "005599")
+        XCTAssertEqual(saved.lighting.rule(for: .working).color, "11AA33")
+        XCTAssertEqual(saved.menuBarLighting, .menuBarSoft)
+    }
+
     // =========================================================================
     // MARK: - Journey 5: Lighting & Commands Draft Editors + Persistence Round-Trip
     // =========================================================================

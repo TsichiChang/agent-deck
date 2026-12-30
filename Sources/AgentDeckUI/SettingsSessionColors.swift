@@ -79,17 +79,7 @@ struct SettingsSessionColors: View {
         HStack(spacing: 8) {
             ColorPicker("\(state.title)颜色", selection: Binding(
                 get: { Color(deckHex: hex) },
-                set: { value in
-                    var config = lighting
-                    if config.syncKeyColors, let key = AmbientStateKey.allCases.first(where: { $0.deckState == state }) {
-                        var rule = config.rule(for: key)
-                        rule.color = value.deckHex
-                        config.setRule(rule, for: key)
-                        edit(.updateLighting(config))
-                    } else {
-                        edit(.color(state, value.deckHex))
-                    }
-                }
+                set: { edit(.sessionColor(state, $0.deckHex)) }
             ), supportsOpacity: false)
             .labelsHidden()
             VStack(alignment: .leading, spacing: 1) {

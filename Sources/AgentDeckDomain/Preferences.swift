@@ -449,7 +449,11 @@ public enum PreferenceEdit {
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
-    case ambientEnabled(Bool), color(DeckState, String), resetColors
+    case ambientEnabled(Bool)
+    /// Explicit independent override, including while a synced color is visible.
+    case color(DeckState, String)
+    /// Change the visible session color, respecting MADE90 synchronization.
+    case sessionColor(DeckState, String), resetColors
     case keyMatrixEnabled(Bool), keyMatrixBackgroundColor(String)
     case updateLighting(AmbientLightingConfig), applyLightingPreset(AmbientLightingConfig), resetLighting
     case updateMenuBarLighting(AmbientLightingConfig), applyMenuBarLightingPreset(AmbientLightingConfig), resetMenuBarLighting
@@ -832,8 +836,16 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .openWindowOnLaunch(let value): next.openWindowOnLaunch = value
         case .autoCheckUpdates(let value): next.autoCheckUpdates = value
         case .ambientEnabled(let value): next.ambientEnabled = value
-        case .color(let state, let raw):
-            guard let color = Self.validColor(raw) else { throw Rejection(message: "请输入六位十六进制色值。") }; next.colors[state.rawValue] = color
+        case .color(let state, let raw), .sessionColor(let state, let raw):
+            guard let color = Self.validColor(raw) else { throw Rejection(message: "请输入六位十六进制色值。") }
+            if case .sessionColor = edit, next.lighting.syncKeyColors,
+               let key = AmbientStateKey.allCases.first(where: { $0.deckState == state }) {
+                var rule = next.lighting.rule(for: key)
+                rule.color = color
+                next.lighting.setRule(rule, for: key)
+            } else {
+                next.colors[state.rawValue] = color
+            }
         case .resetColors:
             if next.lighting.syncKeyColors {
                 for key in AmbientStateKey.allCases {
