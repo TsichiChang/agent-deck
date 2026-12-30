@@ -288,7 +288,7 @@ final class Wave3UIViewsTests: XCTestCase {
 
         _ = DeckView(store: store, ui: ui, visibility: visibility, permissions: permissions)
         _ = DashboardView(store: store, ui: ui, editCommands: {})
-        _ = CommandsView(store: store)
+        _ = CommandsView(store: store, hotkeyCenter: hotkeyCenter)
         _ = Made90LightingEditor(store: store)
         _ = MenuBarPopoverView(
             store: store,

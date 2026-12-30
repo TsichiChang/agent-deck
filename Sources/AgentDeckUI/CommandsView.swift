@@ -4,13 +4,13 @@ import SwiftUI
 
 struct CommandsView: View {
     let store: DeckStore
-    let hotkeyCenter: HotkeyCenter?
+    let hotkeyCenter: HotkeyCenter
     let highlightedEntryID: String?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @State private var resetError: String?
 
     @MainActor
-    init(store: DeckStore, hotkeyCenter: HotkeyCenter? = nil, highlightedEntryID: String? = nil) {
+    init(store: DeckStore, hotkeyCenter: HotkeyCenter, highlightedEntryID: String? = nil) {
         self.highlightedEntryID = highlightedEntryID
         self.store = store
         self.hotkeyCenter = hotkeyCenter
@@ -65,18 +65,12 @@ struct CommandsView: View {
                         set: { store.edit(.commandPrompt(command.id, $0)) }
                     )
                 ) {
-                    if let hotkeyCenter {
-                        CommandShortcutRecorder(
-                            target: .t3HostCommand(command.id),
-                            hotkeyCenter: hotkeyCenter,
-                            highlightedEntryID: highlightedEntryID,
-                            number: index + 1
-                        )
-                    } else {
-                        Text(preferences.shortcut(for: .t3HostCommand(command.id))?.displayString ?? "未录制快捷键")
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
-                            .foregroundStyle(DeckPalette.textSecondary)
-                    }
+                    CommandShortcutRecorder(
+                        target: .t3HostCommand(command.id),
+                        hotkeyCenter: hotkeyCenter,
+                        highlightedEntryID: highlightedEntryID,
+                        number: index + 1
+                    )
                 }
                 .settingsSearchHighlight([SettingsSearchID.command(SettingsSearchID.quickCommands, number: index + 1)], highlightedID: highlightedEntryID)
             }

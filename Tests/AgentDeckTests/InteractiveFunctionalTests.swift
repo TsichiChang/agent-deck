@@ -808,7 +808,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         dashHost.pumpLayout()
 
         // 3. CommandsView standalone
-        let commandsHost = OffscreenViewHost(rootView: CommandsView(store: store))
+        let commandsHost = OffscreenViewHost(rootView: CommandsView(store: store, hotkeyCenter: hotkeyCenter))
         defer { commandsHost.teardown() }
         commandsHost.pumpLayout()
 
@@ -2087,7 +2087,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
         let interaction = PopoverInteractionModel()
         let menu = commandMenu(store: store, interaction: interaction)
-        let settings = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store) })
+        let settings = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: HotkeyCenter(store: store)) })
         defer { settings.teardown(); menu.teardown(); dashboard.teardown() }
         let editor = try XCTUnwrap(settings.allViews().compactMap { $0 as? NSTextView }.first {
             $0.string == DeckCommand.defaults[0].prompt
@@ -2689,7 +2689,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         )
         XCTAssertTrue(store.edit(.saveProfile("已保存")))
         let profile = try XCTUnwrap(store.preferences.profiles.first)
-        let host = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store) })
+        let host = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: HotkeyCenter(store: store)) })
         defer { host.teardown() }
         func typeOver(_ text: String) throws {
             let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.string == text })
