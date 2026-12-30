@@ -448,10 +448,10 @@ struct SettingsWindowView: View {
                             }
                         }
                     }
-                    .onChange(of: navigation.highlightedEntryID, initial: true) { _, entryID in
-                        guard let entryID else { return }
+                    .onChange(of: navigation.scrollRequestID, initial: true) { _, requestID in
                         DispatchQueue.main.async {
-                            guard navigation.highlightedEntryID == entryID else { return }
+                            guard requestID == navigation.scrollRequestID,
+                                  let entryID = navigation.highlightedEntryID else { return }
                             // Inactive windows may not receive the frames needed to finish scrolling.
                             let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
                             withAnimation(animate ? .easeOut(duration: 0.18) : nil) {

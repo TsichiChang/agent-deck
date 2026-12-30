@@ -70,7 +70,7 @@ struct CommandsView: View {
                             target: .t3HostCommand(command.id),
                             hotkeyCenter: hotkeyCenter,
                             highlightedEntryID: highlightedEntryID,
-                            isFirst: index == 0
+                            number: index + 1
                         )
                     } else {
                         Text(preferences.shortcut(for: .t3HostCommand(command.id))?.displayString ?? "未录制快捷键")
@@ -78,7 +78,7 @@ struct CommandsView: View {
                             .foregroundStyle(DeckPalette.textSecondary)
                     }
                 }
-                .settingsSearchHighlight(index == 0 ? ["quick-commands"] : [], highlightedID: highlightedEntryID)
+                .settingsSearchHighlight([SettingsSearchID.command(SettingsSearchID.quickCommands, number: index + 1)], highlightedID: highlightedEntryID)
             }
         }
     }
@@ -88,7 +88,7 @@ private struct CommandShortcutRecorder: View {
     let target: DeckHotkeyTarget
     @ObservedObject var hotkeyCenter: HotkeyCenter
     let highlightedEntryID: String?
-    let isFirst: Bool
+    let number: Int
 
     private var status: String {
         let issue = hotkeyCenter.issuesByTarget[target]
@@ -115,7 +115,7 @@ private struct CommandShortcutRecorder: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         ShortcutRecorderButton(target: target, hotkeyCenter: hotkeyCenter)
-            .settingsSearchHighlight(isFirst ? ["command-hotkeys"] : [], highlightedID: highlightedEntryID, cornerRadius: 8)
+            .settingsSearchHighlight([SettingsSearchID.command(SettingsSearchID.commandHotkeys, number: number)], highlightedID: highlightedEntryID, cornerRadius: 8)
             .layoutPriority(1)
     }
 }

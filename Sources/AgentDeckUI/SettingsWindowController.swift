@@ -103,7 +103,18 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
     }
 }
 
+enum SettingsSearchID {
+    static let quickCommands = "quick-commands"
+    static let commandHotkeys = "command-hotkeys"
+
+    static func command(_ base: String, number: Int) -> String {
+        number == 1 ? base : "\(base)-c\(number)"
+    }
+}
+
 public enum SettingsSearchIndex {
+    private static let commandLabels = DeckCommand.defaults.indices.map { "C\($0 + 1)" }
+
     public static var all: [SettingsSearchEntry] {
         entries(catalog: .bundledDefault)
     }
@@ -112,7 +123,7 @@ public enum SettingsSearchIndex {
         [
             // MADE90 keyboard — keep “背光” ahead of legacy screen-light aliases.
             SettingsSearchEntry(id: "made90-ambient", pane: .made90, title: "MADE90 顶部光幕", subtitle: "调整 MelGeek MADE90 顶部 201 颗灯的亮度和同步灯效", keywords: ["made90", "201", "MADE90 顶部 201 颗灯带", "MADE90顶部201颗灯带", "led", "ambient", "0xff60", "light", "rgb", "氛围灯", "光幕", "灯光", "灯箱", "灯控", "硬件", "灯效", "同步", "颜色", "键盘灯光", "灯光工作室"]),
-            SettingsSearchEntry(id: "made90-key-matrix", pane: .made90, title: "MADE90 97 键背光", subtitle: "用按键显示状态，设置其他按键的静默底色", keywords: ["made90", "97", "按键背光", "97 键按键背光", "97键按键背光", "key", "matrix", "backlight", "background", "0xff60", "按键灯", "矩阵", "底色", "背光", "指示灯", "灯控", "硬件", "状态灯", "97 键", "键盘灯光", "灯光工作室"]),
+            SettingsSearchEntry(id: "made90-key-matrix", pane: .made90, title: "MADE90 97 键背光", subtitle: "用按键显示状态，设置其他按键的静默底色", keywords: ["made90", "97", "按键背光", "97 键按键背光", "97键按键背光", "key", "matrix", "backlight", "background", "0xff60", "按键灯", "矩阵", "底色", "背光", "指示灯", "状态指示键", "灯控", "硬件", "状态灯", "97 键", "键盘灯光", "灯光工作室"]),
 
             // General & Updates (including Menu Bar Style & Notifications)
             SettingsSearchEntry(id: "appearance", pane: .general, title: "外观", subtitle: "跟随系统、浅色或深色", keywords: ["theme", "dark", "light", "appearance", "暗黑", "深色", "浅色", "主题"]),
@@ -124,7 +135,7 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "session-colors", pane: .general, title: "会话状态颜色", subtitle: "调整会话卡片底部色条和键盘状态按键的配色", keywords: ["外观", "状态色", "状态未知", "同步", "session", "color"]),
 
             // Mac 顶部灯带
-            SettingsSearchEntry(id: "menubar-light", pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
+            SettingsSearchEntry(id: "menubar-light", pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "屏幕灯带", "菜单栏与屏幕灯带", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
             SettingsSearchEntry(id: "menubar-light-displays", pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在所有屏幕或指定屏幕上显示灯带", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
             SettingsSearchEntry(id: "menubar-light-rules", pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "试灯", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
             SettingsSearchEntry(id: "menubar-light-transition", pane: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),
@@ -141,8 +152,8 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "quick-switcher", pane: .workspaces, title: "搜索会话", subtitle: "用快捷键打开搜索，按回车跳转", keywords: ["quick", "switcher", "panel", "search", "jump", "速切", "浮窗", "检索", "跳转", "速切浮窗", "quick switcher"]),
             SettingsSearchEntry(id: "t3-sidebar-hotkeys", pane: .workspaces, title: "T3 侧边栏导航", subtitle: "用快捷键切换 T3 侧边栏会话", keywords: ["t3", "cmd", "1", "9", "sidebar", "T3快捷键", "侧边栏快捷键", "转发", "快切"], requiresT3: true),
 
-            SettingsSearchEntry(id: "quick-commands", pane: .commands, title: "快捷命令", subtitle: "编辑名称和正文，恢复默认命令", keywords: ["command", "prompt", "预设消息", "编辑命令", "指令", "C1", "C2", "C3", "C4", "C5", "C6", "C7"]),
-            SettingsSearchEntry(id: "command-hotkeys", pane: .commands, title: "录制命令快捷键", subtitle: "在 C1–C7 卡片上录制、更换或解除按键", keywords: ["command", "hotkey", "shortcut", "host action", "命令录制", "快捷命令快捷键", "录制快捷键", "录制快捷命令", "T3 命令", "绑定", "冲突"]),
+            SettingsSearchEntry(id: SettingsSearchID.quickCommands, pane: .commands, title: "快捷命令", subtitle: "编辑名称和正文，恢复默认命令", keywords: ["command", "prompt", "预设消息", "编辑命令", "指令"] + commandLabels),
+            SettingsSearchEntry(id: SettingsSearchID.commandHotkeys, pane: .commands, title: "录制命令快捷键", subtitle: "在 C1–C7 卡片上录制、更换或解除按键", keywords: ["command", "hotkey", "shortcut", "host action", "命令录制", "快捷命令快捷键", "录制快捷键", "录制快捷命令", "T3 命令", "绑定", "冲突"] + commandLabels),
 
             // Profiles
             SettingsSearchEntry(id: "profiles-save", pane: .profiles, title: "配置方案", subtitle: "保存或切换命令、配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),
@@ -157,8 +168,17 @@ public enum SettingsSearchIndex {
     public static func search(_ query: String, includeT3: Bool = true, catalog: HarnessCatalog = .bundledDefault) -> [SettingsSearchEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        return entries(catalog: catalog).filter { entry in
+        let matches = entries(catalog: catalog).filter { entry in
             (includeT3 || !entry.requiresT3) && entry.matches(trimmed)
+        }
+        let tokens = trimmed.uppercased().split(whereSeparator: \.isWhitespace)
+        guard let index = commandLabels.firstIndex(where: { tokens.contains(Substring($0)) }) else { return matches }
+        return matches.map { entry in
+            guard entry.pane == .commands else { return entry }
+            return SettingsSearchEntry(
+                id: SettingsSearchID.command(entry.id, number: index + 1), pane: entry.pane,
+                title: "\(entry.title) \(commandLabels[index])", subtitle: entry.subtitle, keywords: entry.keywords
+            )
         }
     }
 }
@@ -168,6 +188,7 @@ final class SettingsNavigationState: ObservableObject {
     @Published private(set) var selectedPane: SettingsPane = .general
     @Published var searchQuery: String = ""
     @Published var highlightedEntryID: String?
+    @Published private(set) var scrollRequestID = 0
     @Published var isSearchFocused: Bool = false
     @Published var focusSearchTrigger: Int = 0
     @Published var blurSearchTrigger: Int = 0
@@ -191,6 +212,7 @@ final class SettingsNavigationState: ObservableObject {
         highlightTask = nil
         if let entryID {
             highlightedEntryID = entryID
+            scrollRequestID &+= 1
             highlightTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(2.0))
                 guard !Task.isCancelled, let self, self.highlightedEntryID == entryID else { return }

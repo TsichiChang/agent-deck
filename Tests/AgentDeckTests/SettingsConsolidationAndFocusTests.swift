@@ -384,6 +384,29 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
+    func testNumberedCommandSearchRevealsTheRequestedCardOrRecorder() throws {
+        let fixture = MacMenuBarSettingsFixture()
+        let host = fixture.host()
+        defer { host.teardown() }
+        for (query, resultTitle, expectedHighlight, control) in [
+            ("C7", "快捷命令", "quick-commands-c7", "C7 命令正文"),
+            ("c3 录制", "录制命令快捷键", "command-hotkeys-c3", "录制「C3 ·"),
+            ("C7 录制", "录制命令快捷键", "command-hotkeys-c7", "录制「C7 ·"),
+            ("快捷命令", "快捷命令", "quick-commands", "C1 命令正文")
+        ] {
+            fixture.navigation.searchQuery = query
+            host.pumpLayout()
+            let button = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: resultTitle).first, query)
+            XCTAssertTrue(button.accessibilityPerformPress())
+            host.pumpLayout(duration: 0.3)
+            XCTAssertEqual(fixture.navigation.highlightedEntryID, expectedHighlight)
+            let target = try XCTUnwrap(host.findAccessibilityElements(labelContains: control).first, query)
+            XCTAssertFalse(target.accessibilityFrame().isEmpty)
+            XCTAssertTrue(host.window.frame.contains(target.accessibilityFrame()), "\(query) 未定位到 \(control)")
+        }
+    }
+
+    @MainActor
     func testNativeSettingsWindowUsesTheNewDefaultAndKeepsItsSizeAndSelectionOnReopen() throws {
         _ = NSApplication.shared
         let fixture = MacMenuBarSettingsFixture()
@@ -1058,6 +1081,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             ("97 键", "made90-key-matrix", "用按键显示状态"),
             ("光幕", "made90-ambient", "同步到键盘"),
             ("背光", "made90-key-matrix", "用按键显示状态"),
+            ("状态指示键", "made90-key-matrix", "用按键显示状态"),
             ("201", "made90-ambient", "同步到键盘")
         ] {
             let find = try commandKey("f", code: kVK_ANSI_F, in: host.window)

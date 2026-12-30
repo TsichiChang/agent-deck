@@ -152,6 +152,29 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(saved.lighting, .standard)
     }
 
+    func testReselectingHighlightedSearchResultScrollsToItAgain() throws {
+        let fixture = MacMenuBarSettingsFixture()
+        fixture.navigation.searchQuery = "多屏"
+        let host = fixture.host()
+        defer { host.teardown() }
+        let result = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "顶部灯带显示屏幕").first)
+        XCTAssertTrue(result.accessibilityPerformPress())
+        host.pumpLayout(duration: 0.3)
+        let target = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "指定屏幕", role: .button))
+        let lowerControl = try XCTUnwrap(host.findControl(exactLabel: "上移「工作中」优先级"))
+        let clip = try XCTUnwrap(lowerControl.enclosingScrollView?.contentView)
+        let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+        XCTAssertTrue(viewport.contains(target.accessibilityFrame()))
+        lowerControl.scrollToVisible(lowerControl.bounds)
+        host.pumpLayout(duration: 0.3)
+        XCTAssertFalse(viewport.intersects(target.accessibilityFrame()))
+        XCTAssertEqual(fixture.navigation.highlightedEntryID, "menubar-light-displays")
+        XCTAssertTrue(result.accessibilityPerformPress())
+        host.pumpLayout(duration: 0.3)
+        XCTAssertTrue(viewport.contains(target.accessibilityFrame()), "仍停留在 \(clip.bounds.origin)")
+        XCTAssertEqual(fixture.navigation.highlightedEntryID, "menubar-light-displays")
+    }
+
     func testMacStripSearchHighlightsVisibleControlsBelowFixedPreviewAtAllSettingsSizes() throws {
         let sizes = [MacMenuBarSettingsFixture.standard, MacMenuBarSettingsFixture.legacy, MacMenuBarSettingsFixture.minimum]
         for size in sizes {
@@ -163,6 +186,8 @@ extension SettingsConsolidationAndFocusTests {
                 ("多屏", "menubar-light-displays", "指定屏幕"),
                 ("颜色过渡", "menubar-light-transition", "极柔"),
                 ("顶部灯带", "menubar-light", "启用 Mac 顶部灯带"),
+                ("屏幕灯带", "menubar-light", "启用 Mac 顶部灯带"),
+                ("菜单栏与屏幕灯带", "menubar-light", "启用 Mac 顶部灯带"),
                 ("指定屏幕", "menubar-light-displays", "所有屏幕"),
                 ("状态优先级", "menubar-light-rules", "预览「等待输入或审批」灯效")
             ] {
