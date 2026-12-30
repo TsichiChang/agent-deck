@@ -65,9 +65,11 @@ public final class CommandConfirmationPanelController: NSObject {
             intent: intent,
             visibility: panelHost.visibility,
             onCancel: { [weak self] in
+                guard self?.activeIntent?.id == intent.id else { return }
                 self?.cancelPending()
             },
             onConfirm: { [weak self] in
+                guard self?.activeIntent?.id == intent.id else { return }
                 self?.confirmAndSend()
             }
         )
@@ -95,13 +97,17 @@ public final class CommandConfirmationPanelController: NSObject {
     }
 
     public func cancelPending() {
+        guard let target = activeIntent, store.intent?.id == target.id else {
+            close()
+            return
+        }
         activeIntent = nil
         store.cancelIntent()
         close()
     }
 
     public func confirmAndSend() {
-        guard let target = store.intent ?? activeIntent else {
+        guard let target = activeIntent else {
             close()
             return
         }
