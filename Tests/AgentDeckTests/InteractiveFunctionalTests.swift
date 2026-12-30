@@ -764,7 +764,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         store.registerSurface(popoverInteraction)
         let switcherModel = QuickSwitcherModel(store: store)
 
-        // 1. DeckView across all tabs + T3 disabled clamping + toast + command intent
+        // 1. The dashboard stays available with and without T3.
         let deckHost = OffscreenViewHost(rootView: DeckView(
             store: store,
             ui: ui,
@@ -784,17 +784,20 @@ final class InteractiveFunctionalTests: XCTestCase {
         store.message = "Transient toast"
         deckHost.pumpLayout()
 
-        ui.tab = DeckTab.commands.rawValue
-        deckHost.pumpLayout()
-        ui.tab = DeckTab.lighting.rawValue
-        deckHost.pumpLayout()
-        ui.tab = DeckTab.commands.rawValue
-        deckHost.pumpLayout()
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        deckHost.pumpLayout()
-        XCTAssertEqual(ui.tab, DeckTab.dashboard.rawValue, "DeckView must clamp active Commands tab back to Dashboard when T3 disables")
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
-        deckHost.pumpLayout()
+        for enabled in [false, true] {
+            XCTAssertTrue(store.edit(.t3IntegrationEnabled(enabled)))
+            deckHost.pumpLayout()
+            for title in ["控制台", "命令", "灯光"] {
+                XCTAssertNil(deckHost.findAccessibilityElement(exactLabel: title, role: .button), title)
+            }
+            for label in ["搜索会话", "刷新会话和工作区", "切换外观", "打开设置"] {
+                XCTAssertFalse(deckHost.findAccessibilityElements(role: .button, labelContains: label).isEmpty, label)
+            }
+            let running = try XCTUnwrap(deckHost.findControl(exactLabel: "1 个工作中会话（点击定位）", role: .button))
+            XCTAssertTrue(running.accessibilityPerformPress())
+            deckHost.pumpLayout()
+            XCTAssertEqual(store.selectedID, "codex:ui-2")
+        }
 
         // 2. DashboardView standalone + newMode transition
         let dashHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
@@ -809,8 +812,8 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { commandsHost.teardown() }
         commandsHost.pumpLayout()
 
-        // 4. LightingView standalone across presets + keyMatrix toggle
-        let lightingHost = OffscreenViewHost(rootView: LightingView(store: store))
+        // 4. Made90LightingEditor standalone across presets + keyMatrix toggle
+        let lightingHost = OffscreenViewHost(rootView: Made90LightingEditor(store: store))
         defer { lightingHost.teardown() }
         _ = store.edit(.applyLightingPreset(.focus))
         _ = store.edit(.keyMatrixEnabled(true))
@@ -828,7 +831,6 @@ final class InteractiveFunctionalTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),
@@ -870,14 +872,13 @@ final class InteractiveFunctionalTests: XCTestCase {
                 loginManager: loginManager,
                 harnessOnboarding: onboarding,
                 updater: updater,
-                visibility: visibility,
-                openLighting: { _ in }
+                visibility: visibility
             ),
             size: NSSize(width: 840, height: 660)
         )
         defer { settingsHost.teardown() }
         for pane in SettingsPane.allCases {
-            navigation.selectedPane = pane
+            navigation.navigate(to: pane)
             settingsHost.pumpLayout(duration: 0.02)
         }
         navigation.searchQuery = "灯带"
@@ -1078,7 +1079,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         let size = NSSize(width: 760, height: 700)
 
         let makeLighting = {
-            LightingView(store: store, initialSurface: .made90).environment(\.deckWindowVisible, false)
+            Made90LightingEditor(store: store).environment(\.deckWindowVisible, false)
         }
 
         let liveLighting = OffscreenViewHost(rootView: makeLighting(), size: size)
@@ -1473,8 +1474,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             harnessOnboarding: onboarding,
             updater: updater,
             loginManager: loginManager,
-            notificationCenter: center,
-            onOpenLighting: { _ in }
+            notificationCenter: center
         )
         defer { controller.close() }
 
@@ -1555,12 +1555,12 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: readStateStore
         )
 
-        // 1. DeckTab availability toggling
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.preferencesSlice.isT3Enabled), [.dashboard, .commands, .lighting])
+        // 1. T3 integration follows the user preference
+        XCTAssertTrue(store.preferencesSlice.isT3Enabled)
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.preferencesSlice.isT3Enabled), [.dashboard, .lighting])
+        XCTAssertFalse(store.preferencesSlice.isT3Enabled)
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(nil)))
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.preferencesSlice.isT3Enabled), [.dashboard, .commands, .lighting])
+        XCTAssertTrue(store.preferencesSlice.isT3Enabled)
 
         // 2. Ingest multi-project, multi-host, multi-harness, multi-state sessions
         let initialSessions = [
@@ -1761,7 +1761,6 @@ final class InteractiveFunctionalTests: XCTestCase {
                 },
                 openSettings: { _, _ in },
                 openUpdates: { _ in },
-                openLighting: { _ in },
                 quit: {}
             ),
             monitorBackend: backend
@@ -1872,7 +1871,7 @@ final class InteractiveFunctionalTests: XCTestCase {
                 store.selectSession(session.id, acknowledge: false)
                 store.prepareSend(prompt)
             },
-            onOpenSettings: { _, _ in }, onOpenLighting: { _ in }, onDismissIfUnpinned: {}, onQuit: {}
+            onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
         ))
         let settings = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store) })
         defer { settings.teardown(); menu.teardown(); dashboard.teardown() }
@@ -2580,8 +2579,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             permissions: permissions,
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: onboarding,
-            updater: updater,
-            onOpenLighting: { _ in }
+            updater: updater
         )
         // Navigate via SettingsWindowController across panes and close cleanly
         settingsController.open(pane: .workspaces, highlight: "global-hotkeys")

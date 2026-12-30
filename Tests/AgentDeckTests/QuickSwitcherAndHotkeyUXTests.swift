@@ -852,7 +852,6 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { pane, entryID in openedEntries.append((pane, entryID)) },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

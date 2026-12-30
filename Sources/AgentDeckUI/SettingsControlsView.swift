@@ -293,7 +293,7 @@ struct ShortcutRecorderButton: View {
                     if isRecording {
                         hotkeyCenter.endRecording(for: target)
                     } else {
-                        hotkeyCenter.beginRecording(for: target) { _, outcome in
+                        hotkeyCenter.beginRecording(for: target, passingThrough: SettingsPane.isWindowShortcut) { _, outcome in
                             onNotice(hotkeyCenter.latestNoticeMessage(for: outcome, target: target))
                         }
                     }

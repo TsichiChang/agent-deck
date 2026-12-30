@@ -598,7 +598,6 @@ final class ColdStartOnboardingTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

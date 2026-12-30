@@ -21,7 +21,6 @@ struct SettingsWindowView: View {
     @State private var hoveredPane: SettingsPane?
 
     let openQuickSwitcher: () -> Void
-    let openLighting: (LightingStudioSurface) -> Void
 
     @MainActor
     init(
@@ -33,8 +32,7 @@ struct SettingsWindowView: View {
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
         visibility: DeckWindowVisibility,
-        openQuickSwitcher: @escaping () -> Void = {},
-        openLighting: @escaping (LightingStudioSurface) -> Void = { _ in }
+        openQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
@@ -46,7 +44,6 @@ struct SettingsWindowView: View {
         self.updater = updater
         self.visibility = visibility
         self.openQuickSwitcher = openQuickSwitcher
-        self.openLighting = openLighting
     }
 
     private var appearance: DeckAppearance {
@@ -88,14 +85,12 @@ struct SettingsWindowView: View {
             detailColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 740, minHeight: 560)
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
         .background(keyboardShortcutHooks)
         .onChange(of: navigation.selectedPane) { _, _ in
             hotkeyCenter.endRecording()
-            navigation.clearSearchFocus()
         }
     }
 
@@ -105,9 +100,7 @@ struct SettingsWindowView: View {
         Group {
             ForEach(SettingsPane.allCases) { pane in
                 Button("") {
-                    navigation.searchQuery = ""
-                    navigation.clearSearchFocus()
-                    navigation.selectedPane = pane
+                    navigation.navigate(to: pane)
                 }
                 .keyboardShortcut(KeyEquivalent(Character(String(pane.shortcutNumber))), modifiers: .command)
             }
@@ -140,7 +133,7 @@ struct SettingsWindowView: View {
                         blurTrigger: navigation.blurSearchTrigger,
                         onSubmit: {
                             if let first = searchResults.first {
-                                navigation.activate(first, openLighting: openLighting)
+                                navigation.activate(first)
                             }
                         },
                         onEscape: {
@@ -280,7 +273,7 @@ struct SettingsWindowView: View {
         return Button {
             let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
             withAnimation(animate ? .easeInOut(duration: 0.14) : nil) {
-                navigation.selectedPane = pane
+                navigation.navigate(to: pane)
             }
         } label: {
             HStack(spacing: 9) {
@@ -308,7 +301,7 @@ struct SettingsWindowView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(pane.subtitle)
+        .help("\(pane.subtitle)（⌘\(pane.shortcutNumber)）")
         .onHover { isHovering in
             hoveredPane = isHovering ? pane : (hoveredPane == pane ? nil : hoveredPane)
         }
@@ -389,29 +382,21 @@ struct SettingsWindowView: View {
                 ForEach(searchResults) { entry in
                     let isHighlightedInPane = entry.pane == navigation.selectedPane && navigation.highlightedEntryID == entry.id
                     Button {
-                        navigation.activate(entry, openLighting: openLighting)
+                        navigation.activate(entry)
                     } label: {
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: entry.destination.icon)
+                            Image(systemName: entry.pane.icon)
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(DeckPalette.textSecondary)
                                 .frame(width: 18, height: 18)
                                 .padding(.top, 1)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 4) {
-                                    Text(entry.title)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(DeckPalette.textPrimary)
-                                        .lineLimit(1)
-                                    if entry.lightingSurface != nil {
-                                        Spacer(minLength: 2)
-                                        Image(systemName: "arrow.up.forward")
-                                            .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(DeckPalette.textTertiary)
-                                    }
-                                }
-                                Text(entry.destination.displayTitle)
+                                Text(entry.title)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DeckPalette.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(entry.pane.title)
                                     .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                                     .foregroundStyle(DeckPalette.textTertiary)
                                 Text(entry.subtitle)
@@ -521,6 +506,12 @@ struct SettingsWindowView: View {
             Text(pane.title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(DeckPalette.textPrimary)
+
+            Text("⌘\(pane.shortcutNumber)")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(DeckPalette.textSecondary)
+                .fixedSize()
+                .help("在设置窗口中按 ⌘1–⌘8 切换页面")
 
             Spacer(minLength: 8)
 

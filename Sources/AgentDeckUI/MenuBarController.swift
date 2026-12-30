@@ -258,7 +258,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
         package let prepareCommand: (DeckSession, String) -> Void
         package let openSettings: (SettingsPane?, String?) -> Void
         package let openUpdates: (Bool) -> Void
-        package let openLighting: (LightingStudioSurface?) -> Void
         package let quit: () -> Void
 
         package init(
@@ -269,7 +268,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
             prepareCommand: @escaping (DeckSession, String) -> Void,
             openSettings: @escaping (SettingsPane?, String?) -> Void,
             openUpdates: @escaping (Bool) -> Void,
-            openLighting: @escaping (LightingStudioSurface?) -> Void,
             quit: @escaping () -> Void
         ) {
             self.openDashboard = openDashboard
@@ -279,7 +277,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
             self.prepareCommand = prepareCommand
             self.openSettings = openSettings
             self.openUpdates = openUpdates
-            self.openLighting = openLighting
             self.quit = quit
         }
     }
@@ -532,10 +529,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
             onOpenUpdates: { [weak self] triggerCheck in
                 self?.closePanel()
                 self?.actions.openUpdates(triggerCheck)
-            },
-            onOpenLighting: { [weak self] surface in
-                self?.closePanel()
-                self?.actions.openLighting(surface)
             },
             onDismissIfUnpinned: { [weak self] in
                 guard let self, !self.isPinned else { return }

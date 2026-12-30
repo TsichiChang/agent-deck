@@ -513,6 +513,14 @@ public final class HotkeyCenter: ObservableObject {
         for target: DeckHotkeyTarget,
         onCommit: ((HotkeyShortcut?, HotkeyBindOutcome) -> Void)? = nil
     ) {
+        beginRecording(for: target, passingThrough: { _ in false }, onCommit: onCommit)
+    }
+
+    package func beginRecording(
+        for target: DeckHotkeyTarget,
+        passingThrough isWindowShortcut: @escaping (HotkeyRecordedKeyEvent) -> Bool,
+        onCommit: ((HotkeyShortcut?, HotkeyBindOutcome) -> Void)? = nil
+    ) {
         if hasInstalledKeyDownMonitor {
             backend.removeKeyDownMonitor()
             hasInstalledKeyDownMonitor = false
@@ -529,7 +537,12 @@ public final class HotkeyCenter: ObservableObject {
 
         hasInstalledKeyDownMonitor = true
         backend.installKeyDownMonitor { [weak self] event in
-            self?.handleRecordedKeyEvent(event, for: target) ?? false
+            // The local monitor runs before AppKit dispatches window key equivalents.
+            if isWindowShortcut(event) {
+                self?.endRecording(for: target)
+                return false
+            }
+            return self?.handleRecordedKeyEvent(event, for: target) ?? false
         }
     }
 

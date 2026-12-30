@@ -65,7 +65,6 @@ struct MenuBarPopoverView: View {
     let onPrepareCommand: (DeckSession, String) -> Void
     let onOpenSettings: (SettingsPane?, String?) -> Void
     let onOpenUpdates: (Bool) -> Void
-    let onOpenLighting: (LightingStudioSurface?) -> Void
     let onDismissIfUnpinned: () -> Void
     let onQuit: () -> Void
 
@@ -82,7 +81,6 @@ struct MenuBarPopoverView: View {
         onPrepareCommand: @escaping (DeckSession, String) -> Void,
         onOpenSettings: @escaping (SettingsPane?, String?) -> Void,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
-        onOpenLighting: @escaping (LightingStudioSurface?) -> Void,
         onDismissIfUnpinned: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -101,7 +99,6 @@ struct MenuBarPopoverView: View {
         self.onPrepareCommand = onPrepareCommand
         self.onOpenSettings = onOpenSettings
         self.onOpenUpdates = onOpenUpdates
-        self.onOpenLighting = onOpenLighting
         self.onDismissIfUnpinned = onDismissIfUnpinned
         self.onQuit = onQuit
     }
@@ -172,10 +169,6 @@ struct MenuBarPopoverView: View {
 
     private func openHotkeySettings() {
         onOpenSettings(.workspaces, "global-hotkeys")
-    }
-
-    private func openLighting(surface: LightingStudioSurface) {
-        onOpenLighting(surface)
     }
 
     private var totalAttentionCount: Int {

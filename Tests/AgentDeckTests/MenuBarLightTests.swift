@@ -60,16 +60,16 @@ final class MenuBarLightTests: XCTestCase {
 
         // Search entries remain discoverable for both the menu bar icon and the separate light strip settings.
         for query in ["菜单栏灯带", "灯箱", "屏幕顶部", "menu bar light"] {
-            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light" && $0.destination == .settingsPane(.macMenuBar) }, query)
+            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light" && $0.pane == .macMenuBar }, query)
         }
         for query in ["多屏", "指定屏幕", "外接", "display"] {
-            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light-displays" && $0.destination == .settingsPane(.macMenuBar) }, query)
+            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light-displays" && $0.pane == .macMenuBar }, query)
         }
         for query in ["隐藏菜单栏", "菜单栏图标"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-style" && $0.pane == .general }, query)
         }
-        XCTAssertTrue(SettingsSearchIndex.search("MADE90").contains { $0.id == "made90-ambient" && $0.destination == .settingsPane(.made90) })
-        XCTAssertNotEqual(LightingStudioSurface.macMenuBar, LightingStudioSurface.made90)
+        XCTAssertTrue(SettingsSearchIndex.search("MADE90").contains { $0.id == "made90-ambient" && $0.pane == .made90 })
+        XCTAssertNotEqual(SettingsPane.macMenuBar, SettingsPane.made90)
     }
 
     func testMenuBarLightingIsIndependentFromMade90LightingAndMigratesLegacyPreferences() throws {
@@ -398,7 +398,6 @@ final class MenuBarLightTests: XCTestCase {
                 prepareCommand: { _, _ in },
                 openSettings: { _, _ in },
                 openUpdates: { _ in },
-                openLighting: { _ in },
                 quit: {}
             )
         )

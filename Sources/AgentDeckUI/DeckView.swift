@@ -16,11 +16,9 @@ package final class DeckViewState: ObservableObject {
         case newSession(UUID)
     }
 
-    @Published package var tab = 0
     @Published private var drafts: [DraftTarget: String] = [:]
     @Published package var newMode = false
     @Published package var newProject: UUID?
-    @Published package var requestedLightingSurface: LightingStudioSurface?
     @Published package var isHostActionDeckExpanded = false
 
     package init() {}
@@ -32,41 +30,6 @@ package final class DeckViewState: ObservableObject {
             get: { self.drafts[target] ?? "" },
             set: { self.drafts[target] = $0.isEmpty ? nil : $0 }
         )
-    }
-
-    package func openLighting(surface: LightingStudioSurface? = nil) {
-        if let surface {
-            requestedLightingSurface = surface
-        }
-        tab = DeckTab.lighting.rawValue
-    }
-}
-
-public enum DeckTab: Int, CaseIterable, Identifiable, Sendable {
-    case dashboard = 0
-    case commands = 1
-    case lighting = 2
-
-    public var id: Int { rawValue }
-
-    public var title: String {
-        switch self {
-        case .dashboard: "控制台"
-        case .commands: "命令"
-        case .lighting: "灯光"
-        }
-    }
-
-    public var icon: String {
-        switch self {
-        case .dashboard: "square.grid.2x2.fill"
-        case .commands: "command"
-        case .lighting: "sparkles"
-        }
-    }
-
-    public static func availableTabs(t3Enabled: Bool) -> [DeckTab] {
-        t3Enabled ? [.dashboard, .commands, .lighting] : [.dashboard, .lighting]
     }
 }
 
@@ -93,10 +56,9 @@ package struct DeckView: View {
     @ObservedObject var ui: DeckViewState
     @ObservedObject var visibility: DeckWindowVisibility
     @ObservedObject var permissions: DeckPermissionsMonitor
+    let onOpenQuickSwitcher: () -> Void
     let onOpenSettings: (SettingsPane?) -> Void
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
-    @Namespace private var tabNamespace
-    @State private var hoveredTab: DeckTab?
 
     @MainActor package init(
         store: DeckStore,
@@ -104,20 +66,15 @@ package struct DeckView: View {
         ui: DeckViewState? = nil,
         visibility: DeckWindowVisibility? = nil,
         permissions: DeckPermissionsMonitor? = nil,
-        initialTab: Int = 0,
+        onOpenQuickSwitcher: @escaping () -> Void = {},
         onOpenSettings: @escaping (SettingsPane?) -> Void = { _ in }
     ) {
         self.store = store
         self.onboarding = onboarding
         self.preferencesSlice = store.preferencesSlice
         self.commandGateSlice = store.commandGateSlice
-        if let ui {
-            self.ui = ui
-        } else {
-            let state = DeckViewState()
-            state.tab = initialTab
-            self.ui = state
-        }
+        self.ui = ui ?? DeckViewState()
+        self.onOpenQuickSwitcher = onOpenQuickSwitcher
         self.visibility = visibility ?? DeckWindowVisibility()
         self.permissions = permissions ?? DeckPermissionsMonitor()
         self.onOpenSettings = onOpenSettings
@@ -132,10 +89,6 @@ package struct DeckView: View {
 
     private var appearance: DeckAppearance {
         DeckAppearance(rawValue: appearanceRaw) ?? .system
-    }
-
-    private var availableTabs: [DeckTab] {
-        DeckTab.availableTabs(t3Enabled: preferencesSlice.isT3Enabled)
     }
 
     package var body: some View {
@@ -164,9 +117,6 @@ package struct DeckView: View {
         .onChange(of: preferencesSlice.isT3Enabled) { _, enabled in
             if !enabled {
                 ui.newMode = false
-                if ui.tab == DeckTab.commands.rawValue {
-                    ui.tab = DeckTab.dashboard.rawValue
-                }
             }
         }
     }
@@ -179,9 +129,17 @@ package struct DeckView: View {
                 .zIndex(10)
 
             ZStack(alignment: .bottom) {
-                activeTabContent(monitorReady: monitorReady)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
+                DashboardView(
+                    store: store,
+                    ui: ui,
+                    editCommands: { onOpenSettings(.commands) },
+                    openWorkspacesSettings: { onOpenSettings(.workspaces) },
+                    openHarnessesSettings: { onOpenSettings(.harnesses) },
+                    onboarding: onboarding,
+                    monitorReady: monitorReady
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
 
                 DeckToastOverlay(
                     feedbackBannerSlice: store.feedbackBannerSlice,
@@ -199,98 +157,23 @@ package struct DeckView: View {
                 missingPermissionCount: missingPermissionCount,
                 onRefresh: { store.input(.refresh) },
                 onOpenPermissions: { onOpenSettings(.permissions) },
-                onOpenLighting: { onOpenSettings(.made90) }
+                onOpenKeyboardSettings: { onOpenSettings(.made90) }
             )
         }
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    // MARK: - Active Tab Content
-
-    @ViewBuilder
-    private func activeTabContent(monitorReady: Bool) -> some View {
-        let requested = DeckTab(rawValue: ui.tab) ?? .dashboard
-        let effective = (!preferencesSlice.isT3Enabled && requested == .commands) ? .dashboard : requested
-        switch effective {
-        case .dashboard:
-            DashboardView(
-                store: store,
-                ui: ui,
-                editCommands: { onOpenSettings(.commands) },
-                openWorkspacesSettings: { onOpenSettings(.workspaces) },
-                openHarnessesSettings: { onOpenSettings(.harnesses) },
-                onboarding: onboarding,
-                monitorReady: monitorReady
-            )
-        case .commands:
-            ScrollView { CommandsView(store: store).padding(20) }
-        case .lighting:
-            LightingView(store: store, ui: ui)
-        }
-    }
-
-    // MARK: - Unified Top Navigation Bar
-
     private var topBar: some View {
-        // Keep tabs centered as counters appear, yielding space to the controls on narrow windows.
         HStack(spacing: 8) {
             DeckWordmark()
-                .fixedSize(horizontal: true, vertical: false)
                 .padding(.leading, 78)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            tabPillBar
-                .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 8)
             telemetryAndActions
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.trailing, 14)
-                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .frame(height: 52)
         .background(DeckPalette.chrome)
-    }
-
-    private var tabPillBar: some View {
-        let activeFill = scheme == .dark ? DeckPalette.ivory : DeckPalette.ink
-        let activeText = scheme == .dark ? DeckPalette.ink : DeckPalette.ivory
-        let activeIcon = scheme == .dark ? DeckPalette.cobalt : DeckPalette.azure
-        return SegmentedPillBar(style: .surface, spacing: 2, padding: 3, cornerRadius: 18) {
-            ForEach(availableTabs) { tab in
-                let active = ui.tab == tab.rawValue
-                let hovered = hoveredTab == tab
-                Button {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
-                        ui.tab = tab.rawValue
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                            .foregroundStyle(active ? activeIcon : (hovered ? DeckPalette.accent : DeckPalette.textSecondary))
-                        Text(tab.title)
-                            .font(.system(size: 12.5, weight: active ? .semibold : .medium))
-                            .foregroundStyle(active ? activeText : (hovered ? DeckPalette.textPrimary : DeckPalette.textSecondary))
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(height: 29)
-                    .background {
-                        if active {
-                            Capsule()
-                                .fill(activeFill)
-                                .matchedGeometryEffect(id: "activeDeckTab", in: tabNamespace)
-                        } else if hovered {
-                            Capsule().fill(DeckPalette.surfaceElevated.opacity(0.6))
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(active ? .isSelected : [])
-                .onHover { isHovering in
-                    hoveredTab = isHovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
-                }
-            }
-        }
     }
 
     private var telemetryAndActions: some View {
@@ -300,22 +183,26 @@ package struct DeckView: View {
                 onSelectError: {
                     if store.selectNextSession(matching: \.hasUnseenError) != nil {
                         ui.newMode = false
-                        withAnimation(.easeInOut(duration: 0.14)) { ui.tab = DeckTab.dashboard.rawValue }
                     }
                 },
                 onSelectPending: {
                     if store.selectNextSession(matching: { $0.state == .waitingInput }) != nil {
                         ui.newMode = false
-                        withAnimation(.easeInOut(duration: 0.14)) { ui.tab = DeckTab.dashboard.rawValue }
                     }
                 },
                 onSelectRunning: {
                     if store.selectNextSession(matching: { $0.state == .working }) != nil {
                         ui.newMode = false
-                        withAnimation(.easeInOut(duration: 0.14)) { ui.tab = DeckTab.dashboard.rawValue }
                     }
                 }
             )
+
+            Button(action: onOpenQuickSwitcher) {
+                toolbarSquareIcon(systemName: "magnifyingglass", foreground: DeckPalette.textPrimary)
+            }
+            .buttonStyle(TactilePadStyle(scale: 0.94))
+            .help("搜索会话")
+            .accessibilityLabel("搜索会话")
 
             // Appearance quick cycle
             Button {
@@ -615,7 +502,7 @@ private struct DeckStatusBar: View {
     let missingPermissionCount: Int
     let onRefresh: () -> Void
     let onOpenPermissions: () -> Void
-    let onOpenLighting: () -> Void
+    let onOpenKeyboardSettings: () -> Void
 
     private var showsKeyboardStatus: Bool {
         let status = surface.snapshot.keyboardLightStatus
@@ -672,7 +559,7 @@ private struct DeckStatusBar: View {
                                 dotColor: ready ? DeckPalette.signalGreen : DeckPalette.signalAmber,
                                 prominent: !ready,
                                 help: "\(feedbackBannerSlice.ambientMessage) 点击打开 MADE90 键盘设置。",
-                                action: onOpenLighting
+                                action: onOpenKeyboardSettings
                             )
                         }
                     }

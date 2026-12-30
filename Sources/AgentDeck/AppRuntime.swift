@@ -58,6 +58,7 @@ import SwiftUI
             ui: deckUI,
             visibility: windowVisibility,
             permissions: permissions,
+            onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
             onOpenSettings: { [weak self] pane in self?.openSettings(pane: pane) }
         ))
         let window = NSWindow(contentViewController: hosting)
@@ -93,8 +94,7 @@ import SwiftUI
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: harnessOnboarding,
             updater: updater,
-            onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
-            onOpenLighting: { [weak self] surface in self?.showDashboard(tab: .lighting, lightingSurface: surface) }
+            onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() }
         )
 
         settingsWindow.bindLoginManager(to: onboarding)
@@ -104,29 +104,26 @@ import SwiftUI
             permissions: permissions,
             updater: updater,
             actions: .init(
-                openDashboard: { [weak self] in self?.showDashboard(tab: .dashboard) },
+                openDashboard: { [weak self] in self?.openMainWindow() },
                 openWelcome: { [weak self] in self?.openWelcome() },
                 openQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
                 inspectSession: { [weak self] targetSession in
                     guard let self, let appSession = self.session else { return }
                     appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
-                    self.showDashboard(tab: .dashboard)
+                    self.openMainWindow()
                 },
                 prepareCommand: { [weak self] targetSession, prompt in
                     guard let self, let appSession = self.session else { return }
                     appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
                     appSession.store.prepareSend(prompt)
-                    self.showDashboard(tab: .dashboard)
+                    self.openMainWindow()
                 },
                 openSettings: { [weak self] pane, entryID in
                     self?.openSettings(pane: pane, highlight: entryID)
                 },
                 openUpdates: { [weak self] triggerCheck in self?.openUpdates(triggerCheck: triggerCheck) },
-                openLighting: { [weak self] surface in
-                    self?.showDashboard(tab: .lighting, lightingSurface: surface)
-                },
                 quit: { [weak self] in self?.quit() }
             )
         )
@@ -167,12 +164,12 @@ import SwiftUI
         }
         hotkeyCenter.onInspectAttention = { [weak self] in
             self?.deckUI.newMode = false
-            self?.showDashboard(tab: .dashboard)
+            self?.openMainWindow()
         }
         hotkeyCenter.onPresentCommandConfirmation = { [weak self] intent in
             guard let self, let appSession = self.session else { return }
             if self.windowVisibility.isVisible {
-                self.showDashboard(tab: .dashboard)
+                self.openMainWindow()
             } else {
                 appSession.commandConfirmationPanel.present(intent: intent)
             }
@@ -342,7 +339,6 @@ import SwiftUI
 
     @objc private func openWelcome() {
         showDashboard()
-        deckUI.tab = DeckTab.dashboard.rawValue
         session?.onboarding.reopenWelcome()
     }
 
@@ -356,24 +352,16 @@ import SwiftUI
             session.window.orderOut(nil)
             windowVisibility.update(false)
         } else {
-            showDashboard(tab: .dashboard)
+            openMainWindow()
         }
     }
 
-    private func showDashboard(tab: DeckTab? = nil, lightingSurface: LightingStudioSurface? = nil) {
+    private func showDashboard() {
         guard let session else { return }
-        if let lightingSurface {
-            deckUI.requestedLightingSurface = lightingSurface
-        }
-        if let tab {
-            session.onboarding.skipWelcome()
-            deckUI.tab = tab.rawValue
-        }
         session.menuBar.hideFirstCloseHint()
         let wasVisible = session.window.isVisible
         NSApp.activate(ignoringOtherApps: true)
         session.window.makeKeyAndOrderFront(nil)
-        // AppKit focuses the first tab on open when keyboard navigation is enabled.
         // Keep explicit focus when raising an existing window or resuming an edit.
         if !wasVisible, !(session.window.firstResponder is NSTextView) {
             session.window.makeFirstResponder(nil)

@@ -9,18 +9,89 @@ import SwiftUI
 import XCTest
 
 final class SettingsConsolidationAndFocusTests: XCTestCase {
-    func testSettingsShortcutsFollowSidebarOrderWithCommandsFourth() {
-        XCTAssertEqual(SettingsPane.allCases, [
-            .general, .harnesses, .workspaces, .commands, .macMenuBar, .made90, .profiles, .permissions
-        ])
-        XCTAssertEqual(SettingsPane.allCases.map(\.title), [
-            "通用与更新", "接入 Agent", "工作区与快捷键", "快捷命令", "Mac 顶部灯带", "MADE90 键盘", "配置方案", "权限与安全"
-        ])
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...8))
-        // Retired duplicate lighting & automation panes must not exist in raw values.
-        XCTAssertNil(SettingsPane(rawValue: "menuBarLight"))
-        XCTAssertNil(SettingsPane(rawValue: "hardware"))
-        XCTAssertNil(SettingsPane(rawValue: "automation"))
+    @MainActor
+    private func commandKey(_ key: String, code: Int, in window: NSWindow) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: key, charactersIgnoringModifiers: key,
+            isARepeat: false, keyCode: UInt16(code)
+        ))
+    }
+
+    @MainActor
+    func testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections() throws {
+        let fixture = MacMenuBarSettingsFixture()
+        let host = fixture.host()
+        defer { host.teardown() }
+        let dashboard = OffscreenViewHost(rootView: DeckView(store: fixture.store, permissions: fixture.permissions))
+        defer { dashboard.teardown() }
+        let rows: [(String?, String, Int)] = [
+            ("常规与接入", "通用与更新", kVK_ANSI_1), (nil, "接入 Agent", kVK_ANSI_2),
+            ("工作区与命令", "工作区与快捷键", kVK_ANSI_3), (nil, "快捷命令", kVK_ANSI_4),
+            ("灯光", "Mac 顶部灯带", kVK_ANSI_5), (nil, "MADE90 键盘", kVK_ANSI_6),
+            ("系统", "配置方案", kVK_ANSI_7), (nil, "权限与安全", kVK_ANSI_8)
+        ]
+
+        var previousY = host.window.frame.maxY
+        for (group, title, _) in rows {
+            if let group {
+                let heading = try XCTUnwrap(host.findAccessibilityElement(exactLabel: group, role: .staticText))
+                XCTAssertLessThan(heading.accessibilityFrame().midY, previousY)
+                previousY = heading.accessibilityFrame().midY
+            }
+            let button = try XCTUnwrap(host.findAccessibilityElement(exactLabel: title, role: .button), title)
+            XCTAssertLessThan(button.accessibilityFrame().midY, previousY, title)
+            previousY = button.accessibilityFrame().midY
+            XCTAssertTrue(host.window.frame.contains(button.accessibilityFrame()), title)
+            XCTAssertTrue(button.accessibilityPerformPress(), title)
+            host.pumpLayout()
+            XCTAssertEqual(fixture.navigation.selectedPane.title, title)
+        }
+
+        for enabled in [false, true] {
+            XCTAssertTrue(fixture.store.edit(.t3IntegrationEnabled(enabled)))
+            for (index, row) in rows.enumerated() {
+                let key = String(index + 1)
+                let dashboardEvent = try commandKey(key, code: row.2, in: dashboard.window)
+                XCTAssertFalse(dashboard.window.performKeyEquivalent(with: dashboardEvent))
+                fixture.navigation.searchQuery = "通知"
+                host.pumpLayout()
+                let event = try commandKey(key, code: row.2, in: host.window)
+                XCTAssertTrue(host.window.performKeyEquivalent(with: event), key)
+                host.pumpLayout()
+                XCTAssertEqual(fixture.navigation.selectedPane.title, row.1)
+                XCTAssertTrue(fixture.navigation.searchQuery.isEmpty)
+                XCTAssertFalse(fixture.navigation.isSearchFocused)
+                let hint = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "⌘" + key, role: .staticText), row.1)
+                XCTAssertTrue(host.window.frame.contains(hint.accessibilityFrame()))
+            }
+        }
+    }
+
+    @MainActor
+    func testSwitchingPagesWhileRecordingDoesNotBindTheNavigationShortcutOrTheNextKey() throws {
+        let backend = FakeHotkeyPlatformBackend()
+        let fixture = MacMenuBarSettingsFixture(backend: backend)
+        fixture.navigation.navigate(to: .workspaces, highlight: "quick-switcher")
+        let host = fixture.host()
+        defer { host.teardown() }
+        host.pumpLayout(duration: 0.25)
+        let record = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "录制「搜索会话」快捷键", role: .button))
+        XCTAssertTrue(record.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(fixture.hotkeys.activeRecordingTarget, .quickSwitcher)
+
+        // The application's recording monitor receives keyDown before the window's shortcuts.
+        let event = try commandKey("6", code: kVK_ANSI_6, in: host.window)
+        if !backend.sendKeyDown(HotkeyRecordedKeyEvent(event: event)) {
+            XCTAssertTrue(host.window.performKeyEquivalent(with: event))
+        }
+        host.pumpLayout()
+        XCTAssertEqual(fixture.navigation.selectedPane, .made90)
+        XCTAssertNil(fixture.hotkeys.activeRecordingTarget)
+        XCTAssertFalse(backend.sendKeyDown(HotkeyRecordedKeyEvent(keyCode: UInt16(kVK_F14))))
+        XCTAssertNil(fixture.hotkeys.currentShortcut(for: .quickSwitcher))
     }
 
     @MainActor
@@ -32,9 +103,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "made90-ambient" }),
                 "Expected query '\(query)' to match made90-ambient"
             )
-            XCTAssertEqual(entry.destination, .settingsPane(.made90))
             XCTAssertEqual(entry.pane, .made90)
-            XCTAssertNil(entry.lightingSurface)
         }
         for query in ["97 键", "按键灯", "按键背光", "made90"] {
             let results = SettingsSearchIndex.search(query)
@@ -42,7 +111,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "made90-key-matrix" }),
                 "Expected query '\(query)' to match made90-key-matrix"
             )
-            XCTAssertEqual(entry.destination, .settingsPane(.made90))
+            XCTAssertEqual(entry.pane, .made90)
         }
 
         // 2. Mac Top Light queries keep the user in Settings.
@@ -52,9 +121,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "menubar-light" }),
                 "Expected query '\(query)' to match menubar-light"
             )
-            XCTAssertEqual(entry.destination, .settingsPane(.macMenuBar))
             XCTAssertEqual(entry.pane, .macMenuBar)
-            XCTAssertNil(entry.lightingSurface)
         }
         for query in ["多屏", "指定屏幕", "外接", "display"] {
             let results = SettingsSearchIndex.search(query)
@@ -62,7 +129,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "menubar-light-displays" }),
                 "Expected query '\(query)' to match menubar-light-displays"
             )
-            XCTAssertEqual(entry.destination, .settingsPane(.macMenuBar))
+            XCTAssertEqual(entry.pane, .macMenuBar)
         }
 
         // 3. Notifications moved cleanly into General (.general)
@@ -72,7 +139,6 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "notifications" }),
                 "Expected query '\(query)' to match notifications"
             )
-            XCTAssertEqual(entry.destination, .settingsPane(.general))
             XCTAssertEqual(entry.pane, .general)
         }
 
@@ -93,7 +159,6 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == expectedID }),
                 "Expected query '\(query)' to match \(expectedID)"
             )
-            XCTAssertEqual(entry.destination, .settingsPane(.workspaces))
             XCTAssertEqual(entry.pane, .workspaces)
         }
 
@@ -104,27 +169,24 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
 
         // 5. Lighting searches select and highlight the matching Settings control without opening the main window.
         let nav = SettingsNavigationState()
-        var openedSurfaces: [LightingStudioSurface] = []
 
         let made90Entry = try XCTUnwrap(SettingsSearchIndex.search("MADE90").first(where: { $0.id == "made90-ambient" }))
-        nav.activate(made90Entry) { openedSurfaces.append($0) }
-        XCTAssertTrue(openedSurfaces.isEmpty)
+        nav.activate(made90Entry)
         XCTAssertEqual(nav.selectedPane, .made90)
         XCTAssertEqual(nav.highlightedEntryID, "made90-ambient")
 
         let macLightEntry = try XCTUnwrap(SettingsSearchIndex.search("Mac 顶部灯带").first(where: { $0.id == "menubar-light" }))
-        nav.activate(macLightEntry) { openedSurfaces.append($0) }
-        XCTAssertTrue(openedSurfaces.isEmpty)
+        nav.activate(macLightEntry)
         XCTAssertEqual(nav.selectedPane, .macMenuBar)
         XCTAssertEqual(nav.highlightedEntryID, "menubar-light")
 
         let hotkeyEntry = try XCTUnwrap(SettingsSearchIndex.search("快捷键").first(where: { $0.id == "global-hotkeys" }))
-        nav.activate(hotkeyEntry) { openedSurfaces.append($0) }
+        nav.activate(hotkeyEntry)
         XCTAssertEqual(nav.selectedPane, .workspaces)
         XCTAssertEqual(nav.highlightedEntryID, "global-hotkeys")
 
         let notifEntry = try XCTUnwrap(SettingsSearchIndex.search("系统通知").first(where: { $0.id == "notifications" }))
-        nav.activate(notifEntry) { openedSurfaces.append($0) }
+        nav.activate(notifEntry)
         XCTAssertEqual(nav.selectedPane, .general)
         XCTAssertEqual(nav.highlightedEntryID, "notifications")
     }
@@ -264,12 +326,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             navigation.navigate(to: .general)
             navigation.searchQuery = "更新"
             host.pumpLayout()
-            let shortcut = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: .command,
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: host.window.windowNumber,
-                context: nil, characters: "4", charactersIgnoringModifiers: "4",
-                isARepeat: false, keyCode: UInt16(kVK_ANSI_4)
-            ))
+            let shortcut = try commandKey("4", code: kVK_ANSI_4, in: host.window)
             XCTAssertTrue(host.window.performKeyEquivalent(with: shortcut))
             host.pumpLayout()
             XCTAssertEqual(navigation.selectedPane, .commands)
@@ -287,6 +344,48 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             let last = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "C7 命令正文", role: .textArea))
             XCTAssertTrue(viewport.contains(last.accessibilityFrame()), "C7 正文需完整可见，窗口大小 \(size)")
         }
+    }
+
+    @MainActor
+    func testNativeSettingsWindowUsesTheNewDefaultAndKeepsItsSizeAndSelectionOnReopen() throws {
+        _ = NSApplication.shared
+        let fixture = MacMenuBarSettingsFixture()
+        let autosaveName = UUID().uuidString
+        defer { NSWindow.removeFrame(usingName: autosaveName) }
+        func makeController() -> SettingsWindowController {
+            SettingsWindowController(
+                store: fixture.store, permissions: fixture.permissions, hotkeyCenter: fixture.hotkeys,
+                harnessOnboarding: fixture.onboarding, updater: fixture.updater, loginManager: fixture.login,
+                frameAutosaveName: autosaveName
+            )
+        }
+        let controller = makeController()
+        defer { controller.close() }
+
+        controller.open()
+        let window = try XCTUnwrap(controller.settingsWindow)
+        XCTAssertEqual(window.frame.size, NSSize(width: 960, height: 720))
+        XCTAssertEqual(window.minSize, NSSize(width: 740, height: 560))
+        XCTAssertEqual(controller.currentPane, .general)
+        window.setContentSize(NSSize(width: 820, height: 640))
+        controller.open(pane: .made90)
+        controller.close()
+        controller.open()
+        XCTAssertTrue(window === controller.settingsWindow)
+        XCTAssertEqual(window.frame.size, NSSize(width: 820, height: 640))
+        XCTAssertEqual(controller.currentPane, .made90)
+
+        window.saveFrame(usingName: autosaveName)
+        window.setFrameAutosaveName("")
+        controller.close()
+        let relaunched = makeController()
+        defer { relaunched.close() }
+        relaunched.open()
+        let restored = try XCTUnwrap(relaunched.settingsWindow)
+        XCTAssertEqual(restored.frame.size, NSSize(width: 820, height: 640))
+        restored.setContentSize(NSSize(width: 740, height: 560))
+        restored.layoutIfNeeded()
+        XCTAssertEqual(restored.frame.size, NSSize(width: 740, height: 560))
     }
 
     // MARK: - Slice 2: Offscreen 820x640 Settings Search Explicit-Focus Contract
@@ -320,8 +419,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 loginManager: loginManager,
                 harnessOnboarding: onboarding,
                 updater: updater,
-                visibility: visibility,
-                openLighting: { _ in }
+                visibility: visibility
             ),
             size: NSSize(width: 820, height: 640),
             appearance: .aqua
@@ -349,7 +447,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
 
         // Switching across every sidebar pane must NEVER auto-focus the search field.
         for pane in SettingsPane.allCases {
-            navigation.selectedPane = pane
+            navigation.navigate(to: pane)
             host.pumpLayout(duration: 0.03)
             XCTAssertFalse(
                 isSearchFocused(searchField, in: host),
@@ -361,7 +459,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         }
 
         // Explicit ⌘F request focuses the search field cleanly.
-        navigation.requestSearchFocus()
+        let find = try commandKey("f", code: kVK_ANSI_F, in: host.window)
+        XCTAssertTrue(host.window.performKeyEquivalent(with: find))
         host.pumpLayout(duration: 0.05)
         XCTAssertTrue(
             isSearchFocused(searchField, in: host),
@@ -371,7 +470,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "⌘F"), "⌘F hint pill hides while search is actively focused")
 
         // Switching panes after focusing search must release search focus and restore ⌘F pill.
-        navigation.selectedPane = .profiles
+        navigation.navigate(to: .profiles)
         host.pumpLayout(duration: 0.05)
         XCTAssertFalse(
             isSearchFocused(searchField, in: host),
@@ -517,7 +616,6 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { pane, _ in popoverOpenedPanes.append(pane) },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),
@@ -555,8 +653,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: onboarding,
             updater: updater,
-            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
-            onOpenLighting: { _ in }
+            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
         )
         defer { controller.close() }
 
@@ -671,7 +768,6 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 updater: updater, onOpenDashboard: { XCTFail("不应打开控制台") },
                 onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
                 onOpenSettings: { controller.open(pane: $0, highlight: $1) },
-                onOpenLighting: { _ in XCTFail("不应打开主窗口灯光页") },
                 onDismissIfUnpinned: {}, onQuit: {}
             ), size: NSSize(width: 396, height: 540)
         )
@@ -873,19 +969,27 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
         defer { host.teardown() }
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
+        host.window.makeKey()
+        let field = try XCTUnwrap(host.allViews().compactMap { $0 as? NonAutoFocusingSearchTextField }.first)
         for (query, entryID, label) in [
             ("97 键", "made90-key-matrix", "用按键显示状态"),
             ("光幕", "made90-ambient", "同步到键盘"),
             ("背光", "made90-key-matrix", "用按键显示状态"),
             ("201", "made90-ambient", "同步到键盘")
         ] {
-            navigation.searchQuery = query
+            let find = try commandKey("f", code: kVK_ANSI_F, in: host.window)
+            XCTAssertTrue(host.window.performKeyEquivalent(with: find))
+            host.pumpLayout()
+            XCTAssertTrue(field.isCurrentlyFocused)
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            editor.insertText(query, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
             let first = try XCTUnwrap(SettingsSearchIndex.search(query, includeT3: false).first)
             XCTAssertEqual(first.id, entryID, query)
             host.pumpLayout()
             let button = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: first.title).first, query)
             XCTAssertTrue(button.accessibilityPerformPress())
             host.pumpLayout(duration: 0.25)
+            XCTAssertFalse(field.isCurrentlyFocused, query)
             XCTAssertEqual(navigation.selectedPane, .made90)
             XCTAssertNil(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "MADE90 顶部光幕预览"))
@@ -897,6 +1001,10 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             let target = try XCTUnwrap(host.findControl(exactLabel: label, subrole: .switch))
             XCTAssertTrue(viewport.contains(target.accessibilityFrame()), query)
         }
+        let shortcut = try commandKey("5", code: kVK_ANSI_5, in: host.window)
+        XCTAssertTrue(host.window.performKeyEquivalent(with: shortcut))
+        host.pumpLayout()
+        XCTAssertNil(navigation.highlightedEntryID, "Switching panes must discard the old search highlight")
     }
 
     // MARK: - Slice 4: Progressive Hiding of MADE90 Physical Indicator-Key Picker
@@ -1137,7 +1245,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
 
         for size in [NSSize(width: 820, height: 640), NSSize(width: 740, height: 560)] {
             let navigation = SettingsNavigationState()
-            navigation.selectedPane = .workspaces
+            navigation.navigate(to: .workspaces)
             let host = OffscreenViewHost(
                 rootView: SettingsWindowView(
                     store: store,
@@ -1147,8 +1255,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                     loginManager: loginManager,
                     harnessOnboarding: onboarding,
                     updater: updater,
-                    visibility: visibility,
-                    openLighting: { _ in }
+                    visibility: visibility
                 ),
                 size: size,
                 appearance: .aqua
@@ -1210,8 +1317,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 loginManager: loginManager,
                 harnessOnboarding: onboarding,
                 updater: updater,
-                visibility: visibility,
-                openLighting: { _ in }
+                visibility: visibility
             ),
             size: NSSize(width: 820, height: 640),
             appearance: .aqua
@@ -1245,7 +1351,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         let updatesEntry = try XCTUnwrap(
             SettingsSearchIndex.entries().first(where: { $0.id == "software-updates" })
         )
-        navigation.activate(updatesEntry, openLighting: { _ in })
+        navigation.activate(updatesEntry)
         host.pumpLayout(duration: 0.28)
         let updatesY = try detailScrollOffset(showing: "自动检查更新")
         XCTAssertNotEqual(
@@ -1257,7 +1363,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         let notificationsEntry = try XCTUnwrap(
             SettingsSearchIndex.entries().first(where: { $0.id == "notifications" })
         )
-        navigation.activate(notificationsEntry, openLighting: { _ in })
+        navigation.activate(notificationsEntry)
         host.pumpLayout(duration: 0.28)
         let notificationsY = try detailScrollOffset(showing: "接收会话通知")
         XCTAssertNotEqual(
@@ -1271,14 +1377,14 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         let workspacesEntry = try XCTUnwrap(
             SettingsSearchIndex.entries().first(where: { $0.id == "manual-projects" })
         )
-        navigation.activate(workspacesEntry, openLighting: { _ in })
+        navigation.activate(workspacesEntry)
         host.pumpLayout(duration: 0.28)
         let workspacesTopY = try detailScrollOffset()
 
         let quickSwitcherEntry = try XCTUnwrap(
             SettingsSearchIndex.entries().first(where: { $0.id == "quick-switcher" })
         )
-        navigation.activate(quickSwitcherEntry, openLighting: { _ in })
+        navigation.activate(quickSwitcherEntry)
         host.pumpLayout(duration: 0.28)
         let quickSwitcherY = try detailScrollOffset(showing: "搜索会话")
         XCTAssertNotEqual(
@@ -1290,7 +1396,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         let t3HotkeysEntry = try XCTUnwrap(
             SettingsSearchIndex.entries().first(where: { $0.id == "t3-sidebar-hotkeys" })
         )
-        navigation.activate(t3HotkeysEntry, openLighting: { _ in })
+        navigation.activate(t3HotkeysEntry)
         host.pumpLayout(duration: 0.28)
         let t3HotkeysY = try detailScrollOffset(showing: "⌘1")
         XCTAssertNotEqual(
@@ -1300,8 +1406,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
 
         // 3. A quick change of results across panes must leave the latest target visible.
-        navigation.activate(quickSwitcherEntry, openLighting: { _ in })
-        navigation.activate(updatesEntry, openLighting: { _ in })
+        navigation.activate(quickSwitcherEntry)
+        navigation.activate(updatesEntry)
         host.pumpLayout(duration: 0.28)
         XCTAssertEqual(navigation.selectedPane, .general)
         _ = try detailScrollOffset(showing: "自动检查更新")

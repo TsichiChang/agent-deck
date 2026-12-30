@@ -26,14 +26,17 @@ struct MacMenuBarSettingsFixture {
     let onboarding = HarnessOnboardingController(service: StubSetupService(initialHarnesses: []))
     let updater = AppUpdater.live(onTerminateForInstall: {})
 
-    init(persistence: any PreferenceStoring = InMemoryPreferenceStore()) {
+    init(
+        persistence: any PreferenceStoring = InMemoryPreferenceStore(),
+        backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()
+    ) {
         store = DeckStore(
             t3Host: .noop(availability: .unavailable),
             persistence: persistence, defaultProject: nil,
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        hotkeys = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        hotkeys = HotkeyCenter(store: store, backend: backend)
     }
 
     func host(
@@ -201,7 +204,6 @@ extension SettingsConsolidationAndFocusTests {
                 onOpenDashboard: { XCTFail("Unexpected dashboard") },
                 onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
                 onOpenSettings: { settings.open(pane: $0, highlight: $1) },
-                onOpenLighting: { _ in XCTFail("Unexpected dashboard lighting tab") },
                 onDismissIfUnpinned: {}, onQuit: {}
             ),
             size: NSSize(width: 376, height: 540)

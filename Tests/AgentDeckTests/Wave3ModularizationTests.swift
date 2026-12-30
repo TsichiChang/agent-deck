@@ -10,7 +10,6 @@ import XCTest
 /// 2. Exhaustive 97-key bijection between `AgentDeckDomain.DeckKeyCode` and `Made90Lighting.Made90Key`.
 /// 3. Device-agnostic `DeckSurfaceSnapshot` (`DeckKeyCode` + `DeckColor`) round-trip through `Made90LightingAdapter`.
 /// 4. Off-main safety of `MacAppActivation.resolveSystemInstalledAppURL` & `/Applications` scan fallback.
-/// 5. Pure UI derivation of `DeckTab.availableTabs(t3Enabled:)`.
 final class Wave3ModularizationTests: XCTestCase {
 
     // MARK: - 1. DeckKeyCode & DeckColor Legacy JSON Wire Compatibility
@@ -296,27 +295,24 @@ final class Wave3ModularizationTests: XCTestCase {
         XCTAssertEqual(scannedURL?.path, PathNormalizer.normalize(fakeApp.path))
     }
 
-    // MARK: - 4. UI-Owned DeckTab Derivation
+    // MARK: - 5. T3 availability
 
     @MainActor
-    func testDeckTabAvailableTabsDerivesPurelyFromT3EnabledState() {
+    func testT3EnabledStateReachesThePreferencesSlice() {
         let store = DeckStore(
             t3Host: .noop(availability: .unavailable),
             persistence: InMemoryPreferenceStore(),
             defaultProject: nil
         )
         XCTAssertFalse(store.isT3Enabled)
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.isT3Enabled), [.dashboard, .lighting])
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.preferencesSlice.isT3Enabled), [.dashboard, .lighting])
+        XCTAssertEqual(store.preferencesSlice.isT3Enabled, store.isT3Enabled)
 
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
         XCTAssertTrue(store.isT3Enabled)
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.isT3Enabled), [.dashboard, .commands, .lighting])
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.preferencesSlice.isT3Enabled), [.dashboard, .commands, .lighting])
+        XCTAssertEqual(store.preferencesSlice.isT3Enabled, store.isT3Enabled)
 
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
         XCTAssertFalse(store.isT3Enabled)
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.isT3Enabled), [.dashboard, .lighting])
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.preferencesSlice.isT3Enabled), [.dashboard, .lighting])
+        XCTAssertEqual(store.preferencesSlice.isT3Enabled, store.isT3Enabled)
     }
 }

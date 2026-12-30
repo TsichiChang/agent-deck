@@ -102,7 +102,7 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         }
     }
 
-    func testSelectedTabContrastInBothAppearances() {
+    func testIvoryAndInkControlsContrastInBothAppearances() {
         let ivory = NSColor(DeckPalette.ivory)
         let ink = NSColor(DeckPalette.ink)
         XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(ivory, on: ink), 4.5)
@@ -727,8 +727,7 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                 loginManager: loginManager,
                 harnessOnboarding: onboarding,
                 updater: updater,
-                visibility: visibility,
-                openLighting: { _ in }
+                visibility: visibility
             ),
             size: NSSize(width: 840, height: 660)
         )
@@ -829,7 +828,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

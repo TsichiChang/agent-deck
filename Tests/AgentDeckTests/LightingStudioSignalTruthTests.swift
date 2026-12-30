@@ -33,7 +33,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         }
     }
 
-    // MARK: - Slice 1: Zero-Device-Open MADE90 Presence Seam & Default Studio Surface
+    // MARK: - Slice 1: Zero-Device-Open MADE90 Presence Seam
 
     @MainActor
     func testMade90PresenceProbePropagatesToStoreSliceAndSurfaceSnapshotWithoutOpeningHardware() async {
@@ -53,12 +53,6 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertFalse(store.surfaceSnapshot.ambientHardwareDetected)
         XCTAssertEqual(spy.snapshots.last?.ambientHardwareDetected, false)
 
-        // Default Lighting Studio surface focuses Mac Top Light when MADE90 is absent and sync is off.
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(for: store.surfaceSnapshot),
-            .macMenuBar
-        )
-
         // Plugging in MADE90 (detected read-only even while nativeAmbient remains false) updates store, slice & surfaces.
         box.detected = true
         await store.refreshMade90DetectionAsync()
@@ -67,10 +61,6 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertTrue(store.preferencesSlice.made90Detected)
         XCTAssertTrue(store.surfaceSnapshot.ambientHardwareDetected)
         XCTAssertEqual(spy.snapshots.last?.ambientHardwareDetected, true)
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(for: store.surfaceSnapshot),
-            .made90
-        )
 
         // Unplugging MADE90 flips detection back to false without touching hardware sync preference.
         box.detected = false
@@ -79,10 +69,6 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertFalse(store.made90Detected)
         XCTAssertFalse(store.preferencesSlice.made90Detected)
         XCTAssertFalse(store.surfaceSnapshot.ambientHardwareDetected)
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(for: store.surfaceSnapshot),
-            .macMenuBar
-        )
     }
 
     @MainActor
@@ -173,46 +159,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertEqual(reloaded.preferences.menuBarLighting, .menuBarSoft)
     }
 
-    func testLightingStudioDefaultSurfaceTruthTable() {
-        // No hardware detected & hardware sync off -> Mac Top Light first
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(
-                made90Detected: false,
-                nativeAmbientEnabled: false,
-                keyMatrixEnabled: false
-            ),
-            .macMenuBar
-        )
-        // MADE90 physically detected -> MADE90 surface
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(
-                made90Detected: true,
-                nativeAmbientEnabled: false,
-                keyMatrixEnabled: false
-            ),
-            .made90
-        )
-        // MADE90 ambient hardware sync enabled -> MADE90 surface
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(
-                made90Detected: false,
-                nativeAmbientEnabled: true,
-                keyMatrixEnabled: false
-            ),
-            .made90
-        )
-        // MADE90 97-key matrix enabled -> MADE90 surface
-        XCTAssertEqual(
-            LightingStudioSurface.defaultSurface(
-                made90Detected: false,
-                nativeAmbientEnabled: false,
-                keyMatrixEnabled: true
-            ),
-            .made90
-        )
-    }
-
-    // MARK: - Slice 2: Mac Top Light Off-State Display Row Status & Unified Dual-Surface Studio
+    // MARK: - Slice 2: Mac Top Light Off-State Display Row Status
 
     func testScreenLightDisplayRowStatusNeverShowsActiveGreenWhenMasterSwitchIsOff() {
         // Master switch OFF -> ALWAYS "未开启" and never active green across all display configurations.
@@ -283,7 +230,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedLightingViewDefaultsToMacTopLightWithoutMade90AndSwitchesCleanlyToMade90() throws {
+    func testLightingSettingsShowOnlyTheSelectedDeviceAndKeepTheirOwnControls() throws {
         var prefs = DeckPreferences(projects: [])
         prefs.menuBarLightEnabled = false
         prefs.nativeAmbient = false
@@ -295,19 +242,28 @@ final class LightingStudioSignalTruthTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let ui = DeckViewState()
-
+        let navigation = SettingsNavigationState()
+        navigation.navigate(to: .macMenuBar)
         let host = OffscreenViewHost(
-            rootView: LightingView(store: store, ui: ui),
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: DeckPermissionsMonitor(),
+                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
+                navigation: navigation, loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+                harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                visibility: DeckWindowVisibility(isVisible: true)
+            ),
             size: NSSize(width: 920, height: 720),
             appearance: .aqua
         )
         defer { host.teardown() }
 
-        // Without MADE90 hardware or sync enabled, LightingView defaults directly to Mac Top Light controls.
+        for title in ["Mac 顶部灯带", "MADE90 键盘"] {
+            XCTAssertEqual(host.findAccessibilityElements(role: .button).filter { $0.accessibilityLabel() == title }.count, 1)
+        }
         let macToggle = try XCTUnwrap(
-            host.findControl(exactLabel: "启用 Mac 顶部灯带", role: .checkBox, subrole: .switch),
-            "Without MADE90 hardware or sync enabled, LightingView must default directly to Mac Top Light controls"
+            host.findControl(exactLabel: "启用 Mac 顶部灯带", role: .checkBox, subrole: .switch)
         )
         XCTAssertEqual((macToggle.accessibilityValue() as? NSNumber)?.intValue, 0)
         XCTAssertNil(
@@ -317,13 +273,13 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         let macSnapshot = host.renderSnapshotData()
         XCTAssertFalse(macSnapshot.isEmpty)
 
-        // Switching to MADE90 via DeckViewState reveals MADE90 hardware controls directly.
-        ui.openLighting(surface: .made90)
+        let keyboard = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "MADE90 键盘", role: .button))
+        XCTAssertTrue(keyboard.accessibilityPerformPress())
         host.pumpLayout()
 
         let made90Toggle = try XCTUnwrap(
             host.findControl(exactLabel: "同步到键盘", role: .checkBox, subrole: .switch),
-            "Switching LightingView surface to MADE90 must present MADE90 hardware controls"
+            "Switching settings to MADE90 must present MADE90 hardware controls"
         )
         XCTAssertEqual((made90Toggle.accessibilityValue() as? NSNumber)?.intValue, 0)
         XCTAssertNil(
@@ -332,8 +288,8 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         let made90Snapshot = host.renderSnapshotData()
         XCTAssertNotEqual(macSnapshot, made90Snapshot)
 
-        // Routing back to .macMenuBar via DeckViewState restores Mac Top Light surface cleanly.
-        ui.openLighting(surface: .macMenuBar)
+        let mac = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带", role: .button))
+        XCTAssertTrue(mac.accessibilityPerformPress())
         host.pumpLayout()
         XCTAssertNotNil(
             host.findControl(exactLabel: "启用 Mac 顶部灯带", role: .checkBox, subrole: .switch)
@@ -344,7 +300,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     func testMade90KeepsKeyboardBacklightButDoesNotDuplicateSessionColorControls() throws {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, made90PresenceProbe: .constant(false))
         let host = OffscreenViewHost(
-            rootView: LightingView(store: store, initialSurface: .made90),
+            rootView: Made90LightingEditor(store: store),
             size: NSSize(width: 740, height: 560)
         )
         defer { host.teardown() }
@@ -410,27 +366,6 @@ final class LightingStudioSignalTruthTests: XCTestCase {
             XCTAssertEqual(store.surfaceSnapshot, original)
             XCTAssertEqual(store.preferences.menuBarLightEnabled, enabled)
         }
-    }
-
-    @MainActor
-    func testHostedLightingViewDefaultsToMade90WhenKeyboardDetected() throws {
-        let store = DeckStore(
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
-            defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore(),
-            made90PresenceProbe: .constant(true)
-        )
-        let host = OffscreenViewHost(
-            rootView: LightingView(store: store),
-            size: NSSize(width: 920, height: 720),
-            appearance: .aqua
-        )
-        defer { host.teardown() }
-
-        XCTAssertNotNil(
-            host.findControl(exactLabel: "同步到键盘", role: .checkBox, subrole: .switch),
-            "When MADE90 is detected read-only, LightingView must default to the MADE90 surface"
-        )
     }
 
     // MARK: - Slice 3: Popover Lighting Tile Signal Truth & Independent Surface Actions
@@ -1064,11 +999,9 @@ final class LightingStudioSignalTruthTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let ui = DeckViewState()
-
-        // Mac Top Light surface (default when no MADE90) exposes >= 24x24 pt arrows and persists reorder.
+        // Mac Top Light exposes >= 24x24 pt arrows and persists reorder.
         let host = OffscreenViewHost(
-            rootView: LightingView(store: store, ui: ui),
+            rootView: MacMenuBarLightStudioContent(store: store),
             size: NSSize(width: 920, height: 1200),
             appearance: .aqua
         )
@@ -1088,16 +1021,19 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         )
 
         // Switch to MADE90 surface and verify its arrows also meet >= 24x24 pt and persist reorder independently.
-        ui.openLighting(surface: .made90)
-        host.pumpLayout()
-
+        let keyboard = OffscreenViewHost(
+            rootView: Made90LightingEditor(store: store),
+            size: NSSize(width: 920, height: 1200),
+            appearance: .aqua
+        )
+        defer { keyboard.teardown() }
         let moveUpMade90Waiting = try XCTUnwrap(
-            host.findControl(exactLabel: "上移「等待输入或审批」优先级", role: .button)
+            keyboard.findControl(exactLabel: "上移「等待输入或审批」优先级", role: .button)
         )
         XCTAssertGreaterThanOrEqual(moveUpMade90Waiting.bounds.width, DeckHitTarget.minimumSize)
         XCTAssertGreaterThanOrEqual(moveUpMade90Waiting.bounds.height, DeckHitTarget.minimumSize)
         XCTAssertTrue(moveUpMade90Waiting.accessibilityPerformPress())
-        host.pumpLayout()
+        keyboard.pumpLayout()
 
         XCTAssertEqual(
             store.preferences.lighting.priorityOrder,
@@ -1138,7 +1074,6 @@ final class LightingStudioSignalTruthTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

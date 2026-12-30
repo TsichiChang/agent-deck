@@ -56,74 +56,24 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         }
     }
 
+    static func isWindowShortcut(_ event: HotkeyRecordedKeyEvent) -> Bool {
+        guard event.modifierFlags == .command, let key = event.charactersIgnoringModifiers else { return false }
+        return key.lowercased() == "f" || allCases.contains { String($0.shortcutNumber) == key }
+    }
+
     public var shortcutNumber: Int {
         (Self.allCases.firstIndex(of: self) ?? 0) + 1
     }
 }
 
-public enum SettingsSearchDestination: Hashable, Sendable {
-    case settingsPane(SettingsPane)
-    case lightingStudio(LightingStudioSurface)
-
-    public var pane: SettingsPane? {
-        if case .settingsPane(let pane) = self { return pane }
-        return nil
-    }
-
-    public var lightingSurface: LightingStudioSurface? {
-        if case .lightingStudio(let surface) = self { return surface }
-        return nil
-    }
-
-    public var displayTitle: String {
-        switch self {
-        case .settingsPane(let pane):
-            pane.title
-        case .lightingStudio(let surface):
-            "灯光工作室 · \(surface.title)"
-        }
-    }
-
-    public var icon: String {
-        switch self {
-        case .settingsPane(let pane):
-            pane.icon
-        case .lightingStudio(let surface):
-            surface.icon
-        }
-    }
-}
-
 public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
     public let id: String
-    public let destination: SettingsSearchDestination
+    public let pane: SettingsPane
     public let title: String
     public let subtitle: String
     public let keywords: [String]
     public let requiresT3: Bool
     private let searchableText: String
-
-    public var pane: SettingsPane? { destination.pane }
-    public var lightingSurface: LightingStudioSurface? { destination.lightingSurface }
-
-    public init(
-        id: String,
-        destination: SettingsSearchDestination,
-        title: String,
-        subtitle: String,
-        keywords: [String],
-        requiresT3: Bool = false
-    ) {
-        self.id = id
-        self.destination = destination
-        self.title = title
-        self.subtitle = subtitle
-        self.keywords = keywords
-        self.requiresT3 = requiresT3
-        let compactTitle = title.filter { !$0.isWhitespace }
-        self.searchableText = ([title, compactTitle, subtitle, destination.displayTitle] + keywords)
-            .joined(separator: " ").lowercased()
-    }
 
     public init(
         id: String,
@@ -133,32 +83,15 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
         keywords: [String],
         requiresT3: Bool = false
     ) {
-        self.init(
-            id: id,
-            destination: .settingsPane(pane),
-            title: title,
-            subtitle: subtitle,
-            keywords: keywords,
-            requiresT3: requiresT3
-        )
-    }
-
-    public init(
-        id: String,
-        lightingSurface: LightingStudioSurface,
-        title: String,
-        subtitle: String,
-        keywords: [String],
-        requiresT3: Bool = false
-    ) {
-        self.init(
-            id: id,
-            destination: .lightingStudio(lightingSurface),
-            title: title,
-            subtitle: subtitle,
-            keywords: keywords,
-            requiresT3: requiresT3
-        )
+        self.id = id
+        self.pane = pane
+        self.title = title
+        self.subtitle = subtitle
+        self.keywords = keywords
+        self.requiresT3 = requiresT3
+        let compactTitle = title.filter { !$0.isWhitespace }
+        self.searchableText = ([title, compactTitle, subtitle, pane.title] + keywords)
+            .joined(separator: " ").lowercased()
     }
 
     public func matches(_ query: String) -> Bool {
@@ -230,7 +163,7 @@ public enum SettingsSearchIndex {
 
 @MainActor
 final class SettingsNavigationState: ObservableObject {
-    @Published var selectedPane: SettingsPane = .general
+    @Published private(set) var selectedPane: SettingsPane = .general
     @Published var searchQuery: String = ""
     @Published var highlightedEntryID: String?
     @Published var isSearchFocused: Bool = false
@@ -241,6 +174,16 @@ final class SettingsNavigationState: ObservableObject {
     private var noticeTask: Task<Void, Never>?
 
     func navigate(to pane: SettingsPane, highlight entryID: String? = nil) {
+        searchQuery = ""
+        select(pane, highlight: entryID)
+    }
+
+    func activate(_ entry: SettingsSearchEntry) {
+        select(entry.pane, highlight: entry.id)
+    }
+
+    private func select(_ pane: SettingsPane, highlight entryID: String?) {
+        clearSearchFocus()
         selectedPane = pane
         highlightTask?.cancel()
         highlightTask = nil
@@ -253,18 +196,6 @@ final class SettingsNavigationState: ObservableObject {
             }
         } else {
             highlightedEntryID = nil
-        }
-    }
-
-    func activate(
-        _ entry: SettingsSearchEntry,
-        openLighting: (LightingStudioSurface) -> Void
-    ) {
-        switch entry.destination {
-        case .settingsPane(let pane):
-            navigate(to: pane, highlight: entry.id)
-        case .lightingStudio(let surface):
-            openLighting(surface)
         }
     }
 
@@ -362,8 +293,8 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let updater: AppUpdater
     private let visibility = DeckWindowVisibility(isVisible: false)
     private let onOpenQuickSwitcher: () -> Void
-    private let onOpenLighting: (LightingStudioSurface) -> Void
     private var appDidBecomeActiveCancellable: AnyCancellable?
+    private let frameAutosaveName: String
     private var window: NSWindow?
     package var onVisibilityChanged: ((Bool) -> Void)?
 
@@ -376,8 +307,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         hotkeyCenter: HotkeyCenter,
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
-        onOpenQuickSwitcher: @escaping () -> Void = {},
-        onOpenLighting: @escaping (LightingStudioSurface) -> Void
+        onOpenQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.init(
             store: store,
@@ -388,8 +318,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
             navigation: SettingsNavigationState(),
             loginManager: LaunchAtLoginManager(),
             notificationCenter: .default,
-            onOpenQuickSwitcher: onOpenQuickSwitcher,
-            onOpenLighting: onOpenLighting
+            onOpenQuickSwitcher: onOpenQuickSwitcher
         )
     }
 
@@ -402,8 +331,8 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         navigation: SettingsNavigationState = SettingsNavigationState(),
         loginManager: LaunchAtLoginManager,
         notificationCenter: NotificationCenter = .default,
-        onOpenQuickSwitcher: @escaping () -> Void = {},
-        onOpenLighting: @escaping (LightingStudioSurface) -> Void = { _ in }
+        frameAutosaveName: String = "AgentDeckSettingsWindow",
+        onOpenQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store
         self.permissions = permissions
@@ -412,8 +341,8 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.updater = updater
         self.navigation = navigation
         self.loginManager = loginManager
+        self.frameAutosaveName = frameAutosaveName
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
-        self.onOpenLighting = onOpenLighting
         super.init()
         appDidBecomeActiveCancellable = notificationCenter
             .publisher(for: NSApplication.didBecomeActiveNotification)
@@ -435,10 +364,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     package func open(pane: SettingsPane? = nil, highlight entryID: String? = nil) {
         if let pane {
-            navigation.searchQuery = ""
             navigation.navigate(to: pane, highlight: entryID)
+        } else {
+            navigation.clearSearchFocus()
         }
-        navigation.clearSearchFocus()
         ensureWindow()
         permissions.refresh()
         loginManager.refresh()
@@ -471,26 +400,26 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
             harnessOnboarding: harnessOnboarding,
             updater: updater,
             visibility: visibility,
-            openQuickSwitcher: { [weak self] in self?.onOpenQuickSwitcher() },
-            openLighting: { [weak self] surface in self?.onOpenLighting(surface) }
+            openQuickSwitcher: { [weak self] in self?.onOpenQuickSwitcher() }
         )
+        // The sidebar leaves space for the window buttons. Keep the title bar inside
+        // the SwiftUI layout so its height isn't added to the 560 pt minimum.
         let hosting = NSHostingController(rootView: rootView)
+        hosting.safeAreaRegions = []
         let win = NSWindow(contentViewController: hosting)
         win.delegate = self
         win.title = "AgentDeck 设置"
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
-        win.toolbar = NSToolbar()
-        win.toolbarStyle = .unified
         win.titlebarSeparatorStyle = .none
         win.standardWindowButton(.zoomButton)?.isEnabled = false
         win.standardWindowButton(.miniaturizeButton)?.isEnabled = false
-        win.setContentSize(NSSize(width: 820, height: 640))
+        win.setContentSize(NSSize(width: 960, height: 720))
         win.minSize = NSSize(width: 740, height: 560)
         win.maxSize = NSSize(width: 1120, height: 880)
         win.isReleasedWhenClosed = false
-        win.setFrameAutosaveName("AgentDeckSettingsWindow")
+        win.setFrameAutosaveName(frameAutosaveName)
         if win.frame.origin == .zero {
             win.center()
         }
@@ -527,6 +456,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         if wasVisible { onVisibilityChanged?(false) }
     }
     package func windowDidDeminiaturize(_ notification: Notification) { syncVisibility() }
+    package func windowDidResignKey(_ notification: Notification) {
+        hotkeyCenter.endRecording()
+    }
+
     package func windowDidBecomeKey(_ notification: Notification) {
         loginManager.refresh()
         clearUnexpectedSearchFirstResponder()
