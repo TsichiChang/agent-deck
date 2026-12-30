@@ -126,7 +126,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
             || !preferences.watchAllT3Projects
             || !preferences.projects.isEmpty
             || showManualProjectInput
-            || navigation.highlightedEntryID == "manual-projects"
+            || navigation.highlightedEntryID == SettingsSearchID.manualProjects
 
         return VStack(alignment: .leading, spacing: 14) {
             StudioSectionCard(
@@ -264,7 +264,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                     }
                 }
             }
-            .settingsSearchHighlight(["watch-all-t3", "manual-projects"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.watchAllT3, SettingsSearchID.manualProjects], highlightedID: navigation.highlightedEntryID)
 
             anchorStudioSection
 
@@ -429,7 +429,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
                 }
             }
         }
-        .settingsSearchHighlight(["anchors"], highlightedID: navigation.highlightedEntryID)
+        .settingsSearchHighlight([SettingsSearchID.anchors], highlightedID: navigation.highlightedEntryID)
     }
 
     private func anchorEditorRow(_ anchor: DeckAnchor) -> some View {

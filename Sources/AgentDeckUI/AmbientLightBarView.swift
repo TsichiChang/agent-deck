@@ -294,17 +294,21 @@ final class LocalAmbientPreviewModel: ObservableObject {
 
 // MARK: - Hardware-Synchronized + Live GPU Core Animation Preview Strip
 
+extension AmbientLiveState {
+    var isMirroringHardware: Bool { hardwareActive && hasHardwareFrame }
+}
+
 struct AmbientLivePreviewHeader: View {
     @ObservedObject var live: AmbientLiveState
+    let canMirrorHardware: Bool
     @ObservedObject var surface: DashboardSurfaceModel
     @ObservedObject var localPreview: LocalAmbientPreviewModel
     let lighting: AmbientLightingConfig
     let localActive: Bool
     let onDemo: () -> Void
     let onReset: () -> Void
-    let canDemo: Bool
 
-    private var mirrorsKeyboard: Bool { live.hardwareActive && live.hasHardwareFrame }
+    private var mirrorsKeyboard: Bool { canMirrorHardware && live.isMirroringHardware }
 
     private var presentation: AmbientPreviewHeaderPresentation {
         let expiredFallback = localPreview.resolvedExpiredFlashState(
@@ -312,13 +316,13 @@ struct AmbientLivePreviewHeader: View {
             config: lighting
         )
         return AmbientPreviewHeaderPresentation.resolve(
-            ambientEnabled: localActive,
+            ambientEnabled: localActive || localPreview.isPreviewActive,
             mirrorsKeyboard: mirrorsKeyboard,
             hardwareLabel: live.label,
             snapshot: surface.snapshot,
             lighting: lighting,
             previewState: localPreview.activePreviewState,
-            hardwareActiveState: live.activeState,
+            hardwareActiveState: canMirrorHardware ? live.activeState : nil,
             expiredFlashOverrideState: expiredFallback
         )
     }
@@ -362,27 +366,24 @@ struct AmbientLivePreviewHeader: View {
                 .background(
                     ZStack {
                         RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(DeckPalette.accentFill.opacity(canDemo ? 1.0 : 0.35))
-                        if canDemo {
-                            RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Color.white.opacity(0.18), Color.clear],
-                                        startPoint: .top,
-                                        endPoint: .bottom
-                                    )
+                            .fill(DeckPalette.accentFill)
+                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.18), Color.clear],
+                                    startPoint: .top,
+                                    endPoint: .bottom
                                 )
-                        }
+                            )
                     }
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .strokeBorder(Color.white.opacity(canDemo ? 0.28 : 0.10), lineWidth: 0.8)
+                        .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.8)
                 )
             }
             .buttonStyle(TactilePadStyle(scale: 0.96))
-            .disabled(!canDemo)
-            .help("演示状态间的过渡。同步开启时，键盘灯带也会变化。")
+            .help(surface.snapshot.made90PreviewHint)
 
             Button(action: onReset) {
                 Text("重置灯光")
@@ -401,12 +402,13 @@ struct AmbientLivePreviewHeader: View {
     }
 }
 
-/// Narrow surface-observing wrapper so parent views (`LightingView`)
+/// Narrow surface-observing wrapper so parent views (`Made90LightingEditor`)
 /// do not need to observe broad `DeckStore` or `DashboardSurfaceModel` just to feed live
 /// session activity into `AmbientLightBarView`.
 struct SurfaceDrivenAmbientLightBar: View {
     @ObservedObject var surface: DashboardSurfaceModel
     let live: AmbientLiveState
+    let canMirrorHardware: Bool
     var lightingOverride: AmbientLightingConfig? = nil
     var localPreview: LocalAmbientPreviewModel? = nil
     var height: CGFloat = 22
@@ -418,6 +420,7 @@ struct SurfaceDrivenAmbientLightBar: View {
         AmbientLightBarView(
             live: live,
             snapshot: surface.snapshot,
+            canMirrorHardware: canMirrorHardware,
             lightingOverride: lightingOverride,
             localPreview: localPreview,
             height: height,
@@ -434,7 +437,7 @@ struct SurfaceDrivenAmbientLightBar: View {
 /// - Steady-state local animations (`.breath`, `.pingPong`, `.flowRight`, `.flash`, `.steady`)
 ///   run purely on the GPU via `CAAnimation` with zero app-side timers and zero SwiftUI layout
 ///   passes.
-/// - Hardware 25 Hz RGB mirroring (`live.frame.$rgb`) and explicit `LightingView` transition
+/// - Hardware 25 Hz RGB mirroring (`live.frame.$rgb`) and explicit `Made90LightingEditor` transition
 ///   demos (`localPreview`) update the `CALayer` directly via Combine without invalidating
 ///   SwiftUI's view graph.
 struct AmbientLightBarView: View {
@@ -442,6 +445,7 @@ struct AmbientLightBarView: View {
     @Environment(\.deckWindowVisible) private var windowVisible
     @ObservedObject var live: AmbientLiveState
     let snapshot: DeckSurfaceSnapshot
+    var canMirrorHardware = true
     var lightingOverride: AmbientLightingConfig? = nil
     var localPreview: LocalAmbientPreviewModel? = nil
     var height: CGFloat = 22
@@ -465,7 +469,7 @@ struct AmbientLightBarView: View {
         let config = (lightingOverride ?? snapshot.lighting).normalized()
         OpticalLightBarLayerView(
             live: live,
-            hasHardwareFrame: live.hasHardwareFrame,
+            hasHardwareFrame: canMirrorHardware && live.isMirroringHardware,
             activity: snapshot.ambientActivity,
             config: config,
             ambientEnabled: snapshot.ambientEnabled,
@@ -862,7 +866,7 @@ final class OpticalLightBarNSView: NSView {
             localPreview.configure(
                 activity: activity,
                 config: config,
-                visible: windowVisible && !hasHardwareFrame && ambientEnabled,
+                visible: windowVisible && !hasHardwareFrame,
                 frameInterval: interval,
                 previewOnly: true
             )
@@ -931,7 +935,7 @@ final class OpticalLightBarNSView: NSView {
             }
         }
 
-        let wantsLocalPreviewFrames = !hasHardwareFrame && ambientEnabled && windowVisible && (observedLocalPreview?.isPreviewActive == true)
+        let wantsLocalPreviewFrames = !hasHardwareFrame && windowVisible && (observedLocalPreview?.isPreviewActive == true)
         if wantsLocalPreviewFrames, let localPreview = observedLocalPreview {
             if localPreviewFrameCancellable == nil {
                 localPreviewFrameCancellable = localPreview.frameSubject.sink { [weak self] output in
@@ -1012,7 +1016,7 @@ final class OpticalLightBarNSView: NSView {
         let targetMode: RenderMode
         if hasHardwareFrame {
             targetMode = .hardwareFrames
-        } else if !ambientEnabled {
+        } else if !ambientEnabled && observedLocalPreview?.isPreviewActive != true {
             targetMode = .nativeFallback
         } else if !windowVisible {
             targetMode = fallbackHex != nil ? .hiddenStatic : .nativeFallback

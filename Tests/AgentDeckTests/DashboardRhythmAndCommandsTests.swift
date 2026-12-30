@@ -141,6 +141,28 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         )
     }
 
+    func testSessionCardBottomStripShowsCustomColorsEvenForIdleUnknownAndBrightStates() throws {
+        for state in [DeckState.idle, .stale, .working] {
+            let session = DeckSession(sessionId: "claude:color", harness: .claude, state: state, title: "Test", cwd: "/tmp")
+            let snapshot = DeckSurfaceSnapshot(
+                sessions: [session], attentionQueue: [],
+                lighting: AmbientLightingConfig(syncKeyColors: false),
+                colorOverrides: [state.rawValue: "FFFF00"]
+            )
+            let card = SessionDeckCard(
+                item: snapshot.projectedItem(for: session), selected: false, onSelect: {}, onOpenHost: {}
+            )
+            let host = OffscreenViewHost(rootView: card, size: NSSize(width: 280, height: 154), appearance: .aqua)
+            defer { host.teardown() }
+            let pixels = try XCTUnwrap(NSBitmapImageRep(data: host.renderSnapshotData()))
+            let bottom = (pixels.pixelsHigh * 3 / 4)..<pixels.pixelsHigh
+            XCTAssertTrue(bottom.contains { y in
+                guard let pixel = pixels.colorAt(x: pixels.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
+                return pixel.redComponent > 0.8 && pixel.greenComponent > 0.8 && pixel.blueComponent < 0.4
+            }, "The \(state.title) card should display the selected yellow along its bottom edge")
+        }
+    }
+
     func testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries() {
         let t3Session = DeckSession(
             sessionId: "claude:t3-1",
@@ -388,7 +410,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         XCTAssertFalse(ui.isHostActionDeckExpanded)
         XCTAssertTrue(host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty)
 
-        // Clicking collapsed-bar edit button routes to Commands tab callback.
+        // Clicking collapsed-bar edit button opens command settings.
         let editBtn = try XCTUnwrap(
             host.findControl(exactLabel: HostActionDeckView.editCommandsLabel, role: .button)
         )
@@ -578,104 +600,56 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         }
     }
 
-    // MARK: - Slice 4: CommandsView Lightweight "预览发送" Trigger, Tooltip & Focus Highlight
+    // MARK: - Command editing is separate from sending
 
-    func testCommandPreviewSendTriggerVisualDemotionAndTooltipCopy() {
-        XCTAssertEqual(CommandsView.previewSendTitle, "预览发送")
-        XCTAssertEqual(CommandsView.previewSendTooltip(canDraft: true), "预览发给当前会话的指令")
-        XCTAssertEqual(CommandsView.previewSendTooltip(canDraft: false), "先在控制台选择可发送指令的 T3 会话")
-        XCTAssertEqual(
-            CommandsView.previewSendAccessibilityLabel(index: 0, title: "代码审查"),
-            "预览发送 C1：代码审查"
-        )
-
-        // Disabled state never highlights on hover or focus.
-        XCTAssertEqual(
-            CommandPreviewTriggerVisualState.resolve(canDraft: false, isHovered: false, isFocused: false),
-            .disabled
-        )
-        XCTAssertEqual(
-            CommandPreviewTriggerVisualState.resolve(canDraft: false, isHovered: true, isFocused: true),
-            .disabled
-        )
-        // Enabled resting state is quiet (low visual noise across 7 parallel cards).
-        XCTAssertEqual(
-            CommandPreviewTriggerVisualState.resolve(canDraft: true, isHovered: false, isFocused: false),
-            .quiet
-        )
-        // Hover OR keyboard focus cleanly elevates the trigger to highlighted state.
-        XCTAssertEqual(
-            CommandPreviewTriggerVisualState.resolve(canDraft: true, isHovered: true, isFocused: false),
-            .highlighted
-        )
-        XCTAssertEqual(
-            CommandPreviewTriggerVisualState.resolve(canDraft: true, isHovered: false, isFocused: true),
-            .highlighted
-        )
-    }
-
-    func testCommandsViewRendersSevenLightweightPreviewSendTriggersWithTooltipFocusAndDraftAction() throws {
-        let project = DeckProject(path: "/Users/dev/agent-deck")
-        let store = makeStore(
-            t3Available: true,
-            hosts: [
-                "claude:t3-1": .t3(T3ThreadIdentity(threadId: "t3-thr-1", workspaceRoot: project.path)),
-                "codex:vscode-1": .vscode(workspacePath: project.path)
-            ],
-            projects: [project]
-        )
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: baseTimestamp,
-            sessions: [
-                TestSupport.aggregate(id: "claude:t3-1", harness: .claude, state: .waitingInput, reason: "approval", cwd: project.path, title: "T3 目标会话", updatedAt: baseTimestamp),
-                TestSupport.aggregate(id: "codex:vscode-1", harness: .codex, state: .working, reason: "running", cwd: project.path, title: "VS Code 只读会话", updatedAt: baseTimestamp)
-            ]
-        ))
-
-        // 1. When a non-T3 session is selected, all 7 triggers expose "预览发送" disabled with guidance tooltip.
-        store.selectSession("codex:vscode-1", acknowledge: false)
+    func testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions() throws {
+        let store = makeStore()
+        let backend = FakeHotkeyPlatformBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+        XCTAssertTrue(store.edit(.hotkeys(true)))
+        let c1 = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        XCTAssertEqual(center.bind(f14, to: c1), .bound(f14))
+        let f16 = try XCTUnwrap(HotkeyShortcut.functionKey(16))
+        backend.stubStatus(-9878, for: f16.combo)
+        _ = center.bind(f16, to: c1)
         let host = OffscreenViewHost(
-            rootView: CommandsView(store: store),
-            size: DeckWindowLayout.defaultContentSize,
-            appearance: .aqua
+            rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) },
+            size: NSSize(width: 475, height: 500)
         )
         defer { host.teardown() }
 
-        XCTAssertTrue(
-            host.findControls(role: .button, labelContains: "预览草稿").isEmpty,
-            "Legacy '预览草稿' label must no longer appear in CommandsView"
-        )
-        let disabledTriggers = host.findControls(role: .button, labelContains: "预览发送")
-        XCTAssertEqual(disabledTriggers.count, 7)
-        for trigger in disabledTriggers {
-            XCTAssertFalse(trigger.isEnabled)
-            XCTAssertEqual(trigger.toolTip, "先在控制台选择可发送指令的 T3 会话")
-            XCTAssertGreaterThanOrEqual(trigger.bounds.height, DeckHitTarget.minimumSize)
+        XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "预览发送").isEmpty)
+        let recorders = host.findAccessibilityElements(role: .button, labelContains: "录制「C")
+        XCTAssertEqual(recorders.count, 7)
+        let clear = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "解除「C1 ·").first)
+        let record = try XCTUnwrap(recorders.first { $0.accessibilityLabel()?.contains("C1 ·") == true })
+        let failure = try XCTUnwrap(host.findAccessibilityElements(role: .staticText, labelContains: "F14 仍生效").first)
+        XCTAssertTrue(failure.accessibilityLabel()?.contains("其他应用正在使用 F16") == true)
+        for item in [clear, record, failure] {
+            XCTAssertFalse(item.accessibilityFrame().isEmpty)
+            XCTAssertTrue(host.window.frame.contains(item.accessibilityFrame()))
         }
-
-        // 2. When a writable T3 session is selected, all 7 triggers enable, accept keyboard focus,
-        //    expose the enabled tooltip, and stage a CommandGate intent on press.
-        store.selectSession("claude:t3-1", acknowledge: false)
-        host.pumpLayout()
-
-        let firstTrigger = try XCTUnwrap(
-            host.findControl(exactLabel: "预览发送 C1：代码审查", role: .button)
-        )
-        XCTAssertTrue(firstTrigger.isEnabled)
-        XCTAssertEqual(firstTrigger.toolTip, "预览发给当前会话的指令")
-        XCTAssertGreaterThanOrEqual(firstTrigger.bounds.height, DeckHitTarget.minimumSize)
-
-        // Keyboard focus elevates the lightweight trigger cleanly via AppKit firstResponder.
-        XCTAssertTrue(host.makeFirstResponder(firstTrigger))
-        host.pumpLayout()
-        XCTAssertTrue(host.firstResponder === firstTrigger)
-
-        // Activating C1 trigger drafts the "代码审查" command for confirmation.
-        XCTAssertTrue(firstTrigger.accessibilityPerformPress())
-        host.pumpLayout()
-        let intent = try XCTUnwrap(store.commandGateSlice.intent)
-        XCTAssertTrue(intent.prompt.contains("Review the current changes"))
-        store.cancelIntent()
+        XCTAssertLessThanOrEqual(failure.accessibilityFrame().maxX, record.accessibilityFrame().minX)
+        XCTAssertLessThanOrEqual(record.accessibilityFrame().maxX, clear.accessibilityFrame().minX)
+        let fields = host.findAccessibilityElements()
+        var previousBody: NSRect?
+        for position in 1...7 {
+            let title = try XCTUnwrap(fields.first {
+                $0.accessibilityRole() == .textField && $0.accessibilityLabel() == "C\(position) 命令名称"
+            }).accessibilityFrame()
+            let body = try XCTUnwrap(fields.first {
+                $0.accessibilityRole() == .textArea && $0.accessibilityLabel() == "C\(position) 命令正文"
+            }).accessibilityFrame()
+            XCTAssertGreaterThan(title.width, 350)
+            XCTAssertLessThan(body.maxY, title.minY)
+            if let previousBody {
+                XCTAssertEqual(body.minX, previousBody.minX, accuracy: 1)
+                XCTAssertLessThan(title.maxY, previousBody.minY)
+            }
+            previousBody = body
+        }
+        XCTAssertNil(store.commandGateSlice.intent)
     }
 }
 

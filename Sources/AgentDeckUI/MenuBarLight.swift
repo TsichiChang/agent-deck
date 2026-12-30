@@ -348,8 +348,7 @@ final class MenuBarLightController: NSObject {
 /// Core Animation moves the diffuser without a display link or an app-side timer.
 @MainActor
 final class MenuBarLightPanel: NSPanel {
-    private let band = CAGradientLayer()
-    private let gradientAlphas: [CGFloat]
+    private let strip: MenuBarLightBandView
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -359,7 +358,7 @@ final class MenuBarLightPanel: NSPanel {
         // Before macOS 26 the menu bar background can hide a window behind it.
         // Keep the full height but use a lighter tint over the menu text and icons.
         let overlaysMenuBar = macOSMajorVersion < 26
-        gradientAlphas = overlaysMenuBar ? [0.60, 0.35, 0.20, 0.05] : [0.94, 0.72, 0.46, 0.08]
+        strip = MenuBarLightBandView(frame: NSRect(origin: .zero, size: frame.size), overlaysMenuBar: overlaysMenuBar)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
@@ -371,18 +370,55 @@ final class MenuBarLightPanel: NSPanel {
         ignoresMouseEvents = true
         canHide = false
         setAccessibilityElement(false)
-        let view = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        view.wantsLayer = true
-        band.frame = view.bounds
-        band.startPoint = CGPoint(x: 0.5, y: 1)
-        band.endPoint = CGPoint(x: 0.5, y: 0)
-        band.locations = [0, 0.14, 0.55, 1]
-        view.layer?.addSublayer(band)
-        contentView = view
+        contentView = strip
         setFrame(frame, display: false)
     }
 
     func display(_ light: MenuBarLight, reduceMotion: Bool) {
+        strip.display(light, reduceMotion: reduceMotion)
+    }
+}
+
+/// The settings preview and desktop panel use the same animation, brightness and motion rules.
+@MainActor
+final class MenuBarLightBandView: NSView {
+    let band = CAGradientLayer()
+    private let gradientAlphas: [CGFloat]
+    private var currentLight: MenuBarLight?
+    private var currentTrialID: UUID?
+    private var reduceMotion = false
+
+    init(frame: NSRect, overlaysMenuBar: Bool) {
+        gradientAlphas = overlaysMenuBar ? [0.60, 0.35, 0.20, 0.05] : [0.94, 0.72, 0.46, 0.08]
+        super.init(frame: frame)
+        wantsLayer = true
+        band.frame = bounds
+        band.startPoint = CGPoint(x: 0.5, y: 1)
+        band.endPoint = CGPoint(x: 0.5, y: 0)
+        band.locations = [0, 0.14, 0.55, 1]
+        layer?.addSublayer(band)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        guard band.frame != bounds else { return }
+        if let currentLight { render(currentLight) }
+    }
+
+    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil) {
+        // Replaying the same finite flash is an explicit action. Ordinary view refreshes must not restart it.
+        let replay = trialID != nil && trialID != currentTrialID
+        currentTrialID = trialID
+        guard replay || currentLight != light || self.reduceMotion != reduceMotion || band.frame != bounds else { return }
+        currentLight = light
+        self.reduceMotion = reduceMotion
+        render(light)
+    }
+
+    private func render(_ light: MenuBarLight) {
         guard let (r, g, b) = DeckColorHex.rgbBytes(light.rule.color) else { return }
         let color = NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
         let rule = light.rule
@@ -392,6 +428,7 @@ final class MenuBarLightPanel: NSPanel {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        band.frame = bounds
         band.removeAllAnimations()
         band.mask = nil
         band.colors = gradientAlphas.map { color.withAlphaComponent($0).cgColor }

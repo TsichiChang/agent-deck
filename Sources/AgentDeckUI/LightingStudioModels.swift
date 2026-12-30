@@ -2,56 +2,6 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Foundation
 
-// MARK: - Unified Dual-Surface Lighting Studio Selection
-
-/// Primary Display Surface tabs inside the unified Lighting Studio (`LightingView`).
-public enum LightingStudioSurface: String, CaseIterable, Identifiable, Hashable, Sendable {
-    case macMenuBar
-    case made90
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        switch self {
-        case .macMenuBar: "Mac 顶部灯带"
-        case .made90: "MADE90 键盘"
-        }
-    }
-
-    public var shortSubtitle: String {
-        switch self {
-        case .macMenuBar: "屏幕顶部菜单栏光效 · 无需外接硬件"
-        case .made90: "201 颗顶部光幕 · 97 键状态背光"
-        }
-    }
-
-    public var icon: String {
-        switch self {
-        case .macMenuBar: "rectangle.topthird.inset.filled"
-        case .made90: "keyboard.fill"
-        }
-    }
-
-    /// Selects the default Lighting Studio surface:
-    /// Mac-first when no MADE90 keyboard is detected and hardware lighting sync is disabled;
-    /// seamlessly elevates MADE90 when the keyboard is detected or hardware lighting is enabled.
-    public static func defaultSurface(
-        made90Detected: Bool,
-        nativeAmbientEnabled: Bool,
-        keyMatrixEnabled: Bool
-    ) -> LightingStudioSurface {
-        (made90Detected || nativeAmbientEnabled || keyMatrixEnabled) ? .made90 : .macMenuBar
-    }
-
-    public static func defaultSurface(for snapshot: DeckSurfaceSnapshot) -> LightingStudioSurface {
-        defaultSurface(
-            made90Detected: snapshot.ambientHardwareDetected,
-            nativeAmbientEnabled: snapshot.nativeAmbientEnabled,
-            keyMatrixEnabled: snapshot.keyMatrixEnabled
-        )
-    }
-}
-
 // MARK: - Mac Top Light Display Row Status Truth
 
 /// Single source of truth for per-display status badges in the Mac Top Light display list.

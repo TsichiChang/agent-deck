@@ -293,7 +293,7 @@ struct ShortcutRecorderButton: View {
                     if isRecording {
                         hotkeyCenter.endRecording(for: target)
                     } else {
-                        hotkeyCenter.beginRecording(for: target) { _, outcome in
+                        hotkeyCenter.beginRecording(for: target, passingThrough: SettingsWindowShortcut.matches) { _, outcome in
                             onNotice(hotkeyCenter.latestNoticeMessage(for: outcome, target: target))
                         }
                     }
@@ -491,6 +491,35 @@ struct Made90PhysicalKeyPicker: View {
             HStack {
                 Text("\(key.legend)  (LED #\(key.made90LEDIndex ?? key.rawValue))")
                 if mode == .explicit(key) { Image(systemName: "checkmark") }
+            }
+        }
+    }
+}
+
+struct PreferenceWriteNotice: View {
+    let store: DeckStore
+    let editor: DeckPreferencesSlice.Editor?
+    @ObservedObject private var preferences: DeckPreferencesSlice
+
+    init(store: DeckStore, editor: DeckPreferencesSlice.Editor? = nil) {
+        self.store = store
+        self.editor = editor
+        self.preferences = store.preferencesSlice
+    }
+
+    var body: some View {
+        if let editor, let failure = preferences.rejectedEdits[editor] {
+            Text(failure)
+                .foregroundStyle(DeckPalette.signalRed)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let failure = preferences.backgroundWriteFailure {
+            HStack {
+                Text(failure)
+                    .foregroundStyle(DeckPalette.signalRed)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("重试保存配置", action: store.retryPreferenceWrite)
+                    .fixedSize()
             }
         }
     }

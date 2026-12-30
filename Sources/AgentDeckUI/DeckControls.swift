@@ -168,7 +168,7 @@ extension View {
 enum SegmentedPillBarStyle: Equatable, Sendable {
     /// Recessed track for secondary navigation in the inspector and lighting studio.
     case recessed
-    /// Neutral track for the main tabs and dashboard filters.
+    /// Neutral track for dashboard filters.
     case surface
     /// Frosted translucent track on floating vibrancy panels (MenuBarPopoverView, QuickSwitcherView).
     case translucent

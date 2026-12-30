@@ -21,7 +21,6 @@ struct SettingsWindowView: View {
     @State private var hoveredPane: SettingsPane?
 
     let openQuickSwitcher: () -> Void
-    let openLighting: (LightingStudioSurface) -> Void
 
     @MainActor
     init(
@@ -33,8 +32,7 @@ struct SettingsWindowView: View {
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
         visibility: DeckWindowVisibility,
-        openQuickSwitcher: @escaping () -> Void = {},
-        openLighting: @escaping (LightingStudioSurface) -> Void = { _ in }
+        openQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
@@ -46,7 +44,6 @@ struct SettingsWindowView: View {
         self.updater = updater
         self.visibility = visibility
         self.openQuickSwitcher = openQuickSwitcher
-        self.openLighting = openLighting
     }
 
     private var appearance: DeckAppearance {
@@ -88,26 +85,28 @@ struct SettingsWindowView: View {
             detailColumn
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 740, minHeight: 560)
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
         .background(keyboardShortcutHooks)
+        .onChange(of: hotkeyCenter.activeRecordingTarget) { _, target in
+            if target != nil { navigation.clearSearchFocus() }
+        }
+        .onChange(of: navigation.isSearchFocused) { _, focused in
+            if focused, hotkeyCenter.activeRecordingTarget != nil { hotkeyCenter.endRecording() }
+        }
         .onChange(of: navigation.selectedPane) { _, _ in
             hotkeyCenter.endRecording()
-            navigation.clearSearchFocus()
         }
     }
 
-    // MARK: - Keyboard Shortcuts (⌘1–⌘5, ⌘F)
+    // MARK: - Keyboard Shortcuts (⌘ + number, ⌘F)
 
     private var keyboardShortcutHooks: some View {
         Group {
             ForEach(SettingsPane.allCases) { pane in
                 Button("") {
-                    navigation.searchQuery = ""
-                    navigation.clearSearchFocus()
-                    navigation.selectedPane = pane
+                    navigation.navigate(to: pane)
                 }
                 .keyboardShortcut(KeyEquivalent(Character(String(pane.shortcutNumber))), modifiers: .command)
             }
@@ -140,7 +139,7 @@ struct SettingsWindowView: View {
                         blurTrigger: navigation.blurSearchTrigger,
                         onSubmit: {
                             if let first = searchResults.first {
-                                navigation.activate(first, openLighting: openLighting)
+                                navigation.activate(first)
                             }
                         },
                         onEscape: {
@@ -250,8 +249,9 @@ struct SettingsWindowView: View {
 
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
-            sidebarGroup(title: "工作区与系统", panes: [.workspaces, .profiles, .permissions])
+            ForEach(SettingsPane.groups, id: \.title) { group in
+                sidebarGroup(title: group.title, panes: group.panes)
+            }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
@@ -276,8 +276,9 @@ struct SettingsWindowView: View {
         let hovered = hoveredPane == pane
 
         return Button {
-            withAnimation(.easeInOut(duration: 0.14)) {
-                navigation.selectedPane = pane
+            let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
+            withAnimation(animate ? .easeInOut(duration: 0.14) : nil) {
+                navigation.navigate(to: pane)
             }
         } label: {
             HStack(spacing: 9) {
@@ -305,7 +306,7 @@ struct SettingsWindowView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(pane.subtitle)
+        .help("\(pane.subtitle)（⌘\(pane.shortcutNumber)）")
         .onHover { isHovering in
             hoveredPane = isHovering ? pane : (hoveredPane == pane ? nil : hoveredPane)
         }
@@ -337,6 +338,8 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
+        case .commands, .macMenuBar, .made90:
+            EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
                 Text("\(preferencesSlice.preferences.profiles.count)")
@@ -384,29 +387,21 @@ struct SettingsWindowView: View {
                 ForEach(searchResults) { entry in
                     let isHighlightedInPane = entry.pane == navigation.selectedPane && navigation.highlightedEntryID == entry.id
                     Button {
-                        navigation.activate(entry, openLighting: openLighting)
+                        navigation.activate(entry)
                     } label: {
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: entry.destination.icon)
+                            Image(systemName: entry.pane.icon)
                                 .font(.system(size: 11.5, weight: .medium))
                                 .foregroundStyle(DeckPalette.textSecondary)
                                 .frame(width: 18, height: 18)
                                 .padding(.top, 1)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 4) {
-                                    Text(entry.title)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(DeckPalette.textPrimary)
-                                        .lineLimit(1)
-                                    if entry.lightingSurface != nil {
-                                        Spacer(minLength: 2)
-                                        Image(systemName: "arrow.up.forward")
-                                            .font(.system(size: 9.5, weight: .semibold))
-                                            .foregroundStyle(DeckPalette.textTertiary)
-                                    }
-                                }
-                                Text(entry.destination.displayTitle)
+                                Text(entry.title)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(DeckPalette.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(entry.pane.title)
                                     .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                                     .foregroundStyle(DeckPalette.textTertiary)
                                 Text(entry.subtitle)
@@ -445,16 +440,23 @@ struct SettingsWindowView: View {
                 detailHeader
                 StudioDivider()
                 ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 13) {
+                    Group {
+                        if navigation.selectedPane == .macMenuBar || navigation.selectedPane == .made90 {
+                            // Both editors scroll only the controls below their fixed preview.
                             paneContent
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 13) {
+                                    paneContent
+                                }
+                                .padding(18)
+                            }
                         }
-                        .padding(18)
                     }
-                    .onChange(of: navigation.highlightedEntryID, initial: true) { _, entryID in
-                        guard let entryID else { return }
+                    .onChange(of: navigation.scrollRequestID, initial: true) { _, requestID in
                         DispatchQueue.main.async {
-                            guard navigation.highlightedEntryID == entryID else { return }
+                            guard requestID == navigation.scrollRequestID,
+                                  let entryID = navigation.highlightedEntryID else { return }
                             // Inactive windows may not receive the frames needed to finish scrolling.
                             let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
                             withAnimation(animate ? .easeOut(duration: 0.18) : nil) {
@@ -510,6 +512,12 @@ struct SettingsWindowView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(DeckPalette.textPrimary)
 
+            Text("⌘\(pane.shortcutNumber)")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(DeckPalette.textSecondary)
+                .fixedSize()
+                .help("在设置窗口中按 ⌘1–⌘8 切换页面")
+
             Spacer(minLength: 8)
 
             detailHeaderTrailing
@@ -523,6 +531,11 @@ struct SettingsWindowView: View {
     @ViewBuilder
     private var detailHeaderTrailing: some View {
         switch navigation.selectedPane {
+        case .made90:
+            Made90StudioHeaderStatusBadge(
+                surface: store.dashboardSurface,
+                conflictingDevices: preferencesSlice.made90Conflict
+            )
         case .harnesses:
             HStack(spacing: 8) {
                 SettingsMonitorStatusPill(monitorStatusSlice: store.monitorStatusSlice)
@@ -581,8 +594,7 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 loginManager: loginManager,
                 updater: updater,
-                appearanceRaw: $appearanceRaw,
-                openLightingSurface: openLighting
+                appearanceRaw: $appearanceRaw
             )
         case .harnesses:
             SettingsHarnessesPane(
@@ -598,6 +610,12 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 openQuickSwitcher: openQuickSwitcher
             )
+        case .commands:
+            CommandsView(store: store, hotkeyCenter: hotkeyCenter, highlightedEntryID: navigation.highlightedEntryID)
+        case .macMenuBar:
+            MacMenuBarLightStudioContent(store: store, highlightedEntryID: navigation.highlightedEntryID)
+        case .made90:
+            Made90LightingEditor(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
             SettingsProfilesPane(
                 store: store,

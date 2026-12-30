@@ -440,7 +440,7 @@ public enum PreferenceEdit {
     case watchAllT3Projects(Bool)
     case commandTitle(UUID, String), commandPrompt(UUID, String), resetCommands
     case hotkeys(Bool), notifications(Bool), nativeAmbient(Bool)
-    case setHotkey(DeckHotkeyTarget, HotkeyShortcut?)
+    case setHotkey(DeckHotkeyTarget, HotkeyShortcut?, globalHotkeys: Bool? = nil)
     case setAttentionIndicatorMode(DeckKeyIndicatorMode)
     case upsertAnchor(DeckAnchor), removeAnchor(UUID), clearAnchors
     case clearAllHotkeys
@@ -449,7 +449,11 @@ public enum PreferenceEdit {
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
-    case ambientEnabled(Bool), color(DeckState, String), resetColors
+    case ambientEnabled(Bool)
+    /// Explicit independent override, including while a synced color is visible.
+    case color(DeckState, String)
+    /// Change the visible session color, respecting MADE90 synchronization.
+    case sessionColor(DeckState, String), syncKeyColors(Bool), resetColors
     case keyMatrixEnabled(Bool), keyMatrixBackgroundColor(String)
     case updateLighting(AmbientLightingConfig), applyLightingPreset(AmbientLightingConfig), resetLighting
     case updateMenuBarLighting(AmbientLightingConfig), applyMenuBarLightingPreset(AmbientLightingConfig), resetMenuBarLighting
@@ -702,10 +706,11 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
 
     public func apply(_ edit: PreferenceEdit, to current: DeckPreferences) throws -> DeckPreferences {
         let next = try Self.reduce(edit, to: current)
-        switch writeMode {
-        case .synchronous:
+        switch (writeMode, edit) {
+        case (.synchronous, _), (_, .setHotkey):
+            // Registration and its success notice must reflect a completed binding write.
             try writer.writeSynchronously(next)
-        case .asynchronous:
+        case (.asynchronous, _):
             try writer.verifyWritableOrThrow()
             writer.enqueueWrite(next, onError: nil)
         }
@@ -753,10 +758,10 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .commandPrompt(let id, let prompt):
             guard let i = next.commands.firstIndex(where: { $0.id == id }) else { throw Rejection(message: "该命令已被替换。") }; next.commands[i].prompt = prompt
         case .resetCommands:
-            next.commands = Self.freshCommands(DeckCommand.defaults)
-            next.hotkeyBindings.t3Commands.removeAll()
+            Self.replaceCommands(with: DeckCommand.defaults, in: &next)
         case .hotkeys(let value): next.globalHotkeys = value
-        case .setHotkey(let target, let shortcut):
+        case .setHotkey(let target, let shortcut, let globalHotkeys):
+            if let globalHotkeys { next.globalHotkeys = globalHotkeys }
             switch target {
             case .attentionQueue:
                 next.hotkeyBindings.attentionQueue = shortcut
@@ -831,9 +836,28 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .openWindowOnLaunch(let value): next.openWindowOnLaunch = value
         case .autoCheckUpdates(let value): next.autoCheckUpdates = value
         case .ambientEnabled(let value): next.ambientEnabled = value
-        case .color(let state, let raw):
-            guard let color = Self.validColor(raw) else { throw Rejection(message: "请输入六位十六进制色值。") }; next.colors[state.rawValue] = color
-        case .resetColors: next.colors.removeAll()
+        case .color(let state, let raw), .sessionColor(let state, let raw):
+            guard let color = Self.validColor(raw) else { throw Rejection(message: "请输入六位十六进制色值。") }
+            if case .sessionColor = edit, next.lighting.syncKeyColors,
+               let key = AmbientStateKey.allCases.first(where: { $0.deckState == state }) {
+                var rule = next.lighting.rule(for: key)
+                rule.color = color
+                next.lighting.setRule(rule, for: key)
+            } else {
+                next.colors[state.rawValue] = color
+            }
+        case .syncKeyColors(let enabled): next.lighting.syncKeyColors = enabled
+        case .resetColors:
+            if next.lighting.syncKeyColors {
+                for key in AmbientStateKey.allCases {
+                    var rule = next.lighting.rule(for: key)
+                    rule.color = AmbientLightingConfig.standard.rule(for: key).color
+                    next.lighting.setRule(rule, for: key)
+                }
+                next.colors.removeValue(forKey: DeckState.stale.rawValue)
+            } else {
+                next.colors.removeAll()
+            }
         case .keyMatrixEnabled(let value):
             next.lighting.keyMatrixEnabled = value
         case .keyMatrixBackgroundColor(let raw):
@@ -843,7 +867,8 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .applyLightingPreset(let config):
             next.ambientEnabled = true
             next.lighting = next.lighting.applyingPreset(config.normalized())
-        case .resetLighting: next.lighting = .standard
+        case .resetLighting:
+            next.lighting = AmbientLightingConfig(syncKeyColors: next.lighting.syncKeyColors)
         case .updateMenuBarLighting(let config): next.menuBarLighting = config.normalized()
         case .applyMenuBarLightingPreset(let config):
             next.menuBarLighting = next.menuBarLighting.applyingMenuBarPreset(config.normalized())
@@ -868,7 +893,9 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             next.profiles[i].menuBarLighting = next.menuBarLighting.normalized()
         case .applyProfile(let id):
             guard let profile = next.profiles.first(where: { $0.id == id }) else { throw Rejection(message: "该配置方案不存在。") }
-            next.commands = Self.freshCommands(profile.commands); next.colors = profile.colors; next.ambientEnabled = profile.ambientEnabled
+            Self.replaceCommands(with: profile.commands, in: &next)
+            next.colors = profile.colors
+            next.ambientEnabled = profile.ambientEnabled
             if let savedLighting = profile.lighting { next.lighting = savedLighting.normalized() }
             if let savedMenuBar = profile.menuBarLighting { next.menuBarLighting = savedMenuBar.normalized() }
         case .removeProfile(let id): next.profiles.removeAll { $0.id == id }
@@ -898,6 +925,19 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
     private static func freshCommands(_ commands: [DeckCommand]) -> [DeckCommand] {
         commands.map { DeckCommand(title: $0.title, prompt: $0.prompt) }
     }
+
+    // New IDs invalidate pending edits. Transfer shortcuts by position before normalization
+    // prunes the old IDs, keeping the existing UUID-keyed preferences format.
+    private static func replaceCommands(with templates: [DeckCommand], in preferences: inout DeckPreferences) {
+        let replacements = freshCommands(templates)
+        var shortcuts: [UUID: HotkeyShortcut] = [:]
+        for (current, replacement) in zip(preferences.commands, replacements) {
+            shortcuts[replacement.id] = preferences.hotkeyBindings.t3Commands[current.id]
+        }
+        preferences.commands = replacements
+        preferences.hotkeyBindings.t3Commands = shortcuts
+    }
+
     private static func normalizedCommands(_ commands: [DeckCommand]) -> [DeckCommand] {
         var result = Array(commands.prefix(DeckCommand.defaults.count))
         if result.count < DeckCommand.defaults.count { result += DeckCommand.defaults.dropFirst(result.count) }

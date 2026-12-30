@@ -10,6 +10,61 @@ import Foundation
 @MainActor
 public final class DeckPreferencesSlice: ObservableObject {
     @Published public private(set) var preferences: DeckPreferences
+
+    // Only failed fields are kept. They must never become the source for a Host Action.
+    package struct UnsavedCommand {
+        package var title: String?
+        package var prompt: String?
+        package var message: String
+    }
+    package enum Editor { case macMenuBar, made90, sessionColors }
+    enum WriteSource: Equatable {
+        case background, command(UUID), resetCommands, hotkey(DeckHotkeyTarget), editor(Editor)
+    }
+
+    @Published package private(set) var rejectedEdits: [Editor: String] = [:]
+    @Published package internal(set) var backgroundWriteFailure: String?
+    @Published package private(set) var unsavedCommands: [UUID: UnsavedCommand] = [:]
+
+    /// Track the rejected value and the corresponding banner together, including retries.
+    func recordEdit(_ edit: PreferenceEdit, failure: String?) -> WriteSource? {
+        let source: WriteSource
+        switch edit {
+        case .resetCommands, .applyProfile:
+            if failure == nil { unsavedCommands.removeAll() }
+            source = .resetCommands
+        case .commandTitle(let id, let text), .commandPrompt(let id, let text):
+            guard preferences.commands.contains(where: { $0.id == id }) else { return nil }
+            if failure != nil || unsavedCommands[id] != nil {
+                var draft = unsavedCommands[id] ?? UnsavedCommand(message: "")
+                if let failure { draft.message = failure }
+                if case .commandTitle = edit {
+                    draft.title = failure == nil ? nil : text
+                } else {
+                    draft.prompt = failure == nil ? nil : text
+                }
+                unsavedCommands[id] = draft.title == nil && draft.prompt == nil ? nil : draft
+            }
+            source = .command(id)
+        case .setHotkey(let target, _, _):
+            source = .hotkey(target)
+        case .sessionColor, .syncKeyColors, .resetColors:
+            source = .editor(.sessionColors)
+        case .menuBarLightEnabled, .menuBarLightDisplayTarget, .updateMenuBarLighting,
+             .applyMenuBarLightingPreset, .resetMenuBarLighting:
+            source = .editor(.macMenuBar)
+        case .nativeAmbient, .ambientEnabled, .keyMatrixEnabled, .keyMatrixBackgroundColor,
+             .updateLighting, .applyLightingPreset, .resetLighting:
+            source = .editor(.made90)
+        default:
+            return nil
+        }
+        if case .editor(let editor) = source, rejectedEdits[editor] != failure {
+            rejectedEdits[editor] = failure
+        }
+        return source
+    }
+
     @Published public private(set) var availableHosts: [DeckHostKind]
     @Published public private(set) var t3Available: Bool
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
@@ -122,6 +177,7 @@ public final class FeedbackBannerSlice: ObservableObject {
     @Published public private(set) var message: String?
     @Published public internal(set) var retrySessionID: String?
     @Published public private(set) var hotkeyMessage: String?
+    @Published public internal(set) var hotkeyRegistrationFailure: String?
     @Published public private(set) var ambientMessage: String
 
     init(

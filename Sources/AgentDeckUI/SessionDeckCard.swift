@@ -20,21 +20,15 @@ struct SessionDeckCard: View {
     private var session: DeckSession { item.session }
     private var anchorLabels: [String] { item.anchorLabels }
     private var isFavorite: Bool { item.isFavorite }
-    private var ledColor: Color { Color(deckHex: item.stateColorHex) }
-    private var isNearWhiteLED: Bool {
+    private var statusBarFill: Color { Color(deckHex: item.stateColorHex) }
+    private var needsStatusBarOutline: Bool {
         let (r, g, b) = Color.deckRGBComponents(item.stateColorHex)
-        return (0.2126 * r + 0.7152 * g + 0.0722 * b) > 0.82
+        let brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        return scheme == .light ? brightness > 0.72 : brightness < 0.28
     }
 
     private var signal: DeckSessionSignal {
         DeckSessionSignal(session: session)
-    }
-
-    private var statusBarFill: Color {
-        if session.state == .idle || session.state == .stale || (isNearWhiteLED && scheme == .light) {
-            return DeckPalette.statusIdleDot
-        }
-        return ledColor
     }
 
     private var cardAccessibilityLabel: String {
@@ -192,6 +186,11 @@ struct SessionDeckCard: View {
             Capsule()
                 .fill(statusBarFill)
                 .frame(height: 2.5)
+                .background {
+                    if needsStatusBarOutline {
+                        Capsule().fill(DeckPalette.statusIdleDot).padding(-0.75)
+                    }
+                }
                 .opacity(0.92)
                 .shadow(
                     color: statusBarFill.opacity(scheme == .dark ? 0.28 : 0.12),

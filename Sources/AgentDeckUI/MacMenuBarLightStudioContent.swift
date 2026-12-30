@@ -5,17 +5,23 @@ import SwiftUI
 
 // MARK: - Mac Menu Bar Light Strip Studio Content
 
-/// Mac Top Light configuration surface owned by the unified Lighting Studio (`LightingView`).
+private struct MenuBarLightTrial: Identifiable {
+    let id = UUID()
+    let state: AmbientStateKey
+}
+
+/// The preview stays fixed while the settings window scrolls to a matching control.
 struct MacMenuBarLightStudioContent: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     let cardSpacing: CGFloat
+    let highlightedEntryID: String?
 
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
     @StateObject private var screenInventory = ScreenInventoryMonitor()
-    @State private var previewState: AmbientStateKey?
+    @State private var trial: MenuBarLightTrial?
     @State private var previewResetTask: Task<Void, Never>?
     @State private var draggingStateKey: AmbientStateKey?
     @State private var dropTargetStateKey: AmbientStateKey?
@@ -23,17 +29,19 @@ struct MacMenuBarLightStudioContent: View {
     @MainActor
     init(
         store: DeckStore,
-        cardSpacing: CGFloat = 13
+        cardSpacing: CGFloat = 13,
+        highlightedEntryID: String? = nil
     ) {
         self.store = store
         self.preferencesSlice = store.preferencesSlice
         self.cardSpacing = cardSpacing
+        self.highlightedEntryID = highlightedEntryID
         _lightingDraft = StateObject(wrappedValue: DebouncedPreferenceDraft(
             initialValue: store.preferencesSlice.preferences.menuBarLighting,
             debounceInterval: .milliseconds(160),
             normalize: { $0.normalized() },
-            onCommit: { [weak store] updated in
-                _ = store?.edit(.updateMenuBarLighting(updated))
+            persist: { [weak store] updated in
+                store?.edit(.updateMenuBarLighting(updated)) ?? false
             }
         ))
     }
@@ -65,21 +73,26 @@ struct MacMenuBarLightStudioContent: View {
                 menuBarIconEnabled: preferences.menuBarIconEnabled,
                 menuBarStyle: preferences.menuBarStyle,
                 menuBarLighting: menuBarLighting,
-                orderedActiveStates: orderedActiveStates,
                 isEnabled: isEnabled,
-                previewState: previewState
+                trial: trial
             )
             .padding(.horizontal, 20)
             .padding(.vertical, 7)
             .background(DeckPalette.chrome.opacity(0.65))
+            PreferenceWriteNotice(store: store, editor: .macMenuBar)
+                .padding(.horizontal, 18)
             StudioDivider()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: cardSpacing) {
                     masterCard
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLight], highlightedID: highlightedEntryID)
                     displayTargetCard
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLightDisplays], highlightedID: highlightedEntryID)
                     stateRulesCard
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLightRules], highlightedID: highlightedEntryID)
                     transitionCard
+                        .settingsSearchHighlight([SettingsSearchID.menuBarLightTransition], highlightedID: highlightedEntryID)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
@@ -95,7 +108,7 @@ struct MacMenuBarLightStudioContent: View {
         .onDisappear {
             lightingDraft.flush()
             previewResetTask?.cancel()
-            previewState = nil
+            trial = nil
         }
     }
 
@@ -178,6 +191,8 @@ struct MacMenuBarLightStudioContent: View {
                     ), in: 0.20...1.0, step: 0.05) { editing in
                         if !editing { flushDraft() }
                     }
+                    .accessibilityLabel("整体亮度")
+                    .accessibilityValue("\(Int((menuBarLighting.brightness * 100).rounded()))%")
 
                     Image(systemName: "sun.max.fill")
                         .font(.system(size: 11.5))
@@ -290,9 +305,12 @@ struct MacMenuBarLightStudioContent: View {
                 Text(mode.subtitle)
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textSecondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .accessibilityLabel(mode.title)
+        .accessibilityHint(mode.subtitle)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func connectedDisplayRow(_ display: ConnectedDisplayInfo, totalCount: Int) -> some View {
@@ -542,9 +560,12 @@ struct MacMenuBarLightStudioContent: View {
                 Text(subtitle)
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textSecondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .accessibilityLabel(title)
+        .accessibilityHint(subtitle)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Per-State Priority & Rules
@@ -628,12 +649,12 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private func triggerPreview(for key: AmbientStateKey) {
-        previewState = key
+        trial = MenuBarLightTrial(state: key)
         previewResetTask?.cancel()
         previewResetTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3.0))
             guard !Task.isCancelled else { return }
-            previewState = nil
+            trial = nil
         }
     }
 }
@@ -644,26 +665,22 @@ private struct SettingsSimulatedMenuBarPreview: View {
     let menuBarIconEnabled: Bool
     let menuBarStyle: MenuBarDisplayStyle
     let menuBarLighting: AmbientLightingConfig
-    let orderedActiveStates: [AmbientStateKey]
     let isEnabled: Bool
-    let previewState: AmbientStateKey?
+    let trial: MenuBarLightTrial?
 
-    private var activePreviewState: AmbientStateKey {
-        if let previewState { return previewState }
-        let sig = MenuBarStatusSignature(snapshot: surface.snapshot)
-        if let key = sig.indicator.tone.ambientStateKey {
-            return key
+    private func caption(for state: AmbientStateKey, light: MenuBarLight?) -> String {
+        if !isEnabled && trial == nil {
+            return "Mac 顶部灯带未开启，可在下方试灯"
         }
-        return orderedActiveStates.first(where: { menuBarLighting.rule(for: $0).enabled }) ?? .working
+        guard state != .idle else { return "当前无活跃状态，灯带熄灭" }
+        guard let light else { return "当前预览：\(state.title)已关闭，灯带熄灭" }
+        return "当前预览：\(state.title)（\(light.rule.style.title) · \(Int((light.brightness * 100).rounded()))%）"
     }
 
     var body: some View {
-        let state = activePreviewState
-        let rule = menuBarLighting.rule(for: state)
-        let activeColor = Color(deckHex: rule.color)
-        let showPreview = isEnabled || previewState != nil
-        let opacity = showPreview && rule.enabled ? max(0.25, menuBarLighting.brightness * rule.maxBrightness) : 0.0
-        let semanticTone = MenuBarSemanticTone(ambientState: state)
+        let indicator = MenuBarStatusSignature(snapshot: surface.snapshot).indicator
+        let state = trial?.state ?? indicator.tone.ambientStateKey ?? .idle
+        let light = isEnabled || trial != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -683,9 +700,9 @@ private struct SettingsSimulatedMenuBarPreview: View {
                 HStack(spacing: 6) {
                     if menuBarIconEnabled {
                         HStack(spacing: 3) {
-                            MenuBarMarkPreview(tone: semanticTone, style: menuBarStyle, height: 13)
-                            if menuBarStyle.showsCount {
-                                Text("2")
+                            MenuBarMarkPreview(tone: indicator.tone, style: menuBarStyle, height: 13)
+                            if menuBarStyle.showsCount && indicator.count > 0 {
+                                Text("\(indicator.count)")
                                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             }
                         }
@@ -700,23 +717,9 @@ private struct SettingsSimulatedMenuBarPreview: View {
             .background {
                 ZStack {
                     scheme == .dark ? Color.black.opacity(0.45) : Color.black.opacity(0.06)
-                    if opacity > 0 {
-                        LinearGradient(
-                            colors: [
-                                activeColor.opacity(0.92 * opacity),
-                                activeColor.opacity(0.55 * opacity),
-                                activeColor.opacity(0.10 * opacity)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .mask(
-                            LinearGradient(
-                                colors: [.white.opacity(0.35), .white, .white.opacity(0.35)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
+                    if let light {
+                        MenuBarLightPreviewBand(light: light, trialID: trial?.id)
+                            .allowsHitTesting(false)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -729,20 +732,30 @@ private struct SettingsSimulatedMenuBarPreview: View {
             .accessibilityLabel("Mac 顶部灯带预览")
 
             HStack {
-                Text(
-                    showPreview
-                        ? (rule.enabled ? "当前预览：\(state.title)（\(rule.style.title) · \(Int((menuBarLighting.brightness * 100).rounded()))%）" : "当前预览：\(state.title)已关闭，灯带熄灭")
-                        : "Mac 顶部灯带未开启（启用后即在屏幕顶部实时生效）"
-                )
-                .font(.system(size: 10.5))
-                .foregroundStyle(DeckPalette.textTertiary)
+                Text(caption(for: state, light: light))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
-                if previewState != nil {
+                if trial != nil {
                     Text(isEnabled ? "预览中" : "仅预览，灯带未开启")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                 }
             }
         }
+    }
+}
+
+private struct MenuBarLightPreviewBand: NSViewRepresentable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let light: MenuBarLight
+    let trialID: UUID?
+
+    func makeNSView(context: Context) -> MenuBarLightBandView {
+        MenuBarLightBandView(frame: .zero, overlaysMenuBar: false)
+    }
+
+    func updateNSView(_ view: MenuBarLightBandView, context: Context) {
+        view.display(light, reduceMotion: reduceMotion, trialID: trialID)
     }
 }

@@ -551,6 +551,140 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
     }
 
     @MainActor
+    func testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation() throws {
+        let navigationKey = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+        for t3Enabled in [false, true] {
+            for globalEnabled in [false, true] {
+                var preferences = DeckPreferences(projects: [])
+                preferences.t3IntegrationEnabled = t3Enabled
+                preferences.globalHotkeys = globalEnabled
+                preferences.hotkeyBindings.quickSwitcher = navigationKey
+                let store = DeckStore(
+                    t3Host: .noop(availability: .available()),
+                    persistence: InMemoryPreferenceStore(initial: preferences),
+                    defaultProject: nil,
+                    readStateStore: InMemorySessionReadStateStore(),
+                    made90PresenceProbe: .constant(false)
+                )
+                let backend = ControllableHotkeyBackend()
+                let center = HotkeyCenter(store: store, backend: backend)
+                store.preferencesChanged = { [weak center] in center?.sync() }
+                center.sync()
+                let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
+                let navigation = globalEnabled ? [navigationKey.combo] : []
+                for number in [14, 15] {
+                    let key = try XCTUnwrap(HotkeyShortcut.functionKey(number))
+                    center.beginRecording(for: target)
+                    XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: key.keyCode, specialFunctionNumber: number)))
+                    XCTAssertEqual(store.preferences.shortcut(for: target), key)
+                    XCTAssertEqual(store.preferences.globalHotkeys, globalEnabled)
+                    XCTAssertEqual(store.isT3Enabled, t3Enabled)
+                    let expected = navigation + (globalEnabled && t3Enabled ? [key.combo] : [])
+                    XCTAssertEqual(Set(backend.registeredCombos), Set(expected))
+                    XCTAssertNil(store.intent)
+                }
+                center.beginRecording(for: target)
+                XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: UInt16(kVK_Delete))))
+                XCTAssertNil(store.preferences.shortcut(for: target))
+                XCTAssertEqual(store.preferences.globalHotkeys, globalEnabled)
+                XCTAssertEqual(backend.registeredCombos, navigation)
+                XCTAssertNil(store.intent)
+            }
+        }
+    }
+
+    @MainActor
+    func testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let persistence = PreferenceStore(url: dir.appendingPathComponent("preferences.json"), writeMode: .asynchronous)
+        var prefs = DeckPreferences(projects: [])
+        prefs.t3IntegrationEnabled = false
+        let target = DeckHotkeyTarget.t3HostCommand(prefs.commands[1].id)
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        prefs.hotkeyBindings.t3Commands[prefs.commands[1].id] = f14
+        try persistence.saveSynchronously(prefs)
+        let store = DeckStore(t3Host: .noop(availability: .available()), persistence: persistence,
+                              defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                              made90PresenceProbe: .constant(false))
+        let backend = ControllableHotkeyBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        defer { cards.teardown() }
+        let damaged = Data("{bad json".utf8)
+        try damaged.write(to: persistence.url)
+        for replacement in [HotkeyShortcut.functionKey(16), nil] {
+            let result = center.bind(replacement, to: target)
+            if case .rejected = result {} else { XCTFail("写入失败却报告 \(result)") }
+            XCTAssertTrue(center.latestNoticeMessage(for: result, target: target).contains("未保存"))
+            XCTAssertTrue(store.hotkeyMessage?.contains("未保存") == true)
+            cards.pumpLayout()
+            let warning = try XCTUnwrap(cards.findAccessibilityElements(role: .staticText, labelContains: "未保存")
+                .first?.accessibilityLabel())
+            XCTAssertTrue(warning.contains("原快捷键 F14 仍保留"), warning)
+            XCTAssertTrue(warning.contains("开启 T3 和全局快捷键后生效"), warning)
+            XCTAssertFalse(warning.contains("已保存"), warning)
+            XCTAssertEqual(store.preferences.shortcut(for: target), f14)
+            XCTAssertTrue(backend.registeredCombos.isEmpty)
+            XCTAssertFalse(store.preferences.globalHotkeys)
+            store.flushPersistence()
+            XCTAssertEqual(try Data(contentsOf: persistence.url), damaged)
+        }
+        try FileManager.default.removeItem(at: persistence.url)
+        XCTAssertEqual(center.bind(f14, to: target), .bound(f14))
+        XCTAssertNil(store.feedbackBannerSlice.message)
+        store.flushPersistence()
+    }
+
+    @MainActor
+    func testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey() throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.t3IntegrationEnabled = false
+        let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        let f15 = try XCTUnwrap(HotkeyShortcut.functionKey(15))
+        preferences.hotkeyBindings.t3Commands[preferences.commands[0].id] = f13
+        preferences.hotkeyBindings.t3Commands[preferences.commands[1].id] = f14
+        let store = DeckStore(
+            t3Host: .noop(availability: .unavailable),
+            persistence: InMemoryPreferenceStore(initial: preferences),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore()
+        )
+        let backend = ControllableHotkeyBackend()
+        backend.symbolicHotKeys = [.init(keyCode: f15.keyCode, carbonModifiers: 0)]
+        let center = HotkeyCenter(store: store, backend: backend)
+        store.preferencesChanged = { [weak center] in center?.sync() }
+        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[1].id)
+        let cmdQ = HotkeyShortcut(keyCode: UInt16(kVK_ANSI_Q), modifiers: .command)
+        let cmdTab = HotkeyShortcut(keyCode: UInt16(kVK_Tab), modifiers: .command)
+        for (key, reason) in [(f13, "C1"), (f15, "系统快捷键"), (cmdQ, "菜单"), (cmdTab, "系统快捷键")] {
+            center.beginRecording(for: target)
+            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: key.keyCode, modifierFlags: key.modifiers)))
+            let message = try XCTUnwrap(center.issuesByTarget[target]?.message)
+            XCTAssertTrue(message.contains(key.displayString), message)
+            XCTAssertTrue(message.contains(reason), message)
+            XCTAssertTrue(message.contains("更换"), message)
+            XCTAssertEqual(store.preferences.shortcut(for: target), f14)
+            XCTAssertFalse(store.preferences.globalHotkeys)
+            XCTAssertTrue(backend.registeredCombos.isEmpty)
+            XCTAssertNil(store.intent)
+        }
+
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
+        XCTAssertTrue(store.edit(.hotkeys(true)))
+        let f16 = try XCTUnwrap(HotkeyShortcut.functionKey(16))
+        backend.failingCombos[f16.combo] = OSStatus(-1)
+        center.beginRecording(for: target)
+        XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: f16.keyCode)))
+        let failure = try XCTUnwrap(center.issuesByTarget[target]?.message)
+        XCTAssertTrue(failure.contains("F16") && failure.contains("更换"), failure)
+        XCTAssertEqual(store.preferences.shortcut(for: target), f14)
+        XCTAssertEqual(Set(backend.registeredCombos), [f13.combo, f14.combo])
+        XCTAssertNil(store.intent)
+    }
+
+    @MainActor
     func testRecordingFirstShortcutOnAnchorOrGlobalTargetAutoEnablesGlobalHotkeysWithExplicitFeedback() throws {
         let anchor = DeckAnchor(
             label: "Core",
@@ -688,6 +822,77 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
     // MARK: - Slice 4: Accurate Zero-Binding Copy & Menu Bar Popover Guidance
 
     @MainActor
+    func testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure() throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.t3IntegrationEnabled = false
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: preferences),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore()
+        )
+        let backend = ControllableHotkeyBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+        store.preferencesChanged = { [weak center] in center?.sync() }
+        center.sync()
+        let host = OffscreenViewHost(
+            rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) },
+            size: NSSize(width: 475, height: 500)
+        )
+        defer { host.teardown() }
+        func check(_ text: String, active: Bool = false) {
+            host.pumpLayout()
+            let status = host.findAccessibilityElements(role: .staticText, labelContains: text)
+            XCTAssertFalse(status.isEmpty, "卡片应显示「\(text)」")
+            XCTAssertEqual(host.findAccessibilityElement(exactLabel: "已生效") != nil, active)
+            XCTAssertEqual(!backend.registeredCombos.isEmpty, active)
+            if !active {
+                XCTAssertTrue(store.hotkeyMessage?.contains(text) == true, store.hotkeyMessage ?? "缺少状态")
+            }
+        }
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "未录制快捷键"))
+        let key = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
+        XCTAssertEqual(center.bind(key, to: target), .bound(key))
+        check("已保存，开启 T3 和全局快捷键后生效")
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
+        check("已保存，开启全局快捷键后生效")
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
+        XCTAssertTrue(store.edit(.hotkeys(true)))
+        check("已保存，开启 T3 后生效")
+        backend.failingCombos[key.combo] = OSStatus(eventHotKeyExistsErr)
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
+        check("其他应用正在使用 F14，请换一个快捷键")
+        XCTAssertEqual(store.preferences.shortcut(for: target), key)
+        center.beginRecording(for: .t3HostCommand(store.preferences.commands[1].id))
+        backend.failingCombos = [:]
+        XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: UInt16(kVK_Escape))))
+        check("已生效", active: true)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "其他应用正在使用 F14").isEmpty)
+    }
+
+    @MainActor
+    func testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing() throws {
+        var prefs = DeckPreferences(projects: [])
+        prefs.globalHotkeys = true
+        prefs.hotkeyBindings.quickSwitcher = .functionKey(14)
+        let fixture = MacMenuBarSettingsFixture(
+            persistence: InMemoryPreferenceStore(initial: prefs), backend: ControllableHotkeyBackend()
+        )
+        fixture.navigation.navigate(to: .workspaces)
+        let host = fixture.host()
+        defer { host.teardown() }
+        func subtitle() throws -> String {
+            host.pumpLayout()
+            let toggle = try XCTUnwrap(host.findControl(exactLabel: "启用全局快捷键", subrole: .switch))
+            return try XCTUnwrap(toggle.accessibilityHelp())
+        }
+        XCTAssertEqual(try subtitle(), "已有 0 个快捷键生效。")
+        fixture.hotkeys.sync()
+        XCTAssertEqual(try subtitle(), "已有 1 个快捷键生效。")
+    }
+
+    @MainActor
     func testZeroBindingCopyNeverClaimsExistingBindingsRetainedAndPausedWithBindingsShowsClearStatusCue() throws {
         var initialPrefs = DeckPreferences(projects: [])
         initialPrefs.globalHotkeys = false
@@ -712,7 +917,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
 
         let zeroOffPresentation = GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: false,
-            activeBindingCount: 0,
+            configuredBindingCount: 0,
+            registeredBindingCount: 0,
             runtimeMessage: nil
         )
         XCTAssertTrue(zeroOffPresentation.subtitle.contains("尚未录制快捷键"))
@@ -737,7 +943,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
 
         let pausedPresentation = GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: false,
-            activeBindingCount: 1,
+            configuredBindingCount: 1,
+            registeredBindingCount: 0,
             runtimeMessage: store.hotkeyMessage
         )
         XCTAssertNotNil(pausedPresentation.pausedBannerMessage)
@@ -781,6 +988,83 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         let clearedMsg = try XCTUnwrap(store.hotkeyMessage)
         XCTAssertTrue(clearedMsg.contains("尚未录制快捷键"))
         XCTAssertFalse(clearedMsg.contains("原有绑定已保留"))
+    }
+
+    @MainActor
+    func testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey() throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.t3IntegrationEnabled = false
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: preferences), defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore()
+        )
+        let backend = ControllableHotkeyBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+        store.preferencesChanged = { [weak center] in center?.sync() }
+        let host = OffscreenViewHost(
+            rootView: MenuBarPopoverView(
+                store: store, visibility: DeckWindowVisibility(isVisible: true),
+                permissions: DeckPermissionsMonitor(
+                    initialSnapshot: .init(accessibility: .granted, notifications: .granted), signingStatus: .adHoc
+                ),
+                interaction: PopoverInteractionModel(), updater: AppUpdater.live(onTerminateForInstall: {}),
+                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
+            ),
+            size: NSSize(width: 376, height: 520)
+        )
+        defer { host.teardown() }
+        func check(_ expected: String) {
+            host.pumpLayout()
+            let labels = host.findAccessibilityElements(role: .button, labelContains: "快捷键，").compactMap { $0.accessibilityLabel() }
+            XCTAssertTrue(labels.contains { $0.contains(expected) }, "应显示「\(expected)」，实际为 \(labels)")
+        }
+        check("尚未录制")
+        let key = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
+        XCTAssertEqual(center.bind(key, to: target), .bound(key))
+        check("已保存，开启 T3 和全局快捷键后生效")
+        XCTAssertTrue(store.edit(.hotkeys(true)))
+        check("已保存，开启 T3 后生效")
+        // macOS can reserve a key between offline recording and activation.
+        backend.symbolicHotKeys = [.init(keyCode: key.keyCode, carbonModifiers: 0)]
+        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
+        check("注册失败，该快捷键（F14）已被 macOS 系统快捷键占用")
+        XCTAssertTrue(backend.registeredCombos.isEmpty)
+        backend.symbolicHotKeys = []
+        backend.failingCombos[key.combo] = OSStatus(eventHotKeyExistsErr)
+        center.sync()
+        check("注册失败，其他应用正在使用 F14，请换一个快捷键")
+        backend.failingCombos = [:]
+        center.sync()
+        check("已开启，共 1 条绑定")
+
+        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
+        defer { cards.teardown() }
+        let replacement = try XCTUnwrap(HotkeyShortcut.functionKey(16))
+        backend.failingCombos[replacement.combo] = OSStatus(eventHotKeyExistsErr)
+        func replaceKey() {
+            center.beginRecording(for: target)
+            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: replacement.keyCode)))
+            cards.pumpLayout()
+            XCTAssertEqual(store.preferences.shortcut(for: target), key)
+            XCTAssertFalse(cards.findAccessibilityElements(labelContains: "其他应用正在使用 F16").isEmpty)
+        }
+        replaceKey()
+        XCTAssertEqual(backend.registeredCombos, [key.combo])
+        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "F14 仍生效").isEmpty)
+        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "注册失败").isEmpty)
+        check("已开启，共 1 条绑定")
+
+        backend.failingCombos[key.combo] = OSStatus(eventHotKeyExistsErr)
+        replaceKey()
+        XCTAssertTrue(backend.registeredCombos.isEmpty)
+        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "注册失败，其他应用正在使用 F14").isEmpty)
+        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "仍生效").isEmpty)
+        check("注册失败，其他应用正在使用 F14")
+        XCTAssertEqual(center.bind(nil, to: target), .unbound)
+        check("尚未录制")
     }
 
     @MainActor
@@ -852,7 +1136,6 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
                 onInspectSession: { _ in },
                 onPrepareCommand: { _, _ in },
                 onOpenSettings: { pane, entryID in openedEntries.append((pane, entryID)) },
-                onOpenLighting: { _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
             ),

@@ -76,7 +76,10 @@ public final class DeckStore: ObservableObject {
     @Published public private(set) var errors: [String] = []
     @Published public private(set) var lastRefresh: Date?
     @Published public var message: String? {
-        didSet { feedbackBannerSlice.update(message: message) }
+        didSet {
+            preferenceBanner = nil
+            feedbackBannerSlice.update(message: message)
+        }
     }
     @Published public var hotkeyMessage: String? {
         didSet { feedbackBannerSlice.update(hotkeyMessage: hotkeyMessage) }
@@ -96,6 +99,7 @@ public final class DeckStore: ObservableObject {
     private let harnessCatalogProvider: (@Sendable () -> HarnessCatalog)?
     private let made90PresenceProbe: Made90PresenceProbe
     private var probedMade90Detected: Bool
+    private var controllerMade90Conflict = false
     private let anchorCoordinator = AnchorCoordinator()
     private let hostActionCoordinator: HostActionCoordinator
     private var attentionNavigator = AttentionQueueNavigator()
@@ -294,7 +298,51 @@ public final class DeckStore: ObservableObject {
             message = "已读记录保存失败，重启后可能再次提醒。"
         }
         if let prefError = preferenceWriteErrors.take() {
-            message = "配置未保存：\(prefError.localizedDescription)"
+            reportWriteFailure(prefError)
+        }
+    }
+
+    // A successful retry may only dismiss the banner for the write it resolved.
+    private var preferenceBanner: DeckPreferencesSlice.WriteSource?
+
+    private func recordPreferenceEdit(_ edit: PreferenceEdit, failure: String? = nil) {
+        let source = preferencesSlice.recordEdit(edit, failure: failure)
+        if let failure {
+            message = failure
+            preferenceBanner = source
+            return
+        }
+        clearBackgroundFailure()
+        switch preferenceBanner {
+        case .command(let id) where preferencesSlice.unsavedCommands[id] == nil:
+            message = nil
+        case .resetCommands, .editor, .hotkey:
+            if preferenceBanner == source { message = nil }
+        default: break
+        }
+    }
+
+    private func clearBackgroundFailure() {
+        guard preferencesSlice.backgroundWriteFailure != nil else { return }
+        preferencesSlice.backgroundWriteFailure = nil
+        if preferenceBanner == .background { message = nil }
+    }
+
+    private func reportWriteFailure(_ error: any Error) {
+        let failure = "配置未保存：\(error.localizedDescription)"
+        preferencesSlice.backgroundWriteFailure = failure
+        message = failure
+        preferenceBanner = .background
+    }
+
+    package func retryPreferenceWrite() {
+        guard preferencesSlice.backgroundWriteFailure != nil else { return }
+        do {
+            // Retry the latest accepted preferences, never an earlier snapshot of the command list.
+            try persistence.saveSynchronously(preferences)
+            clearBackgroundFailure()
+        } catch {
+            reportWriteFailure(error)
         }
     }
 
@@ -506,9 +554,17 @@ public final class DeckStore: ObservableObject {
         await performRefreshMade90Detection(generation: generation)
     }
 
-    func updateMade90Conflict(candidateCount: Int) {
-        let conflict = candidateCount > 1
-        if made90Conflict != conflict { made90Conflict = conflict }
+    // Frames repeat the last controller discovery, even after native idle has stopped polling.
+    // A new conflict blocks trials immediately. Only a fresh read-only probe can lift the block.
+    func updateMade90ControllerConflict(_ conflict: Bool) {
+        guard controllerMade90Conflict != conflict else { return }
+        controllerMade90Conflict = conflict
+        if conflict {
+            made90DetectionGeneration &+= 1
+            if !made90Conflict { made90Conflict = true }
+        } else if made90Conflict {
+            refreshMade90Detection()
+        }
     }
 
     private func performRefreshMade90Detection(generation: UInt64) async {
@@ -519,7 +575,8 @@ public final class DeckStore: ObservableObject {
             return
         }
         guard !Task.isCancelled, made90DetectionGeneration == generation else { return }
-        updateMade90Conflict(candidateCount: count)
+        let conflict = count > 1
+        if made90Conflict != conflict { made90Conflict = conflict }
         let detected = count > 0
         probedMade90Detected = detected
         let effectiveDetected = detected || isAmbientHardwareActive
@@ -1068,10 +1125,7 @@ public final class DeckStore: ObservableObject {
     public func input(_ input: DeckInput) {
         switch input {
         case .command(let index):
-            guard canUseQuickCommandsOnSelection else { return }
-            if preferences.commands.indices.contains(index) {
-                prepareSend(preferences.commands[index].prompt)
-            }
+            prepareCommand(at: index, for: selection)
         case .refresh:
             onSetupRefreshRequested?()
             refreshT3Availability()
@@ -1110,11 +1164,22 @@ public final class DeckStore: ObservableObject {
     public func addProject(_ path: String) -> Bool { edit(.addProject(path)) }
     public func removeProject(_ id: UUID) { edit(.removeProject(id)) }
 
+    package func retryCommandEdit(_ id: UUID) {
+        guard let draft = preferencesSlice.unsavedCommands[id] else { return }
+        if let title = draft.title { edit(.commandTitle(id, title)) }
+        if let prompt = draft.prompt { edit(.commandPrompt(id, prompt)) }
+    }
+
     @discardableResult
     public func edit(_ edit: PreferenceEdit) -> Bool {
         let previous = preferences
         do { preferences = try persistence.apply(edit, to: previous) }
-        catch { message = "配置未保存：\(error.localizedDescription)"; return false }
+        catch {
+            let failure = "配置未保存：\(error.localizedDescription)"
+            recordPreferenceEdit(edit, failure: failure)
+            return false
+        }
+        recordPreferenceEdit(edit)
         let activeIDs = Set(preferences.projects.map(\.id))
         let removed = Set(previous.projects.map(\.id)).subtracting(activeIDs)
         let previousT3Enabled = previous.isT3Enabled(detectedAvailable: t3Availability.isAvailable)
@@ -1176,6 +1241,29 @@ public final class DeckStore: ObservableObject {
         }
         preferencesChanged?()
         return true
+    }
+
+    // The dashboard may still display the previous selection while a snapshot is being rendered.
+    package func prepareCommand(at index: Int, for displayedSession: DeckSession?) {
+        guard let displayedSession, displayedSession.id == selectedID,
+              canUseQuickCommandsOnSelection, preferences.commands.indices.contains(index) else { return }
+        prepareSend(to: displayedSession, prompt: preferences.commands[index].prompt)
+    }
+
+    /// A menu row can outlive its session. If selection failed or the host remapped
+    /// the session, never prepare the command for the fallback selection.
+    public func prepareSend(to target: DeckSession, prompt: String) {
+        if selectedID != target.id {
+            selectSession(target.id, acknowledge: false)
+        }
+        guard let selection, selection.id == target.id,
+              selection.project.id == target.project.id,
+              selection.host.kind == target.host.kind,
+              selection.host.hostActionTargetID == target.host.hostActionTargetID else {
+            message = "目标会话已不可用，未发送。"
+            return
+        }
+        prepareSend(prompt)
     }
 
     public func prepareSend(_ prompt: String) {
@@ -1311,11 +1399,8 @@ public final class DeckStore: ObservableObject {
             message = "没有可接收命令的 T3 会话。"
             return false
         }
-        if selectedID != targetSession.id {
-            selectSession(targetSession.id, acknowledge: false)
-        }
         let previousIntentID = intent?.id
-        prepareSend(command.prompt)
+        prepareSend(to: targetSession, prompt: command.prompt)
         guard let activeIntent = intent, activeIntent.id != previousIntentID else {
             return false
         }

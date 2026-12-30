@@ -2,25 +2,50 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
+extension DeckSurfaceSnapshot {
+    var made90PreviewHint: String {
+        let conditions = "在键盘上试灯需连接 MADE90、开启同步并选择「跟随会话状态」。"
+        return ambientEnabled && nativeAmbientEnabled && ambientHardwareDetected
+            ? conditions : "当前仅在窗口内预览。" + conditions
+    }
+
+    func made90Status(conflictingDevices: Bool) -> (title: String, dotColor: Color, subtitle: String) {
+        if conflictingDevices {
+            return ("检测到多个接口", DeckPalette.signalAmber, "检测到多个 MADE90 接口。请只保留一条连接，当前仅在窗口内预览。")
+        }
+        guard ambientHardwareDetected else {
+            return ("未连接 · 本地预览", DeckPalette.statusIdleDot,
+                    "未连接 MADE90。可离线编辑并在窗口内预览，通过 USB 或 2.4 GHz 接收器连接后沿用已保存的设置。")
+        }
+        let advice = ambientEnabled && nativeAmbientEnabled ? "" : made90PreviewHint
+        switch keyboardLightStatus {
+        case .waiting:
+            return ("键盘灯未就绪", DeckPalette.signalAmber, "已检测到 MADE90，键盘灯尚未就绪。可先在窗口内预览。" + advice)
+        case .connected:
+            return ("键盘灯已连接", DeckPalette.signalGreen, "键盘灯已连接。光幕和按键背光独立于 Mac 顶部灯带。" + advice)
+        case .factory:
+            return ("原厂灯效", DeckPalette.statusIdleDot, "键盘正在使用原厂灯效。" + advice)
+        case .disabled:
+            return ("已检测到 MADE90", DeckPalette.signalBlue, "已检测到 MADE90。" + advice)
+        }
+    }
+}
+
 /// Narrow leaf observer for MADE90 master-card hardware status subtitle so parent lighting editors
 /// remain insulated from unrelated monitor and feedback ticks.
 struct Made90KeyboardLightSubtitleView: View {
     @ObservedObject var surface: DashboardSurfaceModel
-    @ObservedObject var feedbackBannerSlice: FeedbackBannerSlice
-    let defaultSubtitle: String
+    let conflictingDevices: Bool
 
     var body: some View {
-        Text(
-            surface.snapshot.keyboardLightStatus == .waiting
-                ? feedbackBannerSlice.ambientMessage
-                : defaultSubtitle
-        )
-        .font(.system(size: 11.5))
-        .foregroundStyle(DeckPalette.textSecondary)
+        Text(surface.snapshot.made90Status(conflictingDevices: conflictingDevices).subtitle)
+            .font(.system(size: 11.5))
+            .foregroundStyle(DeckPalette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// MADE90 97-key matrix status light card displayed in the unified `LightingView`.
+/// MADE90 97-key matrix and quiet background controls.
 struct Made90KeyMatrixSectionCard: View {
     static let backgroundPresets: [(title: String, hex: String)] = [
         ("纯黑", "000000"),
@@ -37,7 +62,7 @@ struct Made90KeyMatrixSectionCard: View {
 
     var body: some View {
         StudioSectionCard(
-            "按键背光",
+            "97 键背光",
             subtitle: "关闭按键背光控制或退出应用后，恢复原厂背光。",
             icon: "keyboard.fill",
             trailing: {
@@ -47,13 +72,13 @@ struct Made90KeyMatrixSectionCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 StudioToggleRow(
                     title: "用按键显示状态",
-                    subtitle: "已绑定的按键显示对应状态，其余按键使用下方底色。",
+                    subtitle: "在「工作区与快捷键」为快捷入口和下一条待处理指定指示键。其余按键使用下方底色。",
                     isOn: $isEnabled
                 )
 
                 StudioDivider()
 
-                HStack(spacing: 10) {
+                WrappingFlowLayout(horizontalSpacing: 10, verticalSpacing: 8) {
                     Text("其他按键底色")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(DeckPalette.textSecondary)
@@ -86,17 +111,18 @@ struct Made90KeyMatrixSectionCard: View {
                         .buttonStyle(.plain)
                     }
 
-                    Spacer()
-
-                    ColorPicker("", selection: Binding(
-                        get: { Color(deckHex: backgroundColorHex) },
-                        set: { value in onPickCustomHex(value.deckHex) }
-                    ), supportsOpacity: false)
-                    .labelsHidden()
-
-                    Text("#\(backgroundColorHex)")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    HStack(spacing: 8) {
+                        ColorPicker("自定义底色", selection: Binding(
+                            get: { Color(deckHex: backgroundColorHex) },
+                            set: { value in onPickCustomHex(value.deckHex) }
+                        ), supportsOpacity: false)
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(DeckPalette.textSecondary)
+
+                        Text("#\(backgroundColorHex)")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(DeckPalette.textSecondary)
+                    }
                 }
             }
         }

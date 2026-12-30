@@ -8,27 +8,28 @@ import SwiftUI
 /// inside `SettingsHotkeysSectionView`. Guarantees accurate zero-binding guidance copy whenever
 /// 0 shortcuts are configured (never misleadingly claiming "原有绑定已保留").
 public struct GlobalHotkeysStatusPresentation: Equatable, Sendable {
-    public let activeBindingCount: Int
+    public let configuredBindingCount: Int
     public let subtitle: String
     public let pausedBannerMessage: String?
 
     public init(
         globalHotkeysEnabled: Bool,
-        activeBindingCount: Int,
+        configuredBindingCount: Int,
+        registeredBindingCount: Int,
         runtimeMessage: String?
     ) {
-        self.activeBindingCount = activeBindingCount
+        self.configuredBindingCount = configuredBindingCount
         if let runtimeMessage, !runtimeMessage.isEmpty {
             self.subtitle = runtimeMessage
         } else {
             self.subtitle = HotkeyCenter.statusMessage(
                 globalHotkeysEnabled: globalHotkeysEnabled,
-                configuredBindingCount: activeBindingCount,
-                activeCount: globalHotkeysEnabled ? activeBindingCount : 0
+                configuredBindingCount: configuredBindingCount,
+                activeCount: registeredBindingCount
             )
         }
-        if !globalHotkeysEnabled && activeBindingCount > 0 {
-            self.pausedBannerMessage = "全局快捷键已关闭，已保留 \(activeBindingCount) 条绑定暂未生效。"
+        if !globalHotkeysEnabled && configuredBindingCount > 0 {
+            self.pausedBannerMessage = "全局快捷键已关闭，已保留 \(configuredBindingCount) 条绑定暂未生效。"
         } else {
             self.pausedBannerMessage = nil
         }
@@ -70,11 +71,12 @@ struct SettingsHotkeysSectionView: View {
     }
 
     private var statusPresentation: GlobalHotkeysStatusPresentation {
-        let activeCount = preferences.configuredShortcuts(includeT3: preferencesSlice.isT3Enabled).count
+        let summary = hotkeyCenter.bindingSummary
         return GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: preferences.globalHotkeys,
-            activeBindingCount: activeCount,
-            runtimeMessage: feedbackBannerSlice.hotkeyMessage
+            configuredBindingCount: summary.configuredCount,
+            registeredBindingCount: hotkeyCenter.activeTargetsByToken.count,
+            runtimeMessage: feedbackBannerSlice.hotkeyMessage ?? summary.pendingCommandMessage
         )
     }
 
@@ -176,24 +178,39 @@ struct SettingsHotkeysSectionView: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) }
                     )
+
+                    StudioDivider()
+
+                    HStack {
+                        Text("在 C1–C7 命令卡片上录制或解除快捷键。")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DeckPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("前往快捷命令") {
+                            navigation.navigate(to: .commands, highlight: SettingsSearchID.commandHotkeys)
+                        }
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                        .fixedSize()
+                    }
                 }
             }
-            .settingsSearchHighlight(["global-hotkeys", "quick-switcher"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.globalHotkeys, SettingsSearchID.quickSwitcher], highlightedID: navigation.highlightedEntryID)
 
             if preferencesSlice.isT3Enabled {
                 t3HotkeysSection
             } else {
                 StudioSectionCard(
-                    "T3 快捷键",
+                    "T3 侧边栏导航",
                     icon: "macwindow"
                 ) {
                     HStack {
-                        Text("开启 T3 集成后，可为侧边栏会话和命令绑定快捷键。")
+                        Text("开启 T3 集成后，可为侧边栏会话绑定快捷键。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(DeckPalette.textSecondary)
                         Spacer()
                         Button("设置 T3…") {
-                            navigation.navigate(to: .harnesses, highlight: "t3-host-integration")
+                            navigation.navigate(to: .harnesses, highlight: SettingsSearchID.t3HostIntegration)
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
@@ -214,8 +231,8 @@ struct SettingsHotkeysSectionView: View {
 
     private var t3HotkeysSection: some View {
         StudioSectionCard(
-            "T3 快捷键",
-            subtitle: "按侧边栏位置切换会话，或为命令绑定快捷键。",
+            "T3 侧边栏导航",
+            subtitle: "按 T3 侧边栏中的位置切换会话。",
             icon: "macwindow.badge.plus"
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -229,7 +246,7 @@ struct SettingsHotkeysSectionView: View {
                             .foregroundStyle(DeckPalette.textPrimary)
                         Spacer()
                         Button("立即授权") {
-                            navigation.navigate(to: .permissions, highlight: "perm-accessibility")
+                            navigation.navigate(to: .permissions, highlight: SettingsSearchID.permAccessibility)
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
@@ -268,26 +285,8 @@ struct SettingsHotkeysSectionView: View {
                         .overlay(RoundedRectangle(cornerRadius: 9.5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
                     }
                 }
-
-                StudioDivider()
-
-                Text("快捷命令（确认后发送）")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DeckPalette.textSecondary)
-
-                VStack(spacing: 7) {
-                    ForEach(Array(preferences.commands.enumerated()), id: \.element.id) { index, cmd in
-                        SettingsHotkeyBindingRow(
-                            title: "C\(index + 1) · \(cmd.title)",
-                            target: .t3HostCommand(cmd.id),
-                            hotkeyCenter: hotkeyCenter,
-                            onNotice: { navigation.showNotice($0) }
-                        )
-                        .help(cmd.prompt)
-                    }
-                }
             }
         }
-        .settingsSearchHighlight(["t3-sidebar-hotkeys"], highlightedID: navigation.highlightedEntryID)
+        .settingsSearchHighlight([SettingsSearchID.t3SidebarHotkeys], highlightedID: navigation.highlightedEntryID)
     }
 }

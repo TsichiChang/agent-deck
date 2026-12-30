@@ -101,49 +101,26 @@ final class Wave3UIViewsTests: XCTestCase {
         )
     }
 
-    // MARK: - 1. DeckTab.availableTabs(t3Enabled:) & Narrow Slice Tab Parity
+    // MARK: - 1. Narrow Slice T3 Availability
 
     @MainActor
-    func testDeckTabAvailableTabsAndPreferencesSliceParity() {
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: true), [.dashboard, .commands, .lighting])
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: false), [.dashboard, .lighting])
-
+    func testPreferencesSliceReflectsManualT3Overrides() {
         let storeWithT3 = makeStore(t3Available: true)
         XCTAssertTrue(storeWithT3.preferencesSlice.t3Available)
         XCTAssertTrue(storeWithT3.preferencesSlice.isT3Enabled)
-        XCTAssertEqual(
-            DeckTab.availableTabs(t3Enabled: storeWithT3.preferencesSlice.isT3Enabled),
-            [.dashboard, .commands, .lighting]
-        )
-        XCTAssertEqual(
-            DeckTab.availableTabs(t3Enabled: storeWithT3.isT3Enabled),
-            [.dashboard, .commands, .lighting]
-        )
 
         // Manual disable overrides detected T3 availability cleanly via preferencesSlice.
         XCTAssertTrue(storeWithT3.edit(.t3IntegrationEnabled(false)))
         XCTAssertTrue(storeWithT3.preferencesSlice.t3Available)
         XCTAssertFalse(storeWithT3.preferencesSlice.isT3Enabled)
-        XCTAssertEqual(
-            DeckTab.availableTabs(t3Enabled: storeWithT3.preferencesSlice.isT3Enabled),
-            [.dashboard, .lighting]
-        )
 
         let storeWithoutT3 = makeStore(t3Available: false)
         XCTAssertFalse(storeWithoutT3.preferencesSlice.t3Available)
         XCTAssertFalse(storeWithoutT3.preferencesSlice.isT3Enabled)
-        XCTAssertEqual(
-            DeckTab.availableTabs(t3Enabled: storeWithoutT3.preferencesSlice.isT3Enabled),
-            [.dashboard, .lighting]
-        )
 
-        // Manual enable restores Commands tab even when T3 is not auto-detected.
+        // Manual enable overrides auto-detection.
         XCTAssertTrue(storeWithoutT3.edit(.t3IntegrationEnabled(true)))
         XCTAssertTrue(storeWithoutT3.preferencesSlice.isT3Enabled)
-        XCTAssertEqual(
-            DeckTab.availableTabs(t3Enabled: storeWithoutT3.preferencesSlice.isT3Enabled),
-            [.dashboard, .commands, .lighting]
-        )
     }
 
     // MARK: - 2. DeckAppearance.storageKey Canonical Consistency
@@ -311,8 +288,8 @@ final class Wave3UIViewsTests: XCTestCase {
 
         _ = DeckView(store: store, ui: ui, visibility: visibility, permissions: permissions)
         _ = DashboardView(store: store, ui: ui, editCommands: {})
-        _ = CommandsView(store: store)
-        _ = LightingView(store: store)
+        _ = CommandsView(store: store, hotkeyCenter: hotkeyCenter)
+        _ = Made90LightingEditor(store: store)
         _ = MenuBarPopoverView(
             store: store,
             visibility: visibility,
@@ -323,7 +300,6 @@ final class Wave3UIViewsTests: XCTestCase {
             onInspectSession: { _ in },
             onPrepareCommand: { _, _ in },
             onOpenSettings: { _, _ in },
-            onOpenLighting: { _ in },
             onDismissIfUnpinned: {},
             onQuit: {}
         )
@@ -335,8 +311,7 @@ final class Wave3UIViewsTests: XCTestCase {
             loginManager: loginManager,
             harnessOnboarding: onboarding,
             updater: updater,
-            visibility: visibility,
-            openLighting: { _ in }
+            visibility: visibility
         )
         _ = SettingsGeneralPane(
             store: store,
@@ -344,8 +319,7 @@ final class Wave3UIViewsTests: XCTestCase {
             navigation: navigation,
             loginManager: loginManager,
             updater: updater,
-            appearanceRaw: .constant(DeckAppearance.system.rawValue),
-            openLightingSurface: { _ in }
+            appearanceRaw: .constant(DeckAppearance.system.rawValue)
         )
         _ = MacMenuBarLightStudioContent(store: store)
         _ = SettingsWorkspacesAndAnchorsPane(

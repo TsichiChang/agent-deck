@@ -369,9 +369,9 @@ final class Wave2LightingPrimitivesTests: XCTestCase {
             defaultProject: nil
         )
         // Verify exact source-compatible view initializers compile and instantiate cleanly.
-        _ = LightingView(store: store)
+        _ = Made90LightingEditor(store: store)
         _ = MacMenuBarLightStudioContent(store: store)
-        _ = CommandsView(store: store)
+        _ = CommandsView(store: store, hotkeyCenter: HotkeyCenter(store: store))
 
         // Verify redundant syncExternal does not emit objectWillChange.
         let draft = DebouncedPreferenceDraft(

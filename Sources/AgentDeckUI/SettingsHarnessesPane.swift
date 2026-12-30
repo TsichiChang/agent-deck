@@ -149,7 +149,7 @@ struct SettingsHarnessesPane: View {
                     }
                 }
             }
-            .settingsSearchHighlight(["harness-onboarding"], highlightedID: navigation.highlightedEntryID)
+            .settingsSearchHighlight([SettingsSearchID.harnessOnboarding], highlightedID: navigation.highlightedEntryID)
 
             if let report = harnessOnboarding.report {
                 ForEach(harnessOnboarding.harnessCatalog.definitions) { definition in
@@ -334,7 +334,7 @@ struct SettingsHarnessesPane: View {
                 }
             }
         }
-        .settingsSearchHighlight(["t3-host-integration"], highlightedID: navigation.highlightedEntryID)
+        .settingsSearchHighlight([SettingsSearchID.t3HostIntegration], highlightedID: navigation.highlightedEntryID)
     }
 
     private func harnessStatusColor(_ status: HarnessHealthStatus) -> Color {

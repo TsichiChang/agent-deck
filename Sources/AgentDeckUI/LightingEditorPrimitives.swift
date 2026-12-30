@@ -25,7 +25,20 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
     @Published public private(set) var isDirty: Bool = false
 
     public let debounceInterval: Duration
-    public var onCommit: (Value) -> Void
+    private var persist: (Value) -> Bool
+
+    /// Preserve the public callback for editors whose writes cannot be rejected.
+    public var onCommit: (Value) -> Void {
+        get { { [persist] value in _ = persist(value) } }
+        set { persist = Self.accepting(newValue) }
+    }
+
+    private static func accepting(_ commit: @escaping (Value) -> Void) -> (Value) -> Bool {
+        { value in
+            commit(value)
+            return true
+        }
+    }
 
     private var baseline: Value
     private let normalize: (Value) -> Value
@@ -34,18 +47,32 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
     /// `true` while a debounced save task is currently scheduled.
     public var hasPendingSave: Bool { saveTask != nil }
 
-    public init(
+    public convenience init(
         initialValue: Value,
         debounceInterval: Duration = .milliseconds(220),
         normalize: @escaping (Value) -> Value = { $0 },
         onCommit: @escaping (Value) -> Void
+    ) {
+        self.init(
+            initialValue: initialValue,
+            debounceInterval: debounceInterval,
+            normalize: normalize,
+            persist: Self.accepting(onCommit)
+        )
+    }
+
+    init(
+        initialValue: Value,
+        debounceInterval: Duration,
+        normalize: @escaping (Value) -> Value,
+        persist: @escaping (Value) -> Bool
     ) {
         let initial = normalize(initialValue)
         self.value = initial
         self.baseline = initial
         self.debounceInterval = debounceInterval
         self.normalize = normalize
-        self.onCommit = onCommit
+        self.persist = persist
     }
 
     deinit {
@@ -85,17 +112,9 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
 
     /// Cancels any pending debounced save and immediately commits `next` if it differs from baseline.
     public func commit(_ next: Value) {
-        cancelPendingSave()
         let normalized = normalize(next)
-        if value != normalized {
-            value = normalized
-        }
-        if isDirty {
-            isDirty = false
-        }
-        guard normalized != baseline else { return }
-        baseline = normalized
-        onCommit(normalized)
+        if value != normalized { value = normalized }
+        flush()
     }
 
     /// Applies an immediate mutation on top of the current draft value and commits it at once.
@@ -105,23 +124,17 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
         commit(next)
     }
 
-    /// Synchronously flushes any dirty draft to `onCommit` and cancels the pending debounce timer.
-    /// Returns `true` if a commit was dispatched, `false` if the draft already matched baseline.
+    /// Only advance the baseline after acceptance. A rejected write restores the last saved value.
     @discardableResult
     public func flush() -> Bool {
         cancelPendingSave()
-        guard value != baseline else {
-            if isDirty {
-                isDirty = false
-            }
+        let next = value
+        guard next != baseline, persist(next) else {
+            discard()
             return false
         }
-        let committed = value
-        baseline = committed
-        if isDirty {
-            isDirty = false
-        }
-        onCommit(committed)
+        baseline = next
+        if isDirty { isDirty = false }
         return true
     }
 
@@ -219,7 +232,7 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
 
 // MARK: - Canonical Lighting Transition Presets
 
-/// Unified transition timing & easing presets shared by MADE90 (`LightingView`) and
+/// Unified transition timing & easing presets shared by MADE90 (`Made90LightingEditor`) and
 /// Mac Menu Bar Light Strip (`MacMenuBarLightStudioContent`).
 ///
 /// Resolves the former `0.25s` vs `0.26s` `urgentTransitionSeconds` drift on `.extraSoft`:
@@ -471,6 +484,7 @@ struct LightingSliderRow: View {
             Slider(value: value, in: range, step: step) { editing in
                 if !editing { onCommit() }
             }
+            .accessibilityLabel(title)
             Text(readout)
                 .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
                 .foregroundStyle(readoutColor)
@@ -491,7 +505,7 @@ enum AmbientStateRuleRowLayout: Equatable, Sendable {
     case compact
 }
 
-/// Configurable per-state lighting rule editor shared by `LightingView` and `MacMenuBarLightStudioContent`.
+/// Configurable per-state lighting rule editor shared by `Made90LightingEditor` and `MacMenuBarLightStudioContent`.
 struct AmbientStateRuleEditorRow: View {
     @Environment(\.colorScheme) private var scheme
     let rank: Int
@@ -548,29 +562,41 @@ struct AmbientStateRuleEditorRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: isStudio ? 10 : 8) {
-            HStack(spacing: isStudio ? 10 : 8) {
-                if showDragHandle {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
-                        .frame(width: 14, height: isStudio ? 24 : 22)
-                        .accessibilityHidden(true)
-                        .help("拖拽调整状态优先级顺序")
+            if isStudio {
+                WrappingFlowLayout(horizontalSpacing: 16, verticalSpacing: 8) {
+                    HStack(spacing: 8) {
+                        priorityControls
+                        trailingActions
+                    }
+                    HStack(spacing: 10) {
+                        colorControl
+                        stylePicker
+                        studioQuickControl
+                    }
                 }
-                accentBar
-                rankControls
-                enableSwitch
-                stateTitleView
-                colorControl
-                stylePicker
-
-                if isStudio {
-                    studioQuickControl
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        priorityControls
+                        colorControl
+                        stylePicker
+                        Spacer(minLength: 4)
+                        trailingActions
+                    }
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            priorityControls
+                            Spacer(minLength: 4)
+                            trailingActions
+                        }
+                        HStack(spacing: 8) {
+                            colorControl
+                            stylePicker
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.leading, 22)
+                    }
                 }
-
-                Spacer(minLength: 4)
-
-                trailingActions
             }
 
             if expanded && canExpandFineControls {
@@ -602,6 +628,22 @@ struct AmbientStateRuleEditorRow: View {
     }
 
     // MARK: - Row Header Components
+
+    @ViewBuilder
+    private var priorityControls: some View {
+        if showDragHandle {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
+                .frame(width: 14, height: isStudio ? 24 : 22)
+                .accessibilityHidden(true)
+                .help("拖拽调整状态优先级顺序")
+        }
+        accentBar
+        rankControls
+        enableSwitch
+        stateTitleView
+    }
 
     private var accentBar: some View {
         RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -703,7 +745,7 @@ struct AmbientStateRuleEditorRow: View {
                 set: { var next = rule; next.color = $0.deckHex; onStageChange(next) }
             ), supportsOpacity: false)
             .labelsHidden()
-            .frame(width: isStudio ? 30 : 28)
+            .frame(width: isStudio ? 30 : 48)
         }
     }
 
@@ -737,6 +779,7 @@ struct AmbientStateRuleEditorRow: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .disabled(!rule.enabled)
+                .accessibilityLabel("预览「\(stateKey.title)」灯效")
             } else {
                 Button(action: onPreview) {
                     Image(systemName: "play.fill")

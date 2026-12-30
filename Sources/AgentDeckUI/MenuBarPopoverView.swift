@@ -20,27 +20,38 @@ public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
     public let helpText: String
     public let tapAction: TapAction
 
-    public init(preferences: DeckPreferences, isT3Enabled: Bool) {
-        let count = preferences.configuredShortcuts(includeT3: isT3Enabled).count
+    public init(preferences: DeckPreferences, isT3Enabled: Bool, registrationFailure: String? = nil) {
+        let summary = HotkeyBindingSummary(preferences: preferences, isT3Enabled: isT3Enabled)
+        let count = summary.configuredCount
         self.configuredBindingCount = count
-        if count == 0 {
+        self.tapAction = count == 0 ? .openHotkeySettings : .toggleGlobalHotkeys(nextEnabled: !preferences.globalHotkeys)
+        let action = preferences.globalHotkeys ? "关闭全局快捷键" : "开启全局快捷键"
+        if let registrationFailure {
+            self.isActive = false
+            self.subtitle = "注册失败"
+            self.accessibilityLabel = "快捷键，注册失败，\(registrationFailure)"
+            self.helpText = "\(registrationFailure)点击\(count == 0 ? "打开快捷键设置" : action)"
+        } else if count == 0 {
             self.isActive = false
             self.subtitle = "未录制"
             self.accessibilityLabel = "快捷键，尚未录制，前往录制首个快捷键"
             self.helpText = "尚未录制快捷键，点击前往「工作区与快捷键」录制首个快捷键"
-            self.tapAction = .openHotkeySettings
+        } else if let pending = summary.pendingCommandMessage {
+            let partiallyActive = preferences.globalHotkeys && count > summary.pendingCommandCount
+            self.isActive = partiallyActive
+            self.subtitle = partiallyActive ? "部分生效" : "已保存"
+            self.accessibilityLabel = "快捷键，\(summary.pendingCommandCount) 个命令快捷键\(pending)"
+            self.helpText = "\(summary.pendingCommandCount) 个命令快捷键\(pending)。点击\(action)"
         } else if preferences.globalHotkeys {
             self.isActive = true
             self.subtitle = "已开启"
             self.accessibilityLabel = "快捷键，已开启，共 \(count) 条绑定"
             self.helpText = "关闭全局快捷键（已保留 \(count) 条绑定）"
-            self.tapAction = .toggleGlobalHotkeys(nextEnabled: false)
         } else {
             self.isActive = false
             self.subtitle = "已关闭"
             self.accessibilityLabel = "快捷键，已关闭，共 \(count) 条绑定"
             self.helpText = "开启全局快捷键（\(count) 条绑定）"
-            self.tapAction = .toggleGlobalHotkeys(nextEnabled: true)
         }
     }
 }
@@ -54,6 +65,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject var interaction: PopoverInteractionModel
     @ObservedObject var updater: AppUpdater
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
+    @ObservedObject private var feedbackBannerSlice: FeedbackBannerSlice
     @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject private var monitorStatusSlice: MonitorStatusSlice
     @ObservedObject private var onboardingSlice: HarnessOnboardingSlice
@@ -65,7 +77,6 @@ struct MenuBarPopoverView: View {
     let onPrepareCommand: (DeckSession, String) -> Void
     let onOpenSettings: (SettingsPane?, String?) -> Void
     let onOpenUpdates: (Bool) -> Void
-    let onOpenLighting: (LightingStudioSurface?) -> Void
     let onDismissIfUnpinned: () -> Void
     let onQuit: () -> Void
 
@@ -82,7 +93,6 @@ struct MenuBarPopoverView: View {
         onPrepareCommand: @escaping (DeckSession, String) -> Void,
         onOpenSettings: @escaping (SettingsPane?, String?) -> Void,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
-        onOpenLighting: @escaping (LightingStudioSurface?) -> Void,
         onDismissIfUnpinned: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
@@ -92,6 +102,7 @@ struct MenuBarPopoverView: View {
         self.interaction = interaction
         self.updater = updater
         self.preferencesSlice = store.preferencesSlice
+        self.feedbackBannerSlice = store.feedbackBannerSlice
         self.commandGateSlice = store.commandGateSlice
         self.monitorStatusSlice = store.monitorStatusSlice
         self.onboardingSlice = store.onboardingSlice
@@ -101,7 +112,6 @@ struct MenuBarPopoverView: View {
         self.onPrepareCommand = onPrepareCommand
         self.onOpenSettings = onOpenSettings
         self.onOpenUpdates = onOpenUpdates
-        self.onOpenLighting = onOpenLighting
         self.onDismissIfUnpinned = onDismissIfUnpinned
         self.onQuit = onQuit
     }
@@ -166,16 +176,13 @@ struct MenuBarPopoverView: View {
     private var hotkeysTile: PopoverHotkeysTilePresentation {
         PopoverHotkeysTilePresentation(
             preferences: preferences,
-            isT3Enabled: preferencesSlice.isT3Enabled
+            isT3Enabled: preferencesSlice.isT3Enabled,
+            registrationFailure: feedbackBannerSlice.hotkeyRegistrationFailure
         )
     }
 
     private func openHotkeySettings() {
-        onOpenSettings(.workspaces, "global-hotkeys")
-    }
-
-    private func openLighting(surface: LightingStudioSurface) {
-        onOpenLighting(surface)
+        onOpenSettings(.workspaces, SettingsSearchID.globalHotkeys)
     }
 
     private var totalAttentionCount: Int {
@@ -334,9 +341,7 @@ struct MenuBarPopoverView: View {
     // MARK: - Ultra-Slim Luminous Ambient Optical Strip
 
     private var ambientHairlineStrip: some View {
-        Button {
-            openLighting(surface: .made90)
-        } label: {
+        Button(action: openMade90Settings) {
             AmbientLightBarView(
                 live: store.ambientLive,
                 snapshot: interaction.snapshot,
@@ -349,7 +354,12 @@ struct MenuBarPopoverView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
-        .help("打开 MADE90 灯光台")
+        .accessibilityLabel("打开 MADE90 键盘设置")
+        .help("打开 MADE90 键盘设置")
+    }
+
+    private func openMade90Settings() {
+        onOpenSettings(.made90, nil)
     }
 
     // MARK: - Adaptive Filter Toolbar
@@ -709,7 +719,7 @@ struct MenuBarPopoverView: View {
             if isExpanded {
                 QuickCommandDrawerView(
                     session: session,
-                    commands: preferences.commands,
+                    commands: { preferences.commands },
                     promptText: $interaction.quickPromptText,
                     disabled: session.isStale || commandGateSlice.isSending,
                     onSelectCommand: { prompt in
@@ -826,7 +836,7 @@ struct MenuBarPopoverView: View {
                             }
                         }
                         Button("Mac 顶部灯带设置…") {
-                            openLighting(surface: .macMenuBar)
+                            onOpenSettings(.macMenuBar, nil)
                         }
                     }
 
@@ -869,9 +879,7 @@ struct MenuBarPopoverView: View {
                                 }
                             }
                         }
-                        Button("MADE90 灯光台…") {
-                            openLighting(surface: .made90)
-                        }
+                        Button("MADE90 键盘设置…", action: openMade90Settings)
                     }
                 } label: {
                     controlCenterModule(

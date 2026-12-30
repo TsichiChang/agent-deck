@@ -761,7 +761,6 @@ final class Ticket5SeamsTests: XCTestCase {
         let alphaProject = try XCTUnwrap(store.preferences.projects.first)
 
         // 1. Capabilities when T3 is enabled
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.isT3Enabled), [.dashboard, .commands, .lighting])
         XCTAssertTrue(store.canCreateNewT3Session)
         XCTAssertTrue(store.canSendHostAction(to: t3Session))
         XCTAssertFalse(store.canSendHostAction(to: tmuxSession))
@@ -813,10 +812,9 @@ final class Ticket5SeamsTests: XCTestCase {
         store.input(.command(0))
         XCTAssertNil(store.intent)
 
-        // 6. Disabling T3 integration hides `Commands` tab and blocks `prepareNew` + `t3 app`
+        // 6. Disabling T3 integration blocks `prepareNew` + `t3 app`
         backend.clearRecorded()
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        XCTAssertEqual(DeckTab.availableTabs(t3Enabled: store.isT3Enabled), [.dashboard, .lighting])
         XCTAssertFalse(store.canCreateNewT3Session)
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         store.prepareNew(project: alphaProject, prompt: "Blocked while T3 disabled")

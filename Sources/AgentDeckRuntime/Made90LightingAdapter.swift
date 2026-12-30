@@ -282,6 +282,7 @@ public final class Made90LightingAdapter: DisplaySurface {
         engine.reset()
         lastFrame = nil
         lastLiveMirrorAt = nil
+        boundStore?.updateMade90ControllerConflict(false)
         if clearBinding {
             boundStore?.unregisterSurface(self)
             boundStore = nil
@@ -309,7 +310,7 @@ public final class Made90LightingAdapter: DisplaySurface {
     }
 
     private func refreshStatusAndLiveMirror(from snap: Made90LightingController.Snapshot, forceLive: Bool) {
-        if snap.candidateCount > 0 { boundStore?.updateMade90Conflict(candidateCount: snap.candidateCount) }
+        boundStore?.updateMade90ControllerConflict(snap.candidateCount > 1)
         if lighting == .off || lighting == .invalidColor {
             let reason = lighting == .off ? "灯效已关闭" : "颜色格式无效"
             let state = snap.active ? "正在恢复原厂灯效" : "使用原厂灯效"

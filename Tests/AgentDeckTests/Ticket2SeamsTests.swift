@@ -280,9 +280,6 @@ final class Ticket2SeamsTests: XCTestCase {
     // MARK: - Seam 5: Navigation, Search Index & Menu Bar Reflect Ambient Surface Only
 
     func testNavigationSearchAndMenuBarReflectAmbientSurfaceOnly() {
-        XCTAssertEqual(DeckTab.allCases, [.dashboard, .commands, .lighting])
-        XCTAssertEqual(DeckTab.allCases.map(\.title), ["控制台", "命令", "灯光"])
-
         XCTAssertEqual(SettingsSearchIndex.search("made90").map(\.id), ["made90-ambient", "made90-key-matrix"])
         let allEntryIDs = Set(SettingsSearchIndex.all.map(\.id))
         XCTAssertTrue(allEntryIDs.contains("made90-ambient"))
