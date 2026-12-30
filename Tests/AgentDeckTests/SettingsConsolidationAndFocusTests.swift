@@ -95,6 +95,25 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
+    func testRecordingCommandKeypadSixBindsThePhysicalKeyInsteadOfSwitchingPages() throws {
+        let backend = FakeHotkeyPlatformBackend()
+        let fixture = MacMenuBarSettingsFixture(backend: backend)
+        fixture.navigation.navigate(to: .workspaces, highlight: "quick-switcher")
+        let host = fixture.host()
+        defer { host.teardown() }
+        let record = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "录制「搜索会话」快捷键", role: .button))
+        XCTAssertTrue(record.accessibilityPerformPress())
+        host.pumpLayout()
+        let event = try commandKey("6", code: kVK_ANSI_Keypad6, in: host.window)
+        XCTAssertTrue(backend.sendKeyDown(HotkeyRecordedKeyEvent(event: event)))
+        host.pumpLayout()
+        XCTAssertEqual(fixture.navigation.selectedPane, .workspaces)
+        XCTAssertNil(fixture.hotkeys.activeRecordingTarget)
+        XCTAssertEqual(fixture.hotkeys.currentShortcut(for: .quickSwitcher),
+                       HotkeyShortcut(keyCode: UInt16(kVK_ANSI_Keypad6), modifiers: .command))
+    }
+
+    @MainActor
     func testSettingsSearchPreservesHistoricalKeywordsAndRoutesToSettingsPanes() throws {
         // 1. MADE90 historical queries route to the keyboard settings pane
         for query in ["MADE90", "0xFF60", "光幕", "201"] {

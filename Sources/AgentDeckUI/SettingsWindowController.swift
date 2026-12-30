@@ -57,7 +57,8 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
     }
 
     static func isWindowShortcut(_ event: HotkeyRecordedKeyEvent) -> Bool {
-        guard event.modifierFlags == .command, let key = event.charactersIgnoringModifiers else { return false }
+        guard event.modifierFlags == .command, !HotkeyShortcut.isNumpadKeyCode(event.keyCode),
+              let key = event.charactersIgnoringModifiers else { return false }
         return key.lowercased() == "f" || allCases.contains { String($0.shortcutNumber) == key }
     }
 
