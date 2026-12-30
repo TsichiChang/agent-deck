@@ -401,9 +401,20 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         relaunched.open()
         let restored = try XCTUnwrap(relaunched.settingsWindow)
         XCTAssertEqual(restored.frame.size, NSSize(width: 820, height: 640))
-        restored.setContentSize(NSSize(width: 740, height: 560))
-        restored.layoutIfNeeded()
-        XCTAssertEqual(restored.frame.size, NSSize(width: 740, height: 560))
+        let pages: [(String, Int, SettingsPane)] = [
+            ("4", kVK_ANSI_4, .commands), ("5", kVK_ANSI_5, .macMenuBar), ("6", kVK_ANSI_6, .made90)
+        ]
+        for size in [MacMenuBarSettingsFixture.standard, MacMenuBarSettingsFixture.legacy, MacMenuBarSettingsFixture.minimum] {
+            restored.setContentSize(size)
+            for (key, code, pane) in pages {
+                let event = try commandKey(key, code: code, in: restored)
+                XCTAssertTrue(restored.performKeyEquivalent(with: event), key)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                restored.layoutIfNeeded()
+                XCTAssertEqual(relaunched.currentPane, pane)
+                XCTAssertEqual(restored.frame.size, size, pane.title)
+            }
+        }
     }
 
     // MARK: - Slice 2: Offscreen 820x640 Settings Search Explicit-Focus Contract
@@ -880,6 +891,37 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertFalse(store.preferences.ambientEnabled)
     }
 
+    // AppKit can animate scrollToVisible. Measure the offset only after the entire
+    // target is visible and the clip view has stopped moving across successive frames.
+    @MainActor
+    private func waitForSettledScroll(
+        in host: OffscreenViewHost<SettingsWindowView>,
+        clip: NSClipView,
+        targetFrame: () -> NSRect,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let deadline = ContinuousClock.now + .seconds(2)
+        var previous: NSPoint?
+        var stableSince = ContinuousClock.now
+        repeat {
+            host.pumpLayout()
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            let frame = targetFrame()
+            let origin = clip.bounds.origin
+            if frame.isEmpty || !viewport.contains(frame) {
+                previous = nil
+            } else if previous != origin {
+                previous = origin
+                stableSince = .now
+            } else if ContinuousClock.now - stableSince >= .milliseconds(100) {
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("Scroll did not settle with \(targetFrame()) visible in \(host.window.frame.size), offset \(clip.bounds.origin)",
+                file: file, line: line)
+    }
+
     @MainActor
     func testMade90RulesAndAdvancedSlidersFitTheSettingsColumn() throws {
         let dir = try makeTempDir(prefix: "made90-rules")
@@ -905,7 +947,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             for (state, titles) in [("异常", ["亮灯时长", "灭灯间隔"]), ("工作中", ["完整周期", "最低亮度"])] {
                 let expand = try XCTUnwrap(host.findControl(exactLabel: "展开「\(state)」精细参数"))
                 expand.scrollToVisible(expand.bounds.insetBy(dx: 0, dy: -150))
-                host.pumpLayout()
+                waitForSettledScroll(in: host, clip: clip, targetFrame: expand.accessibilityFrame)
                 XCTAssertTrue(viewport.contains(expand.accessibilityFrame()), "\(size) \(state) \(expand.accessibilityFrame())")
                 XCTAssertTrue(expand.accessibilityPerformPress())
                 host.pumpLayout(duration: 0.3)
@@ -951,14 +993,18 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             }?.contentView)
             let move = try XCTUnwrap(host.findControl(exactLabel: "上移「工作中」优先级"))
             move.scrollToVisible(move.bounds.insetBy(dx: 0, dy: -60))
-            host.pumpLayout()
+            let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览「工作中」灯效", role: .button))
+            waitForSettledScroll(in: host, clip: clip, targetFrame: preview.accessibilityFrame)
             let offset = clip.bounds.origin.y
             XCTAssertGreaterThan(offset, 0)
             let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
-            let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览「工作中」灯效", role: .button))
             XCTAssertTrue(viewport.contains(preview.accessibilityFrame()))
             XCTAssertTrue(preview.accessibilityPerformPress())
-            host.pumpLayout()
+            for _ in 0..<6 {
+                host.pumpLayout()
+                XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
+            }
+            XCTAssertTrue(viewport.contains(preview.accessibilityFrame()))
             for label in ["MADE90 顶部光幕预览", "预览 · 工作中", "预览过渡", "重置灯光"] {
                 let frame = try XCTUnwrap(host.findAccessibilityElement(exactLabel: label), label).accessibilityFrame()
                 XCTAssertFalse(frame.isEmpty)

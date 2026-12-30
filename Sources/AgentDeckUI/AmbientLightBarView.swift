@@ -397,7 +397,7 @@ struct AmbientLivePreviewHeader: View {
     }
 }
 
-/// Narrow surface-observing wrapper so parent views (`LightingView`)
+/// Narrow surface-observing wrapper so parent views (`Made90LightingEditor`)
 /// do not need to observe broad `DeckStore` or `DashboardSurfaceModel` just to feed live
 /// session activity into `AmbientLightBarView`.
 struct SurfaceDrivenAmbientLightBar: View {
@@ -430,7 +430,7 @@ struct SurfaceDrivenAmbientLightBar: View {
 /// - Steady-state local animations (`.breath`, `.pingPong`, `.flowRight`, `.flash`, `.steady`)
 ///   run purely on the GPU via `CAAnimation` with zero app-side timers and zero SwiftUI layout
 ///   passes.
-/// - Hardware 25 Hz RGB mirroring (`live.frame.$rgb`) and explicit `LightingView` transition
+/// - Hardware 25 Hz RGB mirroring (`live.frame.$rgb`) and explicit `Made90LightingEditor` transition
 ///   demos (`localPreview`) update the `CALayer` directly via Combine without invalidating
 ///   SwiftUI's view graph.
 struct AmbientLightBarView: View {

@@ -936,7 +936,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertEqual(afterLive, expectedFresh, "Control: live DashboardView render matches fresh render")
     }
 
-    /// Regression #1: `LightingView` reads `store.surfaceSnapshot.keyColors.count` directly in `body`
+    /// Regression #1: `Made90LightingEditor` reads `store.surfaceSnapshot.keyColors.count` directly in `body`
     /// without observing `store.dashboardSurface` (in `a5525fc`, it observed `@ObservedObject var store`).
     @MainActor
     func testHostedLightingViewReactsToLiveKeyMatrixBoundCount() throws {
@@ -2533,6 +2533,9 @@ final class InteractiveFunctionalTests: XCTestCase {
         let field = try XCTUnwrap(fields(NSTextField.self).first { $0.stringValue == "代码审查" })
         XCTAssertTrue(window.makeFirstResponder(field))
         let input = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        settings.open()
+        settle()
+        XCTAssertTrue(window.firstResponder === input, "Bringing Settings forward should preserve the active command editor")
         input.insertText("发布自检", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
         settings.open(pane: .general)
         store.flushPersistence()

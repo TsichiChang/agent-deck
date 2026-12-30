@@ -271,7 +271,7 @@ package struct OnboardingWelcomeView: View {
                     title: "同步到 MADE90 键盘",
                     subtitle: coordinator.made90Conflict
                         ? "请拔下 USB 线或 2.4G 接收器，只保留一个连接。"
-                        : "开启后可试灯，退出 AgentDeck 时自动恢复原厂灯效。",
+                        : "开启后可试灯，在「设置 → 灯光 → MADE90 键盘」调整灯效。退出时恢复原厂灯效。",
                     isOn: Binding(
                         get: { coordinator.made90Enabled },
                         set: { coordinator.setLighting(.made90, enabled: $0) }

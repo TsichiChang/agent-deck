@@ -261,7 +261,9 @@ extension OnboardingWelcomeTests {
         let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "菜单栏状态光点").isEmpty)
-        XCTAssertTrue(host.findControl(exactLabel: "同步到 MADE90 键盘")?.accessibilityHelp()?.contains("恢复原厂灯效") == true)
+        let keyboardHelp = try XCTUnwrap(host.findControl(exactLabel: "同步到 MADE90 键盘")?.accessibilityHelp())
+        XCTAssertTrue(keyboardHelp.contains("恢复原厂灯效"))
+        XCTAssertTrue(keyboardHelp.contains("设置 → 灯光 → MADE90 键盘"))
         try toggle("同步到 MADE90 键盘", in: host)
         try press("键盘试灯", in: host)
         XCTAssertNotNil(preview)

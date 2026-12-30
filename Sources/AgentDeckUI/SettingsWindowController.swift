@@ -375,19 +375,11 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         Task { await harnessOnboarding.refresh() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
-        clearUnexpectedSearchFirstResponder()
         syncVisibility()
     }
 
     package func close() {
         window?.close()
-    }
-
-    private func clearUnexpectedSearchFirstResponder() {
-        guard let window, !navigation.isSearchFocused else { return }
-        if window.firstResponder is NSTextField || window.firstResponder is NSTextView {
-            window.makeFirstResponder(nil)
-        }
     }
 
     private func ensureWindow() {
@@ -463,7 +455,6 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     package func windowDidBecomeKey(_ notification: Notification) {
         loginManager.refresh()
-        clearUnexpectedSearchFirstResponder()
         syncVisibility()
     }
 }
