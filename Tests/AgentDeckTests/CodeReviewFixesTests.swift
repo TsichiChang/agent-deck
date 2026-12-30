@@ -1,6 +1,6 @@
 import AgentDeckDomain
 import AgentDeckRuntime
-import AgentDeckUI
+@testable import AgentDeckUI
 import Carbon.HIToolbox
 import Darwin
 import Foundation
