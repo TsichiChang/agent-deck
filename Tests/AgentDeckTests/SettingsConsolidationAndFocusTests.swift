@@ -8,18 +8,17 @@ import SwiftUI
 import XCTest
 
 final class SettingsConsolidationAndFocusTests: XCTestCase {
-    // MARK: - Slice 1: Settings 8->5 Consolidation, Search Routing & Preference JSON Compatibility
+    // MARK: - Slice 1: Settings Sidebar, Search Routing & Preference JSON Compatibility
 
-    func testSettingsPaneConvergesToFiveCanonicalPanesWithCmd1ThroughCmd5() {
+    func testSettingsPaneShortcutsFollowSidebarOrder() {
         XCTAssertEqual(
             SettingsPane.allCases,
-            [.general, .harnesses, .workspaces, .profiles, .permissions]
+            [.general, .harnesses, .workspaces, .macMenuBar, .profiles, .permissions]
         )
-        XCTAssertEqual(SettingsPane.allCases.count, 5)
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), [1, 2, 3, 4, 5])
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), [1, 2, 3, 4, 5, 6])
         XCTAssertEqual(
             SettingsPane.allCases.map(\.title),
-            ["通用与更新", "接入 Agent", "工作区与快捷键", "配置方案", "权限与安全"]
+            ["通用与更新", "接入 Agent", "工作区与快捷键", "Mac 顶部灯带", "配置方案", "权限与安全"]
         )
         // Retired duplicate lighting & automation panes must not exist in raw values.
         XCTAssertNil(SettingsPane(rawValue: "menuBarLight"))
@@ -49,16 +48,16 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             XCTAssertEqual(entry.destination, .lightingStudio(.made90))
         }
 
-        // 2. Mac Top Light historical queries route directly to Lighting Studio (.macMenuBar)
+        // 2. Mac Top Light queries keep the user in Settings.
         for query in ["Mac 顶部灯带", "Mac顶部灯带", "菜单栏灯带", "屏幕顶部", "menu bar light"] {
             let results = SettingsSearchIndex.search(query)
             let entry = try XCTUnwrap(
                 results.first(where: { $0.id == "menubar-light" }),
                 "Expected query '\(query)' to match menubar-light"
             )
-            XCTAssertEqual(entry.destination, .lightingStudio(.macMenuBar))
-            XCTAssertNil(entry.pane)
-            XCTAssertEqual(entry.lightingSurface, .macMenuBar)
+            XCTAssertEqual(entry.destination, .settingsPane(.macMenuBar))
+            XCTAssertEqual(entry.pane, .macMenuBar)
+            XCTAssertNil(entry.lightingSurface)
         }
         for query in ["多屏", "指定屏幕", "外接", "display"] {
             let results = SettingsSearchIndex.search(query)
@@ -66,7 +65,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 results.first(where: { $0.id == "menubar-light-displays" }),
                 "Expected query '\(query)' to match menubar-light-displays"
             )
-            XCTAssertEqual(entry.destination, .lightingStudio(.macMenuBar))
+            XCTAssertEqual(entry.destination, .settingsPane(.macMenuBar))
         }
 
         // 3. Notifications moved cleanly into General (.general)
@@ -117,7 +116,9 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
 
         let macLightEntry = try XCTUnwrap(SettingsSearchIndex.search("Mac 顶部灯带").first(where: { $0.id == "menubar-light" }))
         nav.activate(macLightEntry) { openedSurfaces.append($0) }
-        XCTAssertEqual(openedSurfaces, [.made90, .macMenuBar])
+        XCTAssertEqual(openedSurfaces, [.made90])
+        XCTAssertEqual(nav.selectedPane, .macMenuBar)
+        XCTAssertEqual(nav.highlightedEntryID, "menubar-light")
 
         let hotkeyEntry = try XCTUnwrap(SettingsSearchIndex.search("快捷键").first(where: { $0.id == "global-hotkeys" }))
         nav.activate(hotkeyEntry) { openedSurfaces.append($0) }

@@ -548,29 +548,25 @@ struct AmbientStateRuleEditorRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: isStudio ? 10 : 8) {
-            HStack(spacing: isStudio ? 10 : 8) {
-                if showDragHandle {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
-                        .frame(width: 14, height: isStudio ? 24 : 22)
-                        .accessibilityHidden(true)
-                        .help("拖拽调整状态优先级顺序")
+            if isStudio {
+                singleLineControls
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    singleLineControls
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            priorityControls
+                            Spacer(minLength: 4)
+                            trailingActions
+                        }
+                        HStack(spacing: 8) {
+                            colorControl
+                            stylePicker
+                            Spacer(minLength: 4)
+                        }
+                        .padding(.leading, 22)
+                    }
                 }
-                accentBar
-                rankControls
-                enableSwitch
-                stateTitleView
-                colorControl
-                stylePicker
-
-                if isStudio {
-                    studioQuickControl
-                }
-
-                Spacer(minLength: 4)
-
-                trailingActions
             }
 
             if expanded && canExpandFineControls {
@@ -602,6 +598,35 @@ struct AmbientStateRuleEditorRow: View {
     }
 
     // MARK: - Row Header Components
+
+    private var singleLineControls: some View {
+        HStack(spacing: isStudio ? 10 : 8) {
+            priorityControls
+            colorControl
+            stylePicker
+            if isStudio {
+                studioQuickControl
+            }
+            Spacer(minLength: 4)
+            trailingActions
+        }
+    }
+
+    @ViewBuilder
+    private var priorityControls: some View {
+        if showDragHandle {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(isDropTargeted ? DeckPalette.accent : DeckPalette.textTertiary)
+                .frame(width: 14, height: isStudio ? 24 : 22)
+                .accessibilityHidden(true)
+                .help("拖拽调整状态优先级顺序")
+        }
+        accentBar
+        rankControls
+        enableSwitch
+        stateTitleView
+    }
 
     private var accentBar: some View {
         RoundedRectangle(cornerRadius: 2, style: .continuous)
@@ -703,7 +728,7 @@ struct AmbientStateRuleEditorRow: View {
                 set: { var next = rule; next.color = $0.deckHex; onStageChange(next) }
             ), supportsOpacity: false)
             .labelsHidden()
-            .frame(width: isStudio ? 30 : 28)
+            .frame(width: isStudio ? 30 : 48)
         }
     }
 

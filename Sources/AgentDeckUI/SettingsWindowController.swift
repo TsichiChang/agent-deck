@@ -9,6 +9,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
     case general
     case harnesses
     case workspaces
+    case macMenuBar
     case profiles
     case permissions
 
@@ -19,6 +20,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: "通用与更新"
         case .harnesses: "接入 Agent"
         case .workspaces: "工作区与快捷键"
+        case .macMenuBar: "Mac 顶部灯带"
         case .profiles: "配置方案"
         case .permissions: "权限与安全"
         }
@@ -29,6 +31,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: "外观、菜单栏、启动、通知与软件更新"
         case .harnesses: "配置会话监控、只读插件和 T3 集成"
         case .workspaces: "管理工作区、快捷入口与全局快捷键"
+        case .macMenuBar: "选择显示屏幕，设置灯效和状态优先级"
         case .profiles: "保存或切换命令和灯光设置"
         case .permissions: "管理辅助功能和通知权限"
         }
@@ -39,6 +42,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: "gearshape.fill"
         case .harnesses: "point.3.connected.trianglepath.dotted"
         case .workspaces: "folder.fill"
+        case .macMenuBar: "rectangle.topthird.inset.filled"
         case .profiles: "tray.full.fill"
         case .permissions: "checkmark.shield.fill"
         }
@@ -166,17 +170,17 @@ public enum SettingsSearchIndex {
         [
             // General & Updates (including Menu Bar Style & Notifications)
             SettingsSearchEntry(id: "appearance", pane: .general, title: "外观", subtitle: "跟随系统、浅色或深色", keywords: ["theme", "dark", "light", "appearance", "暗黑", "深色", "浅色", "主题"]),
-            SettingsSearchEntry(id: "menubar-style", pane: .general, title: "菜单栏与屏幕灯带", subtitle: "独立开关菜单栏图标与屏幕顶部灯带，并选择图标样式", keywords: ["menubar", "menu bar", "light", "status", "icon", "badge", "notch", "hide", "隐藏菜单栏", "菜单栏图标", "菜单栏灯带", "灯箱", "背光", "光点", "灯光"]),
+            SettingsSearchEntry(id: "menubar-style", pane: .general, title: "菜单栏图标", subtitle: "显示或隐藏菜单栏图标，选择图标样式", keywords: ["menubar", "menu bar", "status", "icon", "badge", "hide", "隐藏菜单栏", "菜单栏图标", "光点"]),
             SettingsSearchEntry(id: "launch-window", pane: .general, title: "启动时打开控制台", subtitle: "关闭后仅在后台运行或显示菜单栏图标", keywords: ["startup", "launch", "window", "silent", "静默", "启动", "窗口", "主控制台"]),
             SettingsSearchEntry(id: "login-item", pane: .general, title: "登录时自动启动", subtitle: "登录 Mac 后启动 AgentDeck", keywords: ["login", "autostart", "boot", "smappservice", "开机", "自启", "登录"]),
             SettingsSearchEntry(id: "notifications", pane: .general, title: "系统通知", subtitle: "在需要回复、完成或异常时提醒", keywords: ["notification", "alert", "banner", "privacy", "通知", "提醒", "推送", "隐私", "横幅", "异常"]),
             SettingsSearchEntry(id: "software-updates", pane: .general, title: "软件更新", subtitle: "通过 GitHub Releases 自动检查并安装新版本", keywords: ["update", "upgrade", "release", "github", "version", "auto", "更新", "升级", "版本", "自动更新", "检查更新"]),
 
-            // Unified Lighting Studio — Mac Menu Bar Light Strip
-            SettingsSearchEntry(id: "menubar-light", lightingSurface: .macMenuBar, title: "Mac 顶部灯带", subtitle: "在灯光工作室设置菜单栏灯带的亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
-            SettingsSearchEntry(id: "menubar-light-displays", lightingSurface: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在灯光工作室选择多显示器时的展示屏幕", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
-            SettingsSearchEntry(id: "menubar-light-rules", lightingSurface: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "在灯光工作室自定义异常、等待输入、待验收与工作中的颜色和动效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "灯光工作室"]),
-            SettingsSearchEntry(id: "menubar-light-transition", lightingSurface: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "在灯光工作室调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),
+            // Mac 顶部灯带
+            SettingsSearchEntry(id: "menubar-light", pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
+            SettingsSearchEntry(id: "menubar-light-displays", pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在所有屏幕或指定屏幕上显示灯带", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
+            SettingsSearchEntry(id: "menubar-light-rules", pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "试灯", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
+            SettingsSearchEntry(id: "menubar-light-transition", pane: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),
 
             // Unified Lighting Studio — MADE90 Hardware Lighting
             SettingsSearchEntry(id: "made90-ambient", lightingSurface: .made90, title: "MADE90 顶部 201 颗灯带", subtitle: "在灯光工作室同步会话灯效到 MelGeek MADE90 键盘", keywords: ["made90", "201", "led", "ambient", "0xff60", "light", "rgb", "氛围灯", "光幕", "灯光", "灯箱", "灯控", "硬件", "灯效", "同步", "颜色", "键盘灯光", "灯光工作室"]),

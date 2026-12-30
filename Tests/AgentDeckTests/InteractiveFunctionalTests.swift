@@ -860,7 +860,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         switcherModel.resetForPresentation()
         switcherHost.pumpLayout()
 
-        // 7. SettingsWindowView across all 5 panes + search mode
+        // 7. SettingsWindowView across all panes + search mode
         let settingsHost = OffscreenViewHost(
             rootView: SettingsWindowView(
                 store: store,
@@ -994,7 +994,7 @@ final class InteractiveFunctionalTests: XCTestCase {
     /// Regression #2: `SettingsGeneralPane` reads `MenuBarStatusSignature(snapshot: store.surfaceSnapshot)`
     /// directly in `body` without observing `store.dashboardSurface`.
     @MainActor
-    func testHostedSettingsGeneralPaneReactsToLiveMenuBarStatusHint() throws {
+    func testHostedSettingsGeneralPaneReactsToLiveMenuBarIconCount() throws {
         let dir = try makeTempDir(prefix: "e2e-reg-general")
         let repo = dir.appendingPathComponent("alpha", isDirectory: true)
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -1031,8 +1031,7 @@ final class InteractiveFunctionalTests: XCTestCase {
                 navigation: nav,
                 loginManager: login,
                 updater: updater,
-                appearanceRaw: .constant(DeckAppearance.system.rawValue),
-                openLightingSurface: { _ in }
+                appearanceRaw: .constant(DeckAppearance.system.rawValue)
             )
             .environment(\.deckWindowVisible, false)
         }
@@ -1057,11 +1056,11 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh SettingsGeneralPane reflects new menu bar status count & disabled lightBar hint")
+        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh SettingsGeneralPane reflects the new menu bar status count")
         XCTAssertNotEqual(
             before,
             afterLive,
-            "REGRESSION vs a5525fc: SettingsGeneralPane does not observe store.dashboardSurface, so menu bar style previews and lightBarHint stay frozen on live session updates"
+            "REGRESSION vs a5525fc: SettingsGeneralPane does not observe store.dashboardSurface, so menu bar style previews stay frozen on live session updates"
         )
     }
 
@@ -1152,7 +1151,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { liveHost.teardown() }
         let before = liveHost.renderSnapshotData()
 
-        // Live working session arrives -> simulatedMenuBarPreview should transition from fallback red (.error) to blue (.working).
+        // Live working session arrives -> simulatedMenuBarPreview should transition from idle to blue (.working).
         store.ingestSnapshot(MonitorSnapshot(
             capturedAt: "2026-12-25T15:03:00.000Z",
             sessions: [
@@ -1165,11 +1164,11 @@ final class InteractiveFunctionalTests: XCTestCase {
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
-        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh MacMenuBarLightStudioContent renders working preview instead of fallback error preview")
+        XCTAssertNotEqual(before, expectedFresh, "Precondition: fresh MacMenuBarLightStudioContent renders the working preview after an idle interval")
         XCTAssertNotEqual(
             before,
             afterLive,
-            "REGRESSION vs a5525fc: MacMenuBarLightStudioContent does not observe store.dashboardSurface, so simulatedMenuBarPreview stays frozen on fallback '异常'"
+            "REGRESSION vs a5525fc: MacMenuBarLightStudioContent does not observe store.dashboardSurface, so simulatedMenuBarPreview stays idle"
         )
     }
 
@@ -2322,9 +2321,8 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
 
-        // 1. SettingsPane ⌘1–⌘5 all 5 panes + SettingsSearchIndex + SettingsWindowController lifecycle
-        XCTAssertEqual(SettingsPane.allCases.count, 5)
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...5))
+        // 1. SettingsPane keyboard navigation + SettingsSearchIndex + SettingsWindowController lifecycle
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...SettingsPane.allCases.count))
 
         let nav = SettingsNavigationState()
         for pane in SettingsPane.allCases {

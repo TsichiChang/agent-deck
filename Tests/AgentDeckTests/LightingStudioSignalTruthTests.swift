@@ -254,31 +254,33 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
     @MainActor
     func testMacLightPreviewStaysVisibleWhilePlayingRulesInScrolledWindow() throws {
-        for enabled in [true, false] {
+        let scenarios = [
+            (MacMenuBarSettingsFixture.standard, true, false, "当前无活跃状态，灯带熄灭"),
+            (MacMenuBarSettingsFixture.legacy, true, true, "当前预览：工作中"),
+            (MacMenuBarSettingsFixture.minimum, false, true, "Mac 顶部灯带未开启")
+        ]
+        for (size, enabled, hasSession, expected) in scenarios {
             var prefs = DeckPreferences(projects: [])
             prefs.menuBarLightEnabled = enabled
-            let store = DeckStore(
-                persistence: InMemoryPreferenceStore(initial: prefs),
-                defaultProject: nil,
-                readStateStore: InMemorySessionReadStateStore(),
-                made90PresenceProbe: .constant(false)
-            )
-            let host = OffscreenViewHost(
-                rootView: DeckView(store: store, initialTab: DeckTab.lighting.rawValue),
-                size: enabled ? DeckWindowLayout.minimumContentSize : DeckWindowLayout.defaultContentSize,
-                appearance: enabled ? .aqua : .darkAqua
-            )
+            let fixture = MacMenuBarSettingsFixture(persistence: InMemoryPreferenceStore(initial: prefs))
+            let store = fixture.store
+            if hasSession {
+                store.ingestSnapshot(MonitorSnapshot(
+                    capturedAt: "2026-12-29T10:00:00.000Z",
+                    sessions: [TestSupport.aggregate(id: "claude:trial", harness: .claude, state: .working,
+                                                     cwd: "/tmp/preview", title: "Working")]
+                ))
+                XCTAssertEqual(store.surfaceSnapshot.workingCount, 1)
+            }
+            let original = store.surfaceSnapshot
+            fixture.navigation.navigate(to: .macMenuBar, highlight: "menubar-light-rules")
+            let host = fixture.host(size: size, appearance: enabled ? .aqua : .darkAqua)
             defer { host.teardown() }
-
+            host.pumpLayout(duration: 0.25)
             let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
                 $0.frame.width < $1.frame.width
             })
             let clip = scroll.contentView
-            let document = try XCTUnwrap(scroll.documentView)
-            clip.scroll(to: NSPoint(x: 0, y: document.frame.height - clip.bounds.height))
-            scroll.reflectScrolledClipView(clip)
-            host.pumpLayout()
-
             let offset = clip.bounds.origin.y
             XCTAssertGreaterThan(offset, 0)
             let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
@@ -296,8 +298,14 @@ final class LightingStudioSignalTruthTests: XCTestCase {
                 XCTAssertTrue(host.window.frame.contains(caption.accessibilityFrame()))
                 XCTAssertGreaterThanOrEqual(caption.accessibilityFrame().minY, viewport.maxY)
                 XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
-                XCTAssertEqual(store.preferencesSlice.preferences.menuBarLightEnabled, enabled)
+                XCTAssertEqual(store.surfaceSnapshot, original)
             }
+            host.pumpLayout(duration: 3.15)
+            XCTAssertFalse(host.findAccessibilityElements(labelContains: expected).isEmpty, expected)
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "当前预览：异常").isEmpty)
+            XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
+            XCTAssertEqual(store.surfaceSnapshot, original)
+            XCTAssertEqual(store.preferences.menuBarLightEnabled, enabled)
         }
     }
 

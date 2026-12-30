@@ -251,7 +251,9 @@ struct SettingsWindowView: View {
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
             sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
-            sidebarGroup(title: "工作区与系统", panes: [.workspaces, .profiles, .permissions])
+            sidebarGroup(title: "工作区与命令", panes: [.workspaces])
+            sidebarGroup(title: "灯光", panes: [.macMenuBar])
+            sidebarGroup(title: "系统", panes: [.profiles, .permissions])
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
@@ -337,6 +339,8 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
+        case .macMenuBar:
+            EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
                 Text("\(preferencesSlice.preferences.profiles.count)")
@@ -445,11 +449,18 @@ struct SettingsWindowView: View {
                 detailHeader
                 StudioDivider()
                 ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 13) {
+                    Group {
+                        if navigation.selectedPane == .macMenuBar {
+                            // The editor scrolls only the controls below its fixed preview.
                             paneContent
+                        } else {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 13) {
+                                    paneContent
+                                }
+                                .padding(18)
+                            }
                         }
-                        .padding(18)
                     }
                     .onChange(of: navigation.highlightedEntryID, initial: true) { _, entryID in
                         guard let entryID else { return }
@@ -581,8 +592,7 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 loginManager: loginManager,
                 updater: updater,
-                appearanceRaw: $appearanceRaw,
-                openLightingSurface: openLighting
+                appearanceRaw: $appearanceRaw
             )
         case .harnesses:
             SettingsHarnessesPane(
@@ -598,6 +608,8 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 openQuickSwitcher: openQuickSwitcher
             )
+        case .macMenuBar:
+            MacMenuBarLightStudioContent(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
             SettingsProfilesPane(
                 store: store,

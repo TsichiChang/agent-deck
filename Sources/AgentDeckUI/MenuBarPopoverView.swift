@@ -825,7 +825,7 @@ struct MenuBarPopoverView: View {
                             }
                         }
                         Button("Mac 顶部灯带设置…") {
-                            openLighting(surface: .macMenuBar)
+                            onOpenSettings(.macMenuBar, nil)
                         }
                     }
 
