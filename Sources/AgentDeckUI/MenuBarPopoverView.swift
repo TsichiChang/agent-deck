@@ -47,6 +47,7 @@ public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
 
 struct MenuBarPopoverView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let store: DeckStore
     @ObservedObject var visibility: DeckWindowVisibility
     @ObservedObject var permissions: DeckPermissionsMonitor
@@ -156,7 +157,10 @@ struct MenuBarPopoverView: View {
     }
 
     private var lightingTile: PopoverLightingTilePresentation {
-        PopoverLightingTilePresentation(preferences: preferences)
+        PopoverLightingTilePresentation(
+            preferences: preferences, reduceTransparency: reduceTransparency,
+            made90Available: preferencesSlice.made90Available
+        )
     }
 
     private var hotkeysTile: PopoverHotkeysTilePresentation {
@@ -285,10 +289,7 @@ struct MenuBarPopoverView: View {
 
     private var headerSection: some View {
         HStack(spacing: 10) {
-            BrandEmblem(size: 26)
-            Text("AgentDeck")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(DeckPalette.textPrimary)
+            DeckWordmark(compact: true)
             if interaction.snapshot.ambientHardwareActive {
                 Text("MADE90")
                     .font(.system(size: 9, weight: .medium, design: .monospaced))
@@ -327,7 +328,7 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 9.5)
+        .padding(.vertical, 7)
     }
 
     // MARK: - Ultra-Slim Luminous Ambient Optical Strip
@@ -510,11 +511,11 @@ struct MenuBarPopoverView: View {
                 }
                 Text(title)
                     .font(.system(size: 10.5, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                    .foregroundStyle(selected ? DeckPalette.accent : DeckPalette.textSecondary)
                 if let count, count > 0 {
                     Text("\(count)")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textTertiary)
+                        .foregroundStyle(selected ? DeckPalette.accent : DeckPalette.textTertiary)
                 }
             }
             .padding(.horizontal, 7)
@@ -781,12 +782,16 @@ struct MenuBarPopoverView: View {
             HStack(spacing: 6) {
                 Menu {
                     Section("Mac 顶部灯带") {
+                        if reduceTransparency {
+                            Text("已开启「降低透明度」，系统已隐藏灯带")
+                            Button("使用菜单栏光点") { store.edit(.onboardingReminder(.menuBarDot)) }
+                        }
                         Button {
                             PopoverLightingMenuActions.toggleMacTopLight(in: store)
                         } label: {
                             HStack {
                                 Text("启用 Mac 顶部灯带")
-                                if tile.isMacLightActive { Image(systemName: "checkmark") }
+                                if preferences.menuBarLightEnabled { Image(systemName: "checkmark") }
                             }
                         }
                         Button {
@@ -830,7 +835,7 @@ struct MenuBarPopoverView: View {
                         } label: {
                             HStack {
                                 Text("同步到 MADE90 键盘")
-                                if tile.isMade90Active { Image(systemName: "checkmark") }
+                                if preferences.nativeAmbient && preferences.ambientEnabled { Image(systemName: "checkmark") }
                             }
                         }
                         Button {
@@ -936,7 +941,7 @@ struct MenuBarPopoverView: View {
                                         }
                                         Text(profile.name)
                                             .font(.system(size: 10.5, weight: matched ? .semibold : .medium))
-                                            .foregroundStyle(matched ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                                            .foregroundStyle(matched ? DeckPalette.accent : DeckPalette.textSecondary)
                                             .lineLimit(1)
                                     }
                                     .padding(.horizontal, 7.5)
@@ -1064,7 +1069,7 @@ struct MenuBarPopoverView: View {
     }
 
     private var liftedThumbFill: Color {
-        scheme == .dark ? Color.white.opacity(0.14) : Color.white
+        DeckPalette.surfaceElevated
     }
 
     private var popoverDivider: some View {

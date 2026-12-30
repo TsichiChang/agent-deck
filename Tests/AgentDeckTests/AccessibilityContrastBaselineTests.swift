@@ -102,6 +102,39 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         }
     }
 
+    func testSelectedTabContrastInBothAppearances() {
+        let ivory = NSColor(DeckPalette.ivory)
+        let ink = NSColor(DeckPalette.ink)
+        XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(ivory, on: ink), 4.5)
+        XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(NSColor(DeckPalette.azure), on: ink), 3)
+        XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(NSColor(DeckPalette.cobalt), on: ivory), 3)
+    }
+
+    @MainActor
+    func testMenuBarPreviewKeepsFaceVisibleWhenAppearanceChangesWithStatusDot() throws {
+        let host = OffscreenViewHost(
+            rootView: MenuBarMarkPreview(tone: .running, style: .statusDot, height: 18)
+                .background(DeckPalette.canvas),
+            size: NSSize(width: 21, height: 18),
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+        for mode in [DeckPaletteAppearance.light, .dark] {
+            host.setAppearance(mode.isDark ? .darkAqua : .aqua)
+            let pixels = try XCTUnwrap(NSBitmapImageRep(data: host.renderSnapshotData()))
+            let background = DeckPalette.canvasToken.resolvedNSColor(for: mode)
+            var visible = 0
+            // Inspect the lower half, excluding the colored dot and the tilted cards.
+            for y in (pixels.pixelsHigh / 2)..<pixels.pixelsHigh {
+                for x in 0..<pixels.pixelsWide {
+                    let pixel = try XCTUnwrap(pixels.colorAt(x: x, y: y))
+                    if WCAGContrast.ratio(pixel, on: background) >= 3 { visible += 1 }
+                }
+            }
+            XCTAssertGreaterThan(visible, pixels.pixelsWide * pixels.pixelsHigh / 12, mode.rawValue)
+        }
+    }
+
     func testNonTextIdleAndStatusIndicatorsMeetWCAG3To1AcrossLightAndDarkSurfaces() {
         for mode in DeckPaletteAppearance.allCases {
             for surface in Self.allSurfaces {

@@ -206,6 +206,48 @@ extension OnboardingWelcomeTests {
 }
 
 extension OnboardingWelcomeTests {
+    func testHiddenMacLightNeedsVisibleAlternativeOrExplicitSkipAndRespondsToSystemChanges() async throws {
+        for useDot in [true, false] {
+            let store = makeStore()
+            store.edit(.menuBarIconEnabled(false))
+            store.edit(.menuBarStyle(.iconOnly))
+            var hidden = true
+            let flow = OnboardingCoordinator(
+                store: store, harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
+                bundleURL: URL(fileURLWithPath: "/Applications/AgentDeck.app"), reduceTransparency: { hidden }
+            )
+            await flow.prepare { .bundledDefault }
+            flow.skipWelcome()
+            flow.setLighting(.mac, enabled: true)
+            XCTAssertEqual(flow.quickStart, .pending)
+            XCTAssertEqual(flow.remaining, [.lighting])
+            func changeTransparency(_ value: Bool) async {
+                hidden = value
+                NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                                          object: nil)
+                await TestSupport.waitUntil { flow.reduceTransparencyEnabled == value }
+            }
+            await changeTransparency(false)
+            XCTAssertEqual(flow.quickStart, .completed)
+            await changeTransparency(true)
+            XCTAssertEqual(flow.quickStart, .pending)
+            flow.showStep(.lighting)
+            let host = Host(rootView: OnboardingWelcomeView(coordinator: flow), size: DeckWindowLayout.minimumContentSize)
+            defer { host.teardown() }
+            try press(useDot ? "使用菜单栏光点" : "暂不设置提醒", in: host)
+            flow.finishWelcome()
+            XCTAssertTrue(store.preferences.menuBarLightEnabled, "Preserve the saved strip preference")
+            XCTAssertEqual(store.preferences.menuBarIconEnabled, useDot)
+            XCTAssertEqual(store.preferences.menuBarStyle, useDot ? .statusDot : .iconOnly)
+            XCTAssertEqual(flow.quickStart, .completed)
+            XCTAssertTrue(flow.remaining.isEmpty)
+            if useDot {
+                store.edit(.menuBarIconEnabled(false))
+                XCTAssertEqual(flow.remaining, [.lighting])
+            }
+        }
+    }
+
     func testReducedTransparencyExplainsFallbackAndKeyboardCanStillBeTested() throws {
         let store = makeStore(keyboard: true)
         var preview: AmbientPreviewRequest?

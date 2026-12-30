@@ -418,6 +418,7 @@ public final class HotkeyCenter: ObservableObject {
 
     public var onSummonQuickSwitcher: (() -> Void)?
     public var onToggleDashboard: (() -> Void)?
+    public var onInspectAttention: (() -> Void)?
     public var onPresentCommandConfirmation: ((ActionIntent) -> Void)?
     public var onRecordingCommitted: ((DeckHotkeyTarget, HotkeyShortcut?, HotkeyBindOutcome) -> Void)?
 
@@ -892,7 +893,9 @@ public final class HotkeyCenter: ObservableObject {
     public func dispatch(_ target: DeckHotkeyTarget) {
         switch target {
         case .attentionQueue:
-            _ = store.activateNextAttentionSession()
+            if let target = store.activateNextAttentionSession(), !target.host.supportsJump {
+                onInspectAttention?()
+            }
         case .quickSwitcher:
             onSummonQuickSwitcher?()
         case .toggleDashboard:

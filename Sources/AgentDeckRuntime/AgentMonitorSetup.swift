@@ -161,6 +161,16 @@ public struct HarnessInspection: Codable, Equatable, Identifiable, Sendable {
         defaultSelected || executablePath != nil || hasConfigDir || hasManagedConfig || status == .installed
     }
 
+    public var needsPairing: Bool {
+        guard status == .installed, harness.hostMetadata.requiresAsyncPairingVerification else { return false }
+        // The gateway observer emits guidance only for pairing_required. Other files
+        // can carry permanent plugin configuration notes that don't block setup.
+        if let observer = files.first(where: { $0.role == "gateway-observer" }) {
+            return observer.manualGuidance?.nonEmptyTrimmed != nil
+        }
+        return manualGuidance.contains { $0.contains("openclaw devices approve") }
+    }
+
     public var detectionState: HarnessDetectionState {
         if usesCLI == false {
             return hasConfigDir ? .desktopConfigDetected : .desktopNotDetected

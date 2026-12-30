@@ -165,6 +165,10 @@ import SwiftUI
         hotkeyCenter.onToggleDashboard = { [weak self] in
             self?.toggleDashboard()
         }
+        hotkeyCenter.onInspectAttention = { [weak self] in
+            self?.deckUI.newMode = false
+            self?.showDashboard(tab: .dashboard)
+        }
         hotkeyCenter.onPresentCommandConfirmation = { [weak self] intent in
             guard let self, let appSession = self.session else { return }
             if self.windowVisibility.isVisible {

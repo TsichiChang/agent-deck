@@ -204,58 +204,7 @@ public enum StatusBarIconSurface {
     }
 
     static func makeIcon(for state: MenuBarStatusSignature, lightVisible: Bool = false) -> NSImage {
-        let semantic = tone(for: state)
-        let showDot = state.style.showsDot && semantic.dotColor != nil
-        let symbolName = (semantic == .error || semantic == .waiting) ? "command.square.fill" : "command.square"
-        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-
-        if !showDot {
-            let base = NSImage(systemSymbolName: symbolName, accessibilityDescription: "AgentDeck")?
-                .withSymbolConfiguration(config) ?? NSImage(size: NSSize(width: 18, height: 18))
-            base.isTemplate = true
-            return base
-        }
-
-        let dotColor = semantic.dotColor!
-        let size = NSSize(width: 21, height: 18)
-        let image = NSImage(size: size, flipped: false) { _ in
-            guard let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: "AgentDeck")?
-                .withSymbolConfiguration(config) else {
-                return false
-            }
-
-            let symSize = symbol.size
-            let drawRect = NSRect(
-                x: max(0, (17 - symSize.width) * 0.5),
-                y: max(0, (size.height - symSize.height) * 0.5),
-                width: symSize.width,
-                height: symSize.height
-            )
-
-            // Render crisp monochrome Retina vector glyph tinted to labelColor, then notch
-            // an optical cutout for the semantic status dot inside an isolated transparency layer.
-            let cutoutRect = NSRect(x: 13.0, y: 10.2, width: 7.4, height: 7.4)
-            if let ctx = NSGraphicsContext.current?.cgContext {
-                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-                symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-                ctx.setBlendMode(.sourceIn)
-                NSColor.labelColor.setFill()
-                ctx.fill(drawRect)
-                ctx.setBlendMode(.clear)
-                ctx.fillEllipse(in: cutoutRect)
-                ctx.endTransparencyLayer()
-            } else {
-                symbol.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
-            }
-
-            // Draw crisp semantic LED dot
-            let dotRect = NSRect(x: 14.1, y: 11.3, width: 5.2, height: 5.2)
-            dotColor.setFill()
-            NSBezierPath(ovalIn: dotRect).fill()
-            return true
-        }
-        image.isTemplate = false
-        return image
+        DeckMenuBarMark.image(tone: tone(for: state), style: state.style)
     }
 }
 
@@ -265,10 +214,7 @@ struct FirstCloseHint: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "command.square")
-                .font(.title2)
-                .foregroundStyle(DeckPalette.textPrimary)
-                .accessibilityHidden(true)
+            MenuBarMarkPreview(tone: .idle, style: .iconOnly, height: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(Self.title)
                     .font(.system(size: 13, weight: .semibold))

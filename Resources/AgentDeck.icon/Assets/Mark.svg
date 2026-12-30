@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="cobalt" x1="15%" y1="0%" x2="52%" y2="90%">
+      <stop stop-color="#2330FC"/><stop offset="1" stop-color="#090BBB"/>
+    </linearGradient>
+    <linearGradient id="azure" x1="14%" y1="0%" x2="92%" y2="67%">
+      <stop stop-color="#54C7FF"/><stop offset="1" stop-color="#1795FA"/>
+    </linearGradient>
+    <linearGradient id="ink" x1="32%" y1="0%" x2="62%" y2="88%">
+      <stop stop-color="#17191F"/><stop offset="1" stop-color="#08090D"/>
+    </linearGradient>
+  </defs>
+  <rect x="137" y="217" width="665" height="480" rx="113" transform="rotate(-14 469 457)" fill="url(#cobalt)"/>
+  <rect x="190" y="317" width="704" height="398" rx="130" transform="rotate(-5.5 542 516)" fill="url(#azure)"/>
+  <path fill="url(#ink)" d="M 343 445 H 710 C 846 445 907 504 907 640 V 658 C 907 790 841 850 710 850 H 343 C 213 850 148 790 148 658 V 640 C 148 504 208 445 343 445 Z"/>
+  <g fill="#FFFEFB">
+    <rect x="385" y="563" width="70" height="156" rx="35"/>
+    <rect x="600" y="563" width="70" height="156" rx="35"/>
+  </g>
+</svg>

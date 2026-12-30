@@ -6,6 +6,7 @@ import SwiftUI
 /// Unified Mac-first dual-surface lighting studio covering both `Mac 顶部灯带` and `MADE90 键盘`.
 struct LightingView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     let store: DeckStore
     private let ui: DeckViewState?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
@@ -126,7 +127,7 @@ struct LightingView: View {
         let selected = selectedSurface == surface
         let isSurfaceActive: Bool = switch surface {
         case .macMenuBar:
-            preferences.menuBarLightEnabled
+            preferences.menuBarLightEnabled && !reduceTransparency
         case .made90:
             (preferences.nativeAmbient && preferences.ambientEnabled) || lighting.keyMatrixEnabled
         }
@@ -145,7 +146,7 @@ struct LightingView: View {
                     .fill(isSurfaceActive ? DeckPalette.signalGreen : DeckPalette.statusIdleDot)
                     .frame(width: 5.5, height: 5.5)
             }
-            .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+            .foregroundStyle(selected ? DeckPalette.accent : DeckPalette.textSecondary)
             .padding(.horizontal, 11)
             .padding(.vertical, 5.5)
             .background {
@@ -171,9 +172,10 @@ struct LightingView: View {
     private var studioSurfaceStatusBadge: some View {
         switch selectedSurface {
         case .macMenuBar:
+            let hidden = preferences.menuBarLightEnabled && reduceTransparency
             QuietStatusLabel(
-                title: preferences.menuBarLightEnabled ? "已开启" : "未开启",
-                dotColor: preferences.menuBarLightEnabled ? DeckPalette.signalGreen : DeckPalette.statusIdleDot,
+                title: hidden ? "系统已隐藏" : (preferences.menuBarLightEnabled ? "已开启" : "未开启"),
+                dotColor: preferences.menuBarLightEnabled && !hidden ? DeckPalette.signalGreen : DeckPalette.statusIdleDot,
                 textColor: DeckPalette.textSecondary
             )
             .padding(.horizontal, 9)

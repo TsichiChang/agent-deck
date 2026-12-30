@@ -55,7 +55,7 @@ public final class OnboardingCoordinator: ObservableObject {
     }
 
     public enum Item: Hashable, Sendable {
-        case connect(DeckHarness), restart(DeckHarness), lighting, moveToApplications
+        case connect(DeckHarness), pair(DeckHarness), restart(DeckHarness), lighting, moveToApplications
     }
 
     @Published public private(set) var monitorPhase: MonitorPhase = .syncing { didSet { updateQuickStart() } }
@@ -75,7 +75,6 @@ public final class OnboardingCoordinator: ObservableObject {
     private var completionTask: Task<Void, Never>?
     private let completionDuration: Duration
     private var hadPendingItems = false
-    private var restartSteps = Set<DeckHarness>()
     public let installation: Installation
     public let bundleURL: URL
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
@@ -87,7 +86,10 @@ public final class OnboardingCoordinator: ObservableObject {
     @Published public private(set) var made90Detected: Bool
     @Published public private(set) var made90Conflict: Bool
     @Published public private(set) var made90Enabled: Bool
-    @Published public private(set) var reduceTransparencyEnabled: Bool
+    @Published public private(set) var reduceTransparencyEnabled: Bool {
+        didSet { updateQuickStart() }
+    }
+    @Published public private(set) var reminderChoice: OnboardingPreferences.ReminderChoice?
 
     public init(
         store: DeckStore,
@@ -109,6 +111,7 @@ public final class OnboardingCoordinator: ObservableObject {
         t3Availability = store.t3Availability
         isT3Enabled = store.isT3Enabled
         quickStartDismissed = store.preferences.onboarding.quickStartDismissed
+        reminderChoice = store.preferences.onboarding.reminderChoice
         macLightEnabled = store.preferences.menuBarLightEnabled
         menuBarStyle = store.preferences.menuBarIconEnabled ? store.preferences.menuBarStyle : nil
         self.store = store
@@ -138,6 +141,7 @@ public final class OnboardingCoordinator: ObservableObject {
             self.made90Enabled = preferences.nativeAmbient && preferences.ambientEnabled
             self.isT3Enabled = preferences.isT3Enabled(detectedAvailable: self.t3Availability.isAvailable)
             self.quickStartDismissed = preferences.onboarding.quickStartDismissed
+            self.reminderChoice = preferences.onboarding.reminderChoice
             self.updateQuickStart()
         }.store(in: &subscriptions)
         harnesses.restorePendingRestarts(store.preferences.onboarding.pendingRestarts)
@@ -166,11 +170,6 @@ public final class OnboardingCoordinator: ObservableObject {
         store.onboardingSlice.$projection.sink { [weak self] projection in
             guard let self else { return }
             self.projection = projection
-            if projection.hasInspectionReport {
-                let managed = projection.items.filter { $0.hasManagedConfig || $0.inspectionStatus == .installed }
-                self.restartSteps.formIntersection(managed.map(\.harness))
-            }
-            self.restartSteps.formUnion(projection.pendingRestartHarnesses.map(\.harness))
             self.updateQuickStart()
             let awaitingAsyncPairingVerification = projection.detectedHarnesses.contains {
                 $0.harness.hostMetadata.requiresAsyncPairingVerification
@@ -188,12 +187,14 @@ public final class OnboardingCoordinator: ObservableObject {
 
     public struct Checklist {
         public let connections: [HarnessLiveStatus]
+        public let pairings: [HarnessLiveStatus]
         public let restarts: [HarnessLiveStatus]
         public let needsLighting: Bool
         public let needsRelocation: Bool
 
         public var remaining: [Item] {
             var items = connections.map { Item.connect($0.harness) }
+            items += pairings.map { Item.pair($0.harness) }
             items += restarts.map { Item.restart($0.harness) }
             if needsLighting { items.append(.lighting) }
             if needsRelocation { items.append(.moveToApplications) }
@@ -204,8 +205,9 @@ public final class OnboardingCoordinator: ObservableObject {
     public var checklist: Checklist {
         Checklist(
             connections: projection.unconfiguredHarnesses,
-            restarts: projection.pendingRestartHarnesses,
-            needsLighting: !macLightEnabled && !canPreviewKeyboard,
+            pairings: projection.detectedHarnesses.filter(\.needsPairing),
+            restarts: projection.pendingRestartHarnesses.filter { !$0.needsPairing && !$0.isUnconfiguredLocally },
+            needsLighting: !hasChosenReminder,
             needsRelocation: installation == .relocate
         )
     }
@@ -217,7 +219,10 @@ public final class OnboardingCoordinator: ObservableObject {
     }
 
     public var totalCount: Int {
-        projection.detectedCount + restartSteps.count + (installation == .development ? 1 : 2)
+        // Installation, pairing and restart are successive steps for the same tool.
+        let tools = Set(projection.detectedHarnesses.map(\.harness))
+            .union(projection.pendingRestartHarnesses.map(\.harness))
+        return tools.count + (installation == .development ? 1 : 2)
     }
 
     private func updateQuickStart() {
@@ -378,6 +383,19 @@ public final class OnboardingCoordinator: ObservableObject {
 }
 
 extension OnboardingCoordinator {
+    private var hasChosenReminder: Bool {
+        if canPreviewKeyboard || (macLightEnabled && !reduceTransparencyEnabled) { return true }
+        switch reminderChoice {
+        case .menuBarDot: return menuBarStyle?.showsDot == true
+        case .skip: return true
+        case nil: return false
+        }
+    }
+
+    public func chooseReminder(_ choice: OnboardingPreferences.ReminderChoice) {
+        store.edit(.onboardingReminder(choice))
+    }
+
     public var canPreviewKeyboard: Bool { made90Detected && made90Enabled && !made90Conflict }
 
     public func refreshKeyboard() { store.refreshMade90Detection() }
@@ -388,7 +406,7 @@ extension OnboardingCoordinator {
 
     public var transparencyGuidance: String? {
         reduceTransparencyEnabled
-            ? "已开启「降低透明度」，Mac 顶部灯带不可见。可用菜单栏状态光点或计数，或在系统设置的「辅助功能 → 显示」中关闭此选项。"
+            ? "已开启「降低透明度」，系统已隐藏灯带。你可以使用菜单栏状态光点，原有灯带设置会保留。"
             : nil
     }
 

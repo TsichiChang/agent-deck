@@ -69,6 +69,7 @@ swift build -c release --product AgentDeck
 bin_path="$(swift build -c release --show-bin-path)/AgentDeck"
 cp "$bin_path" dist/AgentDeck.app/Contents/MacOS/AgentDeck
 cp Info.plist dist/AgentDeck.app/Contents/Info.plist
+cp Resources/AgentDeck.icns dist/AgentDeck.app/Contents/Resources/AgentDeck.icns
 if [ -n "$version_override" ]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${version_override#v}" dist/AgentDeck.app/Contents/Info.plist
 fi
@@ -225,4 +226,6 @@ fi
 
 /usr/bin/codesign --force --sign "$sign_identity" dist/AgentDeck.app/Contents/Resources/agent-monitor/runtime/bin/node
 /usr/bin/codesign --force --deep --sign "$sign_identity" dist/AgentDeck.app
+# Refresh Finder's cached icon when rebuilding the bundle in place.
+touch dist/AgentDeck.app
 printf '\nBuilt: %s (v%s build %s, signed: %s, bundled node: %s)\n' "$PWD/dist/AgentDeck.app" "$built_version" "$built_build" "$sign_label" "$embed_node_path"

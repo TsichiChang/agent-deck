@@ -9,15 +9,30 @@ public enum DeckWindowLayout {
 }
 
 // Observable UI state also works with standalone Command Line Tools SDKs without SwiftUI macros.
+@MainActor
 package final class DeckViewState: ObservableObject {
+    enum DraftTarget: Hashable {
+        case session(String)
+        case newSession(UUID)
+    }
+
     @Published package var tab = 0
-    @Published package var prompt = ""
+    @Published private var drafts: [DraftTarget: String] = [:]
     @Published package var newMode = false
     @Published package var newProject: UUID?
     @Published package var requestedLightingSurface: LightingStudioSurface?
     @Published package var isHostActionDeckExpanded = false
 
     package init() {}
+
+    // Capture the target at render time so late TextEditor updates stay with the old session.
+    func draft(for target: DraftTarget?) -> Binding<String> {
+        guard let target else { return .constant("") }
+        return Binding(
+            get: { self.drafts[target] ?? "" },
+            set: { self.drafts[target] = $0.isEmpty ? nil : $0 }
+        )
+    }
 
     package func openLighting(surface: LightingStudioSurface? = nil) {
         if let surface {
@@ -171,6 +186,7 @@ package struct DeckView: View {
                 DeckToastOverlay(
                     feedbackBannerSlice: store.feedbackBannerSlice,
                     monitorStatusSlice: store.monitorStatusSlice,
+                    onRetryJump: store.retryFailedJump,
                     onDismissMessage: { store.message = nil }
                 )
             }
@@ -220,39 +236,28 @@ package struct DeckView: View {
     // MARK: - Unified Top Navigation Bar
 
     private var topBar: some View {
+        // Keep tabs centered as counters appear, yielding space to the controls on narrow windows.
         HStack(spacing: 8) {
-            brandCluster
+            DeckWordmark()
                 .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 6)
+                .padding(.leading, 78)
+                .frame(maxWidth: .infinity, alignment: .leading)
             tabPillBar
                 .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 6)
             telemetryAndActions
                 .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, 14)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.leading, 78)
-        .padding(.trailing, 14)
         .frame(height: 52)
-        .background(
-            ZStack {
-                DeckPalette.chrome
-                DeckPalette.surfaceSheen(for: scheme)
-            }
-        )
-    }
-
-    private var brandCluster: some View {
-        HStack(spacing: 9) {
-            BrandEmblem(size: 26)
-
-            Text("AgentDeck")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(DeckPalette.textPrimary)
-        }
+        .background(DeckPalette.chrome)
     }
 
     private var tabPillBar: some View {
-        SegmentedPillBar(style: .recessed, spacing: 3, padding: 3.5, cornerRadius: 11.5) {
+        let activeFill = scheme == .dark ? DeckPalette.ivory : DeckPalette.ink
+        let activeText = scheme == .dark ? DeckPalette.ink : DeckPalette.ivory
+        let activeIcon = scheme == .dark ? DeckPalette.cobalt : DeckPalette.azure
+        return SegmentedPillBar(style: .surface, spacing: 2, padding: 3, cornerRadius: 18) {
             ForEach(availableTabs) { tab in
                 let active = ui.tab == tab.rawValue
                 let hovered = hoveredTab == tab
@@ -264,35 +269,27 @@ package struct DeckView: View {
                     HStack(spacing: 5) {
                         Image(systemName: tab.icon)
                             .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                            .foregroundStyle(active ? activeIcon : (hovered ? DeckPalette.accent : DeckPalette.textSecondary))
                         Text(tab.title)
                             .font(.system(size: 12.5, weight: active ? .semibold : .medium))
+                            .foregroundStyle(active ? activeText : (hovered ? DeckPalette.textPrimary : DeckPalette.textSecondary))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(
-                        active ? DeckPalette.textPrimary : (hovered ? DeckPalette.textPrimary.opacity(0.85) : DeckPalette.textSecondary)
-                    )
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 12)
+                    .frame(height: 29)
                     .background {
                         if active {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(DeckPalette.surfaceElevated)
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
-                            }
-                            .overlay(SpecularRimBorder(cornerRadius: 8, lineWidth: 0.85, emphasis: 1.25))
-                            .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.65), radius: 1.2, x: 0, y: 1)
-                            .shadow(color: DeckPalette.cardShadow(for: scheme), radius: 3.5, x: 0, y: 1.5)
-                            .matchedGeometryEffect(id: "activeDeckTab", in: tabNamespace)
+                            Capsule()
+                                .fill(activeFill)
+                                .matchedGeometryEffect(id: "activeDeckTab", in: tabNamespace)
                         } else if hovered {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(DeckPalette.surfaceElevated.opacity(0.45))
+                            Capsule().fill(DeckPalette.surfaceElevated.opacity(0.6))
                         }
                     }
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
                 .onHover { isHovering in
                     hoveredTab = isHovering ? tab : (hoveredTab == tab ? nil : hoveredTab)
                 }
@@ -538,6 +535,7 @@ private struct DeckTopBarTelemetry: View {
 private struct DeckToastOverlay: View {
     @ObservedObject var feedbackBannerSlice: FeedbackBannerSlice
     @ObservedObject var monitorStatusSlice: MonitorStatusSlice
+    let onRetryJump: () -> Void
     let onDismissMessage: () -> Void
 
     var body: some View {
@@ -555,6 +553,10 @@ private struct DeckToastOverlay: View {
                                 .textSelection(.enabled)
                                 .lineLimit(2)
                             Spacer(minLength: 8)
+                            if feedbackBannerSlice.retrySessionID != nil {
+                                Button("重试", action: onRetryJump)
+                                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                            }
                             DeckIconButton(
                                 accessibilityLabel: "关闭提示",
                                 help: "关闭提示",

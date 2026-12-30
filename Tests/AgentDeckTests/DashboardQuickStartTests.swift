@@ -136,6 +136,37 @@ extension DashboardQuickStartTests {
         ]))
     }
 
+    func testPairingRemainsActionableAfterSkipUntilInspectionClearsIt() async throws {
+        let store = makeStore()
+        let service = StubSetupService(initialHarnesses: [
+            HarnessInspection(harness: .openclaw, status: .installed, hasManagedConfig: true,
+                              manualGuidance: ["请运行 openclaw devices approve example 以完成授权"])
+        ])
+        let flow = OnboardingCoordinator(
+            store: store, harnesses: HarnessOnboardingController(service: service),
+            bundleURL: URL(fileURLWithPath: "/Applications/AgentDeck.app")
+        )
+        await flow.prepare { .bundledDefault }
+        let host = try makeHost(store: store, flow: flow)
+        defer { host.teardown() }
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "待配对"))
+        flow.skipWelcome()
+        flow.setLighting(.mac, enabled: true)
+        host.pumpLayout()
+        XCTAssertEqual(flow.completedCount, 2)
+        XCTAssertEqual(flow.quickStart, .pending)
+        let pair = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "完成 OpenClaw 配对", role: .button))
+        XCTAssertTrue(pair.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "devices approve").isEmpty)
+        flow.skipWelcome()
+        service.setHarnesses([HarnessInspection(harness: .openclaw, status: .installed, hasManagedConfig: true,
+                                                manualGuidance: ["检测到 plugins.allow 白名单"])])
+        await flow.refreshExternalSetup()
+        XCTAssertEqual(flow.quickStart, .completed)
+        XCTAssertTrue(flow.remaining.isEmpty)
+    }
+
     func testChecklistFitsAboveLiveT3AndDismissalDoesNotRestoreTheOldBanner() async throws {
         let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh-desktop"))
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
@@ -159,7 +190,7 @@ extension DashboardQuickStartTests {
                 let host = try makeHost(store: store, flow: flow, size: size, appearance: appearance)
                 defer { host.teardown() }
                 XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "快速开始"))
-                XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "1/6"))
+                XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "0/5"))
                 try capture("skip", host: host, appearance: appearance)
 
                 ingestT3(store)
@@ -198,7 +229,7 @@ extension DashboardQuickStartTests {
                     }
                     flow.setLighting(.mac, enabled: true)
                     host.pumpLayout()
-                    XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "2/6"))
+                    XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "1/5"))
                     XCTAssertNil(host.findAccessibilityElement(exactLabel: "开启 Mac 顶部灯带"))
                 }
                 let close = try XCTUnwrap(host.findControl(exactLabel: "不再提示快速开始"))
@@ -270,22 +301,32 @@ extension DashboardQuickStartTests {
 }
 
 extension DashboardQuickStartTests {
-    func testEmptyDashboardKeepsSessionHelpAndRefreshWithoutDuplicateSetupBeforeAndAfterDismissal() async throws {
+    func testEmptyDashboardOffersOneSetupPathAfterDismissalUntilConfigured() async throws {
         let store = makeStore()
         let service = StubSetupService(initialHarnesses: [HarnessInspection(harness: .claude, hasConfigDir: true)])
         let flow = OnboardingCoordinator(store: store, harnesses: HarnessOnboardingController(service: service))
         await flow.prepare { .bundledDefault }
         flow.skipWelcome()
         store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T07:00:00.000Z", sessions: []))
-        let host = try makeHost(store: store, flow: flow)
+        var openedPane: SettingsPane?
+        let host = OffscreenViewHost(
+            rootView: DeckView(store: store, onboarding: flow, permissions: permissions(),
+                               onOpenSettings: { openedPane = $0 }),
+            size: DeckWindowLayout.minimumContentSize
+        )
         defer { host.teardown() }
-        for dismissed in [false, true] {
-            if dismissed { flow.dismissQuickStart() }
-            host.pumpLayout(duration: 0.3)
-            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂无活跃会话"))
-            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "刷新", role: .button))
-            XCTAssertNil(host.findAccessibilityElement(exactLabel: "接入 Agent…"))
-            XCTAssertTrue(host.findAccessibilityElements(labelContains: "尚未接入").isEmpty)
-        }
+        XCTAssertEqual(host.findAccessibilityElements(role: .button, labelContains: "接入").count, 1)
+        flow.dismissQuickStart()
+        host.pumpLayout(duration: 0.3)
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "快速开始"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "刷新", role: .button))
+        let action = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "接入 Claude…", role: .button))
+        XCTAssertTrue(action.accessibilityPerformPress())
+        XCTAssertEqual(openedPane, .harnesses)
+        service.setHarnesses([HarnessInspection(harness: .claude, status: .installed)])
+        await flow.refreshExternalSetup()
+        host.pumpLayout()
+        XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "接入").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "启动已接入").isEmpty)
     }
 }

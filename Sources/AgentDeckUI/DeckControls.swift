@@ -47,7 +47,7 @@ struct StudioSectionCard<Subtitle: View, Trailing: View, Content: View>: View {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(DeckPalette.textSecondary)
+                        .foregroundStyle(DeckPalette.accent)
                         .frame(width: 20, alignment: .center)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -112,14 +112,12 @@ struct FrostedPanelChrome: ViewModifier {
             .background(
                 ZStack {
                     StudioVisualEffectView(material: material, blendingMode: .behindWindow, state: state)
-                    (scheme == .dark
-                        ? Color(red: 0.11, green: 0.11, blue: 0.125).opacity(darkTintOpacity)
-                        : Color(red: 0.968, green: 0.970, blue: 0.980).opacity(lightTintOpacity))
+                    DeckPalette.canvas.opacity(scheme == .dark ? darkTintOpacity : lightTintOpacity)
                     if showSheen {
                         LinearGradient(
                             colors: scheme == .dark
-                                ? [Color.white.opacity(0.045), Color.clear, Color.black.opacity(0.10)]
-                                : [Color.white.opacity(0.55), Color.clear, Color.black.opacity(0.02)],
+                                ? [Color.white.opacity(0.045), Color.clear, DeckPalette.cobalt.opacity(0.035)]
+                                : [Color.white.opacity(0.55), Color.clear, DeckPalette.azure.opacity(0.04)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -168,9 +166,9 @@ extension View {
 // MARK: - Segmented Pill Bar & Selectable Option Cards
 
 enum SegmentedPillBarStyle: Equatable, Sendable {
-    /// Deep recessed studio track with subtle inner shadow and directional rim (DeckView tabs, Inspector mode bar).
+    /// Recessed track for secondary navigation in the inspector and lighting studio.
     case recessed
-    /// Neutral recessed pill track on opaque studio chrome (DashboardView harness filter).
+    /// Neutral track for the main tabs and dashboard filters.
     case surface
     /// Frosted translucent track on floating vibrancy panels (MenuBarPopoverView, QuickSwitcherView).
     case translucent
@@ -240,6 +238,7 @@ struct SegmentedPillBar<Content: View>: View {
 /// Shared selectable tactile option card used for appearance modes, menu bar styles, and lighting presets.
 struct SelectableOptionCard<Content: View>: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let selected: Bool
     var cornerRadius: CGFloat = 11
     var horizontalPadding: CGFloat = 8.5
@@ -275,7 +274,7 @@ struct SelectableOptionCard<Content: View>: View {
                     Group {
                         if selected {
                             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(DeckPalette.accent, lineWidth: 1.5)
+                                .strokeBorder(DeckPalette.selectionStroke(for: scheme, contrast: contrast), lineWidth: 1.5)
                         } else if useSurfaceWhenInactive || showShadow {
                             SpecularRimBorder(cornerRadius: cornerRadius, lineWidth: 0.85, emphasis: useSurfaceWhenInactive ? 1.0 : 0.9)
                         } else {
@@ -400,9 +399,9 @@ struct KeycapBadge: View {
                         .fill(
                             LinearGradient(
                                 colors: [
-                                    Color.white.opacity(highlighted ? 0.18 : (scheme == .dark || darkSurface ? 0.08 : 0.70)),
+                                    Color.white.opacity(highlighted ? 0.06 : (scheme == .dark || darkSurface ? 0.05 : 0.40)),
                                     Color.clear,
-                                    Color.black.opacity(highlighted ? 0.12 : (scheme == .dark || darkSurface ? 0.16 : 0.04))
+                                    Color.black.opacity(highlighted ? 0.08 : (scheme == .dark || darkSurface ? 0.09 : 0.025))
                                 ],
                                 startPoint: .top,
                                 endPoint: .bottom
@@ -429,7 +428,7 @@ struct KeycapBadge: View {
     private var background: Color {
         if highlighted { return accent }
         if darkSurface { return Color(red: 0.19, green: 0.20, blue: 0.22) }
-        return scheme == .dark ? Color(red: 0.20, green: 0.205, blue: 0.225) : Color(red: 0.945, green: 0.95, blue: 0.965)
+        return scheme == .dark ? DeckPalette.surfaceElevated : DeckPalette.surfaceRecessed
     }
 
     private var borderGradient: LinearGradient {
@@ -530,51 +529,28 @@ struct DeckProminentButtonStyle: ButtonStyle {
             .padding(.horizontal, compact ? 11.5 : 14)
             .padding(.vertical, compact ? 6 : 8)
             .frame(maxWidth: fullWidth ? .infinity : nil)
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .fill(isEnabled ? tint : DeckPalette.surfaceRecessed)
-                    if isEnabled {
-                        RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(configuration.isPressed ? 0.04 : 0.17),
-                                        Color.clear,
-                                        Color.black.opacity(0.10)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    }
-                }
-            )
-            .overlay(
+            .background {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(
-                        isEnabled
-                            ? LinearGradient(
-                                colors: [Color.white.opacity(0.32), Color.white.opacity(0.06)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                            : DeckPalette.specularStroke(for: scheme, emphasis: 0.8),
-                        lineWidth: 0.85
-                    )
-            )
+                    .fill(isEnabled ? tint : DeckPalette.surfaceRecessed)
+                    .overlay {
+                        if isEnabled {
+                            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                                .fill(LinearGradient(
+                                    colors: [.clear, .black.opacity(0.18)],
+                                    startPoint: .topLeading, endPoint: .bottomTrailing
+                                ))
+                        }
+                    }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(isEnabled ? .white.opacity(0.18) : DeckPalette.border, lineWidth: 0.8)
+            }
             .shadow(
-                color: isEnabled ? Color.black.opacity(configuration.isPressed ? 0.08 : 0.18) : .clear,
-                radius: configuration.isPressed ? 1 : 2,
-                x: 0,
-                y: 1
+                color: isEnabled && !configuration.isPressed ? tint.opacity(scheme == .dark ? 0.26 : 0.18) : .clear,
+                radius: 4, y: 2
             )
-            .shadow(
-                color: isEnabled && !configuration.isPressed ? tint.opacity(scheme == .dark ? 0.24 : 0.20) : .clear,
-                radius: 6,
-                x: 0,
-                y: 2.5
-            )
+            .brightness(configuration.isPressed ? -0.05 : 0)
             .scaleEffect(configuration.isPressed ? 0.982 : 1.0)
             .animation(.spring(response: 0.18, dampingFraction: 0.78), value: configuration.isPressed)
     }

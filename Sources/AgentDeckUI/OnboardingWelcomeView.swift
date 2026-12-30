@@ -14,7 +14,7 @@ package struct OnboardingWelcomeView: View {
 
     package var body: some View {
         if let step = coordinator.welcomeStep {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 16) {
                 header(step)
                 ViewThatFits(in: .vertical) {
                     content(step).fixedSize(horizontal: false, vertical: true)
@@ -25,13 +25,21 @@ package struct OnboardingWelcomeView: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(DeckPalette.textPrimary)
-            .padding(30)
+            .padding(.horizontal, 30)
+            .padding(.vertical, 24)
             .frame(width: 636)
-            .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 20))
-            .overlay(SpecularRimBorder(cornerRadius: 20, lineWidth: 1, emphasis: 1))
-            .shadow(color: DeckPalette.cardShadow(for: scheme), radius: 18, y: 6)
+            .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(SpecularRimBorder(cornerRadius: 24))
+            .shadow(color: DeckPalette.cardShadow(for: scheme), radius: 20, y: 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(DeckPalette.canvas.ignoresSafeArea())
+            .background {
+                LinearGradient(
+                    colors: [DeckPalette.cobalt.opacity(0.10), .clear, DeckPalette.azure.opacity(0.12)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                .background(DeckPalette.canvas)
+                .ignoresSafeArea()
+            }
             .task(id: step) {
                 guard step == .lighting else { return }
                 // The lighting adapter is idle until the user opts in. Probe only while this step is visible.
@@ -58,12 +66,10 @@ package struct OnboardingWelcomeView: View {
 
     private func header(_ step: OnboardingCoordinator.Step) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "command.square.fill")
-                .font(.system(size: 24))
-                .foregroundStyle(DeckPalette.accent)
-                .accessibilityHidden(true)
+            BrandEmblem(size: 48)
+                .padding(.leading, -5)
             Text("欢迎使用 AgentDeck")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 16, weight: .bold, design: .rounded))
             Spacer()
             Text("第 \(step.rawValue) 步，共 3 步")
                 .font(.system(size: 12, weight: .medium))
@@ -71,7 +77,7 @@ package struct OnboardingWelcomeView: View {
             HStack(spacing: 4) {
                 ForEach(OnboardingCoordinator.Step.allCases, id: \.rawValue) { item in
                     Capsule()
-                        .fill(item.rawValue <= step.rawValue ? DeckPalette.accent : DeckPalette.borderStrong)
+                        .fill(item.rawValue <= step.rawValue ? DeckPalette.accent : DeckPalette.border)
                         .frame(width: 24, height: 5)
                 }
             }
@@ -147,7 +153,7 @@ package struct OnboardingWelcomeView: View {
                 .foregroundStyle(DeckPalette.textSecondary)
         }
         VStack(spacing: 0) {
-            ForEach(projection.detectedHarnesses) { item in
+            ForEach(projection.detectedHarnesses.sorted { $0.needsPairing && !$1.needsPairing }) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         if item.isUnconfiguredLocally && !useMenu {
@@ -198,7 +204,9 @@ package struct OnboardingWelcomeView: View {
 
     @ViewBuilder
     private func status(_ item: HarnessLiveStatus) -> some View {
-        if item.isPendingHostRestart {
+        if item.needsPairing {
+            Text("待配对").foregroundStyle(DeckPalette.signalAmber)
+        } else if item.isPendingHostRestart {
             Text("需重启 · \(harnesses.harnessCatalog.restartGuidance(for: item.harness))")
                 .font(.system(size: 12))
                 .foregroundStyle(DeckPalette.signalAmber)
@@ -228,23 +236,32 @@ package struct OnboardingWelcomeView: View {
             .font(.system(size: 23, weight: .bold))
         if let guidance = coordinator.transparencyGuidance {
             Text(guidance).foregroundStyle(DeckPalette.textSecondary)
+            HStack(spacing: 12) {
+                Button("使用菜单栏光点") { coordinator.chooseReminder(.menuBarDot) }
+                Button("暂不设置提醒") { coordinator.chooseReminder(.skip) }
+                if coordinator.reminderChoice == .menuBarDot, coordinator.menuBarStyle?.showsDot == true {
+                    Label("已使用光点", systemImage: "checkmark")
+                } else if coordinator.reminderChoice == .skip {
+                    Text("已跳过")
+                }
+            }
+            .buttonStyle(DeckSecondaryButtonStyle())
         } else {
             Text("工作中、等待回复或执行出错时，屏幕顶部会亮起不同颜色。")
                 .foregroundStyle(DeckPalette.textSecondary)
             menuBarIllustration
-        }
-        HStack(spacing: 18) {
-            StudioToggleRow(
-                title: "Mac 顶部灯带",
-                subtitle: coordinator.reduceTransparencyEnabled ? nil : "试灯时，屏幕顶部的菜单栏会亮起 3 秒。",
-                isOn: Binding(
-                    get: { coordinator.macLightEnabled },
-                    set: { coordinator.setLighting(.mac, enabled: $0) }
+            HStack(spacing: 18) {
+                StudioToggleRow(
+                    title: "Mac 顶部灯带",
+                    subtitle: "试灯时，屏幕顶部的菜单栏会亮起 3 秒。",
+                    isOn: Binding(
+                        get: { coordinator.macLightEnabled },
+                        set: { coordinator.setLighting(.mac, enabled: $0) }
+                    )
                 )
-            )
-            Button("试灯") { coordinator.previewLighting(.mac) }
-                .buttonStyle(DeckSecondaryButtonStyle())
-                .disabled(coordinator.reduceTransparencyEnabled)
+                Button("试灯") { coordinator.previewLighting(.mac) }
+                    .buttonStyle(DeckSecondaryButtonStyle())
+            }
         }
         if coordinator.lightingOptions.contains(.made90) {
             StudioDivider()
@@ -280,10 +297,7 @@ package struct OnboardingWelcomeView: View {
             Spacer()
             if let style = coordinator.menuBarStyle {
                 HStack(spacing: 4) {
-                    Image(systemName: "command.square")
-                        .overlay(alignment: .topTrailing) {
-                            if style.showsDot { Circle().fill(DeckPalette.accent).frame(width: 5, height: 5) }
-                        }
+                    MenuBarMarkPreview(tone: .running, style: style, height: 18)
                     if style.showsCount { Text("2").monospacedDigit() }
                 }
                 .fontWeight(.bold)
@@ -298,7 +312,7 @@ package struct OnboardingWelcomeView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 44)
-        .background(LinearGradient(colors: [DeckPalette.accent.opacity(0.16), .clear],
+        .background(LinearGradient(colors: [DeckPalette.azure.opacity(0.25), .clear],
                                    startPoint: .top, endPoint: .bottom))
         .background(DeckPalette.surfaceRecessed)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -307,7 +321,7 @@ package struct OnboardingWelcomeView: View {
     }
 
     private var reopenInstructions: String {
-        let prefix = "关闭窗口后，点击右上角的 ⌘ 图标可查看会话。"
+        let prefix = "关闭窗口后，点击菜单栏中的 AgentDeck 图标即可查看会话。"
         switch coordinator.menuBarStyle {
         case .smartCount: return prefix + "\n光点表示当前优先级最高的状态，数字表示处于该状态的会话数量。"
         case .statusDot: return prefix + "光点表示当前优先级最高的会话状态。"

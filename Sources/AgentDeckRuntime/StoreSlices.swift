@@ -15,6 +15,9 @@ public final class DeckPreferencesSlice: ObservableObject {
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
     @Published public private(set) var discoveredProjects: [DeckProject]
     @Published public private(set) var made90Detected: Bool
+    @Published public internal(set) var made90Conflict = false
+
+    public var made90Available: Bool { made90Detected && !made90Conflict }
 
     public var isT3Enabled: Bool {
         preferences.isT3Enabled(detectedAvailable: t3Available)
@@ -117,6 +120,7 @@ public final class CommandGateSlice: ObservableObject {
 @MainActor
 public final class FeedbackBannerSlice: ObservableObject {
     @Published public private(set) var message: String?
+    @Published public internal(set) var retrySessionID: String?
     @Published public private(set) var hotkeyMessage: String?
     @Published public private(set) var ambientMessage: String
 
@@ -131,6 +135,7 @@ public final class FeedbackBannerSlice: ObservableObject {
     }
 
     func update(message: String?) {
+        if retrySessionID != nil { retrySessionID = nil }
         if self.message != message {
             self.message = message
         }

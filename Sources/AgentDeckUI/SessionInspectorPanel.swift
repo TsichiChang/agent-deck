@@ -75,7 +75,7 @@ struct SessionInspectorPanel: View {
     var onAcknowledge: (String) -> Void = { _ in }
     let onOpenNewSessionInHost: (String) -> Void
     let onPrepareNew: (DeckProject, String) -> Void
-    let onPrepareSend: (String) -> Void
+    let onPrepareSend: (String, String) -> Void
 
     package static let errorCalloutTitle = "异常"
 
@@ -89,7 +89,10 @@ struct SessionInspectorPanel: View {
         selectedItem?.session
     }
 
-    private var prompt: String { ui.prompt }
+    private var draftTarget: DeckViewState.DraftTarget? {
+        if newMode { return newProject.map(DeckViewState.DraftTarget.newSession) }
+        return selectedSession.map { .session($0.id) }
+    }
 
     private var newMode: Bool {
         get { ui.newMode }
@@ -116,7 +119,7 @@ struct SessionInspectorPanel: View {
             canCreateNewT3Session: canCreateNewT3Session,
             selectedSession: selectedSession,
             canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
-            prompt: prompt
+            prompt: ui.draft(for: draftTarget).wrappedValue
         )
     }
 
@@ -190,7 +193,7 @@ struct SessionInspectorPanel: View {
                 Text(title)
                     .font(.system(size: 12, weight: active ? .semibold : .medium))
             }
-            .foregroundStyle(active ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+            .foregroundStyle(active ? DeckPalette.accent : DeckPalette.textSecondary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
             .background {
@@ -613,7 +616,7 @@ struct SessionInspectorPanel: View {
             Text("暂无选中会话")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(DeckPalette.textSecondary)
-            Text("启动任意已接入的本地 Agent 会话后，可在此查看详情与跳转。")
+            Text("选择会话后，可在这里查看详情和打开原应用。")
                 .font(.system(size: DeckTypography.minimumMetadataSize))
                 .foregroundStyle(DeckPalette.textTertiary)
                 .multilineTextAlignment(.center)
@@ -627,6 +630,9 @@ struct SessionInspectorPanel: View {
     }
 
     private var composerCard: some View {
+        let target = draftTarget
+        let draft = ui.draft(for: target)
+        let prompt = draft.wrappedValue
         let canSend = !isSending
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (newMode
@@ -634,16 +640,26 @@ struct SessionInspectorPanel: View {
                 : (selectedSession != nil && selectedSession?.isStale != true))
 
         return VStack(alignment: .leading, spacing: 8) {
+            if !prompt.isEmpty, !newMode, let session = selectedSession {
+                Text("将发送到 \(session.project.name) · \(session.title)")
+                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
+                    .foregroundStyle(DeckPalette.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help("\(session.project.path) · \(session.title)")
+            }
             ZStack(alignment: .topLeading) {
-                if ui.prompt.isEmpty {
-                    Text(newMode ? "描述要完成的任务…" : "输入指令…")
+                if prompt.isEmpty {
+                    Text(target == nil ? "请先选择工作区" : (newMode ? "描述要完成的任务…" : "输入指令…"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(DeckPalette.textTertiary)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
                         .allowsHitTesting(false)
                 }
-                TextEditor(text: $ui.prompt)
+                TextEditor(text: draft)
+                    .id(target)
+                    .disabled(target == nil)
                     .accessibilityLabel(newMode ? "初始指令" : "发送指令")
                     .font(.system(size: 12.5))
                     .foregroundStyle(DeckPalette.textPrimary)
@@ -680,17 +696,23 @@ struct SessionInspectorPanel: View {
             )
 
             HStack(spacing: 10) {
-                if !ui.prompt.isEmpty {
-                    Button("清空") { ui.prompt = "" }
+                if !prompt.isEmpty {
+                    Button("清空") { draft.wrappedValue = "" }
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .buttonStyle(.plain)
                 }
                 Button {
-                    if newMode, let project = allProjects.first(where: { $0.id == newProject }) {
-                        onPrepareNew(project, prompt)
-                    } else if !newMode {
-                        onPrepareSend(prompt)
+                    guard target == draftTarget else { return }
+                    switch target {
+                    case .newSession(let id):
+                        if let project = allProjects.first(where: { $0.id == id }) {
+                            onPrepareNew(project, draft.wrappedValue)
+                        }
+                    case .session(let id):
+                        onPrepareSend(id, draft.wrappedValue)
+                    case nil:
+                        break
                     }
                 } label: {
                     HStack(spacing: 6) {

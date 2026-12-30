@@ -303,9 +303,10 @@ struct MacMenuBarLightStudioContent: View {
             isTargeted: isSelected,
             isPrimary: display.isPrimary,
             hasMenuBar: display.hasMenuBar,
-            screensHaveSeparateSpaces: screenInventory.screensHaveSeparateSpaces
+            screensHaveSeparateSpaces: screenInventory.screensHaveSeparateSpaces,
+            reduceTransparency: reduceTransparency
         )
-        let highlightActive = isEnabled && isSelected && rowStatus != .ineligible
+        let highlightActive = isEnabled && !reduceTransparency && isSelected && rowStatus != .ineligible
 
         return HStack(spacing: 10) {
             ZStack {
@@ -390,7 +391,7 @@ struct MacMenuBarLightStudioContent: View {
     private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus) -> some View {
         let color: Color = switch status {
         case .active: DeckPalette.signalGreen
-        case .ineligible: DeckPalette.signalAmber
+        case .ineligible, .systemHidden: DeckPalette.signalAmber
         case .disabled, .menuBarHidden, .unselected: DeckPalette.textSecondary
         }
         return Text(status.badgeTitle)
@@ -682,16 +683,7 @@ private struct SettingsSimulatedMenuBarPreview: View {
                 HStack(spacing: 6) {
                     if menuBarIconEnabled {
                         HStack(spacing: 3) {
-                            ZStack(alignment: .topTrailing) {
-                                Image(systemName: semanticTone == .error || semanticTone == .waiting ? "command.square.fill" : "command.square")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                if menuBarStyle.showsDot, let dot = semanticTone.dotColor {
-                                    Circle()
-                                        .fill(Color(nsColor: dot))
-                                        .frame(width: 4.2, height: 4.2)
-                                        .offset(x: 1.5, y: -1)
-                                }
-                            }
+                            MenuBarMarkPreview(tone: semanticTone, style: menuBarStyle, height: 13)
                             if menuBarStyle.showsCount {
                                 Text("2")
                                     .font(.system(size: 10, weight: .semibold, design: .monospaced))

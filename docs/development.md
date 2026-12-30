@@ -27,6 +27,18 @@ open dist/AgentDeck.app
 open -a "$PWD/dist/AgentDeck.app" --args --project /path/to/workspace
 ```
 
+### 更新应用图标
+
+`build.sh` 直接打包 [AgentDeck.icns](../Resources/AgentDeck.icns)。用 Icon Composer 编辑 [AgentDeck.icon](../Resources/AgentDeck.icon) 或修改 [Mark.svg](../Resources/AgentDeck.icon/Assets/Mark.svg) 后，在仓库根目录用带有 Icon Composer 的 Xcode 重新导出图标。
+
+```sh
+mkdir -p dist/icon
+xcrun actool --compile "$PWD/dist/icon" --platform macosx --target-device mac \
+  --minimum-deployment-target 14.0 --standalone-icon-behavior all --app-icon AgentDeck \
+  --output-partial-info-plist "$PWD/dist/icon/partial.plist" "$PWD/Resources/AgentDeck.icon" &&
+  cp dist/icon/AgentDeck.icns Resources/AgentDeck.icns
+```
+
 ## 验证与命令行诊断
 
 ```sh

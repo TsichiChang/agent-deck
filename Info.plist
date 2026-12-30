@@ -6,6 +6,8 @@
 	<string>AgentDeck</string>
 	<key>CFBundleExecutable</key>
 	<string>AgentDeck</string>
+	<key>CFBundleIconFile</key>
+	<string>AgentDeck.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>org.agentdeck.t3control</string>
 	<key>CFBundleName</key>

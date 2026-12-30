@@ -102,6 +102,7 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
 
         let inspectedOC = try XCTUnwrap(controller.report?.harnesses.first { $0.harness == .openclaw })
         XCTAssertEqual(inspectedOC.status, .installed)
+        XCTAssertTrue(inspectedOC.needsPairing)
         XCTAssertTrue(
             inspectedOC.manualGuidance.contains { $0.contains("openclaw devices approve \(requestID)") },
             "OpenClaw inspect must surface pairing approval command: \(inspectedOC.manualGuidance)"
@@ -550,6 +551,8 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
         }
         XCTAssertTrue(store.onboardingSlice.projection.hasManualGuidance)
         XCTAssertEqual(coordinator.welcomeStep, .harnesses)
+        coordinator.skipWelcome()
+        XCTAssertTrue(coordinator.remaining.contains(.pair(.openclaw)))
 
         // Daemon clears gateway-status.json after user runs `openclaw devices approve` -> watcher auto-clears guidance live!
         try FileManager.default.removeItem(at: statusURL)
@@ -558,6 +561,7 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
             return oc?.manualGuidance.isEmpty == true
         }
         XCTAssertFalse(store.onboardingSlice.projection.hasManualGuidance)
+        XCTAssertFalse(coordinator.remaining.contains(.pair(.openclaw)))
     }
 
     @MainActor

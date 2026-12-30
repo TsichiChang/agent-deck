@@ -137,13 +137,24 @@ private final class InteractiveDismissBackend: DismissMonitorBackend, @unchecked
 
 private final class InteractiveHostRouter: HostRouting, @unchecked Sendable {
     private let lock = NSLock()
+    private var failNextJump = false
     private(set) var jumpedSessionIDs: [String] = []
     private(set) var jumpedT3Threads: [String] = []
     private(set) var openedWorkspaces: [(path: String, host: DeckHostKind)] = []
 
+    func simulateNextJumpFailure() {
+        lock.withLock { failNextJump = true }
+    }
+
     func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
-        lock.withLock { jumpedSessionIDs.append(session.id) }
-        return .jumped(host: session.host.kind, detail: session.id)
+        lock.withLock {
+            jumpedSessionIDs.append(session.id)
+            if failNextJump {
+                failNextJump = false
+                return .failed(host: session.host.kind, message: "未能打开窗口")
+            }
+            return .jumped(host: session.host.kind, detail: session.id)
+        }
     }
 
     func jumpToT3Thread(
@@ -2071,11 +2082,23 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_DownArrow), windowNumber: qsPanel.windowNumber))
         XCTAssertEqual(controller.model.selectedSessionID, "codex:alpha-2")
 
-        // 4. Enter -> immediately dismisses, jumps via HostRouter, acknowledges finished session
+        // 4. Failed Enter restores the search and selection. Retry acknowledges only after success.
+        router.simulateNextJumpFailure()
+        XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Return), windowNumber: qsPanel.windowNumber))
+        XCTAssertFalse(controller.isVisible)
+        await TestSupport.waitUntil { controller.isVisible }
+        XCTAssertTrue(controller.isVisible)
+        XCTAssertEqual(backend.totalActiveCount, 3)
+        XCTAssertEqual(controller.model.query, "alpha")
+        XCTAssertEqual(controller.model.selectedSessionID, "codex:alpha-2")
+        XCTAssertTrue(controller.model.statusHint?.contains("按回车重试") == true)
+        XCTAssertEqual(store.finishedCount, 1)
+
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Return), windowNumber: qsPanel.windowNumber))
         XCTAssertFalse(controller.isVisible)
         XCTAssertEqual(backend.totalActiveCount, 0)
-        await TestSupport.waitUntil { router.snapshotJumpedSessionIDs().contains("codex:alpha-2") }
+        await TestSupport.waitUntil { store.finishedCount == 0 }
+        XCTAssertEqual(router.snapshotJumpedSessionIDs(), ["codex:alpha-2", "codex:alpha-2"])
         XCTAssertFalse(try XCTUnwrap(store.sessions.first(where: { $0.id == "codex:alpha-2" })).hasUnseenFinished)
 
         // 5. Reopen -> focusTrigger increments cleanly, search resets, same rootView hosting controller preserved!

@@ -202,10 +202,10 @@ enum DeckPalette {
 
     // MARK: Surfaces (Adaptive Tokens + SwiftUI Color)
 
-    /// Window canvas background (authentic macOS neutral graphite / system light)
+    /// Cool workspace behind the warm, icon-colored window chrome.
     static let canvasToken = DeckAdaptiveColor(
-        light: rgba(245, 245, 247),
-        dark: rgba(24, 24, 26)
+        light: rgba(243, 245, 250),
+        dark: rgba(16, 18, 24)
     )
     static let canvasNSColor = canvasToken.nsColor
     static let canvas = canvasToken.color
@@ -213,7 +213,7 @@ enum DeckPalette {
     /// Elevated primary card surface
     static let surfaceToken = DeckAdaptiveColor(
         light: rgba(255, 255, 255),
-        dark: rgba(34, 34, 37)
+        dark: rgba(27, 30, 38)
     )
     static let surfaceNSColor = surfaceToken.nsColor
     static let surface = surfaceToken.color
@@ -221,39 +221,39 @@ enum DeckPalette {
     /// Slightly lifted surface (selected controls, hover cards, active pills)
     static let surfaceElevatedToken = DeckAdaptiveColor(
         light: rgba(255, 255, 255),
-        dark: rgba(45, 45, 49)
+        dark: rgba(37, 41, 54)
     )
     static let surfaceElevatedNSColor = surfaceElevatedToken.nsColor
     static let surfaceElevated = surfaceElevatedToken.color
 
     /// Recessed container / tray surface
     static let surfaceRecessedToken = DeckAdaptiveColor(
-        light: rgba(236, 236, 240),
-        dark: rgba(28, 28, 31)
+        light: rgba(233, 237, 245),
+        dark: rgba(21, 24, 33)
     )
     static let surfaceRecessedNSColor = surfaceRecessedToken.nsColor
     static let surfaceRecessed = surfaceRecessedToken.color
 
     /// Input / editor well surface
     static let inputWellToken = DeckAdaptiveColor(
-        light: rgba(248, 248, 250),
-        dark: rgba(21, 21, 24)
+        light: rgba(246, 248, 252),
+        dark: rgba(17, 19, 26)
     )
     static let inputWellNSColor = inputWellToken.nsColor
     static let inputWell = inputWellToken.color
 
     /// Right inspector panel surface
     static let inspectorToken = DeckAdaptiveColor(
-        light: rgba(248, 248, 250),
-        dark: rgba(28, 28, 31)
+        light: rgba(251, 251, 252),
+        dark: rgba(23, 26, 34)
     )
     static let inspectorNSColor = inspectorToken.nsColor
     static let inspector = inspectorToken.color
 
     /// Top bar / bottom bar chrome
     static let chromeToken = DeckAdaptiveColor(
-        light: rgba(247, 247, 249, 0.94),
-        dark: rgba(30, 30, 33, 0.94)
+        light: rgba(251, 250, 248, 0.94),
+        dark: rgba(23, 25, 31, 0.94)
     )
     static let chromeNSColor = chromeToken.nsColor
     static let chrome = chromeToken.color
@@ -262,8 +262,8 @@ enum DeckPalette {
 
     /// Hairline border (strengthens under macOS Increase Contrast)
     static let borderToken = DeckAdaptiveColor(
-        light: rgba(0, 0, 0, 0.10),
-        dark: rgba(255, 255, 255, 0.10),
+        light: rgba(23, 28, 54, 0.10),
+        dark: rgba(203, 223, 255, 0.10),
         highContrastLight: rgba(0, 0, 0, 0.28),
         highContrastDark: rgba(255, 255, 255, 0.30)
     )
@@ -272,8 +272,8 @@ enum DeckPalette {
 
     /// Stronger interactive border (strengthens under macOS Increase Contrast)
     static let borderStrongToken = DeckAdaptiveColor(
-        light: rgba(0, 0, 0, 0.18),
-        dark: rgba(255, 255, 255, 0.18),
+        light: rgba(23, 28, 54, 0.18),
+        dark: rgba(213, 228, 255, 0.18),
         highContrastLight: rgba(0, 0, 0, 0.45),
         highContrastDark: rgba(255, 255, 255, 0.48)
     )
@@ -292,8 +292,8 @@ enum DeckPalette {
 
     /// Primary ink
     static let textPrimaryToken = DeckAdaptiveColor(
-        light: rgba(24, 24, 27),
-        dark: rgba(244, 244, 247),
+        light: rgba(23, 25, 31),
+        dark: rgba(248, 247, 245),
         highContrastLight: rgba(8, 8, 10),
         highContrastDark: rgba(255, 255, 255)
     )
@@ -302,8 +302,8 @@ enum DeckPalette {
 
     /// Secondary ink
     static let textSecondaryToken = DeckAdaptiveColor(
-        light: rgba(72, 72, 80),
-        dark: rgba(184, 184, 194),
+        light: rgba(68, 75, 95),
+        dark: rgba(193, 201, 219),
         highContrastLight: rgba(44, 44, 52),
         highContrastDark: rgba(220, 220, 230)
     )
@@ -312,8 +312,8 @@ enum DeckPalette {
 
     /// Tertiary / muted metadata ink (calibrated to clear >= 4.5:1 on all surfaces while preserving 3-tier hierarchy)
     static let textTertiaryToken = DeckAdaptiveColor(
-        light: rgba(98, 98, 108),
-        dark: rgba(152, 152, 164),
+        light: rgba(92, 100, 121),
+        dark: rgba(157, 169, 192),
         highContrastLight: rgba(68, 68, 78),
         highContrastDark: rgba(186, 186, 198)
     )
@@ -322,34 +322,49 @@ enum DeckPalette {
 
     // MARK: Accent & Semantic Signals
 
-    /// Foreground accent blue for links, active icons, badges, and focus rings (>= 4.5:1 on all surfaces & accentSoft)
+    /// Use cobalt on light surfaces and azure on ink. Both remain legible over accentSoft.
     static let accentToken = DeckAdaptiveColor(
-        light: rgba(0, 90, 204),
-        dark: rgba(102, 176, 255),
-        highContrastLight: rgba(0, 68, 170),
-        highContrastDark: rgba(132, 196, 255)
+        light: rgba(32, 46, 219),
+        dark: rgba(96, 201, 255),
+        highContrastLight: rgba(9, 11, 155),
+        highContrastDark: rgba(161, 229, 255)
     )
     static let accentNSColor = accentToken.nsColor
     static let accent = accentToken.color
 
     /// Filled accent surface for prominent buttons, active keycaps, and switches (white text >= 4.5:1)
     static let accentFillToken = DeckAdaptiveColor(
-        light: rgba(0, 90, 204),
-        dark: rgba(10, 108, 228),
-        highContrastLight: rgba(0, 68, 170),
-        highContrastDark: rgba(0, 94, 212)
+        light: rgba(35, 48, 252),
+        dark: rgba(62, 80, 246),
+        highContrastLight: rgba(9, 11, 187),
+        highContrastDark: rgba(32, 46, 219)
     )
     static let accentFillNSColor = accentFillToken.nsColor
     static let accentFill = accentFillToken.color
 
     static let accentSoftToken = DeckAdaptiveColor(
-        light: rgba(0, 90, 204, 0.09),
-        dark: rgba(102, 176, 255, 0.13),
-        highContrastLight: rgba(0, 68, 170, 0.12),
-        highContrastDark: rgba(132, 196, 255, 0.17)
+        light: rgba(35, 48, 252, 0.09),
+        dark: rgba(84, 199, 255, 0.13),
+        highContrastLight: rgba(9, 11, 187, 0.12),
+        highContrastDark: rgba(84, 199, 255, 0.17)
     )
     static let accentSoftNSColor = accentSoftToken.nsColor
     static let accentSoft = accentSoftToken.color
+
+    // Mark.svg uses cobalt for the back card, azure for the middle and ink for the face.
+    // Keep navigation colors separate from the live session and hardware signals below.
+    static let cobalt = Color(deckHex: "2330FC")
+    static let azure = Color(deckHex: "54C7FF")
+    static let ink = Color(deckHex: "17191F")
+    static let ivory = Color(deckHex: "FFFEFB")
+
+    static func selectionStroke(for scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+        let edge = scheme == .dark ? Color(deckHex: "708AFF") : Color(deckHex: "087ACB")
+        return LinearGradient(
+            colors: [accent, contrast == .increased ? accent : edge],
+            startPoint: .topLeading, endPoint: .bottomTrailing
+        )
+    }
 
     /// Restrained Apple-calibrated semantic signals (all >= 4.5:1 text contrast on light & dark surfaces)
     static let signalRedToken = DeckAdaptiveColor(
@@ -443,11 +458,11 @@ enum DeckPalette {
     static let hardwareKeyDish = Color(red: 0.165, green: 0.172, blue: 0.188)
 
     static func cardShadow(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black.opacity(0.32) : Color.black.opacity(0.055)
+        scheme == .dark ? Color.black.opacity(0.25) : ink.opacity(0.05)
     }
 
     static func contactShadow(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.black.opacity(0.42) : Color.black.opacity(0.07)
+        scheme == .dark ? Color.black.opacity(0.34) : ink.opacity(0.065)
     }
 
     /// Overhead-lit directional rim stroke (Linear / Things 3 / Apple Control Center craft).
@@ -480,29 +495,10 @@ enum DeckPalette {
         }
     }
 
-    /// Subtle overhead surface luminance wash giving elevated cards physical mass.
+    /// Keep large surfaces nearly flat so small labels and status lights stay distinct.
     static func surfaceSheen(for scheme: ColorScheme, elevated: Bool = false) -> LinearGradient {
-        if scheme == .dark {
-            return LinearGradient(
-                colors: [
-                    Color.white.opacity(elevated ? 0.055 : 0.032),
-                    Color.clear,
-                    Color.black.opacity(elevated ? 0.06 : 0.04)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        } else {
-            return LinearGradient(
-                colors: [
-                    Color.white.opacity(elevated ? 0.70 : 0.45),
-                    Color.clear,
-                    Color.black.opacity(elevated ? 0.018 : 0.012)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        }
+        let highlight = scheme == .dark ? Color.white.opacity(elevated ? 0.035 : 0.02) : Color.white.opacity(0.3)
+        return LinearGradient(colors: [highlight, .clear], startPoint: .top, endPoint: .bottom)
     }
 }
 
@@ -538,35 +534,6 @@ struct SpecularRimBorder: View {
                 )
         }
         .allowsHitTesting(false)
-    }
-}
-
-/// Shared precision-machined AgentDeck brand emblem squircle.
-struct BrandEmblem: View {
-    @Environment(\.colorScheme) private var scheme
-    var size: CGFloat = 26
-
-    private var radius: CGFloat { (size * 0.29).rounded() }
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: scheme == .dark
-                            ? [Color(red: 0.22, green: 0.225, blue: 0.245), Color(red: 0.145, green: 0.15, blue: 0.165)]
-                            : [Color.white, Color(red: 0.92, green: 0.93, blue: 0.95)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            Image(systemName: "command")
-                .font(.system(size: size * 0.46, weight: .semibold))
-                .foregroundStyle(DeckPalette.textPrimary)
-        }
-        .frame(width: size, height: size)
-        .overlay(SpecularRimBorder(cornerRadius: radius, lineWidth: 0.85, emphasis: 1.25))
-        .shadow(color: DeckPalette.contactShadow(for: scheme), radius: 1.5, x: 0, y: 1)
     }
 }
 

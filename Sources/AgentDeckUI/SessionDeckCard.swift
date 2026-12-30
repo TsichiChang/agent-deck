@@ -7,6 +7,7 @@ import SwiftUI
 
 struct SessionDeckCard: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let item: DeckSurfaceSessionItem
     let selected: Bool
     let onSelect: () -> Void
@@ -77,10 +78,10 @@ struct SessionDeckCard: View {
                 ) {
                     Image(systemName: "arrow.up.right")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(openHovered ? DeckPalette.accent : DeckPalette.textSecondary)
+                        .foregroundStyle((selected || openHovered) ? DeckPalette.accent : DeckPalette.textSecondary)
                         .frame(width: 24, height: 24)
                         .background(
-                            openHovered ? DeckPalette.accentSoft : DeckPalette.surfaceRecessed.opacity(0.85),
+                            (selected || openHovered) ? DeckPalette.accentSoft : DeckPalette.surfaceRecessed.opacity(0.85),
                             in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                         )
                         .overlay(
@@ -146,7 +147,7 @@ struct SessionDeckCard: View {
             // Title, Workspace & Optional Blocking Summary
             VStack(alignment: .leading, spacing: 3) {
                 Text(session.title)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(DeckPalette.textPrimary)
                     .lineLimit(2)
                     .lineSpacing(1.5)
@@ -193,7 +194,7 @@ struct SessionDeckCard: View {
                 .frame(height: 2.5)
                 .opacity(0.92)
                 .shadow(
-                    color: statusBarFill.opacity(scheme == .dark ? 0.50 : 0.30),
+                    color: statusBarFill.opacity(scheme == .dark ? 0.28 : 0.12),
                     radius: 3.5,
                     x: 0,
                     y: -1
@@ -207,21 +208,21 @@ struct SessionDeckCard: View {
                 DeckPalette.surfaceSheen(for: scheme, elevated: selected || isHovered || openHovered)
             }
         )
-        .clipShape(RoundedRectangle(cornerRadius: 11.5, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(
             Group {
                 if selected {
-                    RoundedRectangle(cornerRadius: 11.5, style: .continuous)
-                        .strokeBorder(DeckPalette.accent, lineWidth: 1.5)
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .strokeBorder(DeckPalette.selectionStroke(for: scheme, contrast: contrast), lineWidth: 1.5)
                 } else {
-                    SpecularRimBorder(cornerRadius: 11.5, lineWidth: 0.9, emphasis: (isHovered || openHovered) ? 1.35 : 1.0)
+                    SpecularRimBorder(cornerRadius: 13, lineWidth: 0.9, emphasis: (isHovered || openHovered) ? 1.35 : 1.0)
                 }
             }
         )
         .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.65), radius: 1.2, x: 0, y: 0.8)
         .shadow(
             color: selected
-                ? DeckPalette.accent.opacity(scheme == .dark ? 0.22 : 0.16)
+                ? DeckPalette.accent.opacity(scheme == .dark ? 0.14 : 0.12)
                 : DeckPalette.cardShadow(for: scheme),
             radius: selected ? 9 : ((isHovered || openHovered) ? 6 : 3),
             x: 0,
@@ -241,7 +242,7 @@ private final class SessionCardInteractiveControl: DeckInteractiveNSControl {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        focusCornerRadius = 11.5
+        focusCornerRadius = 13
     }
 
     override func handleClick(clickCount: Int) {

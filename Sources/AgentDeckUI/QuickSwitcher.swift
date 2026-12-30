@@ -57,6 +57,7 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
 
     public enum SubmitOutcome: Equatable, Sendable {
         case jumpedAndShouldDismiss(DeckSession, HostJumpOutcome)
+        case jumpFailed(HostJumpOutcome)
         case statusOnlyHint(String)
         case noSelection
     }
@@ -191,13 +192,24 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         guard let target = selectedItem?.session else {
             return .noSelection
         }
+        return await submit(target)
+    }
+
+    fileprivate func submit(_ target: DeckSession) async -> SubmitOutcome {
         guard target.host.supportsJump else {
             let hint = "\(target.host.displayName)：\(DeckHost.statusOnlyHint)"
             statusHint = hint
             return .statusOnlyHint(hint)
         }
         statusHint = nil
+        let presentation = focusTrigger
         let outcome = await store.jumpSilently(to: target)
+        guard outcome.didJump else {
+            if presentation == focusTrigger, selectedSessionID == target.id {
+                statusHint = "按回车重试 · \(outcome.userMessage ?? "未能打开会话")"
+            }
+            return .jumpFailed(outcome)
+        }
         return .jumpedAndShouldDismiss(target, outcome)
     }
 
@@ -437,9 +449,12 @@ package final class QuickSwitcherPanelController: NSObject {
     }
 
     package func show() {
-        ensurePanel()
         model.resetForPresentation()
+        presentPanel()
+    }
 
+    private func presentPanel() {
+        ensurePanel()
         let size = NSSize(
             width: QuickSwitcherModel.panelWidth,
             height: model.preferredPanelHeight
@@ -516,17 +531,14 @@ package final class QuickSwitcherPanelController: NSObject {
     }
 
     private func submitCurrentSelection() {
-        guard let selected = model.selectedItem else { return }
-        if selected.session.host.supportsJump {
-            // Dismiss immediately before triggering silent Host jump so focus lands cleanly on target Host
-            close()
-            Task { @MainActor [model] in
-                _ = await model.submitSelection()
-            }
-        } else {
-            Task { @MainActor [model] in
-                _ = await model.submitSelection()
-            }
+        guard let target = model.selectedItem?.session else { return }
+        let presentation = model.focusTrigger
+        // Release focus before the jump. On failure keep the search and the original target.
+        if target.host.supportsJump { close() }
+        Task { @MainActor [weak self, model] in
+            guard case .jumpFailed = await model.submit(target),
+                  model.focusTrigger == presentation, model.selectedSessionID == target.id else { return }
+            self?.presentPanel()
         }
     }
 
@@ -754,13 +766,11 @@ struct QuickSwitcherView: View {
                     } label: {
                         Text(itemScope.title)
                             .font(.system(size: 10.5, weight: active ? .semibold : .medium))
-                            .foregroundStyle(active ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                            .foregroundStyle(active ? DeckPalette.accent : DeckPalette.textSecondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(
-                                active
-                                    ? (scheme == .dark ? Color.white.opacity(0.14) : Color.white)
-                                    : Color.clear,
+                                active ? DeckPalette.surfaceElevated : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 6, style: .continuous)
                             )
                     }
@@ -881,9 +891,7 @@ struct QuickSwitcherView: View {
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(
-                        selected
-                            ? (scheme == .dark ? Color.white.opacity(0.12) : Color.white.opacity(0.96))
-                            : Color.clear
+                        selected ? DeckPalette.surfaceElevated : Color.clear
                     )
             )
             .overlay(

@@ -351,7 +351,7 @@ struct SettingsHarnessesPane: View {
         liveStatus: HarnessLiveStatus?,
         runtime: String
     ) -> some View {
-        let color = harnessStatusColor(item.status)
+        let color = item.needsPairing ? DeckPalette.signalAmber : harnessStatusColor(item.status)
         let presentation = HarnessRowPresentation.make(
             inspection: item,
             liveStatus: liveStatus,
@@ -367,7 +367,7 @@ struct SettingsHarnessesPane: View {
                             .foregroundStyle(DeckPalette.textPrimary)
 
                         QuietStatusLabel(
-                            title: item.status.title,
+                            title: item.needsPairing ? "待配对" : item.status.title,
                             dotColor: color,
                             textColor: item.status == .notInstalled ? DeckPalette.textSecondary : color
                         )

@@ -1,0 +1,17 @@
+{
+  "fill" : { "solid" : "display-p3:0.97400,0.97000,0.96300,1.00000" },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "Mark.svg",
+          "name" : "Mark"
+        }
+      ],
+      "name" : "AgentDeck",
+      "specular" : false
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

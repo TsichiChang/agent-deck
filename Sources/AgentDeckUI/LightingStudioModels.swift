@@ -61,6 +61,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     case disabled
     case active
     case menuBarHidden
+    case systemHidden
     case ineligible
     case unselected
 
@@ -69,6 +70,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         case .disabled: "未开启"
         case .active: "展示中"
         case .menuBarHidden: "菜单栏已隐藏"
+        case .systemHidden: "系统已隐藏"
         case .ineligible: "无法展示"
         case .unselected: "未选中"
         }
@@ -83,10 +85,12 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         isTargeted: Bool,
         isPrimary: Bool,
         hasMenuBar: Bool,
-        screensHaveSeparateSpaces: Bool
+        screensHaveSeparateSpaces: Bool,
+        reduceTransparency: Bool = false
     ) -> ScreenLightDisplayRowStatus {
         guard isLightEnabled else { return .disabled }
         guard isTargeted else { return .unselected }
+        if reduceTransparency { return .systemHidden }
         if !screensHaveSeparateSpaces && !isPrimary {
             return .ineligible
         }
@@ -100,8 +104,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
 // MARK: - Menu Bar Popover Lighting Tile Truth & Split Dual-Surface Actions
 
 /// Single source of truth for the Menu Bar Popover bottom "灯效" control tile.
-/// Active blue orb illuminates ONLY when Mac Top Light is enabled OR
-/// (MADE90 hardware sync is enabled AND session-following ambient lighting is enabled).
+/// Saved preferences can remain enabled while the OS hides the strip or the keyboard is offline.
 public struct PopoverLightingTilePresentation: Equatable, Sendable {
     public let isMacLightActive: Bool
     public let isMade90Active: Bool
@@ -124,9 +127,9 @@ public struct PopoverLightingTilePresentation: Equatable, Sendable {
         }
     }
 
-    public init(preferences: DeckPreferences) {
-        let macActive = preferences.menuBarLightEnabled
-        let made90Active = preferences.nativeAmbient && preferences.ambientEnabled
+    public init(preferences: DeckPreferences, reduceTransparency: Bool = false, made90Available: Bool = true) {
+        let macActive = preferences.menuBarLightEnabled && !reduceTransparency
+        let made90Active = made90Available && preferences.nativeAmbient && preferences.ambientEnabled
         let anyActive = macActive || made90Active
         let macPreset = Self.presetTitle(for: preferences.menuBarLighting, isMenuBar: true)
         let made90Preset = Self.presetTitle(for: preferences.lighting, isMenuBar: false)
@@ -139,7 +142,7 @@ public struct PopoverLightingTilePresentation: Equatable, Sendable {
 
         switch (macActive, made90Active) {
         case (false, false):
-            self.subtitle = "未开启"
+            self.subtitle = preferences.menuBarLightEnabled && reduceTransparency ? "系统已隐藏" : "未开启"
         case (true, false):
             self.subtitle = macPreset
         case (false, true):

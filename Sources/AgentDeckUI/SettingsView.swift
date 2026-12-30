@@ -217,12 +217,15 @@ struct SettingsWindowView: View {
 
             // Compact Version Footer (shows signing note only when non-stable)
             HStack(spacing: 6) {
-                Text("AgentDeck")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(DeckPalette.textSecondary)
-                Text("v\(appVersion)")
-                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
-                    .foregroundStyle(DeckPalette.textTertiary)
+                BrandEmblem(size: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("AgentDeck")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(DeckPalette.textPrimary)
+                    Text("v\(appVersion)")
+                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
+                        .foregroundStyle(DeckPalette.textTertiary)
+                }
                 Spacer()
                 if !permissions.signingStatus.isStable {
                     Text("临时签名")
@@ -236,7 +239,7 @@ struct SettingsWindowView: View {
         .background(
             ZStack {
                 StudioVisualEffectView(material: .sidebar, blendingMode: .behindWindow, state: .followsWindowActiveState)
-                (scheme == .dark ? Color(red: 0.10, green: 0.10, blue: 0.11).opacity(0.50) : Color(red: 0.96, green: 0.96, blue: 0.97).opacity(0.35))
+                DeckPalette.canvas.opacity(scheme == .dark ? 0.65 : 0.55)
             }
         )
     }
@@ -285,7 +288,7 @@ struct SettingsWindowView: View {
 
                 Text(pane.title)
                     .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                    .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                    .foregroundStyle(selected ? DeckPalette.accent : DeckPalette.textSecondary)
                     .lineLimit(1)
 
                 Spacer(minLength: 4)
@@ -295,31 +298,13 @@ struct SettingsWindowView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
             .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                        .fill(
-                            selected
-                                ? (scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.07))
-                                : (hovered ? (scheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035)) : Color.clear)
-                        )
-                    if selected {
-                        RoundedRectangle(cornerRadius: 8.5, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: scheme == .dark
-                                        ? [Color.white.opacity(0.16), Color.white.opacity(0.04)]
-                                        : [Color.white.opacity(0.65), Color.black.opacity(0.06)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 0.75
-                            )
-                    }
-                }
+                selected ? DeckPalette.accentSoft : (hovered ? DeckPalette.textPrimary.opacity(0.05) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8.5, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .help(pane.subtitle)
         .onHover { isHovering in
             hoveredPane = isHovering ? pane : (hoveredPane == pane ? nil : hoveredPane)
@@ -519,15 +504,7 @@ struct SettingsWindowView: View {
         let pane = navigation.selectedPane
 
         return HStack(spacing: 11) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(DeckPalette.surfaceRecessed)
-                Image(systemName: pane.icon)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(DeckPalette.textPrimary)
-            }
-            .frame(width: 30, height: 30)
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
+            DeckStackSymbol(systemName: pane.icon, size: 30)
 
             Text(pane.title)
                 .font(.system(size: 15, weight: .semibold))

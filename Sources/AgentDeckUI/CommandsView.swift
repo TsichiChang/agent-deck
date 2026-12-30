@@ -53,18 +53,7 @@ struct CommandsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 // Header Banner
                 HStack(alignment: .center, spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(DeckPalette.surfaceElevated)
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
-                        Image(systemName: "command")
-                            .font(.system(size: 15.5, weight: .semibold))
-                            .foregroundStyle(DeckPalette.textPrimary)
-                    }
-                    .frame(width: 36, height: 36)
-                    .overlay(SpecularRimBorder(cornerRadius: 10, lineWidth: 0.9, emphasis: 1.15))
-                    .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.5), radius: 1.5, x: 0, y: 1)
+                    DeckStackSymbol(systemName: "command", size: 36)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("快捷命令")

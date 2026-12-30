@@ -9,24 +9,19 @@ import XCTest
 final class DashboardConsistencyAndLayoutTests: XCTestCase {
     private let baseTimestamp = "2026-12-21T07:00:00.000Z"
 
-    private final class RecordingHostRouter: HostRouting, @unchecked Sendable {
-        private let lock = NSLock()
-        private var jumpedIDs: [String] = []
+    @MainActor private final class RecordingHostRouter: HostRouting {
+        var jumpResult: (() -> HostJumpOutcome)?
+        private(set) var jumpedSessionIDs: [String] = []
 
-        var jumpedSessionIDs: [String] {
-            lock.withLock { jumpedIDs }
-        }
-
-        @MainActor
         func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
-            lock.withLock { jumpedIDs.append(session.id) }
+            jumpedSessionIDs.append(session.id)
+            if let jumpResult { return jumpResult() }
             guard session.host.supportsJump else {
                 return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
             }
             return .jumped(host: session.host.kind, detail: session.id)
         }
 
-        @MainActor
         func jumpToT3Thread(
             threadId: String,
             environmentId: String?,
@@ -36,7 +31,6 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             .jumped(host: .t3, detail: threadId)
         }
 
-        @MainActor
         func openNewSessionInHost(
             workspacePath: String,
             preferredHost: DeckHostKind,
@@ -316,7 +310,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
                 onAcknowledge: { _ in },
                 onOpenNewSessionInHost: { _ in },
                 onPrepareNew: { _, _ in },
-                onPrepareSend: { _ in }
+                onPrepareSend: { _, _ in }
             )
             .padding(16)
             .frame(width: 332)
@@ -334,6 +328,171 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
     }
 
     // MARK: - Slice 3: Single-Click Preview vs Double-Click Jump & Explicit Acknowledge
+
+    func testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent() async throws {
+        for state in [DeckState.error, .finished] {
+            let router = RecordingHostRouter()
+            let store = makeStore(hosts: ["claude:1": .vscode(workspacePath: "/tmp/a")], router: router)
+            func update(_ generation: Int) {
+                store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [
+                    TestSupport.aggregate(id: "claude:1", harness: .claude, state: state,
+                        reason: state == .error ? "tool_failed" : "turn_completed",
+                        cwd: "/tmp/a", title: "部署", updatedAt: baseTimestamp, turnGeneration: generation)
+                ]))
+            }
+            update(1)
+            let switcher = QuickSwitcherModel(store: store)
+            router.jumpResult = { .failed(host: .vscode, message: "未能打开窗口") }
+            _ = await switcher.submitSelection()
+            update(1)
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:1"])
+            XCTAssertTrue(switcher.statusHint?.contains("重试") == true)
+            XCTAssertEqual(switcher.selectedSessionID, "claude:1")
+
+            // A newer turn arrives while the previous jump is in flight.
+            router.jumpResult = {
+                update(2)
+                return .jumped(host: .vscode, detail: "opened")
+            }
+            _ = await switcher.submitSelection()
+            XCTAssertEqual(store.attentionQueue.first?.turnGeneration, 2)
+            router.jumpResult = nil
+            _ = await switcher.submitSelection()
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertNil(switcher.statusHint)
+            XCTAssertNil(store.message)
+        }
+    }
+
+    func testDashboardRetryOpensOriginalSessionAfterSelectionChanges() async throws {
+        let router = RecordingHostRouter()
+        let store = makeStore(hosts: [
+            "claude:a": .vscode(workspacePath: "/tmp/a"),
+            "codex:b": .vscode(workspacePath: "/tmp/b")
+        ], router: router)
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [
+            TestSupport.aggregate(id: "claude:a", harness: .claude, state: .error,
+                                  reason: "tool_failed", cwd: "/tmp/a", title: "A"),
+            TestSupport.aggregate(id: "codex:b", harness: .codex, state: .working, cwd: "/tmp/b", title: "B")
+        ]))
+        router.jumpResult = { .failed(host: .vscode, message: "未能打开窗口") }
+        XCTAssertEqual(store.activateNextAttentionSession()?.id, "claude:a")
+        await TestSupport.waitUntil { store.feedbackBannerSlice.retrySessionID != nil }
+        store.selectSession("codex:b", acknowledge: false)
+        XCTAssertEqual(store.errorCount, 1)
+        let host = OffscreenViewHost(
+            rootView: DeckView(store: store, permissions: DeckPermissionsMonitor(
+                initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+                signingStatus: .adHoc
+            )),
+            size: DeckWindowLayout.minimumContentSize
+        )
+        defer { host.teardown() }
+        router.jumpResult = nil
+        let retry = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "重试", role: .button))
+        XCTAssertTrue(retry.accessibilityPerformPress())
+        await TestSupport.waitUntil { store.errorCount == 0 }
+        XCTAssertEqual(router.jumpedSessionIDs, ["claude:a", "claude:a"])
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertNil(store.feedbackBannerSlice.retrySessionID)
+        XCTAssertNil(store.message)
+    }
+
+    func testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces() throws {
+        let alpha = DeckProject(path: "/tmp/alpha")
+        let beta = DeckProject(path: "/tmp/beta")
+        let store = makeStore(hosts: [
+            "claude:1": .t3(T3ThreadIdentity(threadId: "a", workspaceRoot: alpha.path)),
+            "codex:2": .t3(T3ThreadIdentity(threadId: "b", workspaceRoot: beta.path))
+        ], projects: [alpha, beta])
+        let a = TestSupport.aggregate(id: "claude:1", harness: .claude, state: .working, cwd: alpha.path, title: "登录")
+        let b = TestSupport.aggregate(id: "codex:2", harness: .codex, state: .working, cwd: beta.path, title: "部署")
+        let both = MonitorSnapshot(capturedAt: baseTimestamp, sessions: [a, b])
+        store.ingestSnapshot(both)
+        store.selectSession("claude:1", acknowledge: false)
+        let ui = DeckViewState()
+        let host = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}),
+                                     size: DeckWindowLayout.minimumContentSize)
+        defer { host.teardown() }
+        func editor() throws -> NSTextView {
+            host.pumpLayout()
+            return try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable })
+        }
+        func typeDraft(_ text: String) throws {
+            let view = try editor()
+            view.insertText(text, replacementRange: NSRange(location: 0, length: view.string.utf16.count))
+            XCTAssertEqual(try editor().string, text)
+        }
+        try typeDraft("检查 alpha 登录")
+        store.filter = beta.id
+        XCTAssertEqual(try editor().string, "")
+        try typeDraft("部署 beta")
+        store.selectSession("claude:1", acknowledge: false)
+        XCTAssertEqual(try editor().string, "检查 alpha 登录")
+        let send = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "发送指令").first)
+        XCTAssertTrue(send.accessibilityPerformPress())
+        XCTAssertEqual(store.intent?.prompt, "检查 alpha 登录")
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [b]))
+        XCTAssertEqual(store.intent?.title, "发送给：登录")
+        store.cancelIntent()
+        XCTAssertEqual(try editor().string, "部署 beta")
+        store.ingestSnapshot(both)
+        store.selectSession("claude:1", acknowledge: false)
+        XCTAssertEqual(try editor().string, "检查 alpha 登录")
+        ui.newMode = true
+        ui.newProject = alpha.id
+        XCTAssertEqual(try editor().string, "")
+        try typeDraft("新任务")
+        ui.newProject = beta.id
+        XCTAssertEqual(try editor().string, "")
+        ui.newProject = alpha.id
+        XCTAssertEqual(try editor().string, "新任务")
+        ui.newMode = false
+        XCTAssertEqual(try editor().string, "检查 alpha 登录")
+    }
+
+    func testAttentionSeparatesJumpAndInspectEvenWhenFiltered() async throws {
+        let router = RecordingHostRouter()
+        let store = makeStore(hosts: ["codex:b": .vscode(workspacePath: "/tmp/b")], router: router)
+        let terminal = TestSupport.aggregate(id: "claude:a", harness: .claude, state: .error,
+            reason: "tool_failed", cwd: "/tmp/a", title: "只读会话")
+        let editor = TestSupport.aggregate(id: "codex:b", harness: .codex, state: .waitingInput,
+            reason: "permission_approval", cwd: "/tmp/b", title: "编辑器")
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [terminal, editor]))
+        store.harnessFilter = .codex
+        let host = OffscreenViewHost(rootView: DashboardView(store: store, ui: DeckViewState(), editCommands: {}),
+                                     size: DeckWindowLayout.minimumContentSize)
+        defer { host.teardown() }
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "待处理 2"))
+        let inspect = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "仅查看 (1)", role: .button))
+        XCTAssertTrue(inspect.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.selectedID, "claude:a")
+        XCTAssertNil(store.harnessFilter)
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
+        let jump = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "跳转下一条 (1)", role: .button))
+        XCTAssertTrue(jump.accessibilityPerformPress())
+        await TestSupport.waitUntil { !router.jumpedSessionIDs.isEmpty }
+        XCTAssertEqual(router.jumpedSessionIDs, ["codex:b"])
+
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [editor]))
+        host.pumpLayout()
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "下一条待处理 (1)", role: .button))
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "仅查看 (1)", role: .button))
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [terminal]))
+        host.pumpLayout()
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "跳转下一条 (1)", role: .button))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "仅查看 (1)", role: .button))
+        let center = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        var didInspect = false
+        center.onInspectAttention = { didInspect = true }
+        center.dispatch(.attentionQueue)
+        await Task.yield()
+        XCTAssertTrue(didInspect)
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertEqual(router.jumpedSessionIDs, ["codex:b"])
+    }
 
     func testSingleClickPreviewsWithoutAcknowledgingWhileDoubleClickJumpsAndInspectorExplicitlyAcknowledges() async throws {
         let project = DeckProject(path: "/Users/dev/agent-deck")

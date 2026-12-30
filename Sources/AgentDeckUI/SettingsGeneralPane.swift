@@ -458,7 +458,7 @@ struct SettingsGeneralPane: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7.5, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .strokeBorder(selected ? DeckPalette.accent : DeckPalette.borderStrong, lineWidth: selected ? 1.5 : 0.8)
+                        .strokeBorder(DeckPalette.border, lineWidth: 0.8)
                 )
 
                 HStack(spacing: 5) {
@@ -480,26 +480,28 @@ struct SettingsGeneralPane: View {
     }
 
     private func appearanceThumbnail(dark: Bool) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color(dark ? NSColor(srgbRed: 0.13, green: 0.13, blue: 0.145, alpha: 1) : NSColor(srgbRed: 0.95, green: 0.95, blue: 0.96, alpha: 1))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 3) {
-                    Circle().fill(dark ? Color.white.opacity(0.24) : Color.black.opacity(0.18)).frame(width: 4, height: 4)
-                    Circle().fill(dark ? Color.white.opacity(0.24) : Color.black.opacity(0.18)).frame(width: 4, height: 4)
-                    Circle().fill(dark ? Color.white.opacity(0.24) : Color.black.opacity(0.18)).frame(width: 4, height: 4)
-                    Spacer()
+        let mode: DeckPaletteAppearance = dark ? .dark : .light
+        let card = Color(nsColor: DeckPalette.surfaceToken.resolvedNSColor(for: mode))
+        let accent = Color(nsColor: DeckPalette.accentToken.resolvedNSColor(for: mode))
+        return VStack(spacing: 5) {
+            HStack(spacing: 2) {
+                ForEach(0..<3, id: \.self) { _ in
+                    Circle().fill(dark ? Color.white.opacity(0.35) : DeckPalette.ink.opacity(0.22)).frame(width: 4, height: 4)
                 }
-                HStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(dark ? Color.white.opacity(0.10) : Color.white)
-                        .frame(height: 18)
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
-                        .frame(height: 18)
-                }
+                Spacer(minLength: 2)
+                Capsule().fill(dark ? DeckPalette.ivory : DeckPalette.ink)
+                    .frame(width: 14, height: 5)
             }
-            .padding(6)
+            HStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(card)
+                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(accent, lineWidth: 1))
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(card)
+            }
         }
+        .padding(7)
+        .background(Color(nsColor: DeckPalette.surfaceRecessedToken.resolvedNSColor(for: mode)))
     }
 }
 
@@ -603,17 +605,7 @@ private struct SettingsMenuBarStyleSectionContent: View {
                 HStack(spacing: 5) {
                     Spacer(minLength: 0)
                     HStack(spacing: 3) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: previewTone == .error || previewTone == .waiting ? "command.square.fill" : "command.square")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(DeckPalette.textPrimary)
-                            if style.showsDot {
-                                Circle()
-                                    .fill(Color(nsColor: previewTone.dotColor ?? .systemBlue))
-                                    .frame(width: 4.8, height: 4.8)
-                                    .offset(x: 2, y: -1.5)
-                            }
-                        }
+                        MenuBarMarkPreview(tone: previewTone, style: style, height: 14)
                         if style.showsCount {
                             Text(count > 0 ? "\(count)" : "2")
                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))

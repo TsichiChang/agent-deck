@@ -324,6 +324,29 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
     // MARK: - Slice 3: Popover Lighting Tile Signal Truth & Independent Surface Actions
 
+    func testHiddenStripNeverClaimsToBeActiveInPopoverOrOnScreen() {
+        var prefs = DeckPreferences.initial(project: nil)
+        prefs.menuBarLightEnabled = true
+        let tile = PopoverLightingTilePresentation(preferences: prefs, reduceTransparency: true)
+        XCTAssertFalse(tile.isActive)
+        XCTAssertFalse(tile.isMacLightActive)
+        XCTAssertEqual(tile.subtitle, "系统已隐藏")
+        let row = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: true, isTargeted: true, isPrimary: true, hasMenuBar: true,
+            screensHaveSeparateSpaces: true, reduceTransparency: true
+        )
+        XCTAssertFalse(row.isActiveGreen)
+        XCTAssertEqual(row.badgeTitle, "系统已隐藏")
+        prefs.nativeAmbient = true
+        let keyboard = PopoverLightingTilePresentation(preferences: prefs, reduceTransparency: true)
+        XCTAssertTrue(keyboard.isMade90Active)
+        XCTAssertTrue(keyboard.isActive)
+        XCTAssertFalse(keyboard.isMacLightActive)
+        XCTAssertFalse(PopoverLightingTilePresentation(
+            preferences: prefs, reduceTransparency: true, made90Available: false
+        ).isActive)
+    }
+
     func testPopoverLightingTileTruthTableAcrossAllMacAndMade90States() {
         // Default initial preferences: menuBarLightEnabled=false, nativeAmbient=false, ambientEnabled=true
         // MUST be inactive and show "未开启" (never false blue active!).

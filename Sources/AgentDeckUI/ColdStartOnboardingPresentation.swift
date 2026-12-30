@@ -52,7 +52,7 @@ public enum DashboardOnboardingBannerMode: Equatable, Sendable {
 }
 
 /// Shared cold-start empty-state presentation consumed by both Main Dashboard and Menu Bar Popover
-/// so both surfaces share identical primary CTA copy ("接入 Agent…") and target (`.harnesses`).
+/// so both surfaces share the same setup action and destination.
 public struct ColdStartEmptyStatePresentation: Equatable, Sendable {
     public let title: String
     public let subtitle: String
@@ -61,14 +61,23 @@ public struct ColdStartEmptyStatePresentation: Equatable, Sendable {
 
     public static func make(from projection: HarnessOnboardingProjection) -> ColdStartEmptyStatePresentation {
         let subtitle: String
-        if projection.hasPendingHostRestarts && !projection.hasUnconfiguredLocalHarnesses {
+        var action = "接入 Agent…"
+        if let pairing = projection.detectedHarnesses.first(where: \.needsPairing) {
+            subtitle = pairing.manualGuidance.joined(separator: "\n")
+            action = "完成 \(pairing.shortLabel) 配对…"
+        } else if projection.hasPendingHostRestarts && !projection.hasUnconfiguredLocalHarnesses {
             let names = projection.pendingRestartHarnesses.map(\.shortLabel).joined(separator: "、")
             subtitle = "已写入 \(names) 配置，重启对应 Host 后会话将自动出现。"
+            action = "查看接入状态…"
+        } else if projection.unconfiguredHarnesses.count == 1, let tool = projection.unconfiguredHarnesses.first {
+            subtitle = "检测到 \(tool.displayName) 尚未接入，接入后即可查看它的会话。"
+            action = "接入 \(tool.shortLabel)…"
         } else if projection.hasUnconfiguredLocalHarnesses {
             let names = projection.unconfiguredHarnesses.map(\.shortLabel).joined(separator: "、")
             subtitle = "检测到 \(projection.unconfiguredHarnesses.count) 个本地工具尚未接入（\(projection.detectedOnboardingRatioText)：\(names)），接入后即可实时监控。"
         } else if let guidance = projection.harnessesWithManualGuidance.first?.manualGuidance.first {
             subtitle = guidance
+            action = "查看接入状态…"
         } else if projection.hasInspectionReport && projection.installedCount == 0 {
             subtitle = "接入本地 Agent 工具后，活跃会话会实时出现在这里。"
         } else {
@@ -77,7 +86,7 @@ public struct ColdStartEmptyStatePresentation: Equatable, Sendable {
         return ColdStartEmptyStatePresentation(
             title: "暂无活跃会话",
             subtitle: subtitle,
-            primaryButtonTitle: "接入 Agent…",
+            primaryButtonTitle: action,
             primaryButtonTarget: .harnesses
         )
     }
@@ -178,9 +187,9 @@ public struct HarnessRowPresentation: Equatable, Sendable {
         liveStatus: HarnessLiveStatus?,
         catalog: HarnessCatalog
     ) -> HarnessRowPresentation {
-        let isPendingRestart = liveStatus?.isPendingHostRestart ?? false
+        let isPendingRestart = !inspection.needsPairing && liveStatus?.isPendingHostRestart == true
         let activeCount = liveStatus?.activeSessionCount ?? 0
-        let liveBadge = (!isPendingRestart && activeCount > 0)
+        let liveBadge = (!inspection.needsPairing && !isPendingRestart && activeCount > 0)
             ? "已连通 · \(activeCount) 个活跃会话"
             : nil
 

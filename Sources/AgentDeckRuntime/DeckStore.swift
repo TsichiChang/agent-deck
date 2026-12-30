@@ -28,7 +28,9 @@ public final class DeckStore: ObservableObject {
     @Published public private(set) var preferences: DeckPreferences
     @Published public private(set) var t3Availability: T3AvailabilitySnapshot
     @Published public private(set) var made90Detected: Bool
-    @Published private(set) var made90Conflict: Bool
+    @Published private(set) var made90Conflict: Bool {
+        didSet { preferencesSlice.made90Conflict = made90Conflict }
+    }
     @Published public private(set) var discoveredProjects: [DeckProject] = []
     @Published public private(set) var boardState: SessionBoardState = .empty
     @Published public private(set) var surfaceSnapshot: DeckSurfaceSnapshot = .empty
@@ -177,6 +179,7 @@ public final class DeckStore: ObservableObject {
             discoveredProjects: [],
             made90Detected: initialMade90Detected
         )
+        self.preferencesSlice.made90Conflict = candidateCount > 1
         self.commandGateSlice = CommandGateSlice()
         self.feedbackBannerSlice = FeedbackBannerSlice(
             message: loaded.warning,
@@ -1050,9 +1053,16 @@ public final class DeckStore: ObservableObject {
         guard let chosen = attentionNavigator.nextSession(from: attentionQueue) else {
             return nil
         }
-        selectSession(chosen.id)
-        Task { await openInHost(session: chosen) }
+        selectSession(chosen.id, acknowledge: false)
+        if chosen.host.supportsJump { openSession(chosen) }
         return chosen
+    }
+
+    public func inspectNextReadOnlyAttentionSession() {
+        guard let target = AttentionQueueNavigator.nextMatchingSession(
+            in: attentionQueue, currentSelectedID: selectedID, matching: { !$0.host.supportsJump }
+        ) else { return }
+        selectSession(target.id, acknowledge: false)
     }
 
     public func input(_ input: DeckInput) {
@@ -1251,7 +1261,7 @@ public final class DeckStore: ObservableObject {
     public func activateAnchor(_ anchor: DeckAnchor) async -> HostJumpOutcome? {
         switch anchorCoordinator.activationPlan(for: anchor, in: sessions) {
         case .jumpToSession(let chosen):
-            selectSession(chosen.id, acknowledge: true)
+            selectSession(chosen.id, acknowledge: false)
             return await openInHost(session: chosen)
         case .openWorkspace(let path, let preferredHost):
             return await openNewSessionInHost(workspacePath: path, preferredHost: preferredHost)
@@ -1332,22 +1342,36 @@ public final class DeckStore: ObservableObject {
 
     @discardableResult
     private func openInHost(session: DeckSession) async -> HostJumpOutcome {
+        if feedbackBannerSlice.retrySessionID == session.id { message = nil }
         let outcome = await hostRouter.jump(to: session, t3Enabled: isT3Enabled)
+        // The host can finish opening after a newer turn has already reported an alert.
+        if outcome.didJump, session.hasUnseenError || session.hasUnseenFinished,
+           sessions.first(where: { $0.id == session.id })?.watermark == session.watermark {
+            acknowledgeSession(session.id)
+        }
         if let msg = outcome.userMessage {
             message = msg
+            if case .failed = outcome { feedbackBannerSlice.retrySessionID = session.id }
         }
         return outcome
     }
 
     @discardableResult
     public func jumpSilently(to session: DeckSession) async -> HostJumpOutcome {
-        acknowledgeSession(session.id)
-        return await openInHost(session: session)
+        await openInHost(session: session)
     }
 
     public func openSession(_ session: DeckSession) {
-        acknowledgeSession(session.id)
         Task { await openInHost(session: session) }
+    }
+
+    public func retryFailedJump() {
+        guard let id = feedbackBannerSlice.retrySessionID else { return }
+        guard let target = sessions.first(where: { $0.id == id }) else {
+            message = "该会话已不在列表中，请刷新会话。"
+            return
+        }
+        openSession(target)
     }
 
     public func openSelection() {

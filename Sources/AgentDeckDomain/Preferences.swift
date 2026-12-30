@@ -233,11 +233,16 @@ public struct PendingHostRestart: Codable, Equatable, Sendable {
 }
 
 public struct OnboardingPreferences: Codable, Equatable, Sendable {
+    public enum ReminderChoice: String, Codable, Sendable {
+        case menuBarDot, skip
+    }
+
     public enum Welcome: String, Codable, Sendable {
         case new, skipped, completed
     }
 
     public var welcome: Welcome
+    public var reminderChoice: ReminderChoice?
     public var quickStartDismissed = false
     public var firstCloseHintShown = false
     public var pendingRestarts: [PendingHostRestart] = []
@@ -440,6 +445,7 @@ public enum PreferenceEdit {
     case upsertAnchor(DeckAnchor), removeAnchor(UUID), clearAnchors
     case clearAllHotkeys
     case onboarding(OnboardingPreferences)
+    case onboardingReminder(OnboardingPreferences.ReminderChoice)
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
@@ -812,6 +818,12 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .notifications(let value): next.notifications = value
         case .nativeAmbient(let value): next.nativeAmbient = value
         case .onboarding(let value): next.onboarding = value
+        case .onboardingReminder(let choice):
+            next.onboarding.reminderChoice = choice
+            if choice == .menuBarDot {
+                next.menuBarIconEnabled = true
+                if !next.menuBarStyle.showsDot { next.menuBarStyle = .statusDot }
+            }
         case .menuBarIconEnabled(let value): next.menuBarIconEnabled = value
         case .menuBarStyle(let style): next.menuBarStyle = style
         case .menuBarLightEnabled(let value): next.menuBarLightEnabled = value

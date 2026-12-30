@@ -57,26 +57,9 @@ struct DashboardQuickStart: View {
             .monospacedDigit()
             .foregroundStyle(DeckPalette.textSecondary)
             .fixedSize()
-        HStack(spacing: 7) {
-            let tasks = coordinator.checklist
-            let connect = tasks.connections.map(\.shortLabel)
-            let restart = tasks.restarts.map(\.shortLabel)
-            if let first = connect.first {
-                action(connect.count == 1 && first.count <= 14 ? "接入 \(first)" : "接入 \(connect.count) 个本机工具", step: .harnesses)
-                    .help("预览并接入 " + connect.joined(separator: "、"))
-            }
-            if let first = restart.first {
-                action(restart.count == 1 && first.count <= 14 ? "\(first) 待重启" : "\(restart.count) 个工具待重启", step: .harnesses)
-                    .help(tasks.restarts.map {
-                        coordinator.harnesses.harnessCatalog.restartGuidance(for: $0.harness)
-                    }.joined(separator: "\n"))
-            }
-            if tasks.needsLighting {
-                action(coordinator.made90Detected ? "开启灯带或 MADE90" : "开启 Mac 顶部灯带", step: .lighting)
-            }
-            if tasks.needsRelocation {
-                action("移入应用程序", step: .installation)
-            }
+        ViewThatFits(in: .horizontal) {
+            actions(compact: false)
+            actions(compact: true)
         }
         Spacer(minLength: 4)
         DeckIconButton(accessibilityLabel: "不再提示快速开始", action: coordinator.dismissQuickStart) {
@@ -84,6 +67,38 @@ struct DashboardQuickStart: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(DeckPalette.textSecondary)
         }
+    }
+
+    private func actions(compact: Bool) -> some View {
+        HStack(spacing: 7) {
+            let tasks = coordinator.checklist
+            let connect = tasks.connections.map(\.shortLabel)
+            let restart = tasks.restarts.map(\.shortLabel)
+            ForEach(tasks.pairings) { item in
+                action("完成 \(item.shortLabel) 配对", step: .harnesses)
+                    .help(item.manualGuidance.joined(separator: "\n"))
+            }
+            if compact, !connect.isEmpty || !restart.isEmpty {
+                action("接入与重启 (\(connect.count + restart.count))", step: .harnesses)
+            } else if let first = connect.first {
+                action(connect.count == 1 && first.count <= 14 ? "接入 \(first)" : "接入 \(connect.count) 个本机工具", step: .harnesses)
+                    .help("预览并接入 " + connect.joined(separator: "、"))
+            }
+            if !compact, let first = restart.first {
+                action(restart.count == 1 && first.count <= 14 ? "\(first) 待重启" : "\(restart.count) 个工具待重启", step: .harnesses)
+                    .help(tasks.restarts.map {
+                        coordinator.harnesses.harnessCatalog.restartGuidance(for: $0.harness)
+                    }.joined(separator: "\n"))
+            }
+            if tasks.needsLighting {
+                let title = coordinator.made90Detected ? "开启灯带或 MADE90" : "开启 Mac 顶部灯带"
+                action(coordinator.reduceTransparencyEnabled ? "选择提醒方式" : title, step: .lighting)
+            }
+            if tasks.needsRelocation {
+                action("移入应用程序", step: .installation)
+            }
+        }
+        .fixedSize()
     }
 
     private func action(_ title: String, step: OnboardingCoordinator.Step) -> some View {

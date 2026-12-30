@@ -33,6 +33,7 @@ public struct HarnessLiveStatus: Equatable, Identifiable, Sendable {
     public let setupHint: String?
     public let activeSessionCount: Int
     public let manualGuidance: [String]
+    public let needsPairing: Bool
 
     public init(
         harness: DeckHarness,
@@ -46,7 +47,8 @@ public struct HarnessLiveStatus: Equatable, Identifiable, Sendable {
         isPendingHostRestart: Bool,
         setupHint: String?,
         activeSessionCount: Int,
-        manualGuidance: [String] = []
+        manualGuidance: [String] = [],
+        needsPairing: Bool = false
     ) {
         self.harness = harness
         self.displayName = displayName
@@ -60,6 +62,7 @@ public struct HarnessLiveStatus: Equatable, Identifiable, Sendable {
         self.setupHint = setupHint
         self.activeSessionCount = activeSessionCount
         self.manualGuidance = manualGuidance
+        self.needsPairing = needsPairing
     }
 
     /// True once `agent-monitor` reports at least one live (non-stale) session for this Harness.
@@ -221,7 +224,8 @@ public struct HarnessOnboardingProjection: Equatable, Sendable {
                 isPendingHostRestart: pendingSet.contains(row.harness),
                 setupHint: def?.setupHint,
                 activeSessionCount: countsByHarness[row.harness] ?? 0,
-                manualGuidance: row.manualGuidance.compactMap(\.nonEmptyTrimmed)
+                manualGuidance: row.manualGuidance.compactMap(\.nonEmptyTrimmed),
+                needsPairing: row.needsPairing
             ))
         }
 
@@ -276,7 +280,7 @@ public struct HarnessOnboardingProjection: Equatable, Sendable {
         }
 
         let installedCount = liveItems.filter { $0.inspectionStatus == .installed }.count
-        let installedDetectedCount = detected.filter { $0.inspectionStatus == .installed }.count
+        let installedDetectedCount = detected.filter { $0.inspectionStatus == .installed && !$0.needsPairing }.count
 
         return HarnessOnboardingProjection(
             hasInspectionReport: report != nil,

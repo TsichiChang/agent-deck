@@ -74,7 +74,7 @@ struct DashboardView: View {
         self.openHarnessesSettings = openHarnessesSettings
         self.onboarding = onboarding
         self.monitorReady = monitorReady
-        self.isExternalOnboardingCardPresented = onboarding != nil || isExternalOnboardingCardPresented
+        self.isExternalOnboardingCardPresented = isExternalOnboardingCardPresented
     }
 
     private var preferences: DeckPreferences {
@@ -124,7 +124,14 @@ struct DashboardView: View {
     }
 
     private var onboardingBannerMode: DashboardOnboardingBannerMode {
-        DashboardOnboardingBannerMode.resolve(
+        if onboarding != nil {
+            // Keep the dismissed checklist hidden, but leave a way to connect from an empty board.
+            guard showsEmptySessionsBanner, preferences.onboarding.quickStartDismissed,
+                  !isExternalOnboardingCardPresented, onboardingSlice.projection.prefersHarnessOnboardingEmptyCTA
+            else { return .none }
+            return .integratedInEmptyState
+        }
+        return DashboardOnboardingBannerMode.resolve(
             projection: onboardingSlice.projection,
             hasActiveSessions: !surface.snapshot.sessions.isEmpty,
             showsEmptyState: showsEmptySessionsBanner,
@@ -228,7 +235,8 @@ struct DashboardView: View {
                 onPrepareNew: { project, prompt in
                     store.prepareNew(project: project, prompt: prompt)
                 },
-                onPrepareSend: { prompt in
+                onPrepareSend: { sessionID, prompt in
+                    guard store.selectedID == sessionID else { return }
                     store.prepareSend(prompt)
                 }
             )
@@ -257,24 +265,25 @@ struct DashboardView: View {
                     harnessFilterBar
                 }
                 Spacer(minLength: 6)
-                attentionAndSortGroup
+                attentionButtons
+                sortButton
             }
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     workspaceFilterMenu
-                    if showHostFilter {
-                        hostFilterMenu
-                    }
+                    if showHostFilter { hostFilterMenu }
                     Spacer(minLength: 6)
-                    attentionAndSortGroup
+                    sortButton
                 }
-
-                if showHarnessFilter {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        harnessFilterBar
+                HStack(spacing: 8) {
+                    if showHarnessFilter {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            harnessFilterBar
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
+                    attentionButtons
                 }
             }
         }
@@ -421,43 +430,63 @@ struct DashboardView: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private var attentionAndSortGroup: some View {
-        HStack(spacing: 7) {
-            if !surface.snapshot.attentionQueue.isEmpty {
+    private var attentionButtons: some View {
+        let queue = surface.snapshot.attentionQueue
+        let jumpable = queue.filter(\.host.supportsJump)
+        let jumpCount = jumpable.count
+        let inspectCount = queue.count - jumpCount
+        return HStack(spacing: 7) {
+            if inspectCount > 0 {
+                Text("待处理 \(queue.count)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(DeckPalette.textSecondary)
+            }
+            if jumpCount > 0 {
                 Button {
+                    ui.newMode = false
                     _ = store.activateNextAttentionSession()
                 } label: {
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(surface.snapshot.unseenErrorCount > 0 ? DeckPalette.signalRed : DeckPalette.signalAmber)
+                            .fill(jumpable.contains(where: \.hasUnseenError) ? DeckPalette.signalRed : DeckPalette.signalAmber)
                             .frame(width: 5.5, height: 5.5)
-                        Text("下一条待处理 (\(surface.snapshot.attentionQueue.count))")
+                        Text(inspectCount > 0 ? "跳转下一条 (\(jumpCount))" : "下一条待处理 (\(jumpCount))")
                             .lineLimit(1)
                     }
                     .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .fixedSize(horizontal: true, vertical: false)
-                .help("打开下一条待处理会话")
+                .help("在 \(jumpCount) 条可跳转的待处理会话中依次打开")
             }
-
-            Button {
-                store.prioritize()
-            } label: {
-                HStack(spacing: 4.5) {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text("排序")
-                        .lineLimit(1)
+            if inspectCount > 0 {
+                Button("仅查看 (\(inspectCount))") {
+                    ui.newMode = false
+                    store.inspectNextReadOnlyAttentionSession()
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                .help("依次定位仅可查看的会话，保留未读提醒")
             }
-            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-            .fixedSize(horizontal: true, vertical: false)
-            .help("按置顶、待处理与工作中优先级重新排列")
-            .accessibilityLabel("按优先级排序")
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var sortButton: some View {
+        Button {
+            store.prioritize()
+        } label: {
+            HStack(spacing: 4.5) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text("排序")
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+        .fixedSize(horizontal: true, vertical: false)
+        .help("按置顶、待处理与工作中优先级重新排列")
+        .accessibilityLabel("按优先级排序")
     }
 
     private func harnessFilterPill(id: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -469,7 +498,7 @@ struct DashboardView: View {
         ) {
             Text(title)
                 .font(.system(size: DeckTypography.minimumMetadataSize, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? DeckPalette.textPrimary : DeckPalette.textSecondary)
+                .foregroundStyle(selected ? DeckPalette.accent : DeckPalette.textSecondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .background(
@@ -550,37 +579,17 @@ struct DashboardView: View {
             }
         }
         .padding(12)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(scheme == .dark ? DeckPalette.surfaceRecessed : DeckPalette.surfaceRecessed.opacity(0.75))
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(scheme == .dark ? 0.24 : 0.045),
-                                Color.clear,
-                                Color.white.opacity(scheme == .dark ? 0.015 : 0.25)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-            }
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: scheme == .dark
-                            ? [Color.black.opacity(0.32), Color.white.opacity(0.09)]
-                            : [Color.black.opacity(0.10), Color.white.opacity(0.80)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.95
-                )
-        )
+        .background {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(DeckPalette.surfaceRecessed)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .fill(LinearGradient(
+                            colors: [DeckPalette.cobalt.opacity(0.05), DeckPalette.azure.opacity(0.045)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing
+                        ))
+                }
+        }
     }
 
     private func lightweightOnboardingPrompt(_ prompt: DashboardOnboardingPromptPresentation) -> some View {
@@ -629,36 +638,35 @@ struct DashboardView: View {
 
     private var emptySessionsBanner: some View {
         let showSetup = onboardingBannerMode == .integratedInEmptyState
-        let presentation = ColdStartEmptyStatePresentation.make(from: showSetup ? onboardingSlice.projection : .empty)
-        return HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(DeckPalette.accentSoft)
-                Image(systemName: "point.3.connected.trianglepath.dotted")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(DeckPalette.accent)
+        let projection = onboardingSlice.projection
+        let presentation = ColdStartEmptyStatePresentation.make(from: projection)
+        let showChecklistHelp = !showSetup && onboarding?.quickStart == .pending
+            && (projection.hasUnconfiguredLocalHarnesses || projection.hasPendingHostRestarts
+                || projection.detectedHarnesses.contains(where: \.needsPairing))
+        return VStack(spacing: 10) {
+            DeckStackSymbol(systemName: "bubble.left.and.bubble.right.fill", size: 58)
+                .padding(.bottom, 4)
+            Text(presentation.title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(DeckPalette.textPrimary)
+            Text(showChecklistHelp ? "按上方「快速开始」完成接入，再启动会话。" : presentation.subtitle)
+                .font(.system(size: 12.5))
+                .foregroundStyle(DeckPalette.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 400)
+            HStack(spacing: 8) {
+                Button("刷新") { store.input(.refresh) }
+                    .buttonStyle(DeckSecondaryButtonStyle())
+                if showSetup {
+                    Button(presentation.primaryButtonTitle, action: openHarnessesSettings)
+                        .buttonStyle(DeckProminentButtonStyle())
+                }
             }
-            .frame(width: 36, height: 36)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(presentation.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(DeckPalette.textPrimary)
-                Text(presentation.subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(DeckPalette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            if showSetup {
-                Button(presentation.primaryButtonTitle, action: openHarnessesSettings)
-                    .buttonStyle(DeckProminentButtonStyle(compact: true))
-            }
-            Button("刷新") { store.input(.refresh) }
-                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+            .padding(.top, 6)
         }
-        .padding(14)
-        .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 1))
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 42)
     }
 }
