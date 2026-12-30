@@ -252,7 +252,7 @@ struct SettingsWindowView: View {
         VStack(alignment: .leading, spacing: 14) {
             sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
             sidebarGroup(title: "工作区与命令", panes: [.workspaces, .commands])
-            sidebarGroup(title: "灯光", panes: [.macMenuBar])
+            sidebarGroup(title: "灯光", panes: [.macMenuBar, .made90])
             sidebarGroup(title: "系统", panes: [.profiles, .permissions])
         }
         .padding(.horizontal, 10)
@@ -278,7 +278,8 @@ struct SettingsWindowView: View {
         let hovered = hoveredPane == pane
 
         return Button {
-            withAnimation(.easeInOut(duration: 0.14)) {
+            let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
+            withAnimation(animate ? .easeInOut(duration: 0.14) : nil) {
                 navigation.selectedPane = pane
             }
         } label: {
@@ -339,7 +340,7 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
-        case .commands, .macMenuBar:
+        case .commands, .macMenuBar, .made90:
             EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
@@ -450,8 +451,8 @@ struct SettingsWindowView: View {
                 StudioDivider()
                 ScrollViewReader { proxy in
                     Group {
-                        if navigation.selectedPane == .macMenuBar {
-                            // The editor scrolls only the controls below its fixed preview.
+                        if navigation.selectedPane == .macMenuBar || navigation.selectedPane == .made90 {
+                            // Both editors scroll only the controls below their fixed preview.
                             paneContent
                         } else {
                             ScrollView {
@@ -534,6 +535,11 @@ struct SettingsWindowView: View {
     @ViewBuilder
     private var detailHeaderTrailing: some View {
         switch navigation.selectedPane {
+        case .made90:
+            Made90StudioHeaderStatusBadge(
+                surface: store.dashboardSurface,
+                conflictingDevices: preferencesSlice.made90Conflict
+            )
         case .harnesses:
             HStack(spacing: 8) {
                 SettingsMonitorStatusPill(monitorStatusSlice: store.monitorStatusSlice)
@@ -612,6 +618,8 @@ struct SettingsWindowView: View {
             CommandsView(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .macMenuBar:
             MacMenuBarLightStudioContent(store: store, highlightedEntryID: navigation.highlightedEntryID)
+        case .made90:
+            Made90LightingEditor(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
             SettingsProfilesPane(
                 store: store,

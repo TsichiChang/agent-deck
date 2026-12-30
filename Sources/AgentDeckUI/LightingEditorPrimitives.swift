@@ -471,6 +471,7 @@ struct LightingSliderRow: View {
             Slider(value: value, in: range, step: step) { editing in
                 if !editing { onCommit() }
             }
+            .accessibilityLabel(title)
             Text(readout)
                 .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
                 .foregroundStyle(readoutColor)
@@ -549,10 +550,26 @@ struct AmbientStateRuleEditorRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: isStudio ? 10 : 8) {
             if isStudio {
-                singleLineControls
+                WrappingFlowLayout(horizontalSpacing: 16, verticalSpacing: 8) {
+                    HStack(spacing: 8) {
+                        priorityControls
+                        trailingActions
+                    }
+                    HStack(spacing: 10) {
+                        colorControl
+                        stylePicker
+                        studioQuickControl
+                    }
+                }
             } else {
                 ViewThatFits(in: .horizontal) {
-                    singleLineControls
+                    HStack(spacing: 8) {
+                        priorityControls
+                        colorControl
+                        stylePicker
+                        Spacer(minLength: 4)
+                        trailingActions
+                    }
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
                             priorityControls
@@ -598,19 +615,6 @@ struct AmbientStateRuleEditorRow: View {
     }
 
     // MARK: - Row Header Components
-
-    private var singleLineControls: some View {
-        HStack(spacing: isStudio ? 10 : 8) {
-            priorityControls
-            colorControl
-            stylePicker
-            if isStudio {
-                studioQuickControl
-            }
-            Spacer(minLength: 4)
-            trailingActions
-        }
-    }
 
     @ViewBuilder
     private var priorityControls: some View {
@@ -762,6 +766,7 @@ struct AmbientStateRuleEditorRow: View {
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .disabled(!rule.enabled)
+                .accessibilityLabel("预览「\(stateKey.title)」灯效")
             } else {
                 Button(action: onPreview) {
                     Image(systemName: "play.fill")

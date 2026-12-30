@@ -18,15 +18,17 @@ AgentDeck 通过独立开源 Swift Package [`swift-melgeek-made90`](https://gith
 
 ---
 
-## 2. 设置顶部灯带
+## 2. 配置和预览顶部 201 颗光幕
 
-1. 运行 `./build.sh && open dist/AgentDeck.app` 打开 AgentDeck。
-2. 在主窗口 **「灯光 → MADE90 键盘」** 中开启「跟随会话状态」与「同步到键盘」。
-3. 选择灯效方案。可在「状态优先级」调整顺序、颜色和动效。
+打开 **「设置 → 灯光 → MADE90 键盘」**。也可以点击控制台底部的键盘状态、菜单栏浮窗的细灯带，或选择浮窗中的「灯效 → MADE90 键盘设置…」。菜单栏里的同步开关和预设可直接使用。
+
+1. **先在窗口内预览。** 未连接键盘时也可以编辑和保存。在「状态优先级」点某一行的「预览」，或点顶部的「预览过渡」。向下滚动时，预览仍留在顶部。试灯不会自动开启同步。键盘已连接、开启同步并跟随会话状态时，键盘也会演示灯效。
+2. **选择预设。** 在「状态优先级」拖动或点上下箭头调整顺序。用每行的调节按钮展开精细参数。呼吸和流光可调整周期、最低和最高亮度，闪烁可调整次数、亮灯时长和灭灯间隔。在「灯效过渡 → 微调」调整切换时长和缓动曲线。
    - **默认**在异常时红灯闪烁 5 次，等待输入时黄灯快速呼吸，工作时蓝光往返，待验收时绿灯呼吸，空闲时白灯慢速呼吸。
-   - **静谧专注**将亮度设为 80%，空闲时恢复原厂灯效。
+   - **静谧专注**将亮度设为 80%，空闲时恢复原厂灯效。开启按键状态灯后，空闲时仅熄灭顶部光幕。
    - **极简纯色**让各状态保持常亮，只有异常时闪烁 3 次。
-4. 如果同时启用了「用按键显示状态」，关闭灯带同步或进入「静谧专注」的空闲状态时，顶部灯带熄灭，按键仍显示状态。关闭两项控制或退出 AgentDeck 后，键盘恢复原厂灯效。
+3. **连接键盘。** 使用 USB 或 2.4 GHz 接收器连接，选择「跟随会话状态」并打开「同步到键盘」。断开再连接后，AgentDeck 会沿用已保存的配置。
+4. **恢复原厂灯效。** 关闭「同步到键盘」和「用按键显示状态」，或退出 AgentDeck。若只关闭同步，按键状态灯仍会接管 97 键背光，顶部光幕会熄灭。「重置灯光」会重置软件配置，恢复原厂灯效时无需点击它。
 
 ---
 
@@ -38,7 +40,7 @@ AgentDeck 通过独立开源 Swift Package [`swift-melgeek-made90`](https://gith
    - 将闲置物理按键（如小键盘区、右侧功能列或顶部功能键）改键为 **`F13–F20`**。
    - *技术说明*：macOS 原生免权限全局热键 API（Carbon `RegisterEventHotKey`）仅支持 `<= 0x7E` 的虚拟键码，原生涵盖 **`F13–F20`** 单键；若通过外部键位映射工具将 `F21–F24` 映射至 `<= 0x7E` 的有效虚拟键码，AgentDeck 录制器同样兼容识别。直接输出 `> 0x7E` 键码的裸 `F21–F24` 会给出明确引导提示。
 2. **录制全局快捷键**。在「设置 → 工作区与快捷键」开启「启用全局快捷键」（首次成功录制任意快捷键时也会自动开启），为「下一条待处理」「搜索会话」、T3 侧边栏会话或常用工作区/会话快捷入口录制快捷键。
-3. **配置指示键**。在主窗口「灯光 → MADE90 键盘」开启「用按键显示状态」，选择「其他按键底色」。在快捷键或快捷入口旁点击「指示键」，选择以下方式。
+3. **配置指示键**。在「设置 → 灯光 → MADE90 键盘」开启「用按键显示状态」，选择「其他按键底色」或自定义底色。未连接键盘时先打开此开关，再到「设置 → 工作区与快捷键」，在「下一条待处理」或快捷入口旁点击「指示键」，选择以下方式。
    - **自动**会匹配能直接识别的单键，例如数字小键盘上的按键。组合键默认不点亮。
    - **不点亮**让该按键保持底色。
    - **手动指定按键**适用于组合键，以及在 HIVE 中改为 `F13–F20` 的按键。选择它在 MADE90 上的实际位置，例如 `Num0` 或 `PgUp`。多个入口共用一个按键时，按键显示优先级最高的状态。
@@ -80,7 +82,7 @@ BIN=./dist/AgentDeck.app/Contents/MacOS/AgentDeck
   - 硬件 `DisplaySurface` 适配器与 CLI 自检：[`Sources/AgentDeckRuntime/Made90LightingAdapter.swift`](../Sources/AgentDeckRuntime/Made90LightingAdapter.swift)
   - 201-LED 空间波形与跨态平滑过渡引擎：[`Sources/AgentDeckRuntime/Made90AmbientAnimator.swift`](../Sources/AgentDeckRuntime/Made90AmbientAnimator.swift)
   - 灯光规则、预设与 97 键底色配置：[`Sources/AgentDeckDomain/LightingConfig.swift`](../Sources/AgentDeckDomain/LightingConfig.swift)
-  - 灯光工作室与共享 97 键配置卡片：[`Sources/AgentDeckUI/LightingView.swift`](../Sources/AgentDeckUI/LightingView.swift)
+  - [MADE90 键盘设置页](../Sources/AgentDeckUI/LightingView.swift)与 [97 键背光设置](../Sources/AgentDeckUI/Made90KeyMatrixSectionCard.swift)
   - 全局热键录制判定与三态逻辑灯位模型：[`Sources/AgentDeckDomain/HotkeyModels.swift`](../Sources/AgentDeckDomain/HotkeyModels.swift) 与 [`Sources/AgentDeckDomain/DeckKeyCode.swift`](../Sources/AgentDeckDomain/DeckKeyCode.swift)
   - `0xFF60` 底层协议逆向记录：[`docs/made90-raw-lighting.md`](made90-raw-lighting.md)
 
