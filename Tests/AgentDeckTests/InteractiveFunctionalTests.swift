@@ -2001,6 +2001,27 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     @MainActor
+    func testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack() throws {
+        let dir = try makeTempDir(prefix: "dashboard-missing-target")
+        let performer = InteractiveHostActionPerformer()
+        let store = commandStore(in: dir, performer: performer)
+        let ui = DeckViewState()
+        ui.isHostActionDeckExpanded = true
+        let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
+        defer { dashboard.teardown() }
+        XCTAssertEqual(store.selection?.id, "claude:alpha")
+        let oldButton = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-25T12:11:00.000Z", sessions: [
+            TestSupport.aggregate(id: "codex:beta", harness: .codex, state: .working, cwd: dir.path, title: "Beta")
+        ]))
+        XCTAssertEqual(store.selection?.id, "codex:beta")
+        XCTAssertTrue(oldButton.accessibilityPerformPress())
+        XCTAssertNil(store.intent)
+        XCTAssertEqual(store.selection?.id, "codex:beta")
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+    }
+
+    @MainActor
     func testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears() throws {
         let dir = try makeTempDir(prefix: "command-missing-target")
         let performer = InteractiveHostActionPerformer()

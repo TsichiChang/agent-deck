@@ -1068,10 +1068,7 @@ public final class DeckStore: ObservableObject {
     public func input(_ input: DeckInput) {
         switch input {
         case .command(let index):
-            guard canUseQuickCommandsOnSelection else { return }
-            if preferences.commands.indices.contains(index) {
-                prepareSend(preferences.commands[index].prompt)
-            }
+            prepareCommand(at: index, for: selection)
         case .refresh:
             onSetupRefreshRequested?()
             refreshT3Availability()
@@ -1176,6 +1173,13 @@ public final class DeckStore: ObservableObject {
         }
         preferencesChanged?()
         return true
+    }
+
+    // The dashboard may still display the previous selection while a snapshot is being rendered.
+    package func prepareCommand(at index: Int, for displayedSession: DeckSession?) {
+        guard let displayedSession, displayedSession.id == selectedID,
+              canUseQuickCommandsOnSelection, preferences.commands.indices.contains(index) else { return }
+        prepareSend(to: displayedSession, prompt: preferences.commands[index].prompt)
     }
 
     /// A menu row can outlive its session. If selection failed or the host remapped

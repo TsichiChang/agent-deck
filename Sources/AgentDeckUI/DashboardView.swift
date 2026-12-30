@@ -202,7 +202,9 @@ struct DashboardView: View {
                         onToggleExpanded: {
                             ui.isHostActionDeckExpanded.toggle()
                         },
-                        onTriggerCommand: { store.input(.command($0)) },
+                        onTriggerCommand: { [selectedSession] index in
+                            store.prepareCommand(at: index, for: selectedSession)
+                        },
                         onEditCommands: editCommands
                     )
                     .background(emitMetric(\.hostActionDeckFrame))
