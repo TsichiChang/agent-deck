@@ -115,9 +115,8 @@ import SwiftUI
                 },
                 prepareCommand: { [weak self] targetSession, prompt in
                     guard let self, let appSession = self.session else { return }
-                    appSession.store.selectSession(targetSession.id, acknowledge: false)
                     self.deckUI.newMode = false
-                    appSession.store.prepareSend(prompt)
+                    appSession.store.prepareSend(to: targetSession, prompt: prompt)
                     self.showDashboard(tab: .dashboard)
                 },
                 openSettings: { [weak self] pane, entryID in

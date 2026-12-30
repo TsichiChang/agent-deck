@@ -855,11 +855,12 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         struct DrawerHarness: View {
             @ObservedObject var box: PromptBox
             let session: DeckSession
+            let preferencesSlice: DeckPreferencesSlice
             let onSend: (String) -> Void
             var body: some View {
                 QuickCommandDrawerView(
                     session: session,
-                    commands: DeckCommand.defaults,
+                    preferencesSlice: preferencesSlice,
                     promptText: $box.text,
                     disabled: false,
                     onSelectCommand: onSend,
@@ -886,7 +887,7 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         var sentPrompt: String?
         let promptBox = PromptBox()
         let drawerHost = OffscreenViewHost(
-            rootView: DrawerHarness(box: promptBox, session: session, onSend: { sentPrompt = $0 }),
+            rootView: DrawerHarness(box: promptBox, session: session, preferencesSlice: store.preferencesSlice, onSend: { sentPrompt = $0 }),
             size: NSSize(width: 380, height: 150),
             appearance: .darkAqua
         )

@@ -1848,6 +1848,267 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     @MainActor
+    func testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges() throws {
+        let dir = try makeTempDir(prefix: "command-profiles")
+        let url = dir.appendingPathComponent("preferences.json")
+        let ids = (1...7).map { _ in UUID().uuidString }
+        let commands = ids.enumerated().map { index, id in
+            ["id": id, "title": index == 1 ? "运行测试" : "检查差异", "prompt": "Original C\(index + 1)"]
+        }
+        let legacy: [String: Any] = [
+            "commands": commands,
+            "globalHotkeys": true,
+            "hotkeyBindings": ["t3Commands": [
+                ids[0]: ["keyCode": 105, "modifiers": 0],
+                ids[1]: ["keyCode": 107, "modifiers": 0],
+                ids[6]: ["keyCode": 90, "modifiers": 0]
+            ]],
+            "profiles": [["name": "Diff", "commands": Array(commands.reversed())]]
+        ]
+        try JSONSerialization.data(withJSONObject: legacy).write(to: url)
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        let store = DeckStore(t3Host: .noop(availability: .available()), persistence: persistence, defaultProject: nil)
+        let backend = FakeHotkeyPlatformBackend()
+        let hotkeys = HotkeyCenter(store: store, backend: backend)
+        store.preferencesChanged = { [weak hotkeys] in hotkeys?.sync() }
+        hotkeys.sync()
+
+        func checkPositions(_ prefs: DeckPreferences, line: UInt = #line) {
+            let labels = prefs.commands.map { prefs.shortcut(for: .t3HostCommand($0.id))?.displayString }
+            XCTAssertEqual(labels, ["F13", "F14", nil, nil, nil, nil, "F20"], line: line)
+        }
+        checkPositions(store.preferences)
+        let diff = try XCTUnwrap(store.preferences.profiles.first)
+        XCTAssertTrue(store.edit(.saveProfile("Tests")))
+        let tests = try XCTUnwrap(store.preferences.profiles.last)
+        checkPositions(store.preferences)
+        let c2 = store.preferences.commands[1]
+        XCTAssertTrue(store.edit(.commandTitle(c2.id, "检查差异")))
+        XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Updated tests")))
+        XCTAssertEqual(store.preferences.profiles.last?.commands[1].prompt, "Original C2")
+        XCTAssertTrue(store.edit(.updateProfile(tests.id)))
+        checkPositions(store.preferences)
+
+        let draft = DebouncedPreferenceDraft(initialValue: store.preferences.commands[1].prompt) { prompt in
+            store.edit(.commandPrompt(c2.id, prompt))
+        }
+        draft.stage("Late autosave")
+        XCTAssertTrue(store.edit(.applyProfile(diff.id)))
+        draft.flush()
+        checkPositions(store.preferences)
+        XCTAssertEqual(store.preferences.commands[1].prompt, "Original C6")
+        XCTAssertTrue(store.edit(.applyProfile(tests.id)))
+        XCTAssertEqual(store.preferences.commands[1].prompt, "Updated tests")
+        checkPositions(store.preferences)
+
+        XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
+        XCTAssertTrue(store.edit(.applyProfile(tests.id)))
+        checkPositions(store.preferences)
+        XCTAssertNil(store.intent)
+        XCTAssertEqual(backend.registeredCombos.count, 3)
+        persistence.flush()
+        let reloaded = PreferenceStore(url: url).load(defaultProject: nil)
+        XCTAssertNil(reloaded.warning)
+        checkPositions(reloaded.value)
+        XCTAssertEqual(reloaded.value.commands[1].prompt, "Updated tests")
+    }
+
+    @MainActor
+    private func commandStore(in dir: URL, performer: InteractiveHostActionPerformer) -> DeckStore {
+        let resolver = InteractiveHostResolver { _, _ in
+            ResolvedSnapshotHosts(hostsBySessionID: [
+                "claude:alpha": .t3(.init(threadId: "thread-A", workspaceRoot: dir.path)),
+                "codex:beta": .t3(.init(threadId: "thread-B", workspaceRoot: dir.path))
+            ])
+        }
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: PreferenceStore(url: dir.appendingPathComponent("preferences.json"), writeMode: .asynchronous),
+            defaultProject: dir.path,
+            hostResolver: resolver,
+            hostRouter: InteractiveHostRouter(),
+            readStateStore: InMemorySessionReadStateStore(),
+            actionPerformers: [performer]
+        )
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-25T12:10:00.000Z",
+            sessions: [
+                TestSupport.aggregate(id: "claude:alpha", harness: .claude, state: .waitingInput, cwd: dir.path, title: "Alpha"),
+                TestSupport.aggregate(id: "codex:beta", harness: .codex, state: .working, cwd: dir.path, title: "Beta")
+            ]
+        ))
+        store.selectSession("claude:alpha", acknowledge: false)
+        return store
+    }
+
+    @MainActor
+    func testF14ConfirmsCurrentC2AfterProfileResetAndRestart() async throws {
+        let dir = try makeTempDir(prefix: "command-restart")
+        let performer = InteractiveHostActionPerformer()
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        do {
+            let store = commandStore(in: dir, performer: performer)
+            let backend = FakeHotkeyPlatformBackend()
+            let hotkeys = HotkeyCenter(store: store, backend: backend)
+            store.preferencesChanged = { [weak hotkeys] in hotkeys?.sync() }
+            let c2 = store.preferences.commands[1]
+            XCTAssertTrue(store.edit(.commandTitle(c2.id, "检查差异")))
+            XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Check the latest diff.")))
+            XCTAssertTrue(store.edit(.saveProfile("Diff")))
+            let diff = try XCTUnwrap(store.preferences.profiles.first)
+            XCTAssertTrue(store.edit(.commandTitle(c2.id, "运行测试")))
+            XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Run tests.")))
+            XCTAssertTrue(store.edit(.hotkeys(true)))
+            XCTAssertEqual(hotkeys.bind(f14, to: .t3HostCommand(c2.id)), .bound(f14))
+            XCTAssertTrue(store.edit(.applyProfile(diff.id)))
+            XCTAssertNil(store.intent)
+
+            var presented: [ActionIntent] = []
+            hotkeys.onPresentCommandConfirmation = { presented.append($0) }
+            XCTAssertTrue(backend.simulatePress(f14))
+            let intent = try XCTUnwrap(presented.first)
+            XCTAssertEqual(intent.title, "发送给：Alpha")
+            XCTAssertEqual(intent.prompt, "Check the latest diff.")
+            store.cancelIntent()
+            store.confirm(intent)
+            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+
+            XCTAssertTrue(store.edit(.resetCommands))
+            XCTAssertNil(store.intent)
+            XCTAssertEqual(backend.registeredCombos, [f14.combo])
+            store.flushPersistence()
+        }
+
+        let store = commandStore(in: dir, performer: performer)
+        let backend = FakeHotkeyPlatformBackend()
+        let hotkeys = HotkeyCenter(store: store, backend: backend)
+        hotkeys.sync()
+        XCTAssertNil(store.preferences.shortcut(for: .t3HostCommand(store.preferences.commands[2].id)))
+        XCTAssertTrue(backend.simulatePress(f14))
+        let intent = try XCTUnwrap(store.intent)
+        XCTAssertEqual(intent.title, "发送给：Alpha")
+        XCTAssertEqual(intent.prompt, "Run the project's relevant existing tests and report the results.")
+        store.selectSession("codex:beta")
+        store.confirm(intent)
+        store.confirm(intent)
+        await TestSupport.waitUntil { !store.isSending }
+        let sent = performer.snapshotPerformedIntents()
+        XCTAssertEqual(sent.map(\.prompt), [intent.prompt])
+        guard case let .existing(threadID, _, _) = sent.first?.target else { return XCTFail("Missing target") }
+        XCTAssertEqual(threadID, "thread-A")
+
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-25T12:11:00.000Z", sessions: []))
+        XCTAssertTrue(backend.simulatePress(f14))
+        XCTAssertNil(store.intent)
+        XCTAssertEqual(performer.snapshotPerformedIntents().count, 1)
+    }
+
+    @MainActor
+    func testDashboardAndMenuBarConfirmLatestCommandForRequestedSession() async throws {
+        let dir = try makeTempDir(prefix: "command-sources")
+        let performer = InteractiveHostActionPerformer()
+        let store = commandStore(in: dir, performer: performer)
+        defer { store.flushPersistence() }
+        let c2 = store.preferences.commands[1]
+        let ui = DeckViewState()
+        ui.isHostActionDeckExpanded = true
+        let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
+        defer { dashboard.teardown() }
+        let pad = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C2：运行测试", role: .button))
+        XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Check from dashboard.")))
+        XCTAssertTrue(pad.accessibilityPerformPress())
+        let first = try XCTUnwrap(store.intent)
+        XCTAssertEqual(first.title, "发送给：Alpha")
+        XCTAssertEqual(first.prompt, "Check from dashboard.")
+        store.cancelIntent()
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+
+        let menu = commandMenu(store: store, for: "codex:beta")
+        defer { menu.teardown() }
+        let button = try XCTUnwrap(menu.findAccessibilityElements(role: .button, labelContains: "C2").first)
+        // An already-open drawer can receive the click before SwiftUI has rendered the edit.
+        XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Check from menu.")))
+        XCTAssertTrue(button.accessibilityPerformPress())
+        let second = try XCTUnwrap(store.intent)
+        let sheet = OffscreenViewHost(rootView: ConfirmationSheet(
+            intent: second, onCancel: { store.cancelIntent() }, onConfirm: { store.confirm(second) }
+        ))
+        defer { sheet.teardown() }
+        XCTAssertNotNil(sheet.findAccessibilityElement(exactLabel: "Beta"))
+        XCTAssertNotNil(sheet.findAccessibilityElement(exactLabel: "Check from menu."))
+        let confirm = try XCTUnwrap(sheet.findAccessibilityElements(role: .button, labelContains: "确认发送").first)
+        XCTAssertTrue(confirm.accessibilityPerformPress())
+        await TestSupport.waitUntil { !store.isSending }
+        let sent = performer.snapshotPerformedIntents()
+        XCTAssertEqual(sent.map(\.prompt), ["Check from menu."])
+        guard case let .existing(threadID, _, _) = sent.first?.target else { return XCTFail("Missing target") }
+        XCTAssertEqual(threadID, "thread-B")
+    }
+
+    @MainActor
+    private func commandMenu(store: DeckStore, for sessionID: String) -> OffscreenViewHost<MenuBarPopoverView> {
+        let interaction = PopoverInteractionModel()
+        store.registerSurface(interaction)
+        interaction.toggleQuickCommands(for: sessionID)
+        return OffscreenViewHost(
+            rootView: MenuBarPopoverView(
+                store: store,
+                visibility: DeckWindowVisibility(isVisible: true),
+                permissions: DeckPermissionsMonitor(signingStatus: .adHoc),
+                interaction: interaction,
+                updater: AppUpdater.live(onTerminateForInstall: {}),
+                onOpenDashboard: {},
+                onInspectSession: { _ in },
+                onPrepareCommand: store.prepareSend(to:prompt:),
+                onOpenSettings: { _, _ in },
+                onOpenLighting: { _ in },
+                onDismissIfUnpinned: {},
+                onQuit: {}
+            ),
+            size: NSSize(width: 396, height: 700)
+        )
+    }
+
+    @MainActor
+    func testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears() throws {
+        let dir = try makeTempDir(prefix: "command-missing-target")
+        let performer = InteractiveHostActionPerformer()
+        let store = commandStore(in: dir, performer: performer)
+        let menu = commandMenu(store: store, for: "codex:beta")
+        defer { menu.teardown() }
+        let button = try XCTUnwrap(menu.findAccessibilityElements(role: .button, labelContains: "C2").first)
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-25T12:11:00.000Z",
+            sessions: [
+                TestSupport.aggregate(id: "claude:alpha", harness: .claude, state: .waitingInput, cwd: dir.path, title: "Alpha")
+            ]
+        ))
+        XCTAssertEqual(store.selection?.id, "claude:alpha")
+        XCTAssertTrue(button.accessibilityPerformPress())
+        XCTAssertNil(store.intent)
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+    }
+
+    @MainActor
+    func testCancelledShortcutPanelCannotConfirmANewerDashboardCommand() async throws {
+        let dir = try makeTempDir(prefix: "command-panel")
+        let performer = InteractiveHostActionPerformer()
+        let store = commandStore(in: dir, performer: performer)
+        let panel = CommandConfirmationPanelController(store: store, monitorBackend: InteractiveDismissBackend())
+        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: store.preferences.commands[1].id))
+        panel.present(intent: try XCTUnwrap(store.intent))
+        panel.cancelPending()
+
+        store.selectSession("codex:beta")
+        store.input(.command(0))
+        let pending = try XCTUnwrap(store.intent)
+        panel.confirmAndSend()
+        await TestSupport.waitUntil { !store.isSending }
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+        XCTAssertEqual(store.intent?.id, pending.id)
+    }
+
+    @MainActor
     func testQuickCommandPrepareAndConfirmationPanelFullLifecycle() async throws {
         let dir = try makeTempDir(prefix: "e2e-j3-confirm")
         let repo = dir.appendingPathComponent("confirm-ws", isDirectory: true)

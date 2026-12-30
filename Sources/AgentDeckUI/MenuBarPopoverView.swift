@@ -708,7 +708,7 @@ struct MenuBarPopoverView: View {
             if isExpanded {
                 QuickCommandDrawerView(
                     session: session,
-                    commands: preferences.commands,
+                    preferencesSlice: preferencesSlice,
                     promptText: $interaction.quickPromptText,
                     disabled: session.isStale || commandGateSlice.isSending,
                     onSelectCommand: { prompt in

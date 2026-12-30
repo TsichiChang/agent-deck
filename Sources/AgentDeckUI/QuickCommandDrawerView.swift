@@ -7,7 +7,7 @@ import SwiftUI
 struct QuickCommandDrawerView: View {
     @Environment(\.colorScheme) private var scheme
     let session: DeckSession
-    let commands: [DeckCommand]
+    @ObservedObject var preferencesSlice: DeckPreferencesSlice
     @Binding var promptText: String
     let disabled: Bool
     let onSelectCommand: (String) -> Void
@@ -32,9 +32,11 @@ struct QuickCommandDrawerView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 5) {
-                    ForEach(Array(commands.enumerated()), id: \.element.id) { idx, cmd in
+                    ForEach(Array(preferencesSlice.preferences.commands.enumerated()), id: \.element.id) { idx, cmd in
                         Button {
-                            onSelectCommand(cmd.prompt)
+                            let current = preferencesSlice.preferences.commands
+                            guard current.indices.contains(idx) else { return }
+                            onSelectCommand(current[idx].prompt)
                         } label: {
                             HStack(spacing: 4) {
                                 Text("C\(idx + 1)")

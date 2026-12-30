@@ -1178,6 +1178,22 @@ public final class DeckStore: ObservableObject {
         return true
     }
 
+    /// A menu row can outlive its session. If selection failed or the host remapped
+    /// the session, never prepare the command for the fallback selection.
+    public func prepareSend(to target: DeckSession, prompt: String) {
+        if selectedID != target.id {
+            selectSession(target.id, acknowledge: false)
+        }
+        guard let selection, selection.id == target.id,
+              selection.project.id == target.project.id,
+              selection.host.kind == target.host.kind,
+              selection.host.hostActionTargetID == target.host.hostActionTargetID else {
+            message = "目标会话已不可用，未发送。"
+            return
+        }
+        prepareSend(prompt)
+    }
+
     public func prepareSend(_ prompt: String) {
         do {
             try hostActionCoordinator.prepareSend(
@@ -1311,11 +1327,8 @@ public final class DeckStore: ObservableObject {
             message = "没有可接收命令的 T3 会话。"
             return false
         }
-        if selectedID != targetSession.id {
-            selectSession(targetSession.id, acknowledge: false)
-        }
         let previousIntentID = intent?.id
-        prepareSend(command.prompt)
+        prepareSend(to: targetSession, prompt: command.prompt)
         guard let activeIntent = intent, activeIntent.id != previousIntentID else {
             return false
         }
