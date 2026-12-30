@@ -207,9 +207,10 @@ public struct AmbientLightingConfig: Codable, Equatable, Sendable {
             : "关闭同步或退出应用后，灯带恢复原厂灯效。"
     }
 
-    // A light bar preset leaves the separate key backlight settings untouched.
+    // A light bar preset leaves session color sync and key backlight settings untouched.
     package func applyingPreset(_ preset: Self) -> Self {
         var result = preset
+        result.syncKeyColors = syncKeyColors
         result.keyMatrixEnabled = keyMatrixEnabled
         result.keyMatrixBackgroundColor = keyMatrixBackgroundColor
         return result

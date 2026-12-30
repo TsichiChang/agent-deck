@@ -16,7 +16,6 @@ struct LightingView: View {
     @State private var draggingStateKey: AmbientStateKey?
     @State private var dropTargetStateKey: AmbientStateKey?
     @State private var showFineTransition = false
-    @State private var showKeyColors = false
 
     @MainActor
     init(
@@ -71,7 +70,6 @@ struct LightingView: View {
                             transitionSection
                         }
                         keyMatrixSection
-                        keypadColorsSection
                     }
                     .padding(20)
                 }
@@ -535,107 +533,6 @@ struct LightingView: View {
                 stageLighting { $0.keyMatrixBackgroundColor = hex }
             }
         )
-    }
-
-    // MARK: - Session & Indicator State Colors
-
-    private var keypadColorsSection: some View {
-        let effective = lighting.effectiveKeyColors(overrides: preferences.colors)
-        return StudioSectionCard(
-            "状态颜色",
-            icon: "square.grid.3x2.fill",
-            trailing: {
-                Button {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                        showKeyColors.toggle()
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(showKeyColors ? "收起" : "调整颜色")
-                        Image(systemName: showKeyColors ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                    }
-                }
-                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-            }
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                StudioToggleRow(
-                    title: "与顶部灯带同步",
-                    subtitle: "会话卡片和按键沿用灯带颜色。“状态未知”可单独设置。",
-                    isOn: Binding(
-                        get: { lighting.syncKeyColors },
-                        set: { value in mutateLighting { $0.syncKeyColors = value } }
-                    )
-                )
-
-                if !showKeyColors {
-                    HStack(spacing: 8) {
-                        ForEach([DeckState.working, .waitingInput, .finished, .error, .idle, .stale], id: \.rawValue) { state in
-                            let hex = effective[state.rawValue] ?? state.hex
-                            HStack(spacing: 5) {
-                                StatusLEDOrb(hex: hex, size: 7, active: true, pulse: false)
-                                    .frame(width: 10, height: 10)
-                                Text(state.title)
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(DeckPalette.textSecondary)
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(DeckPalette.surfaceRecessed.opacity(0.8), in: Capsule())
-                            .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
-                        }
-                        Spacer()
-                    }
-                } else {
-                    StudioDivider()
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 8) {
-                        ForEach(DeckState.allCases, id: \.rawValue) { state in
-                            let synced = lighting.syncKeyColors && AmbientStateKey.allCases.contains(where: { $0.deckState == state })
-                            let hex = effective[state.rawValue] ?? state.hex
-                            HStack(spacing: 8) {
-                                ColorPicker("", selection: Binding(
-                                    get: { Color(deckHex: hex) },
-                                    set: { value in
-                                        let hex = value.deckHex
-                                        if synced, let key = AmbientStateKey.allCases.first(where: { $0.deckState == state }) {
-                                            stageLighting { cfg in
-                                                var r = cfg.rule(for: key)
-                                                r.color = hex
-                                                cfg.setRule(r, for: key)
-                                            }
-                                        } else {
-                                            store.edit(.color(state, hex))
-                                        }
-                                    }
-                                ), supportsOpacity: false)
-                                .labelsHidden()
-
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(state.title)
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(DeckPalette.textPrimary)
-                                    Text("#\(hex)")
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(DeckPalette.textTertiary)
-                                }
-                                Spacer()
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .background(DeckPalette.surfaceRecessed.opacity(0.65), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
-                        }
-                    }
-
-                    HStack {
-                        Spacer()
-                        Button("恢复默认颜色") { store.edit(.resetColors) }
-                            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                    }
-                }
-            }
-        }
     }
 
     private func mutateLighting(_ transform: (inout AmbientLightingConfig) -> Void) {
