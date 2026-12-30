@@ -300,19 +300,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             made90PresenceProbe: .constant(false)
         )
         let navigation = SettingsNavigationState()
-        let host = OffscreenViewHost(
-            rootView: SettingsWindowView(
-                store: store,
-                permissions: makePermissions(accessibility: .granted, notifications: .granted),
-                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
-                navigation: navigation,
-                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
-                harnessOnboarding: makeOnboarding(in: dir),
-                updater: AppUpdater.live(onTerminateForInstall: {}),
-                visibility: DeckWindowVisibility(isVisible: true)
-            ),
-            size: NSSize(width: 740, height: 560)
-        )
+        let host = settingsHost(store: store, in: dir, navigation: navigation)
         defer { host.teardown() }
 
         XCTAssertTrue(store.edit(.setHotkey(.t3HostCommand(store.preferences.commands[0].id), .functionKey(14))))
@@ -473,28 +461,9 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
-        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
         let navigation = SettingsNavigationState()
-        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
-        let onboarding = makeOnboarding(in: dir)
-        let updater = AppUpdater.live(onTerminateForInstall: {})
-        let visibility = DeckWindowVisibility(isVisible: true)
-
-        let host = OffscreenViewHost(
-            rootView: SettingsWindowView(
-                store: store,
-                permissions: permissions,
-                hotkeyCenter: hotkeyCenter,
-                navigation: navigation,
-                loginManager: loginManager,
-                harnessOnboarding: onboarding,
-                updater: updater,
-                visibility: visibility
-            ),
-            size: NSSize(width: 820, height: 640),
-            appearance: .aqua
-        )
+        let host = settingsHost(store: store, in: dir, navigation: navigation,
+                                size: NSSize(width: 820, height: 640), appearance: .aqua)
         defer { host.teardown() }
 
         // Simulate window becoming key on first open at canonical 820x640 dimensions.
@@ -747,25 +716,6 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     // MARK: - MADE90 settings
 
     @MainActor
-    private func makeMade90SettingsHost(
-        store: DeckStore, navigation: SettingsNavigationState, directory: URL, size: NSSize
-    ) -> OffscreenViewHost<SettingsWindowView> {
-        OffscreenViewHost(
-            rootView: SettingsWindowView(
-                store: store,
-                permissions: makePermissions(accessibility: .granted, notifications: .granted),
-                hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
-                navigation: navigation,
-                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
-                harnessOnboarding: makeOnboarding(in: directory),
-                updater: AppUpdater.live(onTerminateForInstall: {}),
-                visibility: DeckWindowVisibility(isVisible: true)
-            ),
-            size: size
-        )
-    }
-
-    @MainActor
     func testMade90HeaderAndPreviewAdviceAgreeForFactoryModeAndMultipleInterfaces() throws {
         let dir = try makeTempDir(prefix: "made90-status")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -782,7 +732,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             )
             let navigation = SettingsNavigationState()
             navigation.navigate(to: .made90)
-            let host = makeMade90SettingsHost(store: store, navigation: navigation, directory: dir,
+            let host = settingsHost(store: store, in: dir, navigation: navigation,
                                                size: NSSize(width: 740, height: 560))
             defer { host.teardown() }
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: badge), badge)
@@ -801,8 +751,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let host = makeMade90SettingsHost(
-            store: store, navigation: navigation, directory: dir, size: NSSize(width: 740, height: 560)
+        let host = settingsHost(
+            store: store, in: dir, navigation: navigation, size: NSSize(width: 740, height: 560)
         )
         defer { host.teardown() }
         let sidebar = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "MADE90 键盘", role: .button))
@@ -877,29 +827,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertTrue(controller.navigation.searchQuery.isEmpty)
         XCTAssertFalse(dashboard.window.isVisible)
 
-        // Capture the native menu from the popover and dismiss it before choosing a command.
-        @MainActor final class MenuProbe: NSObject {
-            var menu: NSMenu?
-
-            @objc func opened(_ notification: Notification) {
-                guard let menu = notification.object as? NSMenu else { return }
-                self.menu = menu
-                perform(#selector(cancel), with: nil, afterDelay: 0, inModes: [.eventTracking, .default])
-            }
-
-            @objc func cancel() { menu?.cancelTracking() }
-        }
-
         func choose(_ title: String) throws {
-            let button = try XCTUnwrap(popover.findAccessibilityElements(role: .menuButton, labelContains: "灯效").first)
-            let probe = MenuProbe()
-            NotificationCenter.default.addObserver(
-                probe, selector: #selector(MenuProbe.opened(_:)), name: NSMenu.didBeginTrackingNotification, object: nil
-            )
-            defer { NotificationCenter.default.removeObserver(probe) }
-            XCTAssertTrue(button.accessibilityPerformPress())
-            popover.pumpLayout()
-            let menu = try XCTUnwrap(probe.menu)
+            let menu = try openLightingMenu(in: popover)
             let index = try XCTUnwrap(menu.items.firstIndex { $0.title == title }, title)
             menu.performActionForItem(at: index)
             popover.pumpLayout()
@@ -938,8 +867,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let host = makeMade90SettingsHost(
-            store: store, navigation: navigation, directory: dir, size: NSSize(width: 740, height: 560)
+        let host = settingsHost(
+            store: store, in: dir, navigation: navigation, size: NSSize(width: 740, height: 560)
         )
         defer { host.teardown() }
         let slider = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "光幕亮度", role: .slider))
@@ -1074,7 +1003,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
                 made90PresenceProbe: .constant(false)
             )
-            let host = makeMade90SettingsHost(store: store, navigation: navigation, directory: dir, size: size)
+            let host = settingsHost(store: store, in: dir, navigation: navigation, size: size)
             defer { host.teardown() }
             let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
                 $0.frame.width < $1.frame.width
@@ -1126,7 +1055,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 made90PresenceProbe: .constant(false)
             )
             store.ambientPreviewRequested = { _ in XCTFail("未连接键盘时应只在窗口内预览") }
-            let host = makeMade90SettingsHost(store: store, navigation: navigation, directory: dir, size: size)
+            let host = settingsHost(store: store, in: dir, navigation: navigation, size: size)
             defer { host.teardown() }
             let clip = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
                 $0.frame.width < $1.frame.width
@@ -1168,8 +1097,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let host = makeMade90SettingsHost(
-            store: store, navigation: navigation, directory: dir, size: NSSize(width: 740, height: 560)
+        let host = settingsHost(
+            store: store, in: dir, navigation: navigation, size: NSSize(width: 740, height: 560)
         )
         defer { host.teardown() }
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
@@ -1441,30 +1370,10 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         await store.refreshDiscoveredProjects()
         XCTAssertEqual(store.preferencesSlice.discoveredProjects.count, discovered.count)
 
-        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
-        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
-        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
-        let onboarding = makeOnboarding(in: dir)
-        let updater = AppUpdater.live(onTerminateForInstall: {})
-        let visibility = DeckWindowVisibility(isVisible: true)
-
         for size in [NSSize(width: 820, height: 640), NSSize(width: 740, height: 560)] {
             let navigation = SettingsNavigationState()
             navigation.navigate(to: .workspaces)
-            let host = OffscreenViewHost(
-                rootView: SettingsWindowView(
-                    store: store,
-                    permissions: permissions,
-                    hotkeyCenter: hotkeyCenter,
-                    navigation: navigation,
-                    loginManager: loginManager,
-                    harnessOnboarding: onboarding,
-                    updater: updater,
-                    visibility: visibility
-                ),
-                size: size,
-                appearance: .aqua
-            )
+            let host = settingsHost(store: store, in: dir, navigation: navigation, size: size, appearance: .aqua)
             defer { host.teardown() }
 
             let snapshot = host.renderSnapshotData()
@@ -1505,28 +1414,9 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
-        let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
         let navigation = SettingsNavigationState()
-        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
-        let onboarding = makeOnboarding(in: dir)
-        let updater = AppUpdater.live(onTerminateForInstall: {})
-        let visibility = DeckWindowVisibility(isVisible: true)
-
-        let host = OffscreenViewHost(
-            rootView: SettingsWindowView(
-                store: store,
-                permissions: permissions,
-                hotkeyCenter: hotkeyCenter,
-                navigation: navigation,
-                loginManager: loginManager,
-                harnessOnboarding: onboarding,
-                updater: updater,
-                visibility: visibility
-            ),
-            size: NSSize(width: 820, height: 640),
-            appearance: .aqua
-        )
+        let host = settingsHost(store: store, in: dir, navigation: navigation,
+                                size: NSSize(width: 820, height: 640), appearance: .aqua)
         defer { host.teardown() }
 
         func detailScrollOffset(showing label: String? = nil) throws -> CGFloat {
@@ -1660,7 +1550,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             capturedAt: "2026-12-30T10:00:00.000Z",
             sessions: [TestSupport.aggregate(id: "claude:color", harness: .claude, state: .working, cwd: dir.path, title: "Test")]
         ))
-        let host = colorSettingsHost(store: store, in: dir)
+        let host = settingsHost(store: store, in: dir)
         defer { host.teardown() }
         let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
         XCTAssertTrue(expand.accessibilityPerformPress())
@@ -1698,7 +1588,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         try Data(legacy.utf8).write(to: url)
         let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil, made90PresenceProbe: .constant(false))
         store.setKeyIndicatorStates([.numpad1: .working, .numpad2: .stale])
-        let host = colorSettingsHost(store: store, in: dir)
+        let host = settingsHost(store: store, in: dir)
         defer { host.teardown() }
         let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
         XCTAssertTrue(expand.accessibilityPerformPress())
@@ -1756,7 +1646,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         prefs.menuBarLighting = .menuBarSoft
         try JSONEncoder().encode(prefs).write(to: url)
         let store = DeckStore(persistence: PreferenceStore(url: url), defaultProject: nil)
-        let host = colorSettingsHost(store: store, in: dir)
+        let host = settingsHost(store: store, in: dir)
         defer { host.teardown() }
         let expand = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "会话状态颜色", role: .button))
         XCTAssertTrue(expand.accessibilityPerformPress())
@@ -1787,7 +1677,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, made90PresenceProbe: .constant(false))
         for (width, height, query) in [(740, 560, "状态颜色"), (820, 640, "会话状态颜色"), (960, 720, "状态颜色")] {
             let navigation = SettingsNavigationState()
-            let host = colorSettingsHost(store: store, in: dir, navigation: navigation, size: NSSize(width: width, height: height))
+            let host = settingsHost(store: store, in: dir, navigation: navigation, size: NSSize(width: width, height: height))
             defer { host.teardown() }
             if width == 820 {
                 navigation.navigate(to: .profiles)
@@ -1828,11 +1718,12 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
     }
 
     @MainActor
-    private func colorSettingsHost(
+    private func settingsHost(
         store: DeckStore,
         in dir: URL,
         navigation: SettingsNavigationState = SettingsNavigationState(),
-        size: NSSize = NSSize(width: 740, height: 560)
+        size: NSSize = NSSize(width: 740, height: 560),
+        appearance: NSAppearance.Name? = nil
     ) -> OffscreenViewHost<SettingsWindowView> {
         OffscreenViewHost(
             rootView: SettingsWindowView(
@@ -1845,7 +1736,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 updater: AppUpdater.live(onTerminateForInstall: {}),
                 visibility: DeckWindowVisibility(isVisible: true)
             ),
-            size: size
+            size: size, appearance: appearance
         )
     }
 

@@ -252,7 +252,7 @@ extension SettingsConsolidationAndFocusTests {
 
     // SwiftUI creates the NSMenu on demand. Dismiss it after AppKit enters the tracking loop
     // so the test can perform the real menu action without waiting for a mouse click.
-    private func openLightingMenu(in host: OffscreenViewHost<MenuBarPopoverView>) throws -> NSMenu {
+    func openLightingMenu(in host: OffscreenViewHost<MenuBarPopoverView>) throws -> NSMenu {
         let button = try XCTUnwrap(host.findAccessibilityElements(role: .menuButton, labelContains: "灯效，").first)
         @MainActor final class MenuObserver: NSObject {
             var menu: NSMenu?
