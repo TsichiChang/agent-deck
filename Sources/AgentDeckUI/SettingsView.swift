@@ -99,7 +99,7 @@ struct SettingsWindowView: View {
         }
     }
 
-    // MARK: - Keyboard Shortcuts (⌘1–⌘5, ⌘F)
+    // MARK: - Keyboard Shortcuts (⌘ + number, ⌘F)
 
     private var keyboardShortcutHooks: some View {
         Group {
@@ -251,7 +251,8 @@ struct SettingsWindowView: View {
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
             sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
-            sidebarGroup(title: "工作区与系统", panes: [.workspaces, .profiles, .permissions])
+            sidebarGroup(title: "工作区与命令", panes: [.workspaces, .commands])
+            sidebarGroup(title: "系统", panes: [.profiles, .permissions])
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
@@ -337,6 +338,8 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
+        case .commands:
+            EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
                 Text("\(preferencesSlice.preferences.profiles.count)")
@@ -598,6 +601,8 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 openQuickSwitcher: openQuickSwitcher
             )
+        case .commands:
+            CommandsView(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
             SettingsProfilesPane(
                 store: store,

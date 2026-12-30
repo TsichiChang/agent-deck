@@ -220,14 +220,14 @@ package struct DeckView: View {
             DashboardView(
                 store: store,
                 ui: ui,
-                editCommands: { withAnimation(.easeInOut(duration: 0.16)) { ui.tab = DeckTab.commands.rawValue } },
+                editCommands: { onOpenSettings(.commands) },
                 openWorkspacesSettings: { onOpenSettings(.workspaces) },
                 openHarnessesSettings: { onOpenSettings(.harnesses) },
                 onboarding: onboarding,
                 monitorReady: monitorReady
             )
         case .commands:
-            CommandsView(store: store)
+            ScrollView { CommandsView(store: store).padding(20) }
         case .lighting:
             LightingView(store: store, ui: ui)
         }

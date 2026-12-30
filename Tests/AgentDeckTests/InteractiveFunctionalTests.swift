@@ -860,7 +860,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         switcherModel.resetForPresentation()
         switcherHost.pumpLayout()
 
-        // 7. SettingsWindowView across all 5 panes + search mode
+        // 7. SettingsWindowView across all panes + search mode
         let settingsHost = OffscreenViewHost(
             rootView: SettingsWindowView(
                 store: store,
@@ -1848,6 +1848,91 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     @MainActor
+    func testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget() async throws {
+        let repo = DeckProject(path: try makeTempDir().path)
+        let performer = InteractiveHostActionPerformer()
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [repo])),
+            defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [
+                "claude:a": .t3(T3ThreadIdentity(threadId: "thread-a", workspaceRoot: repo.path)),
+                "codex:b": .t3(T3ThreadIdentity(threadId: "thread-b", workspaceRoot: repo.path))
+            ]),
+            hostRouter: InteractiveHostRouter(), readStateStore: InMemorySessionReadStateStore(),
+            actionPerformers: [performer], made90PresenceProbe: .constant(false)
+        )
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T08:00:00.000Z", sessions: [
+            TestSupport.aggregate(id: "claude:a", harness: .claude, state: .working, cwd: repo.path, title: "控制台目标"),
+            TestSupport.aggregate(id: "codex:b", harness: .codex, state: .working, cwd: repo.path, title: "菜单栏目标")
+        ]))
+        store.selectSession("claude:a", acknowledge: false)
+        let ui = DeckViewState()
+        ui.isHostActionDeckExpanded = true
+        let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
+        let interaction = PopoverInteractionModel()
+        store.registerSurface(interaction)
+        let menu = OffscreenViewHost(rootView: MenuBarPopoverView(
+            store: store, visibility: DeckWindowVisibility(isVisible: true),
+            permissions: DeckPermissionsMonitor(
+                initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+                signingStatus: .adHoc
+            ),
+            interaction: interaction, updater: AppUpdater.live(onTerminateForInstall: {}),
+            onOpenDashboard: {}, onInspectSession: { _ in },
+            onPrepareCommand: { session, prompt in
+                store.selectSession(session.id, acknowledge: false)
+                store.prepareSend(prompt)
+            },
+            onOpenSettings: { _, _ in }, onOpenLighting: { _ in }, onDismissIfUnpinned: {}, onQuit: {}
+        ))
+        let settings = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store) })
+        defer { settings.teardown(); menu.teardown(); dashboard.teardown() }
+        let editor = try XCTUnwrap(settings.allViews().compactMap { $0 as? NSTextView }.first {
+            $0.string == DeckCommand.defaults[0].prompt
+        })
+        func edit(_ prompt: String) {
+            editor.insertText(prompt, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+            XCTAssertNil(store.commandGateSlice.intent)
+            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+        }
+        func inspectConfirmation(target: String, prompt: String, action: String) throws {
+            let intent = try XCTUnwrap(store.commandGateSlice.intent)
+            let sheet = OffscreenViewHost(rootView: ConfirmationSheet(
+                intent: intent, onCancel: store.cancelIntent, onConfirm: { store.confirm(intent) }
+            ))
+            defer { sheet.teardown() }
+            XCTAssertNotNil(sheet.findAccessibilityElement(exactLabel: target))
+            XCTAssertNotNil(sheet.findAccessibilityElement(exactLabel: prompt))
+            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+            let button = try XCTUnwrap(sheet.findAccessibilityElements(role: .button, labelContains: action).first)
+            XCTAssertTrue(button.accessibilityPerformPress())
+        }
+
+        edit("核对当前改动")
+        let pad = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
+        XCTAssertTrue(pad.accessibilityPerformPress())
+        try inspectConfirmation(target: "控制台目标", prompt: "核对当前改动", action: "取消")
+        XCTAssertNil(store.commandGateSlice.intent)
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+
+        interaction.focusedSessionID = "codex:b"
+        menu.pumpLayout()
+        let drawer = try XCTUnwrap(menu.findControl(exactLabel: "向「菜单栏目标」发送快捷命令", role: .button))
+        XCTAssertTrue(drawer.accessibilityPerformPress())
+        menu.pumpLayout()
+        let command = try XCTUnwrap(menu.findAccessibilityElement(exactLabel: "快捷命令 C1：代码审查", role: .button))
+        edit("只列出本次改动的风险")
+        XCTAssertTrue(command.accessibilityPerformPress())
+        try inspectConfirmation(target: "菜单栏目标", prompt: "只列出本次改动的风险", action: "确认发送")
+        await TestSupport.waitUntil { !store.commandGateSlice.isSending }
+        let sent = performer.snapshotPerformedIntents()
+        XCTAssertEqual(sent.map(\.prompt), ["只列出本次改动的风险"])
+        guard case .existing(let id, _, _) = sent.first?.target else { return XCTFail("需要明确的目标会话") }
+        XCTAssertEqual(id, "thread-b")
+    }
+
+    @MainActor
     func testQuickCommandPrepareAndConfirmationPanelFullLifecycle() async throws {
         let dir = try makeTempDir(prefix: "e2e-j3-confirm")
         let repo = dir.appendingPathComponent("confirm-ws", isDirectory: true)
@@ -2124,6 +2209,131 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     // =========================================================================
+    // MARK: - Command settings
+
+    @MainActor
+    func testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3() throws {
+        _ = NSApplication.shared
+        let url = try makeTempDir().appendingPathComponent("preferences.json")
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        func loadStore() -> DeckStore {
+            DeckStore(
+                t3Host: .noop(availability: .unavailable),
+                persistence: PreferenceStore(url: url, writeMode: .asynchronous),
+                defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
+                made90PresenceProbe: .constant(false)
+            )
+        }
+        try persistence.saveSynchronously(DeckPreferences(projects: []))
+        let store = loadStore()
+        XCTAssertFalse(store.isT3Enabled)
+        XCTAssertTrue(store.edit(.saveProfile("原有方案")))
+        let settings = SettingsWindowController(
+            store: store,
+            permissions: DeckPermissionsMonitor(
+                initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+                signingStatus: .adHoc,
+                probes: DeckPermissionProbes(checkAccessibility: { true }, hasBundleIdentifier: { false },
+                                            checkNotifications: { $0(.unavailable) })
+            ),
+            hotkeyCenter: HotkeyCenter(store: store, backend: InteractiveHotkeyBackend()),
+            harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
+            updater: AppUpdater.live(onTerminateForInstall: {}),
+            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
+        )
+        defer { settings.close() }
+        settings.open(pane: .commands)
+        let window = try XCTUnwrap(settings.settingsWindow)
+        func fields<T: NSView>(_ type: T.Type) -> [T] {
+            window.layoutIfNeeded()
+            func collect(_ view: NSView) -> [T] {
+                if let field = view as? T { return [field] }
+                return view.subviews.flatMap(collect)
+            }
+            return window.contentView.map(collect) ?? []
+        }
+        func settle() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08)) }
+        settle()
+        let field = try XCTUnwrap(fields(NSTextField.self).first { $0.stringValue == "代码审查" })
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let input = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        input.insertText("发布自检", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        settings.open(pane: .general)
+        store.flushPersistence()
+        XCTAssertEqual(loadStore().preferences.commands[0].title, "发布自检")
+        settle()
+
+        settings.open(pane: .commands)
+        settle()
+        let editor = try XCTUnwrap(fields(NSTextView.self).first { $0.string == DeckCommand.defaults[0].prompt })
+        let prompt = "检查改动\n列出尚未运行的测试。"
+        editor.insertText(prompt, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        settings.close()
+        store.flushPersistence()
+        let saved = loadStore().preferences
+        XCTAssertEqual(saved.commands[0].title, "发布自检")
+        XCTAssertEqual(saved.commands[0].prompt, prompt)
+        XCTAssertEqual(saved.profiles.first?.commands.first?.title, "代码审查")
+        XCTAssertEqual(saved.profiles.first?.commands.first?.prompt, DeckCommand.defaults[0].prompt)
+        settings.open()
+        settle()
+        XCTAssertEqual(settings.currentPane, .commands)
+        XCTAssertTrue(fields(NSTextView.self).contains { $0.string == prompt })
+        XCTAssertNil(store.commandGateSlice.intent)
+    }
+
+    @MainActor
+    func testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending() throws {
+        let url = try makeTempDir().appendingPathComponent("preferences.json")
+        let performer = InteractiveHostActionPerformer()
+        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
+        var preferences = DeckPreferences(projects: [])
+        preferences.commands = (1...7).map { DeckCommand(title: "方案名称\($0)", prompt: "方案正文\($0)") }
+        try persistence.saveSynchronously(preferences)
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()), persistence: persistence,
+            defaultProject: nil, hostRouter: InteractiveHostRouter(),
+            readStateStore: InMemorySessionReadStateStore(),
+            actionPerformers: [performer], made90PresenceProbe: .constant(false)
+        )
+        XCTAssertTrue(store.edit(.saveProfile("已保存")))
+        let profile = try XCTUnwrap(store.preferences.profiles.first)
+        let host = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store) })
+        defer { host.teardown() }
+        func typeOver(_ text: String) throws {
+            let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.string == text })
+            XCTAssertTrue(host.makeFirstResponder(editor))
+            editor.insertText("临时输入", replacementRange: NSRange(location: 0, length: text.utf16.count))
+            XCTAssertEqual(editor.string, "临时输入")
+            XCTAssertNil(store.commandGateSlice.intent)
+        }
+        func checkContent(_ expected: [DeckCommand]) {
+            host.pumpLayout(duration: 0.4)
+            let editors = host.allViews().compactMap { $0 as? NSTextView }
+            let names = host.allViews().compactMap { $0 as? NSTextField }
+            for command in expected {
+                XCTAssertTrue(names.contains { $0.stringValue == command.title })
+                XCTAssertTrue(editors.contains { $0.string == command.prompt })
+            }
+            let saved = persistence.load(defaultProject: nil).value
+            XCTAssertEqual(saved.commands.map(\.title), expected.map(\.title))
+            XCTAssertEqual(saved.commands.map(\.prompt), expected.map(\.prompt))
+            XCTAssertEqual(saved.profiles.first?.commands.map(\.prompt), preferences.commands.map(\.prompt))
+            XCTAssertNil(store.commandGateSlice.intent)
+            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+        }
+
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "已保存的方案").isEmpty)
+        let reset = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "恢复默认", role: .button))
+        try typeOver("方案正文1")
+        XCTAssertTrue(reset.accessibilityPerformPress())
+        checkContent(DeckCommand.defaults)
+        try typeOver(DeckCommand.defaults[0].prompt)
+        XCTAssertTrue(store.edit(.applyProfile(profile.id)))
+        checkContent(preferences.commands)
+    }
+
+    // =========================================================================
     // MARK: - Journey 5: Lighting & Commands Draft Editors + Persistence Round-Trip
     // =========================================================================
 
@@ -2322,9 +2532,8 @@ final class InteractiveFunctionalTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
 
-        // 1. SettingsPane ⌘1–⌘5 all 5 panes + SettingsSearchIndex + SettingsWindowController lifecycle
-        XCTAssertEqual(SettingsPane.allCases.count, 5)
-        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), Array(1...5))
+        // 1. SettingsPane numbered shortcuts + SettingsSearchIndex + SettingsWindowController lifecycle
+        XCTAssertEqual(SettingsPane.commands.shortcutNumber, 4)
 
         let nav = SettingsNavigationState()
         for pane in SettingsPane.allCases {
