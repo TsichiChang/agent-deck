@@ -3,6 +3,7 @@ import AgentDeckRuntime
 import AgentDeckUI
 import Foundation
 import Made90Lighting
+import os
 import XCTest
 
 final class Ticket4SeamsTests: XCTestCase {
@@ -155,7 +156,7 @@ final class Ticket4SeamsTests: XCTestCase {
 
     // MARK: - Seam 2: MADE90 201-LED Single-Hue Global Priority Ambient Lightbox Surface
 
-    private static func wiredTransport() -> SeamFakeMade90Transport {
+    private static func wiredTransport(deviceCount: Int = 1) -> SeamFakeMade90Transport {
         let wiredInterface = Made90HIDInterfaceInfo(
             locationID: 0x1420_0000,
             vendorID: 0x3854,
@@ -169,12 +170,66 @@ final class Ticket4SeamsTests: XCTestCase {
             maxOutputReportSize: 64,
             maxFeatureReportSize: 0
         )
-        let descriptor = Made90DeviceDescriptor(
-            id: "fake-made90-seam2",
-            interface: wiredInterface,
-            identity: Made90DeviceIdentity(interface: wiredInterface)
+        let devices = (0..<deviceCount).map { index in
+            Made90DeviceDescriptor(
+                id: "fake-made90-seam2-\(index)",
+                interface: wiredInterface,
+                identity: Made90DeviceIdentity(interface: wiredInterface)
+            )
+        }
+        return SeamFakeMade90Transport(devices: devices)
+    }
+
+    @MainActor
+    func testCachedSingleDeviceFrameCannotClearNewPresenceConflict() async {
+        var prefs = DeckPreferences(projects: [])
+        prefs.nativeAmbient = true
+        prefs.ambientEnabled = true
+        let store = DeckStore(
+            t3Host: .noop(availability: .unavailable),
+            persistence: InMemoryPreferenceStore(initial: prefs), defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: Made90PresenceProbe(candidateCount: { 2 })
         )
-        return SeamFakeMade90Transport(devices: [descriptor])
+        let adapter = Made90LightingAdapter(transport: Self.wiredTransport())
+        defer { adapter.stopSynchronously() }
+        adapter.bind(to: store)
+        await adapter.syncAndSendNow()
+        XCTAssertEqual(adapter.snapshot().candidateCount, 1)
+        await store.refreshMade90DetectionAsync()
+        XCTAssertFalse(store.preferencesSlice.made90Available)
+        adapter.syncNow()
+        XCTAssertFalse(store.preferencesSlice.made90Available)
+    }
+
+    @MainActor
+    func testFreshSingleInterfaceProbeClearsCachedConflictDuringNativeIdle() async {
+        let count = OSAllocatedUnfairLock(initialState: 2)
+        var prefs = DeckPreferences(projects: [])
+        prefs.nativeAmbient = true
+        prefs.lighting.keyMatrixEnabled = false
+        let store = DeckStore(
+            t3Host: .noop(availability: .unavailable),
+            persistence: InMemoryPreferenceStore(initial: prefs), defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: Made90PresenceProbe(candidateCount: { count.withLock { $0 } })
+        )
+        let adapter = Made90LightingAdapter(transport: Self.wiredTransport(deviceCount: 2))
+        defer { adapter.stopSynchronously() }
+        adapter.bind(to: store)
+        await adapter.syncAndSendNow()
+        XCTAssertEqual(adapter.snapshot().candidateCount, 2)
+        XCTAssertFalse(store.preferencesSlice.made90Available)
+        XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
+        await adapter.syncAndSendNow()
+        XCTAssertFalse(adapter.snapshot().active)
+
+        // Native idle doesn't poll HID. Only the independent read-only probe sees the unplug.
+        count.withLock { $0 = 1 }
+        await store.refreshMade90DetectionAsync()
+        adapter.syncNow()
+        XCTAssertEqual(adapter.snapshot().candidateCount, 2)
+        XCTAssertTrue(store.preferencesSlice.made90Available)
     }
 
     @MainActor

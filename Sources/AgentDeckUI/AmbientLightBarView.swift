@@ -294,8 +294,13 @@ final class LocalAmbientPreviewModel: ObservableObject {
 
 // MARK: - Hardware-Synchronized + Live GPU Core Animation Preview Strip
 
+extension AmbientLiveState {
+    var isMirroringHardware: Bool { hardwareActive && hasHardwareFrame }
+}
+
 struct AmbientLivePreviewHeader: View {
     @ObservedObject var live: AmbientLiveState
+    let canMirrorHardware: Bool
     @ObservedObject var surface: DashboardSurfaceModel
     @ObservedObject var localPreview: LocalAmbientPreviewModel
     let lighting: AmbientLightingConfig
@@ -303,7 +308,7 @@ struct AmbientLivePreviewHeader: View {
     let onDemo: () -> Void
     let onReset: () -> Void
 
-    private var mirrorsKeyboard: Bool { live.hardwareActive && live.hasHardwareFrame }
+    private var mirrorsKeyboard: Bool { canMirrorHardware && live.isMirroringHardware }
 
     private var presentation: AmbientPreviewHeaderPresentation {
         let expiredFallback = localPreview.resolvedExpiredFlashState(
@@ -317,7 +322,7 @@ struct AmbientLivePreviewHeader: View {
             snapshot: surface.snapshot,
             lighting: lighting,
             previewState: localPreview.activePreviewState,
-            hardwareActiveState: live.activeState,
+            hardwareActiveState: canMirrorHardware ? live.activeState : nil,
             expiredFlashOverrideState: expiredFallback
         )
     }
@@ -403,6 +408,7 @@ struct AmbientLivePreviewHeader: View {
 struct SurfaceDrivenAmbientLightBar: View {
     @ObservedObject var surface: DashboardSurfaceModel
     let live: AmbientLiveState
+    let canMirrorHardware: Bool
     var lightingOverride: AmbientLightingConfig? = nil
     var localPreview: LocalAmbientPreviewModel? = nil
     var height: CGFloat = 22
@@ -414,6 +420,7 @@ struct SurfaceDrivenAmbientLightBar: View {
         AmbientLightBarView(
             live: live,
             snapshot: surface.snapshot,
+            canMirrorHardware: canMirrorHardware,
             lightingOverride: lightingOverride,
             localPreview: localPreview,
             height: height,
@@ -438,6 +445,7 @@ struct AmbientLightBarView: View {
     @Environment(\.deckWindowVisible) private var windowVisible
     @ObservedObject var live: AmbientLiveState
     let snapshot: DeckSurfaceSnapshot
+    var canMirrorHardware = true
     var lightingOverride: AmbientLightingConfig? = nil
     var localPreview: LocalAmbientPreviewModel? = nil
     var height: CGFloat = 22
@@ -461,7 +469,7 @@ struct AmbientLightBarView: View {
         let config = (lightingOverride ?? snapshot.lighting).normalized()
         OpticalLightBarLayerView(
             live: live,
-            hasHardwareFrame: live.hasHardwareFrame,
+            hasHardwareFrame: canMirrorHardware && live.isMirroringHardware,
             activity: snapshot.ambientActivity,
             config: config,
             ambientEnabled: snapshot.ambientEnabled,

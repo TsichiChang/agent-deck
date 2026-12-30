@@ -5,6 +5,11 @@ import SwiftUI
 
 // MARK: - Mac Menu Bar Light Strip Studio Content
 
+private struct MenuBarLightTrial: Identifiable {
+    let id = UUID()
+    let state: AmbientStateKey
+}
+
 /// The preview stays fixed while the settings window scrolls to a matching control.
 struct MacMenuBarLightStudioContent: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -16,7 +21,7 @@ struct MacMenuBarLightStudioContent: View {
 
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
     @StateObject private var screenInventory = ScreenInventoryMonitor()
-    @State private var previewState: AmbientStateKey?
+    @State private var trial: MenuBarLightTrial?
     @State private var previewResetTask: Task<Void, Never>?
     @State private var draggingStateKey: AmbientStateKey?
     @State private var dropTargetStateKey: AmbientStateKey?
@@ -35,8 +40,8 @@ struct MacMenuBarLightStudioContent: View {
             initialValue: store.preferencesSlice.preferences.menuBarLighting,
             debounceInterval: .milliseconds(160),
             normalize: { $0.normalized() },
-            onCommit: { [weak store] updated in
-                _ = store?.edit(.updateMenuBarLighting(updated))
+            persist: { [weak store] updated in
+                store?.edit(.updateMenuBarLighting(updated)) ?? false
             }
         ))
     }
@@ -69,11 +74,13 @@ struct MacMenuBarLightStudioContent: View {
                 menuBarStyle: preferences.menuBarStyle,
                 menuBarLighting: menuBarLighting,
                 isEnabled: isEnabled,
-                previewState: previewState
+                trial: trial
             )
             .padding(.horizontal, 20)
             .padding(.vertical, 7)
             .background(DeckPalette.chrome.opacity(0.65))
+            PreferenceWriteNotice(store: store, editor: .macMenuBar)
+                .padding(.horizontal, 18)
             StudioDivider()
 
             ScrollView {
@@ -101,7 +108,7 @@ struct MacMenuBarLightStudioContent: View {
         .onDisappear {
             lightingDraft.flush()
             previewResetTask?.cancel()
-            previewState = nil
+            trial = nil
         }
     }
 
@@ -642,12 +649,12 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private func triggerPreview(for key: AmbientStateKey) {
-        previewState = key
+        trial = MenuBarLightTrial(state: key)
         previewResetTask?.cancel()
         previewResetTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3.0))
             guard !Task.isCancelled else { return }
-            previewState = nil
+            trial = nil
         }
     }
 }
@@ -659,10 +666,10 @@ private struct SettingsSimulatedMenuBarPreview: View {
     let menuBarStyle: MenuBarDisplayStyle
     let menuBarLighting: AmbientLightingConfig
     let isEnabled: Bool
-    let previewState: AmbientStateKey?
+    let trial: MenuBarLightTrial?
 
     private func caption(for state: AmbientStateKey, light: MenuBarLight?) -> String {
-        if !isEnabled && previewState == nil {
+        if !isEnabled && trial == nil {
             return "Mac 顶部灯带未开启，可在下方试灯"
         }
         guard state != .idle else { return "当前无活跃状态，灯带熄灭" }
@@ -672,8 +679,8 @@ private struct SettingsSimulatedMenuBarPreview: View {
 
     var body: some View {
         let indicator = MenuBarStatusSignature(snapshot: surface.snapshot).indicator
-        let state = previewState ?? indicator.tone.ambientStateKey ?? .idle
-        let light = isEnabled || previewState != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
+        let state = trial?.state ?? indicator.tone.ambientStateKey ?? .idle
+        let light = isEnabled || trial != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
 
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -711,24 +718,8 @@ private struct SettingsSimulatedMenuBarPreview: View {
                 ZStack {
                     scheme == .dark ? Color.black.opacity(0.45) : Color.black.opacity(0.06)
                     if let light {
-                        let opacity = light.brightness * light.rule.maxBrightness
-                        let activeColor = Color(deckHex: light.rule.color)
-                        LinearGradient(
-                            colors: [
-                                activeColor.opacity(0.92 * opacity),
-                                activeColor.opacity(0.55 * opacity),
-                                activeColor.opacity(0.10 * opacity)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                        .mask(
-                            LinearGradient(
-                                colors: [.white.opacity(0.35), .white, .white.opacity(0.35)],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
+                        MenuBarLightPreviewBand(light: light, trialID: trial?.id)
+                            .allowsHitTesting(false)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -745,12 +736,26 @@ private struct SettingsSimulatedMenuBarPreview: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
-                if previewState != nil {
+                if trial != nil {
                     Text(isEnabled ? "预览中" : "仅预览，灯带未开启")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                 }
             }
         }
+    }
+}
+
+private struct MenuBarLightPreviewBand: NSViewRepresentable {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let light: MenuBarLight
+    let trialID: UUID?
+
+    func makeNSView(context: Context) -> MenuBarLightBandView {
+        MenuBarLightBandView(frame: .zero, overlaysMenuBar: false)
+    }
+
+    func updateNSView(_ view: MenuBarLightBandView, context: Context) {
+        view.display(light, reduceMotion: reduceMotion, trialID: trialID)
     }
 }

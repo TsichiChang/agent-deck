@@ -453,7 +453,7 @@ public enum PreferenceEdit {
     /// Explicit independent override, including while a synced color is visible.
     case color(DeckState, String)
     /// Change the visible session color, respecting MADE90 synchronization.
-    case sessionColor(DeckState, String), resetColors
+    case sessionColor(DeckState, String), syncKeyColors(Bool), resetColors
     case keyMatrixEnabled(Bool), keyMatrixBackgroundColor(String)
     case updateLighting(AmbientLightingConfig), applyLightingPreset(AmbientLightingConfig), resetLighting
     case updateMenuBarLighting(AmbientLightingConfig), applyMenuBarLightingPreset(AmbientLightingConfig), resetMenuBarLighting
@@ -846,6 +846,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             } else {
                 next.colors[state.rawValue] = color
             }
+        case .syncKeyColors(let enabled): next.lighting.syncKeyColors = enabled
         case .resetColors:
             if next.lighting.syncKeyColors {
                 for key in AmbientStateKey.allCases {

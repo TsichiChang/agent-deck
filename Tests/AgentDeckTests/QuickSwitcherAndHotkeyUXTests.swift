@@ -630,6 +630,10 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
             store.flushPersistence()
             XCTAssertEqual(try Data(contentsOf: persistence.url), damaged)
         }
+        try FileManager.default.removeItem(at: persistence.url)
+        XCTAssertEqual(center.bind(f14, to: target), .bound(f14))
+        XCTAssertNil(store.feedbackBannerSlice.message)
+        store.flushPersistence()
     }
 
     @MainActor

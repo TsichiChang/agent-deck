@@ -89,6 +89,12 @@ struct SettingsWindowView: View {
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
         .background(keyboardShortcutHooks)
+        .onChange(of: hotkeyCenter.activeRecordingTarget) { _, target in
+            if target != nil { navigation.clearSearchFocus() }
+        }
+        .onChange(of: navigation.isSearchFocused) { _, focused in
+            if focused, hotkeyCenter.activeRecordingTarget != nil { hotkeyCenter.endRecording() }
+        }
         .onChange(of: navigation.selectedPane) { _, _ in
             hotkeyCenter.endRecording()
         }

@@ -23,8 +23,8 @@ struct Made90LightingEditor: View {
             initialValue: initialLighting,
             debounceInterval: .milliseconds(220),
             normalize: { $0.normalized() },
-            onCommit: { [weak store] updated in
-                store?.edit(.updateLighting(updated))
+            persist: { [weak store] updated in
+                store?.edit(.updateLighting(updated)) ?? false
             }
         ))
     }
@@ -32,11 +32,17 @@ struct Made90LightingEditor: View {
     private var preferences: DeckPreferences { preferencesSlice.preferences }
     private var lighting: AmbientLightingConfig { lightingDraft.value }
 
+    private var canPreviewOnKeyboard: Bool {
+        preferencesSlice.made90Available && preferences.nativeAmbient && preferences.ambientEnabled
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             opticalPreviewStage
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
+            PreferenceWriteNotice(store: store, editor: .made90)
+                .padding(.horizontal, 18)
             StudioDivider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -74,6 +80,7 @@ struct Made90LightingEditor: View {
         VStack(alignment: .leading, spacing: 12) {
             AmbientLivePreviewHeader(
                 live: store.ambientLive,
+                canMirrorHardware: canPreviewOnKeyboard,
                 surface: store.dashboardSurface,
                 localPreview: localPreview,
                 lighting: lighting,
@@ -89,6 +96,7 @@ struct Made90LightingEditor: View {
             SurfaceDrivenAmbientLightBar(
                 surface: store.dashboardSurface,
                 live: store.ambientLive,
+                canMirrorHardware: canPreviewOnKeyboard,
                 lightingOverride: lighting,
                 localPreview: localPreview,
                 height: 36,
@@ -419,10 +427,10 @@ struct Made90LightingEditor: View {
     private func triggerPreview(_ request: AmbientPreviewRequest) {
         lightingDraft.flush()
         // A local preview must never enable hardware sync or change the saved light mode.
-        if preferencesSlice.made90Available && preferences.nativeAmbient && preferences.ambientEnabled {
+        if canPreviewOnKeyboard {
             store.previewAmbient(request)
         }
-        if !store.ambientLive.hasHardwareFrame {
+        if !canPreviewOnKeyboard || !store.ambientLive.isMirroringHardware {
             localPreview.trigger(request, config: lighting)
         }
     }

@@ -43,15 +43,7 @@ struct CommandsView: View {
                 .fixedSize()
                 .help("恢复全部七条命令的默认名称和正文")
             }
-            if let failure = preferencesSlice.backgroundWriteFailure {
-                HStack {
-                    Text(failure)
-                        .foregroundStyle(DeckPalette.signalRed)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("重试保存配置", action: store.retryPreferenceWrite)
-                        .fixedSize()
-                }
-            }
+            PreferenceWriteNotice(store: store)
             if let resetError {
                 Text("恢复默认失败。\(resetError)")
                     .foregroundStyle(DeckPalette.signalRed)
@@ -63,6 +55,7 @@ struct CommandsView: View {
                 // so closing, switching profiles or sending never races a pending card draft.
                 CommandEditorCard(
                     index: index,
+                    hotkeyCenter: hotkeyCenter,
                     saveError: preferencesSlice.unsavedCommands[command.id]?.message,
                     retry: { store.retryCommandEdit(command.id) },
                     title: Binding(
@@ -96,28 +89,9 @@ private struct CommandShortcutRecorder: View {
     let highlightedEntryID: String?
     let number: Int
 
-    private var status: String {
-        let issue = hotkeyCenter.issuesByTarget[target]
-        if let failure = hotkeyCenter.registrationFailures[target] {
-            let attempt = issue == failure ? "" : (issue?.message ?? "")
-            return "\(attempt)注册失败，\(failure.message)"
-        }
-        guard let shortcut = hotkeyCenter.currentShortcut(for: target) else {
-            return issue?.message ?? "未录制快捷键"
-        }
-        let summary = hotkeyCenter.bindingSummary
-        if let issue, let requirement = summary.pendingCommandRequirement {
-            return "\(issue.message)原快捷键 \(shortcut.displayString) 仍保留，\(requirement)。"
-        }
-        if let pending = summary.pendingCommandMessage { return pending }
-        guard hotkeyCenter.isRegistered(target) else { return "暂未生效" }
-        if let issue { return "\(issue.message)\(shortcut.displayString) 仍生效。" }
-        return "已生效"
-    }
-
     var body: some View {
         if hotkeyCenter.activeRecordingTarget != target {
-            Text(status)
+            Text(hotkeyCenter.commandBindingStatus(for: target))
                 .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(hotkeyCenter.issuesByTarget[target] == nil ? DeckPalette.textSecondary : DeckPalette.signalRed)
                 .fixedSize(horizontal: false, vertical: true)
@@ -133,7 +107,10 @@ private struct CommandShortcutRecorder: View {
 
 private struct CommandEditorCard<Shortcut: View>: View {
     @Environment(\.colorScheme) private var scheme
+    private enum Field { case title, prompt }
+    @FocusState private var editing: Field?
     let index: Int
+    @ObservedObject var hotkeyCenter: HotkeyCenter
     let saveError: String?
     let retry: () -> Void
     @Binding var title: String
@@ -154,6 +131,7 @@ private struct CommandEditorCard<Shortcut: View>: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textTertiary)
                 TextField("命令名称", text: $title)
+                    .focused($editing, equals: .title)
                     .accessibilityLabel("C\(index + 1) 命令名称")
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5, weight: .semibold))
@@ -166,6 +144,7 @@ private struct CommandEditorCard<Shortcut: View>: View {
 
             // Prompt input
             TextEditor(text: $prompt)
+                .focused($editing, equals: .prompt)
                 .accessibilityLabel("C\(index + 1) 命令正文")
                 .font(.system(size: 12))
                 .foregroundStyle(DeckPalette.textPrimary)
@@ -187,6 +166,12 @@ private struct CommandEditorCard<Shortcut: View>: View {
                         .fixedSize()
                 }
             }
+        }
+        .onChange(of: hotkeyCenter.activeRecordingTarget) { _, target in
+            if target != nil { editing = nil }
+        }
+        .onChange(of: editing) { _, field in
+            if field != nil, hotkeyCenter.activeRecordingTarget != nil { hotkeyCenter.endRecording() }
         }
         .padding(14)
         .background(

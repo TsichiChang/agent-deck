@@ -47,11 +47,7 @@ struct SettingsSessionColors: View {
                     subtitle: "会话卡片底部色条与 MADE90 状态按键共用配色。开启后，改色也会更新 MADE90 顶部灯带的对应规则。关闭后沿用独立配色，未设置时用默认色。「状态未知」始终独立，Mac 顶部灯带不受影响。",
                     isOn: Binding(
                         get: { lighting.syncKeyColors },
-                        set: { value in
-                            var config = lighting
-                            config.syncKeyColors = value
-                            edit(.updateLighting(config))
-                        }
+                        set: { edit(.syncKeyColors($0)) }
                     )
                 )
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {

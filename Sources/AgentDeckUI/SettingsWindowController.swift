@@ -47,14 +47,29 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         }
     }
 
-    static func isWindowShortcut(_ event: HotkeyRecordedKeyEvent) -> Bool {
-        guard event.modifierFlags == .command, !HotkeyShortcut.isNumpadKeyCode(event.keyCode),
-              let key = event.charactersIgnoringModifiers else { return false }
-        return key.lowercased() == "f" || allCases.contains { String($0.shortcutNumber) == key }
-    }
-
     public var shortcutNumber: Int {
         (Self.allCases.firstIndex(of: self) ?? 0) + 1
+    }
+}
+
+enum SettingsWindowShortcut {
+    case search
+    case pane(SettingsPane)
+
+    init?(keyCode: UInt16, modifiers: HotkeyModifiers, characters: String? = nil) {
+        guard modifiers == .command, !HotkeyShortcut.isNumpadKeyCode(keyCode) else { return nil }
+        let key = characters ?? HotkeyShortcut.keyDisplayLabel(for: keyCode)
+        if key.lowercased() == "f" {
+            self = .search
+        } else if let pane = SettingsPane.allCases.first(where: { String($0.shortcutNumber) == key }) {
+            self = .pane(pane)
+        } else {
+            return nil
+        }
+    }
+
+    static func matches(_ event: HotkeyRecordedKeyEvent) -> Bool {
+        Self(keyCode: event.keyCode, modifiers: event.modifierFlags, characters: event.charactersIgnoringModifiers) != nil
     }
 }
 
@@ -473,15 +488,20 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     package func windowDidChangeOcclusionState(_ notification: Notification) { syncVisibility() }
-    package func windowWillClose(_ notification: Notification) {
+    private func releaseKeyboard() {
+        hotkeyCenter.handleWindowShortcut = nil
         hotkeyCenter.endRecording()
+    }
+
+    package func windowWillClose(_ notification: Notification) {
+        releaseKeyboard()
         navigation.clearSearchFocus()
         let wasVisible = visibility.isVisible
         visibility.update(false)
         if wasVisible { onVisibilityChanged?(false) }
     }
     package func windowDidMiniaturize(_ notification: Notification) {
-        hotkeyCenter.endRecording()
+        releaseKeyboard()
         navigation.clearSearchFocus()
         let wasVisible = visibility.isVisible
         visibility.update(false)
@@ -489,10 +509,20 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
     package func windowDidDeminiaturize(_ notification: Notification) { syncVisibility() }
     package func windowDidResignKey(_ notification: Notification) {
-        hotkeyCenter.endRecording()
+        releaseKeyboard()
     }
 
     package func windowDidBecomeKey(_ notification: Notification) {
+        hotkeyCenter.handleWindowShortcut = { [weak navigation] shortcut in
+            guard let navigation, let action = SettingsWindowShortcut(
+                keyCode: shortcut.keyCode, modifiers: shortcut.modifiers
+            ) else { return false }
+            switch action {
+            case .search: navigation.requestSearchFocus()
+            case .pane(let pane): navigation.navigate(to: pane)
+            }
+            return true
+        }
         loginManager.refresh()
         syncVisibility()
     }

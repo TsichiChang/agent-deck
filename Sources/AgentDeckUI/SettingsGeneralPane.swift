@@ -92,6 +92,7 @@ struct SettingsGeneralPane: View {
                     }
                 }
                 StudioDivider()
+                PreferenceWriteNotice(store: store, editor: .sessionColors)
                 SettingsSessionColors(
                     preferencesSlice: preferencesSlice,
                     highlightedID: $navigation.highlightedEntryID,

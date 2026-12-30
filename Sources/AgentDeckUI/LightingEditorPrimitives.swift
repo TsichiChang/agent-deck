@@ -25,7 +25,20 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
     @Published public private(set) var isDirty: Bool = false
 
     public let debounceInterval: Duration
-    public var onCommit: (Value) -> Void
+    private var persist: (Value) -> Bool
+
+    /// Preserve the public callback for editors whose writes cannot be rejected.
+    public var onCommit: (Value) -> Void {
+        get { { [persist] value in _ = persist(value) } }
+        set { persist = Self.accepting(newValue) }
+    }
+
+    private static func accepting(_ commit: @escaping (Value) -> Void) -> (Value) -> Bool {
+        { value in
+            commit(value)
+            return true
+        }
+    }
 
     private var baseline: Value
     private let normalize: (Value) -> Value
@@ -34,18 +47,32 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
     /// `true` while a debounced save task is currently scheduled.
     public var hasPendingSave: Bool { saveTask != nil }
 
-    public init(
+    public convenience init(
         initialValue: Value,
         debounceInterval: Duration = .milliseconds(220),
         normalize: @escaping (Value) -> Value = { $0 },
         onCommit: @escaping (Value) -> Void
+    ) {
+        self.init(
+            initialValue: initialValue,
+            debounceInterval: debounceInterval,
+            normalize: normalize,
+            persist: Self.accepting(onCommit)
+        )
+    }
+
+    init(
+        initialValue: Value,
+        debounceInterval: Duration,
+        normalize: @escaping (Value) -> Value,
+        persist: @escaping (Value) -> Bool
     ) {
         let initial = normalize(initialValue)
         self.value = initial
         self.baseline = initial
         self.debounceInterval = debounceInterval
         self.normalize = normalize
-        self.onCommit = onCommit
+        self.persist = persist
     }
 
     deinit {
@@ -85,17 +112,9 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
 
     /// Cancels any pending debounced save and immediately commits `next` if it differs from baseline.
     public func commit(_ next: Value) {
-        cancelPendingSave()
         let normalized = normalize(next)
-        if value != normalized {
-            value = normalized
-        }
-        if isDirty {
-            isDirty = false
-        }
-        guard normalized != baseline else { return }
-        baseline = normalized
-        onCommit(normalized)
+        if value != normalized { value = normalized }
+        flush()
     }
 
     /// Applies an immediate mutation on top of the current draft value and commits it at once.
@@ -105,23 +124,17 @@ public final class DebouncedPreferenceDraft<Value: Equatable>: ObservableObject 
         commit(next)
     }
 
-    /// Synchronously flushes any dirty draft to `onCommit` and cancels the pending debounce timer.
-    /// Returns `true` if a commit was dispatched, `false` if the draft already matched baseline.
+    /// Only advance the baseline after acceptance. A rejected write restores the last saved value.
     @discardableResult
     public func flush() -> Bool {
         cancelPendingSave()
-        guard value != baseline else {
-            if isDirty {
-                isDirty = false
-            }
+        let next = value
+        guard next != baseline, persist(next) else {
+            discard()
             return false
         }
-        let committed = value
-        baseline = committed
-        if isDirty {
-            isDirty = false
-        }
-        onCommit(committed)
+        baseline = next
+        if isDirty { isDirty = false }
         return true
     }
 

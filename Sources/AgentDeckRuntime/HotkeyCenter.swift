@@ -439,13 +439,15 @@ public final class HotkeyCenter: ObservableObject {
     private var hasInstalledKeyDownMonitor = false
     private var activeRecordingCommitHandler: ((HotkeyShortcut?, HotkeyBindOutcome) -> Void)?
     // A rejected replacement can coexist with a successful registration or a separate rollback failure.
-    package private(set) var registrationFailures: [DeckHotkeyTarget: HotkeyConflictKind] = [:]
+    private var registrationFailures: [DeckHotkeyTarget: HotkeyConflictKind] = [:]
     private var tokenByTarget: [DeckHotkeyTarget: HotkeyRegistrationToken] = [:]
     private var comboByToken: [HotkeyRegistrationToken: HotkeyKeyCombo] = [:]
     private var nextToken: HotkeyRegistrationToken = 1
     private var suppressSyncDepth: Int = 0
     private(set) var syncExecutionCount: Int = 0
 
+    /// Carbon receives registered combinations before the key window can handle its shortcuts.
+    package var handleWindowShortcut: ((HotkeyShortcut) -> Bool)?
     public var onSummonQuickSwitcher: (() -> Void)?
     public var onToggleDashboard: (() -> Void)?
     public var onInspectAttention: (() -> Void)?
@@ -941,13 +943,28 @@ public final class HotkeyCenter: ObservableObject {
         return .carbonRegistrationFailed(status: code, message: message)
     }
 
-    package func isRegistered(_ target: DeckHotkeyTarget) -> Bool {
-        guard let token = tokenByTarget[target], let shortcut = currentShortcut(for: target) else { return false }
-        return comboByToken[token] == shortcut.combo
+    package func commandBindingStatus(for target: DeckHotkeyTarget) -> String {
+        let issue = issuesByTarget[target]
+        if let failure = registrationFailures[target] {
+            let attempt = issue == failure ? "" : (issue?.message ?? "")
+            return "\(attempt)注册失败，\(failure.message)"
+        }
+        guard let shortcut = currentShortcut(for: target) else {
+            return issue?.message ?? "未录制快捷键"
+        }
+        let summary = bindingSummary
+        if let issue, let requirement = summary.pendingCommandRequirement {
+            return "\(issue.message)原快捷键 \(shortcut.displayString) 仍保留，\(requirement)。"
+        }
+        if let pending = summary.pendingCommandMessage { return pending }
+        guard isRegistered(target) else { return "暂未生效" }
+        if let issue { return "\(issue.message)\(shortcut.displayString) 仍生效。" }
+        return "已生效"
     }
 
-    public func registrationFailed(for target: DeckHotkeyTarget) -> Bool {
-        registrationFailures[target] != nil
+    private func isRegistered(_ target: DeckHotkeyTarget) -> Bool {
+        guard let token = tokenByTarget[target], let shortcut = currentShortcut(for: target) else { return false }
+        return comboByToken[token] == shortcut.combo
     }
 
     private func updateSummaryMessage() {
@@ -973,6 +990,7 @@ public final class HotkeyCenter: ObservableObject {
 
     private func handlePressed(token: HotkeyRegistrationToken) {
         guard let target = activeTargetsByToken[token] else { return }
+        if let shortcut = currentShortcut(for: target), handleWindowShortcut?(shortcut) == true { return }
         dispatch(target)
     }
 
