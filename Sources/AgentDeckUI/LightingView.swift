@@ -57,15 +57,12 @@ struct LightingView: View {
             surfaceSwitcherBar
             StudioDivider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    switch selectedSurface {
-                    case .macMenuBar:
-                        MacMenuBarLightStudioContent(
-                            store: store,
-                            cardSpacing: 14
-                        )
-                    case .made90:
+            switch selectedSurface {
+            case .macMenuBar:
+                MacMenuBarLightStudioContent(store: store, cardSpacing: 14)
+            case .made90:
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
                         opticalPreviewStage
                         masterSection
                         if preferences.ambientEnabled {
@@ -75,8 +72,8 @@ struct LightingView: View {
                         keyMatrixSection
                         keypadColorsSection
                     }
+                    .padding(20)
                 }
-                .padding(20)
             }
         }
         .onAppear {

@@ -59,11 +59,31 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: cardSpacing) {
-            masterAndPreviewCard
-            displayTargetCard
-            stateRulesCard
-            transitionCard
+        VStack(spacing: 0) {
+            SettingsSimulatedMenuBarPreview(
+                surface: store.dashboardSurface,
+                menuBarIconEnabled: preferences.menuBarIconEnabled,
+                menuBarStyle: preferences.menuBarStyle,
+                menuBarLighting: menuBarLighting,
+                orderedActiveStates: orderedActiveStates,
+                isEnabled: isEnabled,
+                previewState: previewState
+            )
+            .padding(.horizontal, 20)
+            .padding(.vertical, 7)
+            .background(DeckPalette.chrome.opacity(0.65))
+            StudioDivider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: cardSpacing) {
+                    masterCard
+                    displayTargetCard
+                    stateRulesCard
+                    transitionCard
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 16)
+            }
         }
         .onAppear {
             lightingDraft.syncExternal(preferences.menuBarLighting)
@@ -75,12 +95,13 @@ struct MacMenuBarLightStudioContent: View {
         .onDisappear {
             lightingDraft.flush()
             previewResetTask?.cancel()
+            previewState = nil
         }
     }
 
-    // MARK: - Master Switch, Preview & Presets
+    // MARK: - Master Switch & Presets
 
-    private var masterAndPreviewCard: some View {
+    private var masterCard: some View {
         StudioSectionCard(
             "屏幕顶部灯带",
             subtitle: "独立于菜单栏图标与 MADE90 键盘灯光，作用于 macOS 屏幕顶部菜单栏后方。",
@@ -96,16 +117,6 @@ struct MacMenuBarLightStudioContent: View {
             }
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                SettingsSimulatedMenuBarPreview(
-                    surface: store.dashboardSurface,
-                    menuBarIconEnabled: preferences.menuBarIconEnabled,
-                    menuBarStyle: preferences.menuBarStyle,
-                    menuBarLighting: menuBarLighting,
-                    orderedActiveStates: orderedActiveStates,
-                    isEnabled: isEnabled,
-                    previewState: previewState
-                )
-
                 StudioToggleRow(
                     title: "启用 Mac 顶部灯带",
                     subtitle: "在屏幕菜单栏后方显示会话状态光效，空闲时自动熄灭，无需开启菜单栏图标或外接键盘。",
@@ -649,10 +660,11 @@ private struct SettingsSimulatedMenuBarPreview: View {
         let state = activePreviewState
         let rule = menuBarLighting.rule(for: state)
         let activeColor = Color(deckHex: rule.color)
-        let opacity = isEnabled && rule.enabled ? max(0.25, menuBarLighting.brightness * rule.maxBrightness) : 0.0
+        let showPreview = isEnabled || previewState != nil
+        let opacity = showPreview && rule.enabled ? max(0.25, menuBarLighting.brightness * rule.maxBrightness) : 0.0
         let semanticTone = MenuBarSemanticTone(ambientState: state)
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "apple.logo")
@@ -721,10 +733,12 @@ private struct SettingsSimulatedMenuBarPreview: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(DeckPalette.borderStrong, lineWidth: 0.75)
             )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Mac 顶部灯带预览")
 
             HStack {
                 Text(
-                    isEnabled
+                    showPreview
                         ? (rule.enabled ? "当前预览：\(state.title)（\(rule.style.title) · \(Int((menuBarLighting.brightness * 100).rounded()))%）" : "当前预览：\(state.title)已关闭，灯带熄灭")
                         : "Mac 顶部灯带未开启（启用后即在屏幕顶部实时生效）"
                 )
@@ -732,7 +746,7 @@ private struct SettingsSimulatedMenuBarPreview: View {
                 .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
                 if previewState != nil {
-                    Text("预览中")
+                    Text(isEnabled ? "预览中" : "仅预览，灯带未开启")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                 }

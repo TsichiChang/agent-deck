@@ -253,6 +253,55 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     }
 
     @MainActor
+    func testMacLightPreviewStaysVisibleWhilePlayingRulesInScrolledWindow() throws {
+        for enabled in [true, false] {
+            var prefs = DeckPreferences(projects: [])
+            prefs.menuBarLightEnabled = enabled
+            let store = DeckStore(
+                persistence: InMemoryPreferenceStore(initial: prefs),
+                defaultProject: nil,
+                readStateStore: InMemorySessionReadStateStore(),
+                made90PresenceProbe: .constant(false)
+            )
+            let host = OffscreenViewHost(
+                rootView: DeckView(store: store, initialTab: DeckTab.lighting.rawValue),
+                size: enabled ? DeckWindowLayout.minimumContentSize : DeckWindowLayout.defaultContentSize,
+                appearance: enabled ? .aqua : .darkAqua
+            )
+            defer { host.teardown() }
+
+            let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
+                $0.frame.width < $1.frame.width
+            })
+            let clip = scroll.contentView
+            let document = try XCTUnwrap(scroll.documentView)
+            clip.scroll(to: NSPoint(x: 0, y: document.frame.height - clip.bounds.height))
+            scroll.reflectScrolledClipView(clip)
+            host.pumpLayout()
+
+            let offset = clip.bounds.origin.y
+            XCTAssertGreaterThan(offset, 0)
+            let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+            let bar = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
+            XCTAssertFalse(bar.accessibilityFrame().isEmpty)
+            XCTAssertTrue(host.window.frame.contains(bar.accessibilityFrame()))
+            let buttons = host.findAccessibilityElements(role: .button, labelContains: "预览「")
+            for state in [AmbientStateKey.working, .finished, .waitingInput, .error] {
+                let button = try XCTUnwrap(buttons.first { $0.accessibilityLabel() == "预览「\(state.title)」灯效" })
+                XCTAssertTrue(viewport.contains(button.accessibilityFrame()))
+                XCTAssertTrue(button.accessibilityPerformPress())
+                host.pumpLayout()
+
+                let caption = try XCTUnwrap(host.findAccessibilityElements(labelContains: "当前预览：\(state.title)").first)
+                XCTAssertTrue(host.window.frame.contains(caption.accessibilityFrame()))
+                XCTAssertGreaterThanOrEqual(caption.accessibilityFrame().minY, viewport.maxY)
+                XCTAssertEqual(clip.bounds.origin.y, offset, accuracy: 0.5)
+                XCTAssertEqual(store.preferencesSlice.preferences.menuBarLightEnabled, enabled)
+            }
+        }
+    }
+
+    @MainActor
     func testHostedLightingViewDefaultsToMade90WhenKeyboardDetected() throws {
         let store = DeckStore(
             persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
