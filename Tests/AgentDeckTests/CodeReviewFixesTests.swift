@@ -840,13 +840,14 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertEqual(store.intent?.id, firstIntent.id)
 
         // 3. CommandConfirmationPanelController handles Esc (`cancelPending`), click-outside, and ⌘↩ (`confirmAndSend`)
-        let panelController = CommandConfirmationPanelController(store: store)
+        let panelController = CommandConfirmationPanelController(store: store, monitorBackend: InteractiveDismissBackend())
+        panelController.present(intent: firstIntent)
         XCTAssertTrue(panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Escape), modifiers: []))
         XCTAssertNil(store.intent, "Esc in CommandConfirmationPanelController must cancel pending ActionIntent")
 
         // Stage again and dismiss via click-outside point
         XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd0.id))
-        XCTAssertNotNil(store.intent)
+        panelController.present(intent: try XCTUnwrap(store.intent))
         XCTAssertTrue(
             panelController.handleOutsideClick(atScreenPoint: NSPoint(x: -99_999, y: -99_999), panelFrame: NSRect(x: 100, y: 100, width: 500, height: 360))
         )
@@ -855,6 +856,7 @@ final class CodeReviewFixesTests: XCTestCase {
         // Stage cmd1 and confirm via ⌘↩
         XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd1.id))
         let secondIntent = try XCTUnwrap(store.intent)
+        panelController.present(intent: secondIntent)
         XCTAssertFalse(
             panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Return), modifiers: []),
             "Bare Return without Command must not accidentally send Host Action"

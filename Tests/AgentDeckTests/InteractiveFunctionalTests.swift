@@ -13,7 +13,7 @@ import XCTest
 
 // MARK: - Interactive Test Doubles & AppKit View Introspection Helpers
 
-private final class InteractiveDismissBackend: DismissMonitorBackend, @unchecked Sendable {
+final class InteractiveDismissBackend: DismissMonitorBackend, @unchecked Sendable {
     private final class Token: NSObject {
         let id: Int
         init(id: Int) { self.id = id }
