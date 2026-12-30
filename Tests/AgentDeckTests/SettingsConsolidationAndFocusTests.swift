@@ -50,7 +50,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         }
 
         // 2. Mac Top Light historical queries route directly to Lighting Studio (.macMenuBar)
-        for query in ["Mac 顶部灯带", "菜单栏灯带", "屏幕顶部", "menu bar light"] {
+        for query in ["Mac 顶部灯带", "Mac顶部灯带", "菜单栏灯带", "屏幕顶部", "menu bar light"] {
             let results = SettingsSearchIndex.search(query)
             let entry = try XCTUnwrap(
                 results.first(where: { $0.id == "menubar-light" }),
@@ -89,6 +89,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             ("F13", "global-hotkeys"),
             ("Attention Queue", "global-hotkeys"),
             ("速切", "quick-switcher"),
+            ("T3快捷键", "t3-sidebar-hotkeys"),
             ("侧边栏", "t3-sidebar-hotkeys")
         ] {
             let results = SettingsSearchIndex.search(query, includeT3: true)
@@ -753,24 +754,36 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
         defer { host.teardown() }
 
-        func detailScrollOffset() throws -> CGFloat {
+        func detailScrollOffset(showing label: String? = nil) throws -> CGFloat {
             let scrollView = try XCTUnwrap(
                 host.allViews()
                     .compactMap { $0 as? NSScrollView }
                     .max(by: { $0.frame.width < $1.frame.width }),
                 "Settings detail column must host an NSScrollView"
             )
-            return scrollView.contentView.bounds.origin.y
+            let clip = scrollView.contentView
+            if let label {
+                let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
+                let targets = host.findAccessibilityElements(labelContains: label)
+                XCTAssertTrue(
+                    targets.contains { element in
+                        let frame = element.accessibilityFrame()
+                        return !frame.isEmpty && viewport.contains(frame)
+                    },
+                    "Expected a visible control for ‘\(label)’ in the settings detail pane"
+                )
+            }
+            return clip.bounds.origin.y
         }
 
-        // 1. General pane: activating below-the-fold entries ("software-updates", "notifications") scrolls smoothly.
+        // 1. Verify both scroll position and control visibility in the General pane.
         let generalTopY = try detailScrollOffset()
         let updatesEntry = try XCTUnwrap(
             SettingsSearchIndex.entries().first(where: { $0.id == "software-updates" })
         )
         navigation.activate(updatesEntry, openLighting: { _ in })
         host.pumpLayout(duration: 0.28)
-        let updatesY = try detailScrollOffset()
+        let updatesY = try detailScrollOffset(showing: "自动检查更新")
         XCTAssertNotEqual(
             updatesY,
             generalTopY,
@@ -782,7 +795,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
         navigation.activate(notificationsEntry, openLighting: { _ in })
         host.pumpLayout(duration: 0.28)
-        let notificationsY = try detailScrollOffset()
+        let notificationsY = try detailScrollOffset(showing: "接收会话通知")
         XCTAssertNotEqual(
             notificationsY,
             generalTopY,
@@ -803,7 +816,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
         navigation.activate(quickSwitcherEntry, openLighting: { _ in })
         host.pumpLayout(duration: 0.28)
-        let quickSwitcherY = try detailScrollOffset()
+        let quickSwitcherY = try detailScrollOffset(showing: "搜索会话")
         XCTAssertNotEqual(
             quickSwitcherY,
             workspacesTopY,
@@ -815,12 +828,19 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         )
         navigation.activate(t3HotkeysEntry, openLighting: { _ in })
         host.pumpLayout(duration: 0.28)
-        let t3HotkeysY = try detailScrollOffset()
+        let t3HotkeysY = try detailScrollOffset(showing: "⌘1")
         XCTAssertNotEqual(
             t3HotkeysY,
             workspacesTopY,
             "Selecting 't3-sidebar-hotkeys' must scroll to the bottom section"
         )
+
+        // 3. A quick change of results across panes must leave the latest target visible.
+        navigation.activate(quickSwitcherEntry, openLighting: { _ in })
+        navigation.activate(updatesEntry, openLighting: { _ in })
+        host.pumpLayout(duration: 0.28)
+        XCTAssertEqual(navigation.selectedPane, .general)
+        _ = try detailScrollOffset(showing: "自动检查更新")
     }
 
     @MainActor

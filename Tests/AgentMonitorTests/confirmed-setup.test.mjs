@@ -32,6 +32,35 @@ async function fixture(t, harnesses = ['claude']) {
   return { path, home, rpc }
 }
 
+test('a confirmed batch installs and removes all eight harnesses without changing user settings or repeating writes', async t => {
+  const harnesses = ['claude', 'codex', 'agy', 'pi', 'dsh', 'dsh-desktop', 'openclaw', 'hermes']
+  const { home, path, rpc } = await fixture(t, harnesses)
+  const original = '{"theme":"dark","env":{"CUSTOM":"PRIVATE_VALUE"}}'
+  await writeFile(path, original)
+
+  const setup = rpc('preview-setup')
+  assert.equal(setup.hasConflicts, false)
+  assert.equal(setup.hasErrors, false)
+  assert.equal(await readFile(path, 'utf8'), original)
+  for (const file of setup.files.filter(file => file.action === 'create')) {
+    await assert.rejects(stat(file.path), { code: 'ENOENT' })
+  }
+
+  const installed = rpc('confirm-setup', setup)
+  assert.deepEqual(installed.inspection.harnesses.map(item => item.harness).sort(), [...harnesses].sort())
+  assert.ok(installed.inspection.harnesses.every(item => item.status === 'installed'))
+  assert.equal(await readFile(setup.backupDir + '/.claude/settings.json', 'utf8'), original)
+  rpc('confirm-setup', setup, 75)
+  assert.equal(rpc('preview-setup').hasChanges, false)
+
+  const removed = rpc('confirm-uninstall', rpc('preview-uninstall'))
+  assert.equal(removed.inspection.harnesses.length, harnesses.length)
+  assert.ok(removed.inspection.harnesses.every(item => item.status === 'not_installed'))
+  assert.equal(rpc('preview-uninstall').hasChanges, false)
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), JSON.parse(original))
+  await assert.rejects(stat(home + '/.hermes/plugins/agent-monitor'), { code: 'ENOENT' })
+})
+
 test('confirmed setup refuses a create that became an update, without exposing settings', async t => {
   const { path, rpc } = await fixture(t)
   const preview = rpc('preview-setup')

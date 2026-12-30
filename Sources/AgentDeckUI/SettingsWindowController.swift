@@ -108,7 +108,9 @@ public struct SettingsSearchEntry: Identifiable, Hashable, Sendable {
         self.subtitle = subtitle
         self.keywords = keywords
         self.requiresT3 = requiresT3
-        self.searchableText = ([title, subtitle, destination.displayTitle] + keywords).joined(separator: " ").lowercased()
+        let compactTitle = title.filter { !$0.isWhitespace }
+        self.searchableText = ([title, compactTitle, subtitle, destination.displayTitle] + keywords)
+            .joined(separator: " ").lowercased()
     }
 
     public init(

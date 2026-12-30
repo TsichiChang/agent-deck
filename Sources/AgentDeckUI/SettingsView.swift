@@ -7,6 +7,7 @@ import SwiftUI
 
 struct SettingsWindowView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject var permissions: DeckPermissionsMonitor
@@ -465,21 +466,14 @@ struct SettingsWindowView: View {
                         }
                         .padding(18)
                     }
-                    .onAppear {
-                        if let entryID = navigation.highlightedEntryID {
-                            DispatchQueue.main.async {
-                                withAnimation(.easeOut(duration: 0.18)) {
-                                    proxy.scrollTo(entryID, anchor: .center)
-                                }
-                            }
-                        }
-                    }
-                    .onChange(of: navigation.highlightedEntryID) { _, nextID in
-                        if let nextID {
-                            DispatchQueue.main.async {
-                                withAnimation(.easeOut(duration: 0.18)) {
-                                    proxy.scrollTo(nextID, anchor: .center)
-                                }
+                    .onChange(of: navigation.highlightedEntryID, initial: true) { _, entryID in
+                        guard let entryID else { return }
+                        DispatchQueue.main.async {
+                            guard navigation.highlightedEntryID == entryID else { return }
+                            // Inactive windows may not receive the frames needed to finish scrolling.
+                            let animate = NSApp.isActive && visibility.isVisible && !reduceMotion
+                            withAnimation(animate ? .easeOut(duration: 0.18) : nil) {
+                                proxy.scrollTo(entryID, anchor: .center)
                             }
                         }
                     }
