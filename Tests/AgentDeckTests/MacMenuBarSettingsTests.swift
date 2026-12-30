@@ -200,7 +200,7 @@ extension SettingsConsolidationAndFocusTests {
                 host.pumpLayout(duration: 0.25)
                 XCTAssertEqual(navigation.selectedPane, .macMenuBar)
                 XCTAssertEqual(navigation.highlightedEntryID, id)
-                let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max { $0.frame.width < $1.frame.width })
+                let scroll = try host.detailScrollView(containing: "启用 Mac 顶部灯带")
                 let clip = scroll.contentView
                 let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
                 let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览")).accessibilityFrame()

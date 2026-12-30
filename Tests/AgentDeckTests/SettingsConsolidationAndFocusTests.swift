@@ -8,6 +8,19 @@ import ServiceManagement
 import SwiftUI
 import XCTest
 
+extension OffscreenViewHost where Content == SettingsWindowView {
+    func detailScrollView(containing label: String, file: StaticString = #filePath, line: UInt = #line) throws -> NSScrollView {
+        let control = try XCTUnwrap(findControl(exactLabel: label), "缺少控件「\(label)」", file: file, line: line)
+        return try XCTUnwrap(control.enclosingScrollView, "找不到「\(label)」所在的滚动区域", file: file, line: line)
+    }
+
+    func commandScrollView(for command: DeckCommand, file: StaticString = #filePath, line: UInt = #line) throws -> NSScrollView {
+        // The SwiftUI accessibility label is not the label of the native text field.
+        let field = allViews().compactMap { $0 as? NSTextField }.first { $0.stringValue == command.title }
+        return try XCTUnwrap(field?.enclosingScrollView, "找不到命令「\(command.title)」所在的滚动区域", file: file, line: line)
+    }
+}
+
 final class SettingsConsolidationAndFocusTests: XCTestCase {
     @MainActor
     private func commandKey(_ key: String, code: Int, in window: NSWindow) throws -> NSEvent {
@@ -357,9 +370,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             XCTAssertEqual(navigation.selectedPane, .commands)
             XCTAssertTrue(navigation.searchQuery.isEmpty)
 
-            let detail = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
-                $0.frame.width < $1.frame.width
-            })
+            let detail = try host.commandScrollView(for: store.preferences.commands[6])
             let document = try XCTUnwrap(detail.documentView)
             XCTAssertLessThanOrEqual(document.frame.width, detail.contentSize.width + 1)
             let bottom = document.isFlipped ? document.bounds.maxY - detail.contentSize.height : 0
@@ -1005,9 +1016,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             )
             let host = settingsHost(store: store, in: dir, navigation: navigation, size: size)
             defer { host.teardown() }
-            let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
-                $0.frame.width < $1.frame.width
-            })
+            let scroll = try host.detailScrollView(containing: "展开「异常」精细参数")
             let clip = scroll.contentView
             let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
             XCTAssertEqual(host.window.frame.width, size.width, accuracy: 1)
@@ -1057,9 +1066,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             store.ambientPreviewRequested = { _ in XCTFail("未连接键盘时应只在窗口内预览") }
             let host = settingsHost(store: store, in: dir, navigation: navigation, size: size)
             defer { host.teardown() }
-            let clip = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
-                $0.frame.width < $1.frame.width
-            }?.contentView)
+            let clip = try host.detailScrollView(containing: "上移「工作中」优先级").contentView
             let move = try XCTUnwrap(host.findControl(exactLabel: "上移「工作中」优先级"))
             move.scrollToVisible(move.bounds.insetBy(dx: 0, dy: -60))
             let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览「工作中」灯效", role: .button))
@@ -1128,9 +1135,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             XCTAssertNil(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览"))
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "MADE90 顶部光幕预览"))
             XCTAssertEqual(navigation.highlightedEntryID, entryID)
-            let clip = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
-                $0.frame.width < $1.frame.width
-            }?.contentView)
+            let clip = try host.detailScrollView(containing: label).contentView
             let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
             let target = try XCTUnwrap(host.findControl(exactLabel: label, subrole: .switch))
             XCTAssertTrue(viewport.contains(target.accessibilityFrame()), query)
@@ -1420,12 +1425,15 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         defer { host.teardown() }
 
         func detailScrollOffset(showing label: String? = nil) throws -> CGFloat {
-            let scrollView = try XCTUnwrap(
-                host.allViews()
-                    .compactMap { $0 as? NSScrollView }
-                    .max(by: { $0.frame.width < $1.frame.width }),
-                "Settings detail column must host an NSScrollView"
-            )
+            let scrollView: NSScrollView
+            switch navigation.selectedPane {
+            case .general: scrollView = try host.detailScrollView(containing: "自动检查更新")
+            case .workspaces: scrollView = try host.detailScrollView(containing: "启用全局快捷键")
+            case .commands: scrollView = try host.commandScrollView(for: store.preferences.commands[0])
+            default:
+                XCTFail("未预期的设置页")
+                return .nan
+            }
             let clip = scrollView.contentView
             if let label {
                 let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))

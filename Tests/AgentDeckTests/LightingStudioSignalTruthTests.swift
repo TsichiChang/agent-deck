@@ -369,9 +369,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
             let host = fixture.host(size: size, appearance: enabled ? .aqua : .darkAqua)
             defer { host.teardown() }
             host.pumpLayout(duration: 0.25)
-            let scroll = try XCTUnwrap(host.allViews().compactMap { $0 as? NSScrollView }.max {
-                $0.frame.width < $1.frame.width
-            })
+            let scroll = try host.detailScrollView(containing: "上移「工作中」优先级")
             let clip = scroll.contentView
             let offset = clip.bounds.origin.y
             XCTAssertGreaterThan(offset, 0)
