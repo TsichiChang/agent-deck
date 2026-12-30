@@ -859,7 +859,7 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
             var body: some View {
                 QuickCommandDrawerView(
                     session: session,
-                    commands: DeckCommand.defaults,
+                    commands: { DeckCommand.defaults },
                     promptText: $box.text,
                     disabled: false,
                     onSelectCommand: onSend,

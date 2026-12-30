@@ -9,6 +9,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
     case general
     case harnesses
     case workspaces
+    case commands
     case made90
     case profiles
     case permissions
@@ -20,6 +21,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: "通用与更新"
         case .harnesses: "接入 Agent"
         case .workspaces: "工作区与快捷键"
+        case .commands: "快捷命令"
         case .made90: "MADE90 键盘"
         case .profiles: "配置方案"
         case .permissions: "权限与安全"
@@ -31,6 +33,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: "外观、菜单栏、启动、通知与软件更新"
         case .harnesses: "配置会话监控、只读插件和 T3 集成"
         case .workspaces: "管理工作区、快捷入口与全局快捷键"
+        case .commands: "编辑 C1–C7 的名称和正文，查看快捷键"
         case .made90: "设置顶部 201 颗光幕和 97 键背光"
         case .profiles: "保存或切换命令和灯光设置"
         case .permissions: "管理辅助功能和通知权限"
@@ -42,6 +45,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: "gearshape.fill"
         case .harnesses: "point.3.connected.trianglepath.dotted"
         case .workspaces: "folder.fill"
+        case .commands: "command"
         case .made90: "keyboard.fill"
         case .profiles: "tray.full.fill"
         case .permissions: "checkmark.shield.fill"
@@ -169,7 +173,7 @@ public enum SettingsSearchIndex {
     public static func entries(catalog: HarnessCatalog = .bundledDefault) -> [SettingsSearchEntry] {
         [
             // MADE90 keyboard — keep “背光” ahead of legacy screen-light aliases.
-            SettingsSearchEntry(id: "made90-ambient", pane: .made90, title: "MADE90 顶部光幕", subtitle: "调整 MelGeek MADE90 顶部 201 颗灯的亮度和同步灯效", keywords: ["made90", "201", "顶部灯带", "MADE90 顶部 201 颗灯带", "MADE90顶部201颗灯带", "led", "ambient", "0xff60", "light", "rgb", "氛围灯", "光幕", "灯光", "灯箱", "灯控", "硬件", "灯效", "同步", "颜色", "键盘灯光", "灯光工作室"]),
+            SettingsSearchEntry(id: "made90-ambient", pane: .made90, title: "MADE90 顶部光幕", subtitle: "调整 MelGeek MADE90 顶部 201 颗灯的亮度和同步灯效", keywords: ["made90", "201", "MADE90 顶部 201 颗灯带", "MADE90顶部201颗灯带", "led", "ambient", "0xff60", "light", "rgb", "氛围灯", "光幕", "灯光", "灯箱", "灯控", "硬件", "灯效", "同步", "颜色", "键盘灯光", "灯光工作室"]),
             SettingsSearchEntry(id: "made90-key-matrix", pane: .made90, title: "MADE90 97 键背光", subtitle: "用按键显示状态，设置其他按键的静默底色", keywords: ["made90", "97", "按键背光", "97 键按键背光", "97键按键背光", "key", "matrix", "backlight", "background", "0xff60", "按键灯", "矩阵", "底色", "背光", "指示灯", "灯控", "硬件", "状态灯", "97 键", "键盘灯光", "灯光工作室"]),
 
             // General & Updates (including Menu Bar Style & Notifications)
@@ -196,7 +200,9 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "anchors", pane: .workspaces, title: "快捷入口", subtitle: "用快捷键打开工作区或常用会话", keywords: ["anchor", "workspace", "session", "pin", "f13", "f20", "t3 app", "codex app", "锚点", "工作区", "钉住", "新建", "空间锚点", "固定", "按键灯", "97"]),
             SettingsSearchEntry(id: "global-hotkeys", pane: .workspaces, title: "全局快捷键", subtitle: "打开控制台或下一条待处理会话", keywords: ["hotkey", "shortcut", "global", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "attention", "quick switcher", "快捷键", "热键", "录制", "待处理", "速切", "attention queue", "anchor", "组合键", "单键"]),
             SettingsSearchEntry(id: "quick-switcher", pane: .workspaces, title: "搜索会话", subtitle: "用快捷键打开搜索，按回车跳转", keywords: ["quick", "switcher", "panel", "search", "jump", "速切", "浮窗", "检索", "跳转", "速切浮窗", "quick switcher"]),
-            SettingsSearchEntry(id: "t3-sidebar-hotkeys", pane: .workspaces, title: "T3 快捷键", subtitle: "切换侧边栏会话或使用快捷命令", keywords: ["t3", "cmd", "1", "9", "sidebar", "host action", "侧边栏", "转发", "快切", "预设"], requiresT3: true),
+            SettingsSearchEntry(id: "t3-sidebar-hotkeys", pane: .workspaces, title: "T3 快捷键", subtitle: "切换 T3 侧边栏会话", keywords: ["t3", "cmd", "1", "9", "sidebar", "host action", "侧边栏", "转发", "快切", "预设"], requiresT3: true),
+
+            SettingsSearchEntry(id: "quick-commands", pane: .commands, title: "快捷命令", subtitle: "编辑名称和正文，恢复默认命令", keywords: ["command", "prompt", "预设消息", "编辑命令", "指令", "C1", "C2", "C3", "C4", "C5", "C6", "C7"]),
 
             // Profiles
             SettingsSearchEntry(id: "profiles-save", pane: .profiles, title: "配置方案", subtitle: "保存或切换命令、配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),

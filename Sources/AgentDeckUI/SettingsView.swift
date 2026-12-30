@@ -99,7 +99,7 @@ struct SettingsWindowView: View {
         }
     }
 
-    // MARK: - Keyboard Shortcuts (⌘1–⌘5, ⌘F)
+    // MARK: - Keyboard Shortcuts (⌘ + number, ⌘F)
 
     private var keyboardShortcutHooks: some View {
         Group {
@@ -251,7 +251,7 @@ struct SettingsWindowView: View {
     private var sidebarNavigationGroups: some View {
         VStack(alignment: .leading, spacing: 14) {
             sidebarGroup(title: "常规与接入", panes: [.general, .harnesses])
-            sidebarGroup(title: "工作区与命令", panes: [.workspaces])
+            sidebarGroup(title: "工作区与命令", panes: [.workspaces, .commands])
             sidebarGroup(title: "灯光", panes: [.made90])
             sidebarGroup(title: "系统", panes: [.profiles, .permissions])
         }
@@ -340,7 +340,7 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
-        case .made90:
+        case .commands, .made90:
             EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
@@ -614,6 +614,8 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 openQuickSwitcher: openQuickSwitcher
             )
+        case .commands:
+            CommandsView(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .made90:
             Made90LightingEditor(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
