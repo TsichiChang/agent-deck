@@ -223,16 +223,7 @@ final class PerformanceOptimizationsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
         let fm = FileManager.default
-        for rel in [
-            "package.json",
-            "bin/agent-monitor.js",
-            "src/validators.cjs",
-            "src/core.js",
-            "src/harnesses.json",
-            "src/setup/index.js",
-            "agentdeck-monitor-host.mjs",
-            "node_modules/yaml/package.json"
-        ] {
+        for rel in AgentMonitorRuntimeSync.requiredRelativePaths + ["node_modules/yaml/package.json"] {
             let url = source.appendingPathComponent(rel)
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data("ok\n".utf8).write(to: url)

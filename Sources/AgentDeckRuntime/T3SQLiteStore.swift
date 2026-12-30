@@ -88,7 +88,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
     }
 
     public static func expectedT3Drivers(for harness: DeckHarness) -> [String] {
-        guard harness.usesProcessHost else { return [] }
+        guard harness.hostMetadata.processHostPolicy.allowsT3Correlation else { return [] }
         return harness.hostMetadata.driverAliases + [harness.rawValue]
     }
 }

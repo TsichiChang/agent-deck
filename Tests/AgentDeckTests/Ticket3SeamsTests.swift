@@ -707,9 +707,10 @@ final class Ticket3SeamsTests: XCTestCase {
         let dshPatch = fakeHome.appendingPathComponent(".dsh/profiles/web/cordis.patch.yml")
         let desktop = try XCTUnwrap(DeckHarness(rawValue: "dsh-desktop"))
         let desktopPatch = fakeHome.appendingPathComponent(".dsh/profiles/desktop/cordis.patch.yml")
+        let openclawConfig = fakeHome.appendingPathComponent(".openclaw/openclaw.json")
         let initialReport = try await setupService.inspect()
         XCTAssertEqual(initialReport.repo.status, "ready")
-        XCTAssertEqual(initialReport.harnesses.map(\.harness), [.claude, .codex, .agy, .pi, dsh, desktop])
+        XCTAssertEqual(initialReport.harnesses.map(\.harness), [.claude, .codex, .agy, .pi, dsh, desktop, .openclaw, .hermes])
         XCTAssertEqual(initialReport.harnesses.first { $0.harness == desktop }?.usesCLI, false)
         XCTAssertTrue(initialReport.harnesses.allSatisfy { $0.status == .notInstalled })
         XCTAssertNotNil(initialReport.harnesses.first { $0.harness == .claude }?.executablePath)
@@ -804,6 +805,7 @@ final class Ticket3SeamsTests: XCTestCase {
         XCTAssertTrue(postUninstallReport.harnesses.allSatisfy { $0.status == .notInstalled })
         XCTAssertFalse(FileManager.default.fileExists(atPath: dshPatch.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: desktopPatch.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: openclawConfig.path))
         let restoredClaudeObj = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: claudeSettingsURL)) as? [String: Any]
         )
@@ -814,9 +816,12 @@ final class Ticket3SeamsTests: XCTestCase {
         XCTAssertFalse(
             FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".pi/agent/extensions/agent-monitor.js").path)
         )
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".hermes/plugins/agent-monitor").path)
+        )
 
         // 5. Settings search index exposes onboarding and retires obsolete T3 polling interval
-        for query in ["claude", "codex", "agy", "pi", "dsh", "harness"] {
+        for query in ["claude", "codex", "agy", "pi", "dsh", "openclaw", "hermes", "harness"] {
             XCTAssertTrue(
                 SettingsSearchIndex.search(query).contains { $0.pane == .harnesses },
                 "SettingsSearchIndex must locate .harnesses pane for query '\(query)'"

@@ -13,8 +13,10 @@ final class MonitorLifecycleTests: XCTestCase {
             try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        for path in ["package.json", "bin/agent-monitor.js", "src/validators.cjs", "src/core.js", "src/harnesses.json", "src/setup/index.js"] {
-            try Data().write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths where path != "agentdeck-monitor-host.mjs" {
+            let fileURL = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: fileURL)
         }
         // Run this fixture in place of Node. The supervisor still creates the actual pipes and child process.
         try script.write(to: source.appendingPathComponent("agentdeck-monitor-host.mjs"), atomically: true, encoding: .utf8)
@@ -113,8 +115,10 @@ final class MonitorLifecycleTests: XCTestCase {
             try FileManager.default.createDirectory(at: source.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         defer { try? FileManager.default.removeItem(at: root) }
-        for path in ["package.json", "bin/agent-monitor.js", "src/validators.cjs", "src/core.js", "src/harnesses.json", "src/setup/index.js"] {
-            try Data().write(to: source.appendingPathComponent(path))
+        for path in AgentMonitorRuntimeSync.requiredRelativePaths where path != "agentdeck-monitor-host.mjs" {
+            let fileURL = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: fileURL)
         }
         try #"""
         printf '{"schema_version":"1.0","captured_at":"%s|%s","sessions":[]}\n' "$AGENTDECK_T3_ACP_SCAN" "$*"

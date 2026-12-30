@@ -387,6 +387,22 @@ public struct MonitorSessionAggregate: Codable, Equatable, Hashable, Sendable {
         return root?.process
     }
 
+    /// Returns a live, non-shared ProcessFingerprint for harnesses that require exclusive
+    /// terminal ownership (ADR-0005). When a live root instance is present, its process
+    /// declaration is authoritative so an omitted or shared root process cannot be bypassed
+    /// by a child subagent.
+    package var exclusiveActiveProcessFingerprint: MonitorProcessFingerprint? {
+        if let root = rootInstance, root.lifecycle == .alive {
+            guard let proc = root.process, proc.shared != true else { return nil }
+            return proc
+        }
+        guard let aliveProc = instances.lazy.filter({ $0.lifecycle == .alive }).compactMap(\.process).first,
+              aliveProc.shared != true else {
+            return nil
+        }
+        return aliveProc
+    }
+
     public var aliveBlockers: [MonitorPendingBlocker] {
         instances
             .filter { $0.lifecycle == .alive }

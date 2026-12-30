@@ -396,11 +396,12 @@ public struct HarnessPreviewConfirmation: Identifiable, Equatable, Sendable {
     public var changingFiles: [HarnessPlannedFile] {
         plan.files.filter { $0.action == .create || $0.action == .update || $0.action == .delete }
     }
-    public var canConfirm: Bool { operation != nil && plan.hasChanges && !plan.hasErrors }
+    public var canConfirm: Bool { operation != nil && plan.hasChanges }
 }
 
 public protocol AgentMonitorSetupServing: Sendable {
     var harnessCatalog: HarnessCatalog { get }
+    var statusChangeStream: AsyncStream<Void>? { get }
     func apply(_ confirmation: HarnessPreviewConfirmation) async throws -> HarnessApplyOutcome
     func inspect(harnesses: [DeckHarness]) async throws -> HarnessEnvironmentReport
     func planSetup(harnesses: [DeckHarness], sync: Bool) async throws -> HarnessOperationPlan
@@ -411,6 +412,139 @@ public protocol AgentMonitorSetupServing: Sendable {
 
 public extension AgentMonitorSetupServing {
     var harnessCatalog: HarnessCatalog { .bundledDefault }
+    var statusChangeStream: AsyncStream<Void>? { nil }
+}
+
+/// Watches `~/.agent-monitor/openclaw/gateway-status.json` (falling back to parent directories
+/// before `~/.agent-monitor/openclaw/` exists) via `DispatchSourceFileSystemObject` and emits
+/// whenever `gateway-status.json` appears, changes, or is removed.
+private final class OpenClawGatewayStatusWatcher: @unchecked Sendable {
+    private struct FileSignature: Equatable {
+        let exists: Bool
+        let size: UInt64
+        let mtimeSeconds: Int
+        let mtimeNanoseconds: Int
+        let inode: UInt64
+    }
+
+    private let homeDir: String
+    private let agentMonitorDir: String
+    private let openclawDir: String
+    private let statusFilePath: String
+    private let queue = DispatchQueue(label: "AgentDeck.openclaw.gateway-status.watch", qos: .utility)
+    private let onChange: @Sendable () -> Void
+
+    private var sources: [String: DispatchSourceFileSystemObject] = [:]
+    private var lastSignature: FileSignature
+    private var stopped = false
+
+    static func makeStream(homeDir: String) -> AsyncStream<Void> {
+        AsyncStream { continuation in
+            let watcher = OpenClawGatewayStatusWatcher(homeDir: homeDir) {
+                continuation.yield(())
+            }
+            watcher.start()
+            continuation.onTermination = { _ in
+                watcher.stop()
+            }
+        }
+    }
+
+    private init(homeDir: String, onChange: @escaping @Sendable () -> Void) {
+        let resolvedHome = URL(fileURLWithPath: homeDir).standardizedFileURL.path
+        self.homeDir = resolvedHome
+        self.agentMonitorDir = URL(fileURLWithPath: resolvedHome).appendingPathComponent(".agent-monitor").path
+        self.openclawDir = URL(fileURLWithPath: resolvedHome).appendingPathComponent(".agent-monitor/openclaw").path
+        self.statusFilePath = URL(fileURLWithPath: resolvedHome)
+            .appendingPathComponent(".agent-monitor/openclaw/gateway-status.json").path
+        self.onChange = onChange
+        self.lastSignature = Self.readSignature(path: self.statusFilePath)
+    }
+
+    func start() {
+        queue.async { [self] in
+            guard !stopped else { return }
+            reattachWatchersLocked()
+            checkForStatusChangeLocked()
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            guard !stopped else { return }
+            stopped = true
+            for source in sources.values {
+                source.cancel()
+            }
+            sources.removeAll()
+        }
+    }
+
+    private func reattachWatchersLocked() {
+        var desired: Set<String> = []
+        let fm = FileManager.default
+        if fm.fileExists(atPath: openclawDir) {
+            desired.insert(openclawDir)
+            if fm.fileExists(atPath: agentMonitorDir) {
+                desired.insert(agentMonitorDir)
+            }
+        } else if fm.fileExists(atPath: agentMonitorDir) {
+            desired.insert(agentMonitorDir)
+        } else if fm.fileExists(atPath: homeDir) {
+            desired.insert(homeDir)
+        }
+
+        for (path, source) in sources where !desired.contains(path) {
+            source.cancel()
+            sources.removeValue(forKey: path)
+        }
+
+        for path in desired where sources[path] == nil {
+            let fd = open(path, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            let source = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd,
+                eventMask: [.write, .delete, .rename, .extend, .attrib, .link],
+                queue: queue
+            )
+            source.setEventHandler { [weak self] in
+                guard let self, !self.stopped else { return }
+                let flags = source.data
+                if flags.contains(.delete) || flags.contains(.rename) {
+                    source.cancel()
+                    self.sources.removeValue(forKey: path)
+                }
+                self.reattachWatchersLocked()
+                self.checkForStatusChangeLocked()
+            }
+            source.setCancelHandler {
+                close(fd)
+            }
+            sources[path] = source
+            source.resume()
+        }
+    }
+
+    private func checkForStatusChangeLocked() {
+        let current = Self.readSignature(path: statusFilePath)
+        guard current != lastSignature else { return }
+        lastSignature = current
+        onChange()
+    }
+
+    private static func readSignature(path: String) -> FileSignature {
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            return FileSignature(exists: false, size: 0, mtimeSeconds: 0, mtimeNanoseconds: 0, inode: 0)
+        }
+        return FileSignature(
+            exists: true,
+            size: UInt64(st.st_size),
+            mtimeSeconds: st.st_mtimespec.tv_sec,
+            mtimeNanoseconds: st.st_mtimespec.tv_nsec,
+            inode: UInt64(st.st_ino)
+        )
+    }
 }
 
 private struct StalePreview: LocalizedError {
@@ -482,6 +616,10 @@ public struct AgentMonitorSetupService: AgentMonitorSetupServing, Sendable {
 
     public var harnessCatalog: HarnessCatalog {
         runtime.harnessCatalog
+    }
+
+    public var statusChangeStream: AsyncStream<Void>? {
+        OpenClawGatewayStatusWatcher.makeStream(homeDir: runtime.configuration.homeDir)
     }
 
     public func inspect(harnesses: [DeckHarness] = []) async throws -> HarnessEnvironmentReport {
@@ -607,12 +745,35 @@ public final class HarnessOnboardingController: ObservableObject {
     @Published public var errorMessage: String?
 
     private let service: any AgentMonitorSetupServing
+    private let liveRefreshDebounce: Duration
     private var observedSessions: [DeckSession] = []
     private var observedMonitorConnected = false
     private var observedHarnessCatalog: HarnessCatalog?
+    private var statusWatchTask: Task<Void, Never>?
+    private var debouncedRefreshTask: Task<Void, Never>?
+    private var pendingLiveRefresh = false
+    private var heartbeatRefreshedGuidanceSignatures: [DeckHarness: [String]] = [:]
+    package var shouldDeferLiveRefresh: (@MainActor () -> Bool)?
 
-    public init(service: any AgentMonitorSetupServing = AgentMonitorSetupService()) {
+    public init(
+        service: any AgentMonitorSetupServing = AgentMonitorSetupService(),
+        liveRefreshDebounce: Duration = .milliseconds(120)
+    ) {
         self.service = service
+        self.liveRefreshDebounce = liveRefreshDebounce
+        if let stream = service.statusChangeStream {
+            statusWatchTask = Task { [weak self] in
+                for await _ in stream {
+                    guard let self, !Task.isCancelled else { return }
+                    self.scheduleLiveRefresh()
+                }
+            }
+        }
+    }
+
+    deinit {
+        statusWatchTask?.cancel()
+        debouncedRefreshTask?.cancel()
     }
 
     public var harnessCatalog: HarnessCatalog {
@@ -638,13 +799,74 @@ public final class HarnessOnboardingController: ObservableObject {
     // Only the monitor can acknowledge a restart. Display updates can replay old sessions,
     // and even a newly captured monitor snapshot can contain pre-setup observations.
     func observeHeartbeats(in snapshot: MonitorSnapshot) {
-        guard !pendingRestarts.isEmpty else { return }
-        let remaining = pendingRestarts.filter { restart in
-            !snapshot.sessions.contains { restart.isAcknowledged(by: $0) }
+        if !pendingRestarts.isEmpty {
+            let remaining = pendingRestarts.filter { restart in
+                !snapshot.sessions.contains { restart.isAcknowledged(by: $0) }
+            }
+            if remaining != pendingRestarts {
+                pendingRestarts = remaining
+                rebuildProjection()
+            }
         }
-        guard remaining != pendingRestarts else { return }
-        pendingRestarts = remaining
-        rebuildProjection()
+
+        // When a harness currently carrying manualGuidance (e.g. OpenClaw pairing_required)
+        // emits a live non-stale heartbeat, trigger a debounced refresh so cleared guidance disappears automatically.
+        guard let report else { return }
+        var shouldRefresh = false
+        for row in report.harnesses where !row.manualGuidance.isEmpty {
+            let hasLiveHeartbeat = snapshot.sessions.contains { session in
+                session.harness == row.harness
+                    && session.aggregatedState != .stale
+                    && session.instances.contains { $0.lifecycle == .alive && $0.primaryState != .stale }
+            }
+            guard hasLiveHeartbeat else { continue }
+            if heartbeatRefreshedGuidanceSignatures[row.harness] != row.manualGuidance {
+                heartbeatRefreshedGuidanceSignatures[row.harness] = row.manualGuidance
+                shouldRefresh = true
+            }
+        }
+        if shouldRefresh {
+            scheduleLiveRefresh()
+        }
+    }
+
+    package func resumeDeferredLiveRefreshIfNeeded() {
+        guard pendingLiveRefresh, !isBusy, !isLiveRefreshDeferred else { return }
+        pendingLiveRefresh = false
+        scheduleLiveRefresh()
+    }
+
+    private var isLiveRefreshDeferred: Bool {
+        activePreviewConfirmation != nil || (shouldDeferLiveRefresh?() ?? false)
+    }
+
+    private func scheduleLiveRefresh() {
+        guard !isBusy, !isLiveRefreshDeferred else {
+            pendingLiveRefresh = true
+            return
+        }
+        debouncedRefreshTask?.cancel()
+        let debounce = liveRefreshDebounce
+        debouncedRefreshTask = Task { [weak self] in
+            if debounce > .zero {
+                try? await Task.sleep(for: debounce)
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.debouncedRefreshTask = nil
+            guard !self.isBusy, !self.isLiveRefreshDeferred else {
+                self.pendingLiveRefresh = true
+                return
+            }
+            await self.refresh()
+        }
+    }
+
+    private func syncGuidanceRefreshSignatures(against harnesses: [HarnessInspection]) {
+        let byHarness = Dictionary(uniqueKeysWithValues: harnesses.map { ($0.harness, $0.manualGuidance) })
+        heartbeatRefreshedGuidanceSignatures = heartbeatRefreshedGuidanceSignatures.filter { harness, guidance in
+            guard let current = byHarness[harness], !current.isEmpty else { return false }
+            return current == guidance
+        }
     }
 
     public func observe(snapshot: DeckSurfaceSnapshot) {
@@ -672,10 +894,14 @@ public final class HarnessOnboardingController: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            resumeDeferredLiveRefreshIfNeeded()
+        }
         do {
             let inspected = try await service.inspect(harnesses: [])
             report = inspected
+            syncGuidanceRefreshSignatures(against: inspected.harnesses)
             prunePendingRestarts(against: inspected.harnesses)
             rebuildProjection()
         } catch {
@@ -727,6 +953,7 @@ public final class HarnessOnboardingController: ObservableObject {
 
     public func dismissPreview() {
         activePreviewConfirmation = nil
+        resumeDeferredLiveRefreshIfNeeded()
     }
 
     @discardableResult
@@ -747,7 +974,10 @@ public final class HarnessOnboardingController: ObservableObject {
         guard confirmation.canConfirm, !isBusy else { return nil }
         isBusy = true
         errorMessage = nil
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            resumeDeferredLiveRefreshIfNeeded()
+        }
         do {
             do {
                 finish(try await service.apply(confirmation))
@@ -769,7 +999,10 @@ public final class HarnessOnboardingController: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            resumeDeferredLiveRefreshIfNeeded()
+        }
         do {
             finish(try await service.applySetup(harnesses: harnesses, sync: false))
         } catch {
@@ -781,7 +1014,10 @@ public final class HarnessOnboardingController: ObservableObject {
         guard !isBusy else { return }
         isBusy = true
         errorMessage = nil
-        defer { isBusy = false }
+        defer {
+            isBusy = false
+            resumeDeferredLiveRefreshIfNeeded()
+        }
         do {
             finish(try await service.applyUninstall(harnesses: harnesses))
         } catch {
@@ -799,6 +1035,7 @@ public final class HarnessOnboardingController: ObservableObject {
             }
         }
         report = updated
+        syncGuidanceRefreshSignatures(against: updated.harnesses)
         dismissPreview()
         lastBackupDirectory = outcome.applied.backupDir
         lastBackups = outcome.applied.backups

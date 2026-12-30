@@ -499,6 +499,7 @@ struct SettingsHarnessesPane: View {
                     .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.signalAmber)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
         }
         .padding(11)

@@ -109,7 +109,7 @@ async function reviewedSetup(request) {
   })).digest('hex')
   const previewToken = instant + '.' + digest
   if (preview) return { ...serializeSetupPlan(plan), previewToken }
-  if (previewToken !== request.previewToken || plan.backupDir !== request.backupDir || plan.hasErrors || !plan.hasChanges) {
+  if (previewToken !== request.previewToken || plan.backupDir !== request.backupDir || !plan.hasChanges) {
     throw Object.assign(new Error('配置已变化，请重新预览后再确认。'), { code: 'STALE_PREVIEW' })
   }
   if (plan.needsBackup) {

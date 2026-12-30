@@ -37,62 +37,128 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
         case omitPID
     }
 
-    package let processHost: Bool
+    package enum ProcessHostPolicy: Equatable, Sendable {
+        /// Observer-only harness (e.g. DSH Web/Desktop, unknown dynamic harnesses).
+        /// Never inspects Darwin process ancestry, workspace probes, or T3 SQLite.
+        case observerOnly
+        /// Legacy process-backed harness (`claude`, `codex`, `agy`, `pi`).
+        /// Preserves T3 SQLite correlation, desktop originators, workspace fallback,
+        /// and shared-marked hook/scanner PIDs.
+        case flexible
+        /// Exclusive-process interactive TUI harness (`openclaw`, `hermes`) per ADR-0005.
+        /// Host inference requires a live, non-shared ProcessFingerprint (`process != nil && process.shared != true`);
+        /// shared or processless sessions strictly degrade to read-only observer.
+        case exclusiveProcessOnly
+
+        package var allowsT3Correlation: Bool { self == .flexible }
+        package var allowsWorkspaceFallback: Bool { self == .flexible }
+
+        package func eligibleProcessFingerprint(for aggregate: MonitorSessionAggregate) -> MonitorProcessFingerprint? {
+            switch self {
+            case .observerOnly: nil
+            case .flexible: aggregate.activeProcessFingerprint
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint
+            }
+        }
+
+        package func isHostResolutionEligible(for aggregate: MonitorSessionAggregate) -> Bool {
+            switch self {
+            case .observerOnly: false
+            case .flexible: true
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint != nil
+            }
+        }
+
+        package func fallbackHostKind(for aggregate: MonitorSessionAggregate) -> DeckHostKind {
+            switch self {
+            case .observerOnly: .observer
+            case .flexible: .unknownTerminal
+            case .exclusiveProcessOnly: aggregate.exclusiveActiveProcessFingerprint != nil ? .unknownTerminal : .observer
+            }
+        }
+    }
+
+    package let processHostPolicy: ProcessHostPolicy
+    package var processHost: Bool { processHostPolicy != .observerOnly }
     package let nativeIDRule: NativeIDRule
     package let driverAliases: [String]
     package let desktopHost: DeckHostKind?
     package let requiresHostRestartAfterSetup: Bool
+    package let requiresAsyncPairingVerification: Bool
 
     static let observerDefault = Self(
-        processHost: false,
+        processHostPolicy: .observerOnly,
         nativeIDRule: .fullRemainder,
         driverAliases: [],
         desktopHost: nil,
-        requiresHostRestartAfterSetup: false
+        requiresHostRestartAfterSetup: false,
+        requiresAsyncPairingVerification: false
     )
 
     static let byHarnessID: [String: Self] = [
         "claude": .init(
-            processHost: true,
+            processHostPolicy: .flexible,
             nativeIDRule: .firstSegment,
             driverAliases: ["claudeagent"],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "codex": .init(
-            processHost: true,
+            processHostPolicy: .flexible,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: .codexDesktop,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "agy": .init(
-            processHost: true,
+            processHostPolicy: .flexible,
             nativeIDRule: .fullRemainder,
             driverAliases: ["antigravity"],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "pi": .init(
-            processHost: true,
+            processHostPolicy: .flexible,
             nativeIDRule: .omitPID,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: false
+            requiresHostRestartAfterSetup: false,
+            requiresAsyncPairingVerification: false
         ),
         "dsh": .init(
-            processHost: false,
+            processHostPolicy: .observerOnly,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: true
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: false
         ),
         "dsh-desktop": .init(
-            processHost: false,
+            processHostPolicy: .observerOnly,
             nativeIDRule: .fullRemainder,
             driverAliases: [],
             desktopHost: nil,
-            requiresHostRestartAfterSetup: true
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: false
+        ),
+        "openclaw": .init(
+            processHostPolicy: .exclusiveProcessOnly,
+            nativeIDRule: .fullRemainder,
+            driverAliases: [],
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: true
+        ),
+        "hermes": .init(
+            processHostPolicy: .exclusiveProcessOnly,
+            nativeIDRule: .fullRemainder,
+            driverAliases: [],
+            desktopHost: nil,
+            requiresHostRestartAfterSetup: true,
+            requiresAsyncPairingVerification: false
         )
     ]
 
@@ -147,6 +213,7 @@ public struct HarnessDefinition: Identifiable, Equatable, Sendable {
     }
 
     package var processHost: Bool { hostMetadata.processHost }
+    package var processHostPolicy: DeckHarnessHostMetadata.ProcessHostPolicy { hostMetadata.processHostPolicy }
     package var nativeIDRule: DeckHarnessHostMetadata.NativeIDRule { hostMetadata.nativeIDRule }
     package var driverAliases: [String] { hostMetadata.driverAliases }
     package var desktopHost: DeckHostKind? { hostMetadata.desktopHost }

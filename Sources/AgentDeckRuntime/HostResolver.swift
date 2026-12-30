@@ -112,9 +112,11 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
         lock.withLock { lastResolvedT3Enabled = t3Enabled }
         let now = nowProvider()
 
-        // Only process-backed sessions can be associated with a terminal or T3.
-        // A Web service's parent terminal and working directory are not its UI (DSH isolation).
-        let needsIdentity = t3Enabled && snapshot.sessions.contains { !$0.archived && $0.harness.usesProcessHost }
+        // Only harnesses whose ProcessHostPolicy allows T3 correlation associate with T3 SQLite.
+        // Observer-only harnesses (DSH) and exclusive-process TUIs (`openclaw`, `hermes`) never open T3 SQLite.
+        let needsIdentity = t3Enabled && snapshot.sessions.contains {
+            !$0.archived && $0.harness.hostMetadata.processHostPolicy.allowsT3Correlation
+        }
         let t3Catalog: T3IdentityCatalog = needsIdentity
             ? t3Host.identityCatalogWithGeneration().catalog
             : .empty
@@ -129,7 +131,8 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
         var codexReadStateSession = codexReadStateProvider.beginResolutionSession()
 
         for aggregate in snapshot.sessions where !aggregate.archived {
-            guard aggregate.harness.usesProcessHost else {
+            let policy = aggregate.harness.hostMetadata.processHostPolicy
+            guard policy.isHostResolutionEligible(for: aggregate) else {
                 hostsBySessionID[aggregate.sessionId] = .statusOnly(kind: .observer)
                 continue
             }
@@ -138,7 +141,9 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             let workspacePath = aggregate.preferredWorkspacePath
 
             // 1. Primary T3 read-only SQLite join (ONLY active non-archived, non-deleted T3 threads claim the session!)
-            let t3Match = t3Enabled ? t3Catalog.match(harness: aggregate.harness, nativeSessionIDs: candidateNativeIDs) : nil
+            let t3Match = (t3Enabled && policy.allowsT3Correlation)
+                ? t3Catalog.match(harness: aggregate.harness, nativeSessionIDs: candidateNativeIDs)
+                : nil
             if let match = t3Match, match.isActive {
                 let host = DeckHost.t3(match.identity)
                 hostsBySessionID[aggregate.sessionId] = host
@@ -151,7 +156,7 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             }
             let hasInactiveT3Match = (t3Match != nil && t3Match?.isActive == false)
 
-            let processFingerprint = aggregate.activeProcessFingerprint
+            let processFingerprint = policy.eligibleProcessFingerprint(for: aggregate)
             let chain: ResolvedProcessChain? = processFingerprint.map { fp in
                 let key = ProcessCacheKey(pid: fp.pid, startedAt: fp.startedAt)
                 activeCacheKeys.insert(key)
@@ -185,8 +190,10 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 t3EnvironmentId: t3Catalog.environmentId
             )
 
-            // Fallback workspace/environment probe when `process == nil` (e.g. cold-scanned non-T3 `agy` sessions)
-            if processFingerprint == nil,
+            // Fallback workspace/environment probe ONLY for policies that allow workspace fallback
+            // when `process == nil` (e.g. cold-scanned non-T3 `agy` sessions). Exclusive-process harnesses never guess by workspace.
+            if policy.allowsWorkspaceFallback,
+               processFingerprint == nil,
                !resolvedHost.supportsJump,
                resolvedHost.kind == .unknownTerminal,
                let workspacePath,

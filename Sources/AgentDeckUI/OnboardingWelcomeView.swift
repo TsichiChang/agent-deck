@@ -148,16 +148,26 @@ package struct OnboardingWelcomeView: View {
         }
         VStack(spacing: 0) {
             ForEach(projection.detectedHarnesses) { item in
-                HStack {
-                    if item.isUnconfiguredLocally && !useMenu {
-                        selection(item).toggleStyle(.checkbox)
-                    } else {
-                        Text(item.displayName)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        if item.isUnconfiguredLocally && !useMenu {
+                            selection(item).toggleStyle(.checkbox)
+                        } else {
+                            Text(item.displayName)
+                        }
+                        Spacer()
+                        status(item)
                     }
-                    Spacer()
-                    status(item)
+                    .frame(minHeight: 36)
+                    ForEach(item.manualGuidance, id: \.self) { guidance in
+                        Text(guidance)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(DeckPalette.signalAmber)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .padding(.bottom, 6)
+                    }
                 }
-                .frame(minHeight: 36)
                 StudioDivider()
             }
             HStack {
