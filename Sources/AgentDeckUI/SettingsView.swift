@@ -602,7 +602,7 @@ struct SettingsWindowView: View {
                 openQuickSwitcher: openQuickSwitcher
             )
         case .commands:
-            CommandsView(store: store, highlightedEntryID: navigation.highlightedEntryID)
+            CommandsView(store: store, hotkeyCenter: hotkeyCenter, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:
             SettingsProfilesPane(
                 store: store,

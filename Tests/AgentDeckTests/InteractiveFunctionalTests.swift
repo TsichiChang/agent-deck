@@ -2212,6 +2212,102 @@ final class InteractiveFunctionalTests: XCTestCase {
     // MARK: - Command settings
 
     @MainActor
+    func testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation() throws {
+        let dir = try makeTempDir()
+        let url = dir.appendingPathComponent("preferences.json")
+        let repo = DeckProject(path: dir.path)
+        var preferences = DeckPreferences(projects: [repo])
+        preferences.t3IntegrationEnabled = false
+        preferences.globalHotkeys = true
+        preferences.commands[0].prompt = "列出未通过的测试"
+        try PreferenceStore(url: url).saveSynchronously(preferences)
+        let performer = InteractiveHostActionPerformer()
+        func load() -> (DeckStore, HotkeyCenter, InteractiveHotkeyBackend) {
+            let store = DeckStore(
+                t3Host: .noop(availability: .available()),
+                persistence: PreferenceStore(url: url, writeMode: .asynchronous),
+                defaultProject: nil,
+                hostResolver: StaticMapHostResolver(hosts: [
+                    "claude:one": .t3(.init(threadId: "thread-one", workspaceRoot: repo.path))
+                ]),
+                hostRouter: InteractiveHostRouter(), readStateStore: InMemorySessionReadStateStore(),
+                actionPerformers: [performer], made90PresenceProbe: .constant(false)
+            )
+            let backend = InteractiveHotkeyBackend()
+            let center = HotkeyCenter(store: store, backend: backend)
+            store.preferencesChanged = { [weak center] in center?.sync() }
+            center.sync()
+            return (store, center, backend)
+        }
+        let (store, center, backend) = load()
+        let navigation = SettingsNavigationState()
+        navigation.navigate(to: .commands)
+        let host = OffscreenViewHost(
+            rootView: SettingsWindowView(
+                store: store,
+                permissions: DeckPermissionsMonitor(
+                    initialSnapshot: .init(accessibility: .granted, notifications: .granted), signingStatus: .adHoc
+                ),
+                hotkeyCenter: center, navigation: navigation,
+                loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
+                harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
+                updater: AppUpdater.live(onTerminateForInstall: {}), visibility: DeckWindowVisibility(isVisible: true)
+            ),
+            size: NSSize(width: 740, height: 560)
+        )
+        defer { host.teardown() }
+        let buttons = host.findAccessibilityElements(role: .button, labelContains: "录制「C")
+        for position in 1...7 {
+            XCTAssertTrue(buttons.contains { $0.accessibilityLabel()?.contains("录制「C\(position) ·") == true })
+        }
+        func press(_ action: String) throws {
+            let button = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "\(action)「C1 ·").first)
+            XCTAssertTrue(button.accessibilityPerformPress())
+            host.pumpLayout()
+        }
+        func record(_ number: Int) throws {
+            try press("录制")
+            let key = try XCTUnwrap(HotkeyShortcut.functionKey(number))
+            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: key.keyCode, specialFunctionNumber: number)))
+            host.pumpLayout()
+            let recorder = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制「C1 ·").first)
+            XCTAssertEqual(recorder.accessibilityValue() as? String, "F\(number)")
+        }
+        try record(13)
+        try press("解除")
+        XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "解除「C1").isEmpty)
+        try record(14)
+        try record(15)
+        try press("录制")
+        navigation.navigate(to: .general)
+        host.pumpLayout()
+        XCTAssertFalse(backend.simulateKeyDown(.init(keyCode: UInt16(kVK_Delete))))
+        XCTAssertTrue(backend.registered.isEmpty)
+        XCTAssertNil(store.intent)
+        store.flushPersistence()
+
+        let (reopened, liveCenter, liveBackend) = load()
+        XCTAssertTrue(liveBackend.registered.isEmpty)
+        XCTAssertTrue(reopened.edit(.t3IntegrationEnabled(true)))
+        let f15 = try XCTUnwrap(HotkeyShortcut.functionKey(15))
+        XCTAssertEqual(Array(liveBackend.registered.values), [f15.combo])
+        reopened.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T08:00:00.000Z", sessions: [
+            TestSupport.aggregate(id: "claude:one", harness: .claude, state: .working, cwd: repo.path, title: "测试项目")
+        ]))
+        reopened.selectSession("claude:one", acknowledge: false)
+        var presented: ActionIntent?
+        liveCenter.onPresentCommandConfirmation = { presented = $0 }
+        liveBackend.simulateHotKeyPress(token: try XCTUnwrap(liveBackend.registered.keys.first))
+        let confirmation = try XCTUnwrap(presented)
+        XCTAssertEqual(confirmation.prompt, "列出未通过的测试")
+        guard case .existing(let target, _, _) = confirmation.target else { return XCTFail("应确认目标会话") }
+        XCTAssertEqual(target, "thread-one")
+        reopened.cancelIntent()
+        XCTAssertNil(reopened.intent)
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+    }
+
+    @MainActor
     func testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3() throws {
         _ = NSApplication.shared
         let url = try makeTempDir().appendingPathComponent("preferences.json")
