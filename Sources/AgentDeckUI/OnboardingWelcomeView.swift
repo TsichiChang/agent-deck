@@ -236,7 +236,7 @@ package struct OnboardingWelcomeView: View {
         HStack(spacing: 18) {
             StudioToggleRow(
                 title: "Mac 顶部灯带",
-                subtitle: coordinator.reduceTransparencyEnabled ? nil : "试灯时，菜单栏后方会显示 3 秒的状态灯效。",
+                subtitle: coordinator.reduceTransparencyEnabled ? nil : "试灯时，屏幕顶部的菜单栏会亮起 3 秒。",
                 isOn: Binding(
                     get: { coordinator.macLightEnabled },
                     set: { coordinator.setLighting(.mac, enabled: $0) }

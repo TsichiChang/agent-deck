@@ -344,19 +344,24 @@ final class MenuBarLightController: NSObject {
     }
 }
 
-/// The system draws the menu text and handles all clicks above this layer.
+/// The menu bar keeps all mouse and keyboard input at either window level.
 /// Core Animation moves the diffuser without a display link or an app-side timer.
 @MainActor
 final class MenuBarLightPanel: NSPanel {
     private let band = CAGradientLayer()
+    private let gradientAlphas: [CGFloat]
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
-    init(frame: NSRect) {
+    init(frame: NSRect, macOSMajorVersion: Int = ProcessInfo.processInfo.operatingSystemVersion.majorVersion) {
+        // Before macOS 26 the menu bar background can hide a window behind it.
+        // Keep the full height but use a lighter tint over the menu text and icons.
+        let overlaysMenuBar = macOSMajorVersion < 26
+        gradientAlphas = overlaysMenuBar ? [0.60, 0.35, 0.20, 0.05] : [0.94, 0.72, 0.46, 0.08]
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        level = .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+        level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         isOpaque = false
         backgroundColor = .clear
@@ -389,7 +394,7 @@ final class MenuBarLightPanel: NSPanel {
         defer { CATransaction.commit() }
         band.removeAllAnimations()
         band.mask = nil
-        band.colors = [0.94, 0.72, 0.46, 0.08].map { color.withAlphaComponent($0).cgColor }
+        band.colors = gradientAlphas.map { color.withAlphaComponent($0).cgColor }
         band.opacity = peak
         guard !reduceMotion else { return }
 

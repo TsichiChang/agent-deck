@@ -35,3 +35,7 @@ _Avoid_: dynamic slot, paged slot, tab index, channel
 **Display Surface**:
 接收状态快照并呈现视觉反馈的物理硬件（如键盘环境灯箱、按键矩阵、外接状态屏）或桌面浮窗界面，各自按物理形态展示宏观最高优态势或会话明细。
 _Avoid_: output device, renderer, LED driver, monitor
+
+**Mac 顶部灯带**:
+在 Mac 菜单栏内用颜色和动效提示 **Session** 状态的 **Display Surface**。多个会话同时活跃时，灯带显示已启用灯效的状态中优先级最高的一项。
+_Avoid_: 顶部光带, 菜单栏背景灯

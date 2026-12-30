@@ -173,7 +173,7 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: "software-updates", pane: .general, title: "软件更新", subtitle: "通过 GitHub Releases 自动检查并安装新版本", keywords: ["update", "upgrade", "release", "github", "version", "auto", "更新", "升级", "版本", "自动更新", "检查更新"]),
 
             // Unified Lighting Studio — Mac Menu Bar Light Strip
-            SettingsSearchEntry(id: "menubar-light", lightingSurface: .macMenuBar, title: "Mac 顶部灯带", subtitle: "在灯光工作室独立控制屏幕菜单栏后方的状态灯带、亮度与预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
+            SettingsSearchEntry(id: "menubar-light", lightingSurface: .macMenuBar, title: "Mac 顶部灯带", subtitle: "在灯光工作室设置菜单栏灯带的亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
             SettingsSearchEntry(id: "menubar-light-displays", lightingSurface: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在灯光工作室选择多显示器时的展示屏幕", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
             SettingsSearchEntry(id: "menubar-light-rules", lightingSurface: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "在灯光工作室自定义异常、等待输入、待验收与工作中的颜色和动效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "灯光工作室"]),
             SettingsSearchEntry(id: "menubar-light-transition", lightingSurface: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "在灯光工作室调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),

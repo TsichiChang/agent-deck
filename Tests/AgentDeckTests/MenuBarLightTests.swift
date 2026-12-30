@@ -416,6 +416,39 @@ final class MenuBarLightTests: XCTestCase {
     }
 
     @MainActor
+    func testFullHeightMenuBarLightUsesLighterOverlayBeforeMacOS26() throws {
+        _ = NSApplication.shared
+        let frame = NSRect(x: 0, y: 100, width: 900, height: 24)
+        let light = try XCTUnwrap(MenuBarLight(tone: .running, lighting: .standard))
+        let behindMenu = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+        let overlay: [CGFloat] = [0.60, 0.35, 0.20, 0.05]
+        let backdrop: [CGFloat] = [0.94, 0.72, 0.46, 0.08]
+        let cases: [(Int, NSWindow.Level, [CGFloat])] = [
+            (14, .statusBar, overlay), (15, .statusBar, overlay),
+            (26, behindMenu, backdrop), (27, behindMenu, backdrop)
+        ]
+        for (version, level, alphas) in cases {
+            let panel = MenuBarLightPanel(frame: frame, macOSMajorVersion: version)
+            panel.display(light, reduceMotion: false)
+            XCTAssertEqual(panel.level, level, "macOS \(version)")
+            XCTAssertTrue(panel.ignoresMouseEvents)
+            XCTAssertFalse(panel.canBecomeKey)
+            XCTAssertFalse(panel.canBecomeMain)
+            XCTAssertEqual(panel.frame, frame)
+            let band = try XCTUnwrap(panel.contentView?.layer?.sublayers?.first as? CAGradientLayer)
+            XCTAssertEqual(band.frame, NSRect(origin: .zero, size: frame.size))
+            XCTAssertEqual(band.startPoint, CGPoint(x: 0.5, y: 1))
+            XCTAssertEqual(band.endPoint, CGPoint(x: 0.5, y: 0))
+            XCTAssertEqual(band.locations, [0, 0.14, 0.55, 1])
+            let colors = try XCTUnwrap(band.colors as? [CGColor])
+            XCTAssertEqual(colors.count, alphas.count)
+            for (color, alpha) in zip(colors, alphas) {
+                XCTAssertEqual(color.alpha, alpha, accuracy: 0.001, "macOS \(version)")
+            }
+        }
+    }
+
+    @MainActor
     func testPanelLeavesMenuInputAloneAndHonorsReduceMotion() throws {
         _ = NSApplication.shared
         let panel = MenuBarLightPanel(frame: NSRect(x: 0, y: 100, width: 900, height: 24))
@@ -424,7 +457,11 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertTrue(panel.ignoresMouseEvents)
         XCTAssertFalse(panel.hasShadow)
         XCTAssertFalse(panel.isOpaque)
-        XCTAssertLessThan(panel.level.rawValue, NSWindow.Level.mainMenu.rawValue)
+        if #available(macOS 26, *) {
+            XCTAssertLessThan(panel.level.rawValue, NSWindow.Level.mainMenu.rawValue)
+        } else {
+            XCTAssertEqual(panel.level, .statusBar)
+        }
         XCTAssertTrue(panel.collectionBehavior.contains(.ignoresCycle))
         let light = try XCTUnwrap(MenuBarLight(tone: .running, lighting: .standard))
         panel.display(light, reduceMotion: false)

@@ -104,7 +104,7 @@ struct MacMenuBarLightStudioContent: View {
     private var masterCard: some View {
         StudioSectionCard(
             "屏幕顶部灯带",
-            subtitle: "独立于菜单栏图标与 MADE90 键盘灯光，作用于 macOS 屏幕顶部菜单栏后方。",
+            subtitle: "灯带显示在屏幕顶部的菜单栏内，可独立于菜单栏图标和 MADE90 键盘灯光使用。",
             icon: "rectangle.topthird.inset.filled",
             trailing: {
                 Button("恢复默认") {
@@ -119,7 +119,7 @@ struct MacMenuBarLightStudioContent: View {
             VStack(alignment: .leading, spacing: 12) {
                 StudioToggleRow(
                     title: "启用 Mac 顶部灯带",
-                    subtitle: "在屏幕菜单栏后方显示会话状态光效，空闲时自动熄灭，无需开启菜单栏图标或外接键盘。",
+                    subtitle: "灯带随会话状态变色，空闲时自动熄灭。",
                     isOn: Binding(
                         get: { isEnabled },
                         set: { enabled in

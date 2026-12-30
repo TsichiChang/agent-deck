@@ -20,7 +20,7 @@ public enum LightingStudioSurface: String, CaseIterable, Identifiable, Hashable,
 
     public var shortSubtitle: String {
         switch self {
-        case .macMenuBar: "屏幕菜单栏后方光效 · 无需外接硬件"
+        case .macMenuBar: "屏幕顶部菜单栏光效 · 无需外接硬件"
         case .made90: "201 颗顶部光幕 · 97 键状态背光"
         }
     }

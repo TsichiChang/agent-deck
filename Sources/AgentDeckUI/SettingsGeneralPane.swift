@@ -544,7 +544,7 @@ private struct SettingsMenuBarStyleSectionContent: View {
 
             StudioToggleRow(
                 title: "启用 Mac 顶部灯带",
-                subtitle: "在屏幕顶部菜单栏后方显示会话状态光效，无需开启菜单栏图标也可独立使用。",
+                subtitle: "在屏幕顶部的菜单栏内用灯光提示会话状态，关闭菜单栏图标后仍可使用。",
                 isOn: Binding(
                     get: { menuBarLightEnabled },
                     set: { onToggleLightBar($0) }
