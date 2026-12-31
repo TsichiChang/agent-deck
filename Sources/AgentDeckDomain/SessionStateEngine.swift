@@ -899,7 +899,7 @@ public struct SessionStateEngine: Sendable {
                 previous: previousIndices[id].map { state.sessions[$0] },
                 projectIndex: projectIndex,
                 persistedWatermark: records[id]?.acknowledgement,
-                persistedResult: records[id]?.latestResult,
+                record: records[id],
                 hostVisitedAt: entry.hostVisitedAt,
                 host: entry.host,
                 hasPersistentHostEntry: entry.hasPersistentHost,
@@ -980,6 +980,21 @@ public struct SessionStateEngine: Sendable {
                result.matchesSource(latest), result.errorWatermarks == nil,
                DeckSession.compareTimestampsDescending(result.stateSince, latest.stateSince) == .orderedDescending {
                 continue
+            }
+            if var saved = previous, result == saved.watermark,
+               let root = session.instances.first(where: { $0.instanceId == result.rootInstanceId }) {
+                if root.primaryState == .working && root.reason == "compacting" {
+                    saved.compactingSince = root.stateSince
+                } else if root.primaryState == .stale {
+                    saved.replaySince = root.stateSince
+                } else if saved.compactingSince != nil && root.primaryState == result.state {
+                    saved.compactingSince = nil
+                    saved.replaySince = root.stateSince
+                }
+                if saved != previous {
+                    records[session.id]?.result = saved
+                    resultsChanged = true
+                }
             }
             if previous == nil, records[session.id]?.acknowledgement == result { continue }
             // A later host lookup can supply the real jump target for a previously
@@ -1555,7 +1570,7 @@ public struct SessionStateEngine: Sendable {
         previous: DeckSession? = nil,
         projectIndex: DeckProjectIndex,
         persistedWatermark: SessionStateWatermark?,
-        persistedResult: SessionStateWatermark? = nil,
+        record: SessionReadRecord? = nil,
         hostVisitedAt: Date?,
         host: DeckHost,
         hasPersistentHostEntry: Bool,
@@ -1568,7 +1583,7 @@ public struct SessionStateEngine: Sendable {
             && previous?.instances == aggregate.instances
             ? previous?.confirmedResult : nil
         let evidence = recoveredResult ?? offlineResult
-            ?? aggregate.turnEvidence(after: previous, host: host, persistedResult: persistedResult)
+            ?? aggregate.turnEvidence(after: previous, host: host, record: record)
         // A transient host-index change during loss cannot redirect the original
         // completion or count as a visit to it. Only live continuity reaches here.
         let keepOriginalHost = evidence?.state == .finished && previous?.latestTurnEvidence == evidence
@@ -1938,7 +1953,7 @@ private extension MonitorSessionAggregate {
     }
 
     func turnEvidence(
-        after previous: DeckSession?, host: DeckHost, persistedResult: SessionStateWatermark? = nil
+        after previous: DeckSession?, host: DeckHost, record: SessionReadRecord? = nil
     ) -> SessionStateWatermark? {
         guard let root = instances.first(where: { $0.instanceId == (rootInstanceId ?? sessionId) }),
               groupId != nil || root.parentInstanceId == nil else { return nil }
@@ -1953,10 +1968,30 @@ private extension MonitorSessionAggregate {
             || root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
             || root.primaryState == .error
             || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
+            // MonitorCore restores the pre-compaction state with PostCompact's timestamp.
+            // Preserve the terminal event while the aggregate still displays working.
+            if let saved = record?.result, observed.matchesSource(saved.watermark),
+               observed.rootInstanceId == saved.watermark.rootInstanceId, saved.watermark.errorWatermarks == nil {
+                let sameCounter = observed.turnGeneration == saved.watermark.turnGeneration
+                if root.primaryState == .working, root.reason == "compacting", sameCounter,
+                   saved.retired != true, previous?.latestTurnEvidence == saved.watermark {
+                    return saved.watermark
+                }
+                if observed.state == saved.watermark.state, observed.cancellationReason == saved.watermark.cancellationReason {
+                    if saved.replaySince == root.stateSince && (sameCounter || observed.turnGeneration == 0) {
+                        return saved.watermark
+                    }
+                    if let start = saved.compactingSince, sameCounter, saved.retired != true,
+                       observed.turnGeneration > 0 || previous?.latestTurnEvidence == saved.watermark,
+                       DeckSession.compareTimestampsDescending(root.stateSince, start) != .orderedDescending {
+                        return saved.watermark
+                    }
+                }
+            }
             // Keep stronger evidence when a disk scan replays a result without its live counter.
             if observed.turnGeneration == 0, observed.result(for: root.primaryState) != nil {
                 let live = previous?.harness == harness ? previous?.latestTurnEvidence : nil
-                for case let prior? in [live, persistedResult] where prior.turnGeneration != 0 {
+                for case let prior? in [live, record?.latestResult] where prior.turnGeneration != 0 {
                     guard prior.errorWatermarks == nil, observed.hostThreadId == prior.hostThreadId,
                           observed.cancellationReason == prior.cancellationReason,
                           observed.matchesAcknowledgement(prior) else { continue }

@@ -204,6 +204,84 @@ final class SessionReminderTests: XCTestCase {
         }
     }
 
+    func testMonitorClampedReplayKeepsOriginalTimeNoticeAndDeadline() {
+        for terminal in [completion, failure] {
+            for handled in [false, true] {
+                let local = fileStore()
+                let store = makeStore(local)
+                var alerts = [DeckState]()
+                store.didTransition = { alerts.append($0.displayState) }
+                let working = TestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .working,
+                                                    cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T06:59:00Z",
+                                                    turnGeneration: 0)
+                var original = terminal
+                original.instances[0].turnGeneration = 0
+                report([working], to: store)
+                report([original], to: store)
+                if handled { store.acknowledgeSession(original.sessionId) }
+                // MonitorCore clamps an older source event to the state_since of process_lost.
+                let lost = TestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .stale,
+                                                 reason: "process_lost", cwd: "/tmp", title: "Task",
+                                                 updatedAt: "2026-12-21T07:02:00.000Z", turnGeneration: 0)
+                var restored = original
+                restored.instances[0].stateSince = lost.updatedAt
+                restored.updatedAt = "2026-12-21T07:04:00.000Z"
+                clock.now = Date(timeIntervalSince1970: 1797836640)
+                for frame in [lost, restored, restored] {
+                    report([frame], to: store)
+                    XCTAssertEqual(store.selection?.stateSince, original.updatedAt)
+                    XCTAssertEqual(store.attentionQueue.count, handled ? 0 : 1)
+                }
+                XCTAssertEqual(alerts, [original.aggregatedState])
+                store.flushPersistence()
+                let restarted = makeStore(local)
+                report([restored], to: restarted)
+                XCTAssertEqual(restarted.selection?.stateSince, original.updatedAt)
+                XCTAssertEqual(restarted.attentionQueue.count, handled ? 0 : 1)
+                clock.now = Date(timeIntervalSince1970: 1797836400 + 86400)
+                report([], to: restarted)
+                XCTAssertTrue(restarted.sessions.isEmpty)
+            }
+        }
+    }
+
+    func testCodexCompactionOnlyTemporarilyHidesTheSameTurn() {
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        for handled in [false, true] {
+            let local = fileStore()
+            let store = makeStore(local)
+            var alerts = [DeckState]()
+            store.didTransition = { alerts.append($0.displayState) }
+            func frame(_ state: DeckState, _ reason: String, _ minute: Int) -> MonitorSessionAggregate {
+                TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: state, reason: reason,
+                                      cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:0\(minute):00.000Z")
+            }
+            let done = frame(.finished, "turn_completed", 1)
+            report([frame(.working, "running", 0)], to: store)
+            report([done], to: store)
+            if handled { store.acknowledgeSession(done.sessionId) }
+            report([frame(.working, "compacting", 2)], to: store)
+            XCTAssertEqual(store.runningCount, 1)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            store.flushPersistence()
+            let lost = makeStore(local)
+            report([], to: lost)
+            XCTAssertEqual(lost.attentionQueue.map(\.stateSince), handled ? [] : [done.updatedAt])
+            let post = frame(.finished, "turn_completed", 3)
+            report([post], to: lost)
+            XCTAssertEqual(lost.selection?.stateSince, done.updatedAt)
+            XCTAssertEqual(lost.finishedCount, handled ? 0 : 1)
+            for _ in 0..<2 {
+                report([post], to: store)
+                XCTAssertEqual(store.selection?.stateSince, done.updatedAt)
+                XCTAssertEqual(store.finishedCount, handled ? 0 : 1)
+            }
+            XCTAssertEqual(alerts, [.finished])
+            report([], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), handled ? [] : [done.updatedAt])
+        }
+    }
+
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)

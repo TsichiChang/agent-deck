@@ -52,7 +52,8 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         try acknowledgement?.encode(to: encoder)
         // The acknowledged event already contains its owner and terminal time.
         // A worker failure may also carry a separate notification for the owner.
-        if result?.watermark == acknowledgement, result?.hiddenCompletion == nil { return }
+        if result?.watermark == acknowledgement, result?.hiddenCompletion == nil, result?.replaySince == nil,
+           result?.compactingSince == nil { return }
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encodeIfPresent(result, forKey: .result)
     }
@@ -63,6 +64,9 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 package struct SavedSessionResult: Codable, Equatable, Sendable {
     // Archive, deletion and a newer execution invalidate a reminder without claiming a user read.
     var retired: Bool?
+    // MonitorCore may clamp a replayed terminal timestamp to the intervening loss.
+    var replaySince: String?
+    var compactingSince: String?
     // In-memory only. Never infer a hard delete from a missing index after a cold start.
     package var codexReceiptStore: String?
     package var t3Run: HostCompletionEvidence.T3Run?
@@ -103,13 +107,15 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
             .matches(hiddenCompletion)
     }
 
-    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion, retired, t3Run, previousT3RunID }
+    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion, retired, replaySince, compactingSince, t3Run, previousT3RunID }
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
         previousT3RunID = try fields.decodeIfPresent(String.self, forKey: .previousT3RunID)
         t3Run = try fields.decodeIfPresent(HostCompletionEvidence.T3Run.self, forKey: .t3Run)
+        compactingSince = try fields.decodeIfPresent(String.self, forKey: .compactingSince)
+        replaySince = try fields.decodeIfPresent(String.self, forKey: .replaySince)
         retired = try fields.decodeIfPresent(Bool.self, forKey: .retired)
         fallbackKind = try fields.decodeIfPresent(DeckHostKind.self, forKey: .fallbackKind)
         hiddenCompletion = try fields.decodeIfPresent(SessionStateWatermark.InstanceEvent.self, forKey: .hiddenCompletion)
