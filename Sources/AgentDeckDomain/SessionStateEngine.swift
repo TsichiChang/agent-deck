@@ -899,6 +899,10 @@ public struct SessionStateEngine: Sendable {
                 session.projectedError = nil
                 session.hasUnseenFinished = false
                 session.hasUnseenError = false
+            } else if let saved = records[id]?.result, saved.retired == true,
+                      let event = session.confirmedResult, saved.hasObserved(event) {
+                session.hasUnseenFinished = false
+                session.hasUnseenError = false
             } else if let reconciledWatermark {
                 newlyReconciledWatermarks[id] = reconciledWatermark
             }
@@ -913,7 +917,7 @@ public struct SessionStateEngine: Sendable {
                let evidence = hosts.completionEvidenceBySessionID[id] {
                 var observation = hostReadStates[id] ?? .init()
                 if observation.confirmsRead(of: result, nativeID: session.nativeSessionId,
-                                            host: session.host, evidence: evidence) {
+                                            host: session.host, evidence: evidence, saved: records[id]?.result) {
                     session.hasUnseenFinished = false
                     newlyReconciledWatermarks[id] = result
                 }
@@ -948,9 +952,45 @@ public struct SessionStateEngine: Sendable {
             // status-only result. A transient lookup failure must never erase it.
             if result.matchesAcknowledgement(previous?.watermark),
                previous?.watermark.resultHost != nil || result.resultHost == nil { continue }
-            guard let saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
+            guard var saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
+            if case let .t3(native, run?, _) = hosts.completionEvidenceBySessionID[session.id],
+               session.host == hosts.hostsBySessionID[session.id], native == session.nativeSessionId {
+                if result.state == .error || nextHostReadStates[session.id]?.t3RunID == run.id {
+                    saved.t3Run = run
+                } else if previous?.t3Run == run {
+                    saved.previousT3RunID = run.id
+                }
+            }
             records[session.id, default: SessionReadRecord()].result = saved
             resultsChanged = true
+        }
+        // A late host reply belongs only to the exact result captured with the scan.
+        for (id, store) in hosts.codexReceiptStores {
+            guard case .codexDesktop = records[id]?.result?.watermark.resultHost else { continue }
+            records[id]?.result?.codexReceiptStore = store
+        }
+        for event in hosts.retiredReminders {
+            guard let id = event.rootInstanceId, indexByID[id] == nil,
+                  records[id]?.pendingResult(at: now)?.watermark == event else { continue }
+            records[id]?.result?.retired = true
+            resultsChanged = true
+        }
+        for (event, visit) in hosts.reminderVisits {
+            guard let id = event.rootInstanceId, indexByID[id] == nil,
+                  let saved = records[id]?.pendingResult(at: now), saved.watermark == event,
+                  let reminder = saved.reminder(sessionID: id) else { continue }
+            var observation = hostReadStates[id] ?? .init()
+            if observation.confirmsRead(of: event, nativeID: reminder.nativeSessionId, host: reminder.host,
+                                        evidence: visit, saved: saved) {
+                newlyReconciledWatermarks[id] = event
+            } else {
+                nextHostReadStates[id] = observation
+                if case let .t3(_, run?, _) = visit, observation.t3RunID == run.id, saved.t3Run == nil {
+                    records[id]?.result?.t3Run = run
+                    records[id]?.result?.previousT3RunID = nil
+                    resultsChanged = true
+                }
+            }
         }
         let dirtyWatermarks = mergeAndPruneWatermarks(newlyReconciledWatermarks, activeSessions: projected)
 
@@ -959,7 +999,7 @@ public struct SessionStateEngine: Sendable {
         for reminder in independentReminders(at: now, live: projected, indexByID: indexByID) {
             indexByID[reminder.id] = projected.count
             projected.append(reminder)
-            nextHostReadStates[reminder.id] = hostReadStates[reminder.id]
+            if nextHostReadStates[reminder.id] == nil { nextHostReadStates[reminder.id] = hostReadStates[reminder.id] }
         }
         hostReadStates = nextHostReadStates
 
@@ -1069,7 +1109,8 @@ public struct SessionStateEngine: Sendable {
             let reminder = record.pendingResult(at: now)?.reminder(sessionID: id)
             // A rotated provider can replay an old result after the current one.
             // Include handled results so accepting the latest cannot uncover a prior card.
-            if let event = reminder?.confirmedResult ?? record.acknowledgement,
+            let retired = record.result?.retired == true ? record.result?.watermark : nil
+            if let event = reminder?.confirmedResult ?? retired ?? record.acknowledgement,
                let thread = event.resultThread, let date = DeckSession.parseISO8601(event.stateSince),
                event.rootInstanceId == id, date <= now {
                 if let threadID = thread.threadId, let owner = visibleOwners[threadID],

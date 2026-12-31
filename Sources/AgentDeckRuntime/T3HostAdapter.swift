@@ -133,8 +133,10 @@ public final class T3HostAdapter: @unchecked Sendable {
         store.identityCatalog()
     }
 
-    func identityCatalogWithGeneration() -> (catalog: T3IdentityCatalog, generation: UInt64) {
-        store.identityCatalogWithGeneration()
+    func identityCatalogWithGeneration(
+        reminderThreads: Set<String> = []
+    ) -> (catalog: T3IdentityCatalog, generation: UInt64) {
+        store.identityCatalogWithGeneration(reminderThreads: reminderThreads)
     }
 
     public func readProjects() -> [DeckProject] {

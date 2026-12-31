@@ -11,7 +11,8 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     /// Eligibility for independent reminders only. A live Session and its read state
     /// are still reconciled against the original result after this window.
     package func pendingResult(at now: Date) -> SavedSessionResult? {
-        guard let result, result.isValid, result.watermark.state == .finished || result.watermark.state == .error,
+        guard let result, result.retired != true, result.isValid,
+              result.watermark.state == .finished || result.watermark.state == .error,
               let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
               now >= occurred, now < occurred.addingTimeInterval(Self.retention),
               !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
@@ -60,6 +61,13 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 /// A confirmed turn, with only the identity needed to locate its original owner.
 /// Never encode DeckSession, DeckHost, or monitor instances: they can contain user text and paths.
 package struct SavedSessionResult: Codable, Equatable, Sendable {
+    // Archive, deletion and a newer execution invalidate a reminder without claiming a user read.
+    var retired: Bool?
+    // In-memory only. Never infer a hard delete from a missing index after a cold start.
+    package var codexReceiptStore: String?
+    package var t3Run: HostCompletionEvidence.T3Run?
+    // T3 can still point to the preceding run when the monitor reports a new result.
+    var previousT3RunID: String?
     package let watermark: SessionStateWatermark
     package var harness: DeckHarness { owner.harness }
     package var groupId: String? { owner.groupId }
@@ -95,11 +103,14 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
             .matches(hiddenCompletion)
     }
 
-    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion }
+    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion, retired, t3Run, previousT3RunID }
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
+        previousT3RunID = try fields.decodeIfPresent(String.self, forKey: .previousT3RunID)
+        t3Run = try fields.decodeIfPresent(HostCompletionEvidence.T3Run.self, forKey: .t3Run)
+        retired = try fields.decodeIfPresent(Bool.self, forKey: .retired)
         fallbackKind = try fields.decodeIfPresent(DeckHostKind.self, forKey: .fallbackKind)
         hiddenCompletion = try fields.decodeIfPresent(SessionStateWatermark.InstanceEvent.self, forKey: .hiddenCompletion)
         guard let owner = watermark.owner else {

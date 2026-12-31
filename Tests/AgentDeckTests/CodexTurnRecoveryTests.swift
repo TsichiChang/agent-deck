@@ -595,3 +595,28 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertTrue(reads.watermarks.isEmpty)
     }
 }
+
+extension CodexTurnRecoveryTests {
+    func testRecoveredIndependentCompletionKeepsWatchingCodexWhenFirstEmptyScanHadNoResult() async throws {
+        let home = try codexHome()
+        let clock = TestReminderClock()
+        let store = DeckStore(t3Host: .unavailable(), persistence: InMemoryPreferenceStore(),
+                              defaultProject: nil, hostResolver: HostResolver(codexOriginatorReader: .init(codexHome: home)))
+        store.reminderClock = clock
+        store.hostVisitPollBaseInterval = .milliseconds(25)
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        let row = working()
+        await store.ingestSnapshotAsync(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
+        clock.now.addTimeInterval(30)
+        await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: []))
+        XCTAssertEqual(store.attentionQueue.map(\.id), [row.sessionId])
+        try execute("""
+            CREATE TABLE thread_read_receipts (
+              thread_id TEXT PRIMARY KEY, first_unread_turn TEXT, revision TEXT NOT NULL, last_published_turn TEXT);
+            INSERT INTO thread_read_receipts VALUES ('original',NULL,'r','turn-7');
+            """, at: home.appendingPathComponent("state_5.sqlite"))
+        await TestSupport.waitUntil { store.sessions.isEmpty }
+        XCTAssertTrue(store.sessions.isEmpty)
+    }
+}
