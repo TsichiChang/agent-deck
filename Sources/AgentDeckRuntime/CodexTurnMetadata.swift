@@ -2,69 +2,71 @@ import AgentDeckDomain
 import Foundation
 import SQLite3
 
-package struct CodexTurnMetadata: Sendable {
-    package let threadID: String
-    package let turnID: String
-    package let status: String
-    package let startedAt: Int64
-    package let completedAt: Int64
+struct CodexTurnMetadata: Sendable {
+    let threadID: String
+    let turnID: String
+    let status: String
+    let startedAt: Int64
+    let completedAt: Int64
 }
 
-package protocol CodexTurnMetadataReading: Sendable {
+protocol CodexTurnMetadataReading: Sendable {
     func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata?
 }
 
-extension HostResolver: CodexTurnMetadataReading {
-    package func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
-        guard let path = codexOriginatorReader.databasePath,
-              let history = codexOriginatorReader.codexHomeURL?.appendingPathComponent("thread_history_1.sqlite")
-        else { return nil }
-        return await HostBackgroundExecutor.run {
-            typealias Reader = ReadOnlySQLiteSnapshotCache<CodexTurnMetadata?>
-            let indexed = Reader.withReadOnlyDatabase(at: path) { db in
-                let sql = "SELECT id FROM threads WHERE id = ? AND history_mode = 'paginated'"
-                var statement: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return false }
+extension CodexSQLiteOriginatorReader {
+    /// Read only the paginated projection used by the bundled Codex scanner.
+    /// Never fall back to the rollout, error payload or thread items.
+    func latestTurnMetadata(threadID: String) -> CodexTurnMetadata? {
+        guard let databasePath, let history = codexHomeURL?.appendingPathComponent("thread_history_1.sqlite"),
+              !threadID.isEmpty, !threadID.utf8.contains(0) else { return nil }
+        let indexSQL = "SELECT id FROM threads WHERE id = ? AND history_mode = 'paginated'"
+        guard Self.readRow(at: databasePath, sql: indexSQL, threadID: threadID, decode: {
+            sqlite3_column_text($0, 0).map { String(cString: $0) }
+        }) == threadID else { return nil }
+
+        // Select the latest turn BEFORE validating it. A later in-progress turn
+        // must prevent a match with an earlier, already completed one.
+        let sql = """
+            WITH latest AS (
+                SELECT thread_id, turn_id, status, started_at, completed_at, rollout_ordinal
+                FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1
+            )
+            SELECT thread_id, turn_id, status, started_at, completed_at FROM latest
+            WHERE typeof(rollout_ordinal) = 'integer' AND rollout_ordinal >= 0
+              AND typeof(turn_id) = 'text' AND typeof(status) = 'text'
+              AND NOT EXISTS (
+                  SELECT 1 FROM thread_turns AS other
+                  WHERE other.thread_id = latest.thread_id AND other.turn_id <> latest.turn_id
+                    AND (other.started_at = latest.started_at OR other.rollout_ordinal = latest.rollout_ordinal)
+              )
+            """
+        return Self.readRow(at: history.path, sql: sql, threadID: threadID) { statement in
+            guard let id = sqlite3_column_text(statement, 0),
+                  let turn = sqlite3_column_text(statement, 1),
+                  let status = sqlite3_column_text(statement, 2),
+                  sqlite3_column_type(statement, 3) == SQLITE_INTEGER,
+                  sqlite3_column_type(statement, 4) == SQLITE_INTEGER else { return nil }
+            return CodexTurnMetadata(
+                threadID: String(cString: id), turnID: String(cString: turn), status: String(cString: status),
+                startedAt: sqlite3_column_int64(statement, 3), completedAt: sqlite3_column_int64(statement, 4)
+            )
+        }
+    }
+
+    private static func readRow<Value: Sendable>(
+        at path: String, sql: String, threadID: String, decode: (OpaquePointer) -> Value?
+    ) -> Value? {
+        ReadOnlySQLiteSnapshotCache<Value>.withReadOnlyDatabase(at: path) { db -> Value? in
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
+            return threadID.withCString {
                 defer { sqlite3_finalize(statement) }
-                return threadID.withCString {
-                    sqlite3_bind_text(statement, 1, $0, -1, nil) == SQLITE_OK
-                        && sqlite3_step(statement) == SQLITE_ROW && sqlite3_step(statement) == SQLITE_DONE
-                }
+                guard sqlite3_bind_text(statement, 1, $0, -1, nil) == SQLITE_OK,
+                      sqlite3_step(statement) == SQLITE_ROW, let value = decode(statement),
+                      sqlite3_step(statement) == SQLITE_DONE else { return nil }
+                return value
             }
-            guard indexed == true else { return nil }
-            return Reader.withReadOnlyDatabase(at: history.path) { db -> CodexTurnMetadata? in
-                let sql = """
-                    WITH latest AS (
-                        SELECT thread_id, turn_id, status, started_at, completed_at, rollout_ordinal
-                        FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1
-                    )
-                    SELECT thread_id, turn_id, status, started_at, completed_at FROM latest
-                    WHERE typeof(rollout_ordinal) = 'integer' AND rollout_ordinal >= 0
-                      AND typeof(turn_id) = 'text' AND typeof(status) = 'text'
-                      AND NOT EXISTS (
-                          SELECT 1 FROM thread_turns AS other
-                          WHERE other.thread_id = latest.thread_id AND other.turn_id <> latest.turn_id
-                            AND (other.started_at = latest.started_at OR other.rollout_ordinal = latest.rollout_ordinal)
-                      )
-                    """
-                var statement: OpaquePointer?
-                guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return nil }
-                defer { sqlite3_finalize(statement) }
-                return threadID.withCString {
-                    guard sqlite3_bind_text(statement, 1, $0, -1, nil) == SQLITE_OK,
-                          sqlite3_step(statement) == SQLITE_ROW,
-                          let id = sqlite3_column_text(statement, 0),
-                          let turn = sqlite3_column_text(statement, 1),
-                          let status = sqlite3_column_text(statement, 2),
-                          sqlite3_column_type(statement, 3) == SQLITE_INTEGER,
-                          sqlite3_column_type(statement, 4) == SQLITE_INTEGER else { return nil }
-                    let metadata = CodexTurnMetadata(
-                        threadID: String(cString: id), turnID: String(cString: turn), status: String(cString: status),
-                        startedAt: sqlite3_column_int64(statement, 3), completedAt: sqlite3_column_int64(statement, 4)
-                    )
-                    return sqlite3_step(statement) == SQLITE_DONE ? metadata : nil
-                }
-            } ?? nil
         } ?? nil
     }
 }
@@ -108,6 +110,9 @@ struct CodexTurnLookup: Sendable {
     let lastSeen: TimeInterval
 
     init?(_ session: DeckSession) {
+        // Only scan.js buildDiskSnapshot supplies this inferred, in-progress
+        // signature. Retry, ordinary working activity and degraded scans do not
+        // establish a turn start. Codex's projected timestamps use whole seconds.
         guard session.harness.rawValue == "codex", session.isMonitoringAvailable,
               let evidence = session.latestTurnEvidence, evidence.state == .working,
               let root = session.instances.first(where: { $0.instanceId == evidence.rootInstanceId }),
@@ -151,7 +156,7 @@ struct CodexTurnLookup: Sendable {
     func result(from metadata: CodexTurnMetadata) -> SessionStateWatermark? {
         guard metadata.threadID == threadID, metadata.turnID.nonEmptyTrimmed != nil,
               Double(metadata.startedAt) == start, Double(metadata.completedAt) > lastSeen,
-              metadata.completedAt < 253402300800 else { return nil }
+              metadata.completedAt < 253_402_300_800 else { return nil } // RFC 3339 ends at year 9999.
         let state: DeckState
         switch metadata.status {
         case "completed": state = .finished
