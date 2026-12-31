@@ -336,6 +336,21 @@ public struct MonitorSessionAggregate: Codable, Equatable, Hashable, Sendable {
         ids.contains(sessionId) || ids.contains(nativeSessionID)
     }
 
+    private static let subagentRoles: Set<String> = ["subagent", "worker", "child"]
+
+    /// True iff `agent-monitor` promoted an orphan subagent into its own top-level aggregate
+    /// (no collaboration `groupId`, and the root instance explicitly declares a parent instance
+    /// or a subagent/child role per ADR-0007). Explicit forks (`forkedFrom != nil` / `role == "fork"`)
+    /// and multi-agent collaboration groups (`groupId != nil`) remain top-level Sessions.
+    package var isOrphanSubagent: Bool {
+        guard groupId?.nonEmptyTrimmed == nil, let root = rootInstance else { return false }
+        if root.parentInstanceId?.nonEmptyTrimmed != nil { return true }
+        if let role = root.role?.nonEmptyTrimmed?.lowercased(), Self.subagentRoles.contains(role) {
+            return true
+        }
+        return false
+    }
+
     public var isAlive: Bool {
         instances.contains { $0.lifecycle == .alive }
     }
@@ -346,29 +361,31 @@ public struct MonitorSessionAggregate: Codable, Equatable, Hashable, Sendable {
         } ?? instances.first
     }
 
-    private var completedNativeRoot: MonitorInstanceState? {
+    private var liveNativeRoot: MonitorInstanceState? {
         guard instances.count > 1, groupId == nil, let rootInstanceId,
               let root = instances.first(where: { $0.instanceId == rootInstanceId }),
-              root.lifecycle == .alive, root.primaryState == .finished, root.reason == "turn_completed",
+              root.lifecycle == .alive, root.primaryState != .stale, root.reason != "exited",
               instances.allSatisfy({ $0.instanceId == rootInstanceId || $0.parentInstanceId != nil })
         else { return nil }
         return root
     }
 
-    /// The monitor ranks a lost native worker above a completed root. Keep the
-    /// degradation details, but use the live root's result for the session.
-    package var resolvingNativeCompletion: Self {
-        guard aggregatedState == .stale, completedNativeRoot != nil,
+    /// A stale native child can outrank an idle or finished owner in the monitor.
+    /// Preserve the child and its degradation details without disabling a healthy root.
+    package var resolvingNativeRoot: Self {
+        guard aggregatedState == .stale, let root = liveNativeRoot,
               instances.contains(where: { $0.primaryState == .stale }) else { return self }
         var result = self
-        result.aggregatedState = .finished
+        result.aggregatedState = root.primaryState
         return result
     }
 
     package var effectiveStateSince: String {
         let state = aggregatedState
         // A worker returning later must not invalidate the root's acknowledgement.
-        if state == .finished, let root = completedNativeRoot { return root.stateSince }
+        if state == .finished, let root = liveNativeRoot, root.primaryState == .finished {
+            return root.stateSince
+        }
         let matchingStateInstances = instances.filter { $0.primaryState == state }
         return matchingStateInstances.lazy.map(\.stateSince).min { lhs, rhs in
             let order = DeckSession.compareTimestampsDescending(lhs, rhs)
@@ -739,8 +756,9 @@ public enum MonitorSessionProjector {
         }
     }
 
-    /// Filters active sessions from a `MonitorSnapshot`:
+    /// Filters active top-level sessions from a `MonitorSnapshot` (ADR-0004 & ADR-0007):
     /// - Excludes `archived == true`
+    /// - Excludes orphan subagent aggregates promoted without a live parent (`isOrphanSubagent`)
     /// - Derives liveness strictly from `instances.contains(where: { $0.lifecycle == .alive })`
     ///   (because `archived` remains `false` for 15 minutes after exit!)
     /// - Excludes ended pure-terminal sessions (`!isAlive && !hasPersistentHostEntry`), while
@@ -750,7 +768,7 @@ public enum MonitorSessionProjector {
         persistentHostSessionIDs: Set<String> = []
     ) -> [MonitorSessionAggregate] {
         snapshot.sessions.filter {
-            !$0.archived && ($0.isAlive || $0.hasPersistentHost(in: persistentHostSessionIDs))
+            !$0.archived && !$0.isOrphanSubagent && ($0.isAlive || $0.hasPersistentHost(in: persistentHostSessionIDs))
         }
     }
 }

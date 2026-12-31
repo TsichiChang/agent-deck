@@ -234,6 +234,25 @@ final class T3AsyncQuestionTests: XCTestCase {
         }
     }
 
+    func testInterruptedTurnDoesNotRestoreItsOldQuestionWhenMonitoringIsLost() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1"))
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            // The host has not yet marked the pending request resolved.
+            for (state, reason) in [(DeckState.idle, "user_interrupted"), (.stale, "process_lost")] {
+                let event = TestSupport.aggregate(
+                    id: id, harness: .codex, state: state, reason: reason, cwd: "/tmp/alpha", title: "Task",
+                    updatedAt: state == .idle ? "2026-12-21T07:00:03Z" : "2026-12-21T07:00:05Z"
+                )
+                store.ingestSnapshot(.init(capturedAt: event.updatedAt, sessions: [event]))
+                XCTAssertEqual(store.sessions.first?.displayStateTitle, "已取消")
+                XCTAssertTrue(store.attentionQueue.isEmpty)
+                XCTAssertEqual(store.pendingCount, 0)
+            }
+        }
+    }
+
     func testQuestionsAndApprovalResolveIndependentlyWithoutDuplicateTransitions() async throws {
         try await withStore { store, _, execute in
             var transitions: [DeckState] = []
@@ -375,9 +394,16 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(transitions, [.waitingInput])
             execute(answer)
             await TestSupport.waitUntil { store.pendingCount == 0 }
+            // Resolving the host question reveals the completed turn from the preceding scan.
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:" + native])
+            XCTAssertEqual(store.finishedCount, 1)
+            XCTAssertEqual(store.sessions.first?.stateSince, "2026-12-21T07:00:04.000Z")
+            XCTAssertEqual(transitions, [.waitingInput])
+            store.acknowledgeSession(lost.id)
             XCTAssertTrue(store.attentionQueue.isEmpty)
-            XCTAssertEqual(store.sessions.first?.displayState, .stale)
-            XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 0)
+            XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         }
     }
 

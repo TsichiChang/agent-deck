@@ -19,7 +19,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             guard session.host.supportsJump else {
                 return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
             }
-            return .jumped(host: session.host.kind, detail: session.id)
+            return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
         }
 
         func jumpToT3Thread(
@@ -70,6 +70,46 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
     }
 
     // MARK: - Slice 1: Unified Status Terminology & Count Parity
+
+    func testDashboardAndQuickSwitcherDistinguishCancellationFromUnknownAfterLosingMonitoring() throws {
+        let store = makeStore()
+        func row(_ id: String, _ title: String, _ state: DeckState, _ reason: String) -> MonitorSessionAggregate {
+            TestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason, cwd: "/tmp/app", title: title)
+        }
+        store.ingestSnapshot(.init(capturedAt: baseTimestamp, sessions: [
+            row("codex:build", "编译", .idle, "user_interrupted"),
+            row("codex:ship", "发布", .working, "running")
+        ]))
+        store.ingestSnapshot(.init(capturedAt: "2026-12-21T07:01:00Z", sessions: [
+            row("codex:build", "编译", .stale, "process_lost"),
+            row("codex:ship", "发布", .stale, "process_lost")
+        ]))
+        let switcher = QuickSwitcherModel(store: store)
+        let panel = OffscreenViewHost(
+            rootView: QuickSwitcherView(model: switcher, visibility: DeckWindowVisibility(isVisible: true),
+                                        onActivateItem: { _ in }, onClose: {}),
+            size: NSSize(width: QuickSwitcherModel.panelWidth, height: switcher.preferredPanelHeight)
+        )
+        defer { panel.teardown() }
+        for (title, expected) in [("编译", "已取消"), ("发布", "状态未知")] {
+            let item = try XCTUnwrap(store.dashboardSurface.items.first { $0.session.title == title })
+            let card = OffscreenViewHost(
+                rootView: SessionDeckCard(item: item, selected: false, onSelect: {}, onOpenHost: {}),
+                size: NSSize(width: 320, height: 160)
+            )
+            defer { card.teardown() }
+            let cardLabel = try XCTUnwrap(card.findControls(role: .button, labelContains: title).first?.accessibilityLabel())
+            XCTAssertTrue(cardLabel.contains(expected), cardLabel)
+            XCTAssertNil(SessionInspectorPanel.explicitAcknowledgeTitle(for: item.session))
+            let rowLabel = try XCTUnwrap(panel.findAccessibilityElements(role: .button, labelContains: title).first?.accessibilityLabel())
+            XCTAssertTrue(rowLabel.contains(expected), rowLabel)
+            XCTAssertTrue(rowLabel.contains("仅查看"), rowLabel)
+        }
+        switcher.query = "已取消"
+        XCTAssertEqual(switcher.results.map(\.id), ["codex:build"])
+        switcher.query = "空闲"
+        XCTAssertTrue(switcher.results.isEmpty)
+    }
 
     func testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue() throws {
         let project = DeckProject(path: "/Users/dev/agent-deck")
@@ -329,10 +369,47 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
 
     // MARK: - Slice 3: Single-Click Preview vs Double-Click Jump & Explicit Acknowledge
 
+    func testInspectorAcceptsOnlyTheCompletionShownOnItsButton() throws {
+        let store = makeStore()
+        let id = "codex:readonly"
+        func ingest(_ state: DeckState, at time: String, turn: Int) {
+            let row = TestSupport.aggregate(
+                id: id, harness: .codex, state: state, reason: state == .stale ? "process_lost" : "turn_completed",
+                cwd: "/tmp/repo", title: "部署", updatedAt: time, turnGeneration: turn
+            )
+            store.ingestSnapshot(.init(capturedAt: time, sessions: [row]))
+        }
+        ingest(.finished, at: baseTimestamp, turn: 1)
+        ingest(.stale, at: "2026-12-21T07:01:00Z", turn: 1)
+        let displayed = try XCTUnwrap(store.dashboardSurface.items.first)
+        XCTAssertEqual(displayed.state, .finished)
+        XCTAssertFalse(displayed.session.host.supportsJump)
+        let host = OffscreenViewHost(
+            rootView: SessionInspectorPanel(
+                ui: DeckViewState(), selectedItem: displayed, hasVisibleItems: true,
+                projectFilter: nil, allProjects: [], canCreateNewT3Session: false,
+                canUseQuickCommandsOnSelectedSession: false, isSending: false,
+                onToggleFavorite: { _ in }, onOpenSelection: {},
+                onAcknowledge: { store.acknowledgeSession($0) },
+                onOpenNewSessionInHost: { _ in }, onPrepareNew: { _, _ in }, onPrepareSend: { _, _ in }
+            ),
+            size: NSSize(width: 332, height: 520), appearance: .aqua
+        )
+        defer { host.teardown() }
+        let accept = try XCTUnwrap(host.findControl(exactLabel: "标为已验收", role: .button))
+
+        // The monitor can deliver a new result before SwiftUI redraws the inspector.
+        ingest(.finished, at: "2026-12-21T07:02:00Z", turn: 2)
+        XCTAssertTrue(accept.accessibilityPerformPress())
+        XCTAssertEqual(store.attentionQueue.map(\.turnGeneration), [2])
+        XCTAssertEqual(store.finishedCount, 1)
+    }
+
     func testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent() async throws {
         for state in [DeckState.error, .finished] {
             let router = RecordingHostRouter()
-            let store = makeStore(hosts: ["claude:1": .vscode(workspacePath: "/tmp/a")], router: router)
+            let host = DeckHost.t3(.init(threadId: "a", environmentId: "local"))
+            let store = makeStore(hosts: ["claude:1": host], router: router)
             func update(_ generation: Int) {
                 store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [
                     TestSupport.aggregate(id: "claude:1", harness: .claude, state: state,
@@ -342,7 +419,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             }
             update(1)
             let switcher = QuickSwitcherModel(store: store)
-            router.jumpResult = { .failed(host: .vscode, message: "未能打开窗口") }
+            router.jumpResult = { .failed(host: .t3, message: "未能打开窗口") }
             _ = await switcher.submitSelection()
             update(1)
             XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:1"])
@@ -352,7 +429,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             // A newer turn arrives while the previous jump is in flight.
             router.jumpResult = {
                 update(2)
-                return .jumped(host: .vscode, detail: "opened")
+                return .jumped(host: .t3, detail: "opened", destination: .session(host))
             }
             _ = await switcher.submitSelection()
             XCTAssertEqual(store.attentionQueue.first?.turnGeneration, 2)
@@ -367,7 +444,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
     func testDashboardRetryOpensOriginalSessionAfterSelectionChanges() async throws {
         let router = RecordingHostRouter()
         let store = makeStore(hosts: [
-            "claude:a": .vscode(workspacePath: "/tmp/a"),
+            "claude:a": .t3(.init(threadId: "a", environmentId: "local")),
             "codex:b": .vscode(workspacePath: "/tmp/b")
         ], router: router)
         store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [
@@ -375,7 +452,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
                                   reason: "tool_failed", cwd: "/tmp/a", title: "A"),
             TestSupport.aggregate(id: "codex:b", harness: .codex, state: .working, cwd: "/tmp/b", title: "B")
         ]))
-        router.jumpResult = { .failed(host: .vscode, message: "未能打开窗口") }
+        router.jumpResult = { .failed(host: .t3, message: "未能打开窗口") }
         XCTAssertEqual(store.activateNextAttentionSession()?.id, "claude:a")
         await TestSupport.waitUntil { store.feedbackBannerSlice.retrySessionID != nil }
         store.selectSession("codex:b", acknowledge: false)
@@ -500,9 +577,9 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         let readStateStore = InMemorySessionReadStateStore()
         let store = makeStore(
             hosts: [
-                "claude:err-jump": .t3(T3ThreadIdentity(threadId: "t3-err", workspaceRoot: project.path)),
+                "claude:err-jump": .t3(.init(threadId: "t3-err", workspaceRoot: project.path, environmentId: "local")),
                 "agy:fin-jump": .vscode(workspacePath: project.path),
-                "agy:fin-open-btn": .vscode(workspacePath: project.path),
+                "agy:fin-open-btn": .t3(.init(threadId: "fin-open-btn", workspaceRoot: project.path, environmentId: "local")),
                 "codex:wait-jump": .codexDesktop(nativeSessionId: "wait-1", workspacePath: project.path),
                 "pi:901:err-readonly": .statusOnly(kind: .terminalApp, terminalName: "Terminal", bundleId: "com.apple.Terminal")
             ],
@@ -678,7 +755,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         host.sendClick(to: openBtnCard, clickCount: 1)
         XCTAssertEqual(store.finishedCount, 1)
         let cardOpenBtn = try XCTUnwrap(
-            host.findControl(exactLabel: "在 VS Code 中打开「卡片打开按钮测试」", role: .button)
+            host.findControl(exactLabel: "在 T3 中打开「卡片打开按钮测试」", role: .button)
         )
         XCTAssertTrue(cardOpenBtn.accessibilityPerformPress())
         await TestSupport.waitUntil(timeout: .seconds(2)) {

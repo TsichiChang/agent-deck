@@ -41,7 +41,7 @@ package enum HostActionDeckPresentationMode: Equatable, Sendable {
         }
         guard canUseQuickCommandsOnSelectedSession else {
             if let session = selectedSession {
-                if session.isStale {
+                if !session.isMonitoringAvailable {
                     return .readOnlyUnavailable(reason: "当前会话已离线，暂不可发送快捷命令")
                 }
                 if session.host.supportsJump {

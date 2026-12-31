@@ -72,7 +72,7 @@ struct SessionInspectorPanel: View {
     let isSending: Bool
     let onToggleFavorite: (DeckSession) -> Void
     let onOpenSelection: () -> Void
-    var onAcknowledge: (String) -> Void = { _ in }
+    var onAcknowledge: (DeckSession) -> Void = { _ in }
     let onOpenNewSessionInHost: (String) -> Void
     let onPrepareNew: (DeckProject, String) -> Void
     let onPrepareSend: (String, String) -> Void
@@ -430,7 +430,7 @@ struct SessionInspectorPanel: View {
             accessibilityLabel: title,
             help: session.hasUnseenError ? "清除该会话的未读异常提醒" : "将已完成会话标为已验收",
             focusCornerRadius: 7.5,
-            action: { onAcknowledge(session.id) }
+            action: { onAcknowledge(session) }
         ) {
             HStack(spacing: 5) {
                 Image(systemName: "checkmark.circle")
@@ -636,7 +636,7 @@ struct SessionInspectorPanel: View {
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (newMode
                 ? allProjects.contains(where: { $0.id == newProject })
-                : (selectedSession != nil && selectedSession?.isStale != true))
+                : selectedSession?.isMonitoringAvailable == true)
 
         return VStack(alignment: .leading, spacing: 8) {
             if !prompt.isEmpty, !newMode, let session = selectedSession {

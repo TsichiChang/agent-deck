@@ -180,6 +180,54 @@ final class Ticket6SeamsTests: XCTestCase {
     // MARK: - Seam 2: Attention Queue "Next Pending" Single-Key Silent Jump & Multi-Item Deterministic Cycling
 
     @MainActor
+    func testLostCompletionHotkeyKeepsReminderUntilRetryOpensTheOriginalSession() async throws {
+        let id = "codex:result"
+        let host = DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "origin", environmentId: "local"))
+        let router = RecordingSilentHostRouter()
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()), persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [id: host]), hostRouter: router
+        )
+        let backend = FakeHotkeyPlatformBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+        let shortcut = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+        XCTAssertEqual(center.bind(shortcut, to: .attentionQueue), .bound(shortcut))
+        let done = Self.makeAggregate(id: id, harness: .codex, state: .finished, reason: "turn_completed", cwd: "/tmp/repo")
+        let lost = Self.makeAggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                      cwd: "/tmp/repo", updatedAt: "2026-12-21T10:01:00Z")
+        store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
+        store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+        store.selectSession(id, acknowledge: false)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [done.updatedAt])
+        XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
+
+        router.jumpResult = { _ in .failed(host: .t3, message: "无法打开会话") }
+        XCTAssertTrue(backend.simulatePress(shortcut))
+        await TestSupport.waitUntil { store.feedbackBannerSlice.retrySessionID == id }
+        XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id)
+        for destination in [HostJumpOutcome.Destination.application(), .workspace] {
+            router.jumpResult = { _ in .jumped(host: .t3, detail: "fallback", destination: destination) }
+            await store.jumpSilently(to: try XCTUnwrap(store.selection))
+            XCTAssertEqual(store.finishedCount, 1)
+            XCTAssertEqual(store.surfaceSnapshot.macroState, .finished)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+        }
+
+        router.jumpResult = nil
+        store.retryFailedJump()
+        await TestSupport.waitUntil { store.attentionQueue.isEmpty }
+        XCTAssertEqual(store.selection?.displayState, .finished)
+        XCTAssertEqual(store.selection?.stateSince, done.updatedAt)
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        store.input(.command(0))
+        XCTAssertNil(store.intent)
+    }
+
+    @MainActor
     func testAttentionQueueHotkeySilentlyJumpsAndCyclesAcrossMultiplePendingSessionsWithoutOpeningDashboard() async throws {
         let sandbox = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-t6-seam2-\(UUID().uuidString)", isDirectory: true)
@@ -191,7 +239,7 @@ final class Ticket6SeamsTests: XCTestCase {
             "pi:101:wait-newer": .kitty(windowId: "11", listenOn: "unix:/tmp/k1"),
             "claude:wait-older": .tmux(paneId: "%2", socketPath: "/tmp/tmux-1", outerAppBundleId: "com.github.wez.wezterm"),
             "codex:err-1": .codexDesktop(nativeSessionId: "err-1", workspacePath: "/tmp/cx"),
-            "agy:fin-1": .cursor(workspacePath: "/tmp/agy"),
+            "agy:fin-1": .wezterm(paneId: "17", unixSocket: nil),
             "claude:wait-status-only": .statusOnly(kind: .terminalApp)
         ])
         let prefStore = PreferenceStore(url: sandbox.appendingPathComponent("preferences.json"))
@@ -244,6 +292,8 @@ final class Ticket6SeamsTests: XCTestCase {
 
         // AgentDeck's main window was NEVER opened or focused during any silent jump!
         XCTAssertEqual(dashboardToggleCount, 0)
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertEqual(store.finishedCount, 0)
     }
 
     // MARK: - Seam 3: 0…N Variable Spatial Anchors (Workspace Urgency Jump, Empty Workspace CLI Launch & Pinned Session)
@@ -1129,13 +1179,15 @@ final class RecordingSilentHostRouter: HostRouting {
     private(set) var jumpedSessionIDs: [String] = []
     private(set) var jumpedT3ThreadIDs: [String] = []
     private(set) var openedWorkspaces: [OpenedWorkspace] = []
+    var jumpResult: ((DeckSession) async -> HostJumpOutcome)?
 
     func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
         guard session.host.supportsJump else {
             return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
         }
         jumpedSessionIDs.append(session.id)
-        return .jumped(host: session.host.kind, detail: session.id)
+        if let jumpResult { return await jumpResult(session) }
+        return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
     }
 
     func jumpToT3Thread(

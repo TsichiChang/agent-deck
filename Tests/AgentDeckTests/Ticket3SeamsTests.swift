@@ -242,6 +242,43 @@ final class Ticket3SeamsTests: XCTestCase {
     // MARK: - Seam 2: Canonical 6-State DeckStore Stream, Ordered Attention Queue & Seen-State Clearing
 
     @MainActor
+    func testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending() async throws {
+        let stream = ControlledMonitorStream()
+        let id = "codex:result"
+        let store = DeckStore(
+            monitor: stream, t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [id: .t3(.init(threadId: "thread"))])
+        )
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        let done = TestSupport.aggregate(id: id, harness: .codex, state: .finished, reason: "turn_completed",
+                                         cwd: "/tmp/repo", title: "Task")
+        let work = TestSupport.aggregate(id: "claude:busy", harness: .claude, state: .working,
+                                         cwd: "/tmp/repo", title: "Busy")
+        let snapshot = MonitorSnapshot(capturedAt: done.updatedAt, sessions: [done, work])
+        stream.emit(.snapshot(snapshot))
+        await TestSupport.waitUntil { store.sessions.count == 2 }
+        store.selectSession(id, acknowledge: true)
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        stream.emit(.disconnected(reason: "offline"))
+        await TestSupport.waitUntil { !store.isMonitorConnected }
+        XCTAssertEqual(store.selection?.displayState, .finished)
+        XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        stream.emit(.connected)
+        await TestSupport.waitUntil { store.isMonitorConnected }
+        store.input(.command(0))
+        XCTAssertNil(store.intent)
+        stream.emit(.snapshot(snapshot))
+        await TestSupport.waitUntil { store.runningCount == 1 && store.canUseQuickCommandsOnSelection }
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.runningCount, 1)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    @MainActor
     func testDeckStoreConsumesMonitorStreamOrdersAttentionQueueClearsSeenWatermarksAndRecoversFromDisconnect() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-t3-seam2-\(UUID().uuidString)", isDirectory: true)
@@ -383,6 +420,50 @@ final class Ticket3SeamsTests: XCTestCase {
     }
 
     // MARK: - Seam 3: Cross-Harness Notification Deduplication (SessionStateEngine)
+
+    @MainActor
+    func testCompletionNotifiesOnlyOnceAcrossArchiveRestartAndColdRescan() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let preferences = PreferenceStore(url: directory.appendingPathComponent("preferences.json"))
+        var notifications: [String] = []
+        func open() -> DeckStore {
+            let store = DeckStore(persistence: preferences, defaultProject: nil)
+            store.didTransition = { notifications.append($0.stateSince) }
+            return store
+        }
+        func snapshot(_ state: DeckState, _ at: String, generation: Int) -> MonitorSnapshot {
+            let row = TestSupport.aggregate(id: "claude:a", harness: .claude, state: state,
+                                            cwd: "/tmp/alpha", title: "Task", updatedAt: at, turnGeneration: generation)
+            return .init(capturedAt: at, sessions: [row])
+        }
+        let start = "2026-12-21T06:58:00Z"
+        let end = "2026-12-21T06:59:00Z"
+        let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:30:00Z", sessions: [])
+        let first = open()
+        first.ingestSnapshot(snapshot(.working, start, generation: 7))
+        first.ingestSnapshot(snapshot(.finished, end, generation: 7))
+        first.ingestSnapshot(empty)
+        first.flushPersistence()
+        XCTAssertEqual(notifications, [end])
+
+        let restarted = open()
+        restarted.ingestSnapshot(empty)
+        // The scanner can replay the beginning and end of the same task with a reset counter.
+        restarted.ingestSnapshot(snapshot(.working, start, generation: 0))
+        for counter in [0, 7, 0] {
+            restarted.ingestSnapshot(snapshot(.finished, end, generation: counter))
+            XCTAssertEqual(restarted.attentionQueue.map(\.stateSince), [end])
+            XCTAssertEqual(restarted.finishedCount, 1)
+        }
+        XCTAssertEqual(notifications, [end])
+        restarted.ingestSnapshot(snapshot(.working, "2026-12-21T07:31:00Z", generation: 0))
+        let next = "2026-12-21T07:32:00Z"
+        restarted.ingestSnapshot(snapshot(.finished, next, generation: 0))
+        restarted.ingestSnapshot(snapshot(.finished, next, generation: 0))
+        XCTAssertEqual(notifications, [end, next])
+        restarted.flushPersistence()
+    }
 
     func testSessionTransitionsEstablishesSilentBaselineDeduplicatesStaleOscillationAndSuppressesExitedSpam() {
         let project = DeckProject(path: "/tmp/repo")

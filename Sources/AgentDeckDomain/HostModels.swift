@@ -545,10 +545,19 @@ public struct HostDescriptor: Equatable, Hashable, Sendable {
     }
 }
 
+/// A host identifier must occupy exactly one segment in a thread deep link.
+private func threadPathComponent(_ value: String?) -> String? {
+    guard let id = value?.nonEmptyTrimmed, id != ".", id != "..", !id.contains("/") else { return nil }
+    return id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+}
+
 /// Read-only T3 thread identity correlated from `statev2.sqlite` (`provider_threads` -> `threads` -> `projects`).
 public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     public var threadId: String?
     public var sourceThreadId: String?
+    /// Explicit subagent marker from T3's `$.lineage.relationshipToParent == "subagent"` (ADR-0007),
+    /// preserved even when a missing or cyclic parent prevents resolving a distinct visible owner thread.
+    public var isSubagentSource: Bool?
     public var forkedFromThreadId: String?
     public var forkedFromTitle: String?
     public var projectId: String?
@@ -561,6 +570,7 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     public init(
         threadId: String? = nil,
         sourceThreadId: String? = nil,
+        isSubagentSource: Bool? = nil,
         forkedFromThreadId: String? = nil,
         forkedFromTitle: String? = nil,
         projectId: String? = nil,
@@ -572,6 +582,7 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     ) {
         self.threadId = threadId?.nonEmptyTrimmed
         self.sourceThreadId = sourceThreadId?.nonEmptyTrimmed
+        self.isSubagentSource = isSubagentSource
         self.forkedFromThreadId = forkedFromThreadId?.nonEmptyTrimmed
         self.forkedFromTitle = forkedFromTitle?.nonEmptyTrimmed
         self.projectId = projectId?.nonEmptyTrimmed
@@ -582,8 +593,32 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
         self.environmentId = environmentId?.nonEmptyTrimmed
     }
 
+    public var isSubagent: Bool {
+        if let isSubagentSource { return isSubagentSource }
+        guard let threadId, let sourceThreadId else { return false }
+        return sourceThreadId != threadId
+    }
+
+    /// True iff this identity resolves to a visible top-level or fork T3 thread (and not a
+    /// parentless/cyclic/archived subagent thread).
+    public var hasResolvedOwnerThread: Bool {
+        guard let threadId else { return false }
+        if !isSubagent { return true }
+        return sourceThreadId.map { $0 != threadId } ?? true
+    }
+
+    /// Projects this identity onto its owning visible top-level or fork T3 thread (clearing
+    /// subagent source markers per ADR-0007).
+    package var owningThreadIdentity: T3ThreadIdentity {
+        guard isSubagent else { return self }
+        var owner = self
+        owner.sourceThreadId = threadId
+        owner.isSubagentSource = false
+        return owner
+    }
+
     public var deepLink: String? {
-        guard let env = environmentId, let tid = threadId else { return nil }
+        guard let env = threadPathComponent(environmentId), let tid = threadPathComponent(threadId) else { return nil }
         return "t3code://threads/\(env)/\(tid)"
     }
 
@@ -599,18 +634,22 @@ public struct HostLineageMetadata: Equatable, Hashable, Sendable {
     public var forkedFromId: String?
     public var forkedFromTitle: String?
 
-    public init(isSubagent: Bool = false, forkedFromId: String? = nil, forkedFromTitle: String? = nil) {
+    public init(
+        isSubagent: Bool = false,
+        forkedFromId: String? = nil,
+        forkedFromTitle: String? = nil
+    ) {
         self.isSubagent = isSubagent
         self.forkedFromId = forkedFromId?.nonEmptyTrimmed
         self.forkedFromTitle = forkedFromTitle?.nonEmptyTrimmed
     }
 
+    /// Visible fork origin copy for top-level / fork Sessions (ADR-0007: subagents never surface
+    /// as standalone Sessions or carry standalone "子代理" labels).
     public var branchLabel: String? {
-        guard let source = forkedFromId else {
-            return isSubagent ? "子代理" : nil
-        }
+        guard let source = forkedFromId else { return nil }
         let name = forkedFromTitle ?? String(source.suffix(8))
-        return (isSubagent ? "分支子代理" : "分支") + " · 来自 " + name
+        return "分支 · 来自 " + name
     }
 }
 
@@ -702,13 +741,49 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
     public var lineageMetadata: HostLineageMetadata? {
         switch self {
         case .t3(let identity):
-            guard let thread = identity.threadId else { return nil }
-            let isSubagent = identity.sourceThreadId.map { $0 != thread } ?? false
+            guard identity.threadId != nil || identity.isSubagent else { return nil }
             return HostLineageMetadata(
-                isSubagent: isSubagent,
+                isSubagent: identity.isSubagent,
                 forkedFromId: identity.forkedFromThreadId,
                 forkedFromTitle: identity.forkedFromTitle
             )
+        default:
+            return nil
+        }
+    }
+
+    /// Canonical Host-level visible thread grouping key used by `SessionStateEngine` to fold
+    /// subagents and rotated provider threads into one owning top-level or fork Session (ADR-0007).
+    package var ownerThreadGroupKey: String? {
+        switch self {
+        case .t3(let identity):
+            guard let threadId = identity.threadId, identity.hasResolvedOwnerThread else { return nil }
+            return "t3:\(threadId)"
+        default:
+            return nil
+        }
+    }
+
+    /// Projects this Host onto its owning visible top-level or fork thread (clearing subagent markers).
+    package var owningHost: DeckHost {
+        switch self {
+        case .t3(let identity):
+            return .t3(identity.owningThreadIdentity)
+        default:
+            return self
+        }
+    }
+
+    /// Preferred workspace path owned by this Host when projecting a subagent-only owner proxy.
+    package var preferredWorkspacePath: String? {
+        switch self {
+        case .t3(let identity):
+            return identity.preferredWorkspacePath
+        case .codexDesktop(_, let workspacePath),
+             .vscode(let workspacePath),
+             .cursor(let workspacePath),
+             .zed(let workspacePath):
+            return workspacePath
         default:
             return nil
         }
@@ -745,8 +820,8 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
         case .t3(let identity):
             return identity.deepLink
         case .codexDesktop(let nativeId, _):
-            guard let id = nativeId.nonEmptyTrimmed else { return nil }
-            return "codex://threads/\(id)"
+            guard let encoded = threadPathComponent(nativeId), encoded != "new" else { return nil }
+            return "codex://threads/\(encoded)"
         default:
             return nil
         }
@@ -758,6 +833,29 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
 }
 
 public struct ResolvedSnapshotHosts: Equatable, Sendable {
+    package var codexReceiptStores: [String: String] = [:]
+    package var resultUpdates: [SessionStateWatermark: HostResultUpdate] = [:]
+
+    func update(for event: SessionStateWatermark?, saved: SavedSessionResult?) -> HostResultUpdate? {
+        guard let event else { return nil }
+        if let exact = resultUpdates[event] { return exact }
+        // Archiving can remove the T3 mapping in the very same refresh.
+        // A missing target permits retiring the same event, never interpreting a visit.
+        guard event.resultHost == nil, let saved, saved.hasObserved(event),
+              let change = resultUpdates[saved.watermark] else { return nil }
+        switch change {
+        case .removed, .superseded: return change
+        case .unavailable, .observed: return nil
+        }
+    }
+
+    func evidence(for event: SessionStateWatermark, sessionID: String) -> HostCompletionEvidence? {
+        guard let update = resultUpdates[event] else { return completionEvidenceBySessionID[sessionID] }
+        guard case .observed(let evidence) = update else { return nil }
+        return evidence
+    }
+
+    package var completionEvidenceBySessionID: [String: HostCompletionEvidence] = [:]
     public var hostsBySessionID: [String: DeckHost]
     public var persistentHostSessionIDs: Set<String>
     public var externalLinksBySessionID: [String: String]

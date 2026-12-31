@@ -105,10 +105,12 @@ final class Ticket5SeamsTests: XCTestCase {
 
         store.ingestSnapshot(snapshot)
 
-        // Archived ended T3 thread MUST be dropped; active ended T3 thread MUST be retained
+        // Archived ended T3 thread MUST be dropped; active ended T3 thread MUST be retained.
+        // Per ADR-0007, an active T3 subagent without a direct owner in the snapshot surfaces
+        // under its owning top-level T3 thread key (`t3:t3-root-agy`), never as a standalone subagent.
         XCTAssertEqual(
             Set(store.sessions.map(\.id)),
-            ["claude:native-claude-top", "group:agy:swarm-1", "codex:native-codex-ended-active"]
+            ["claude:native-claude-top", "t3:t3-root-agy", "codex:native-codex-ended-active"]
         )
 
         // Canonical 6-state from agent-monitor MUST NEVER be overwritten by T3's status column
@@ -121,12 +123,14 @@ final class Ticket5SeamsTests: XCTestCase {
             "t3code://threads/6796e045-7936-4835-bc38-63264b17913d/t3-top-claude"
         )
 
-        // Subagent lineage resolves $.lineage.rootThreadId -> top-level T3 thread deep link
-        let agyGroupSession = try XCTUnwrap(store.sessions.first { $0.id == "group:agy:swarm-1" })
-        XCTAssertEqual(agyGroupSession.state, .working)
-        XCTAssertEqual(agyGroupSession.host.t3ThreadId, "t3-root-agy")
+        // Subagent lineage resolves $.lineage.rootThreadId -> owning top-level T3 thread session & deep link
+        let agyOwnerSession = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-root-agy" })
+        XCTAssertEqual(agyOwnerSession.state, .working)
+        XCTAssertEqual(agyOwnerSession.host.t3ThreadId, "t3-root-agy")
+        XCTAssertFalse(agyOwnerSession.hasPersistentHostEntry)
+        XCTAssertNil(agyOwnerSession.branchLabel)
         XCTAssertEqual(
-            agyGroupSession.host.deepLink,
+            agyOwnerSession.host.deepLink,
             "t3code://threads/6796e045-7936-4835-bc38-63264b17913d/t3-root-agy"
         )
 
@@ -914,31 +918,35 @@ final class Ticket5SeamsTests: XCTestCase {
         XCTAssertEqual(store.sessions.first?.title, "Claude Updated Title")
         XCTAssertEqual(t3Host.databaseOpenCount, 2)
 
-        // 4. Verify Host-agnostic DeckHost.lineageMetadata drives DeckSession.branchLabel cleanly
+        // 4. Verify Host-agnostic DeckHost.lineageMetadata distinguishes subagents & drives fork branchLabel (ADR-0007)
         let topSession = DeckSession(
             sessionId: "claude:top",
             state: .working,
             host: .t3(.init(threadId: "t1", sourceThreadId: "t1"))
         )
+        XCTAssertEqual(topSession.host.lineageMetadata?.isSubagent, false)
         XCTAssertNil(topSession.branchLabel)
         let subagentSession = DeckSession(
             sessionId: "claude:sub",
             state: .working,
             host: .t3(.init(threadId: "t1", sourceThreadId: "sub-1"))
         )
-        XCTAssertEqual(subagentSession.branchLabel, "子代理")
+        XCTAssertEqual(subagentSession.host.lineageMetadata?.isSubagent, true)
+        XCTAssertNil(subagentSession.branchLabel)
         let forkSession = DeckSession(
             sessionId: "claude:fork",
             state: .working,
             host: .t3(.init(threadId: "t2", sourceThreadId: "t2", forkedFromThreadId: "t1", forkedFromTitle: "Main"))
         )
+        XCTAssertEqual(forkSession.host.lineageMetadata?.isSubagent, false)
         XCTAssertEqual(forkSession.branchLabel, "分支 · 来自 Main")
         let forkSubagent = DeckSession(
             sessionId: "claude:fork-sub",
             state: .working,
             host: .t3(.init(threadId: "t2", sourceThreadId: "sub-2", forkedFromThreadId: "t1", forkedFromTitle: "Main"))
         )
-        XCTAssertEqual(forkSubagent.branchLabel, "分支子代理 · 来自 Main")
+        XCTAssertEqual(forkSubagent.host.lineageMetadata?.isSubagent, true)
+        XCTAssertEqual(forkSubagent.branchLabel, "分支 · 来自 Main")
     }
 
     // MARK: - Seam 7 (C8): Authoritative HostDescriptor Registry, Shared Darwin Ancestry/CLI Locator & Local-Substitutable Codex Reader
@@ -1366,7 +1374,7 @@ private final class FakeProcessInspector: ProcessInspecting, @unchecked Sendable
     }
 }
 
-private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Sendable {
+final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Sendable {
     struct CLICall: Equatable, Sendable {
         let executable: String
         let arguments: [String]
@@ -1396,6 +1404,22 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
     private(set) var openedURLs: [URLOpenCall] = []
     private(set) var activatedBundles: [String] = []
     private(set) var activatedPIDs: [Int] = []
+    @MainActor var acceptsURL: @Sendable (URL) -> Bool = { _ in true }
+    @MainActor var activationSucceeds = true
+    @MainActor var frontmostOverride: Bool?
+    @MainActor var terminalBundles: [Int: String] = [:]
+    @MainActor func resolveApplicationBundleIdentifier(forPID pid: Int) -> String? { terminalBundles[pid] }
+    @MainActor var confirmedSession: DeckHost?
+    @MainActor var onSessionDelivery: (@MainActor @Sendable (URL) -> Void)?
+
+    @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool { frontmostOverride ?? activationSucceeds }
+
+    @MainActor
+    func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination? {
+        guard await openURL(url, applicationBundleIdentifier: applicationBundleIdentifier) else { return nil }
+        onSessionDelivery?(url)
+        return confirmedSession.map(HostJumpOutcome.Destination.session) ?? .unconfirmed
+    }
 
     func stubCLIOutput(executableSuffix: String, matchingArg: String, result: HostCommandResult) {
         lock.withLock {
@@ -1440,7 +1464,7 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
         lock.withLock {
             openedURLs.append(URLOpenCall(url: url, bundleIdentifier: applicationBundleIdentifier))
         }
-        return true
+        return acceptsURL(url)
     }
 
     @MainActor
@@ -1448,7 +1472,7 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
         lock.withLock {
             activatedBundles.append(bundleIdentifier)
         }
-        return true
+        return activationSucceeds
     }
 
     @MainActor
@@ -1456,6 +1480,6 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
         lock.withLock {
             activatedPIDs.append(pid)
         }
-        return true
+        return activationSucceeds
     }
 }

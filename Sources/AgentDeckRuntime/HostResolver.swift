@@ -1,7 +1,13 @@
 import AgentDeckDomain
 import Foundation
 
-public final class HostResolver: SessionHostResolving, @unchecked Sendable {
+protocol ReminderHostResolving: SessionHostResolving {
+    func resolveHosts(
+        for snapshot: MonitorSnapshot, t3Enabled: Bool, reminders: [SavedSessionResult]
+    ) -> ResolvedSnapshotHosts
+}
+
+public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
     private struct ProcessCacheKey: Hashable {
         let pid: Int
         let startedAt: String
@@ -109,27 +115,34 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
     }
 
     public func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
-        lock.withLock { lastResolvedT3Enabled = t3Enabled }
+        resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: [])
+    }
+
+    func resolveHosts(
+        for snapshot: MonitorSnapshot, t3Enabled: Bool, reminders: [SavedSessionResult]
+    ) -> ResolvedSnapshotHosts {
         let now = nowProvider()
 
         // Only harnesses whose ProcessHostPolicy allows T3 correlation associate with T3 SQLite.
         // Observer-only harnesses (DSH) and exclusive-process TUIs (`openclaw`, `hermes`) never open T3 SQLite.
-        let needsIdentity = t3Enabled && snapshot.sessions.contains {
+        let t3Threads = Set(reminders.compactMap { $0.watermark.hostThreadId })
+        let needsIdentity = t3Enabled && (!t3Threads.isEmpty || snapshot.sessions.contains {
             !$0.archived && $0.harness.hostMetadata.processHostPolicy.allowsT3Correlation
-        }
+        })
+        lock.withLock { lastResolvedT3Enabled = needsIdentity }
         let t3Catalog: T3IdentityCatalog = needsIdentity
-            ? t3Host.identityCatalogWithGeneration().catalog
+            ? t3Host.identityCatalogWithGeneration(reminderThreads: t3Threads).catalog
             : .empty
 
         var hostsBySessionID: [String: DeckHost] = [:]
         var persistentIDs: Set<String> = []
         var externalLinks: [String: String] = [:]
-        var visits: [String: Date] = [:]
         var questions: [String: [MonitorPendingBlocker]] = [:]
         var activeCacheKeys = Set<ProcessCacheKey>()
 
         var loadedCodexOriginators: [String: String]?
-        var codexReadStateSession = codexReadStateProvider.beginResolutionSession()
+        var codexReadStateSession = CodexDesktopReadStateProvider.ResolutionSession()
+        var completionEvidence: [String: HostCompletionEvidence] = [:]
 
         for aggregate in snapshot.sessions where !aggregate.archived {
             let policy = aggregate.harness.hostMetadata.processHostPolicy
@@ -148,14 +161,30 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             if let match = t3Match, match.isActive {
                 let host = DeckHost.t3(match.identity)
                 hostsBySessionID[aggregate.sessionId] = host
-                persistentIDs.insert(aggregate.sessionId)
-                visits[aggregate.sessionId] = match.lastVisitedAt
+                // Per ADR-0007, subagents never enter persistent retention on their own;
+                // only direct visible top-level / fork T3 threads persist after process exit.
+                if !match.identity.isSubagent && !aggregate.isOrphanSubagent {
+                    persistentIDs.insert(aggregate.sessionId)
+                }
+                completionEvidence[aggregate.sessionId] = match.completionEvidence(now: now)
                 if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
                 }
                 if let link = match.identity.deepLink {
                     externalLinks[aggregate.sessionId] = link
                 }
+                continue
+            }
+            // Preserve archived/deleted T3 subagent lineage so SessionStateEngine suppresses it
+            // rather than falling back to generic T3 process ancestry (ADR-0007).
+            if let match = t3Match, !match.isActive, match.identity.isSubagent {
+                hostsBySessionID[aggregate.sessionId] = .t3(
+                    T3ThreadIdentity(
+                        threadId: nil,
+                        sourceThreadId: match.identity.sourceThreadId,
+                        isSubagentSource: true
+                    )
+                )
                 continue
             }
             let hasInactiveT3Match = (t3Match != nil && t3Match?.isActive == false)
@@ -167,14 +196,14 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 return resolveProcessChain(for: key, now: now)
             }
 
-            let reader = codexOriginatorReader
             let desktopHost = aggregate.harness.hostMetadata.desktopHost
             let codexOriginator: String?
             if desktopHost == .codexDesktop {
                 let originators = loadedCodexOriginators ?? {
-                    let loaded = reader.originatorsSnapshot()
-                    loadedCodexOriginators = loaded
-                    return loaded
+                    let loaded = codexOriginatorReader.originatorsSnapshot()
+                    codexReadStateSession.originatorGeneration = loaded.generation
+                    loadedCodexOriginators = loaded.value
+                    return loaded.value
                 }()
                 codexOriginator = candidateNativeIDs.lazy.compactMap { id in
                     id.nonEmptyTrimmed.flatMap { originators[$0] }
@@ -218,26 +247,31 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 externalLinks[aggregate.sessionId] = link
             }
 
-            if case .codexDesktop(let desktopNativeID, _) = resolvedHost,
-               let visitedAt = codexReadStateProvider.resolveVisitTimestamp(
-                   for: aggregate,
-                   nativeThreadID: desktopNativeID,
-                   session: &codexReadStateSession
-               ) {
-                visits[aggregate.sessionId] = visitedAt
+            if case .codexDesktop(let desktopNativeID, _) = resolvedHost {
+                if desktopNativeID == aggregate.nativeSessionID, !aggregate.isOrphanSubagent,
+                   let event = aggregate.observedRootResult(on: resolvedHost) {
+                    codexReadStateSession.resultOwners[desktopNativeID] = event
+                }
+                completionEvidence[aggregate.sessionId] = codexReadStateProvider.completionEvidence(
+                    nativeThreadID: desktopNativeID, session: &codexReadStateSession
+                )
             }
         }
 
-        codexReadStateProvider.finishResolutionSession(codexReadStateSession)
         pruneCache(keeping: activeCacheKeys, now: now)
 
-        return ResolvedSnapshotHosts(
+        var hosts = ResolvedSnapshotHosts(
             hostsBySessionID: hostsBySessionID,
             persistentHostSessionIDs: persistentIDs,
             externalLinksBySessionID: externalLinks,
-            lastVisitedAtBySessionID: visits,
+            lastVisitedAtBySessionID: completionEvidence.compactMapValues(\.visitTimestamp),
             pendingQuestionsBySessionID: questions
         )
+        hosts.completionEvidenceBySessionID = completionEvidence
+        codexReadStateProvider.resolveReminders(reminders, at: now, session: &codexReadStateSession, hosts: &hosts)
+        t3Catalog.resolveReminders(reminders, at: now, hosts: &hosts)
+        codexReadStateProvider.finishResolutionSession(codexReadStateSession)
+        return hosts
     }
 
     static func classifyProcessPIDForWorkspace(
@@ -581,5 +615,13 @@ private extension HostDescriptor {
             }
             return true
         }
+    }
+}
+
+extension HostResolver: CodexTurnMetadataReading {
+    func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
+        await HostBackgroundExecutor.run { [codexOriginatorReader] in
+            codexOriginatorReader.latestTurnMetadata(threadID: threadID)
+        } ?? nil
     }
 }

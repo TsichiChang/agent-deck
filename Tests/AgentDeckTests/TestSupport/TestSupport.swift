@@ -1,5 +1,6 @@
 import AgentDeckDomain
-import AgentDeckRuntime
+@testable import AgentDeckRuntime
+import Combine
 import Foundation
 import Made90Lighting
 import SQLite3
@@ -25,7 +26,7 @@ enum TestSupport {
         harness: DeckHarness,
         state: DeckState,
         lifecycle: MonitorLifecycle = .alive,
-        reason: String = "running",
+        reason: String? = nil,
         cwd: String,
         workspaceRoot: String? = nil,
         title: String,
@@ -34,6 +35,7 @@ enum TestSupport {
         blockerSummary: String? = nil,
         errorMessage: String? = nil
     ) -> MonitorSessionAggregate {
+        let reason = reason ?? (state == .finished ? "turn_completed" : "running")
         let blockers: [MonitorPendingBlocker] = blockerSummary.map {
             [MonitorPendingBlocker(blockerId: "blk-\(id)", kind: "permission_approval", summary: $0, toolName: "Bash")]
         } ?? []
@@ -300,5 +302,24 @@ final class SeamFakeMade90Transport: Made90HIDTransport, @unchecked Sendable {
             lastConnection = conn
             return conn
         }
+    }
+}
+
+@MainActor
+final class TestReminderClock: ReminderClock {
+    private var alarms: [UUID: (Date, @MainActor @Sendable () -> Void)] = [:]
+    var now = Date(timeIntervalSince1970: 1_797_836_400) { // 2026-12-21 07:00 UTC
+        didSet {
+            for (id, alarm) in alarms where alarm.0 <= now {
+                alarms.removeValue(forKey: id)
+                alarm.1()
+            }
+        }
+    }
+
+    func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let id = UUID()
+        alarms[id] = (date, action)
+        return AnyCancellable { [weak self] in self?.alarms[id] = nil }
     }
 }

@@ -3,6 +3,24 @@ import Combine
 import Foundation
 
 @MainActor
+protocol ReminderClock {
+    var now: Date { get }
+    func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
+}
+
+private struct SystemReminderClock: ReminderClock {
+    var now: Date { Date() }
+
+    func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(wallDeadline: .now() + max(0, date.timeIntervalSinceNow))
+        timer.setEventHandler { MainActor.assumeIsolated { action() } }
+        timer.resume()
+        return AnyCancellable { timer.cancel() }
+    }
+}
+
+@MainActor
 public final class DeckStore: ObservableObject {
     private struct RegisteredDisplaySurface {
         let id: String
@@ -104,7 +122,17 @@ public final class DeckStore: ObservableObject {
     private let hostActionCoordinator: HostActionCoordinator
     private var attentionNavigator = AttentionQueueNavigator()
     private var engine: SessionStateEngine
+    var reminderClock: any ReminderClock = SystemReminderClock()
+    private var reminderTimer: (deadline: Date, token: AnyCancellable)?
     private var monitorTask: Task<Void, Never>?
+    private var checkedTurns: Set<CodexTurnLookup.Key> = []
+    private var turnLookups: [CodexTurnLookup.Key: (request: CodexTurnLookup, task: Task<Void, Never>)] = [:]
+    private struct PendingScan {
+        let snapshot: MonitorSnapshot
+        let resolution: Task<ResolvedSnapshotHosts?, Never>
+        let generation: UInt64
+    }
+    private var pendingScans: [PendingScan] = []
     private var hostResolutionTask: Task<Void, Never>?
     private var contextReapplyTask: Task<Bool, Never>?
     private var hostVisitTask: Task<Void, Never>?
@@ -113,6 +141,7 @@ public final class DeckStore: ObservableObject {
     private var made90DetectionTask: Task<Void, Never>?
     private var monitorTaskGeneration: UInt64 = 0
     private var hostResolutionGeneration: UInt64 = 0
+    private var disconnectedSnapshotGeneration: UInt64?
     private var discoveredProjectsGeneration: UInt64 = 0
     private var t3AvailabilityGeneration: UInt64 = 0
     private var made90DetectionGeneration: UInt64 = 0
@@ -360,7 +389,7 @@ public final class DeckStore: ObservableObject {
         guard catalog != engine.harnessCatalog else { return }
         let update = engine.reapplyContext(
             harnessCatalog: catalog,
-            autoSort: true
+            autoSort: true, now: reminderClock.now
         )
         applyEngineReadErrorAndTransitions(update, updateLastRefresh: false)
         publishBoardUpdate()
@@ -625,10 +654,7 @@ public final class DeckStore: ObservableObject {
         while let snapshot = engine.lastSnapshot {
             let capturedResGen = hostResolutionGeneration
             let targetEnabled = preferences.isT3Enabled(detectedAvailable: next.isAvailable)
-            let resolver = hostResolver
-            let candidate = await HostBackgroundExecutor.run {
-                resolver.resolveHosts(for: snapshot, t3Enabled: targetEnabled)
-            }
+            let candidate = await HostBackgroundExecutor.run(hostResolution(for: snapshot, t3Enabled: targetEnabled))
             guard !Task.isCancelled, t3AvailabilityGeneration == generation else { return }
             guard t3Availability != next else { return }
             if hostResolutionGeneration == capturedResGen
@@ -648,8 +674,7 @@ public final class DeckStore: ObservableObject {
             hostActionCoordinator.cancel()
         }
         if resolvedHosts != nil {
-            hostResolutionTask?.cancel()
-            hostResolutionTask = nil
+            cancelPendingScans()
             contextReapplyTask?.cancel()
             contextReapplyTask = nil
             hostResolutionGeneration &+= 1
@@ -662,7 +687,7 @@ public final class DeckStore: ObservableObject {
             projects: configuredProjects,
             favorites: preferences.favorites,
             t3Enabled: currentEnabled,
-            autoSort: true
+            autoSort: true, now: reminderClock.now
         )
         applyEngineReadErrorAndTransitions(update, updateLastRefresh: engine.hasIngestedSnapshot)
         publishBoardUpdate()
@@ -672,7 +697,23 @@ public final class DeckStore: ObservableObject {
         preferencesChanged?()
     }
 
+    /// A single wall-clock alarm also covers idle monitor streams and a sleeping Mac.
+    private func scheduleReminderExpiry() {
+        let next = sessions.lazy.compactMap(\.reminderDeadline).min()
+        guard next != reminderTimer?.deadline else { return }
+        reminderTimer = nil
+        guard let next else { return }
+        reminderTimer = (next, reminderClock.schedule(at: next) { [weak self] in
+            guard let self, self.reminderTimer?.deadline == next else { return }
+            self.reminderTimer = nil
+            let update = self.engine.expireReminders(at: self.reminderClock.now)
+            self.applyBoardMutation(update)
+            if !update.boardChanged { self.scheduleReminderExpiry() }
+        })
+    }
+
     private func publishBoardUpdate() {
+        scheduleReminderExpiry()
         updateHostMonitoring()
         syncCommandGateSlice()
         let snapshotChanged = updateSurfaceSnapshot()
@@ -778,10 +819,10 @@ public final class DeckStore: ObservableObject {
         made90DetectionTask?.cancel()
         made90DetectionTask = nil
         hostResolutionGeneration &+= 1
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
+        cancelPendingScans()
         contextReapplyTask?.cancel()
         contextReapplyTask = nil
+        for pending in turnLookups.values { pending.task.cancel() }
         monitorTaskGeneration &+= 1
         monitorTask?.cancel()
         monitorTask = nil
@@ -794,7 +835,10 @@ public final class DeckStore: ObservableObject {
         if isMonitorConnected {
             isMonitorConnected = false
             syncMonitorStatusSlice()
-            refreshSurfaceSnapshot(broadcast: true)
+            applyEngineReadErrorAndTransitions(
+                engine.disconnectMonitor(now: reminderClock.now), updateLastRefresh: false, recoverResults: false
+            )
+            publishBoardUpdate()
         } else {
             syncMonitorStatusSlice()
         }
@@ -863,6 +907,14 @@ public final class DeckStore: ObservableObject {
             scheduleAsyncSnapshotIngestion(snapshot)
         case .disconnected(let reason):
             isMonitorConnected = false
+            // The last snapshot may be the only record of a failure. Keep resolving it,
+            // but a reconnect alone cannot make its instances live again.
+            if hostResolutionTask != nil {
+                disconnectedSnapshotGeneration = hostResolutionGeneration
+            } else {
+                hostResolutionGeneration &+= 1
+            }
+            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(now: reminderClock.now), updateLastRefresh: false)
             if let reason, !reason.isEmpty {
                 let next = [reason]
                 if errors != next { errors = next }
@@ -872,36 +924,66 @@ public final class DeckStore: ObservableObject {
         }
     }
 
+    /// Capture the records with the scan. Host I/O stays on the existing resolver executor.
+    private func hostResolution(
+        for snapshot: MonitorSnapshot, t3Enabled: Bool
+    ) -> @Sendable () -> ResolvedSnapshotHosts {
+        let resolver = hostResolver
+        let records = engine.records
+        let now = reminderClock.now
+        return {
+            guard let resolver = resolver as? any ReminderHostResolving else {
+                return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
+            }
+            // A persistent Host can keep an exited row listed until monitor archival.
+            let listed = Set(snapshot.sessions.lazy.filter { !$0.archived }.map(\.sessionId))
+            let reminders = records.compactMap { id, record -> SavedSessionResult? in
+                guard let result = record.resultForHostLookup(at: now, listed: listed.contains(id)),
+                      result.watermark.rootInstanceId == id else { return nil }
+                return result
+            }
+            return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: reminders)
+        }
+    }
+
     /// Synchronous snapshot ingestion preserved for direct unit tests and `ProjectionPerformanceTests`.
     /// Cancels any older in-flight async host resolution via generation bump so out-of-order commits cannot occur.
     public func ingestSnapshot(_ snapshot: MonitorSnapshot) {
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
+        cancelPendingScans()
         contextReapplyTask?.cancel()
         contextReapplyTask = nil
         hostResolutionGeneration &+= 1
-        let hosts = hostResolver.resolveHosts(for: snapshot, t3Enabled: isT3Enabled)
+        let hosts = hostResolution(for: snapshot, t3Enabled: isT3Enabled)()
         commitResolvedSnapshot(snapshot, hosts: hosts)
     }
 
     /// Resolves host metadata off `@MainActor` (on a dedicated utility executor) before committing
     /// the snapshot on `@MainActor`, dropping stale out-of-order resolutions via generation counter.
     public func ingestSnapshotAsync(_ snapshot: MonitorSnapshot) async {
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
-        contextReapplyTask?.cancel()
-        contextReapplyTask = nil
-        hostResolutionGeneration &+= 1
+        guard !Task.isCancelled else { return }
+        // Register the in-flight scan just like a stream event. A concurrent host refresh
+        // must not supersede the only snapshot containing the result before writer loss.
+        scheduleAsyncSnapshotIngestion(snapshot)
+        guard let task = hostResolutionTask else { return }
         let generation = hostResolutionGeneration
-        let t3Enabled = isT3Enabled
-        let resolver = hostResolver
-        guard let hosts = await HostBackgroundExecutor.run({
-            resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-        }) else {
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        guard hostResolutionGeneration == generation else { return }
+        guard !Task.isCancelled else {
+            cancelPendingScans()
             return
         }
-        guard !Task.isCancelled, hostResolutionGeneration == generation else { return }
-        commitResolvedSnapshot(snapshot, hosts: hosts)
+        for pending in turnLookups.values where !pending.task.isCancelled { await pending.task.value }
+    }
+
+    private func cancelPendingScans() {
+        hostResolutionTask?.cancel()
+        hostResolutionTask = nil
+        for scan in pendingScans { scan.resolution.cancel() }
+        pendingScans.removeAll()
     }
 
     private func scheduleAsyncSnapshotIngestion(_ snapshot: MonitorSnapshot) {
@@ -910,32 +992,53 @@ public final class DeckStore: ObservableObject {
         contextReapplyTask = nil
         hostResolutionGeneration &+= 1
         let generation = hostResolutionGeneration
-        let t3Enabled = isT3Enabled
-        let resolver = hostResolver
+        let resolve = hostResolution(for: snapshot, t3Enabled: isT3Enabled)
+        // A Codex disk scan can be the only evidence of the start of a missing turn.
+        // Keep it until the next frame can perform the one-shot read-only lookup.
+        if pendingScans.count == 1, let prior = pendingScans.first, engine.records.isEmpty,
+           prior.snapshot.sessions.allSatisfy({
+               $0.harness.rawValue != "codex" && $0.aggregatedState == .working && $0.rootInstance?.primaryState == .working
+           }),
+           Set(prior.snapshot.sessions.map(\.sessionId)).isDisjoint(with: snapshot.sessions.map(\.sessionId)) {
+            prior.resolution.cancel()
+            pendingScans.removeAll()
+        }
+        let resolution = Task { await HostBackgroundExecutor.run(resolve) }
+        pendingScans.append(PendingScan(snapshot: snapshot, resolution: resolution, generation: generation))
         hostResolutionTask = Task { [weak self] in
-            guard let hosts = await HostBackgroundExecutor.run({
-                resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-            }) else {
-                return
+            // Resolve concurrently, then consume the batch without yielding between
+            // snapshots. Late resolvers cannot restore an older board or enable sends.
+            var resolved: [(PendingScan, ResolvedSnapshotHosts)] = []
+            for scan in self?.pendingScans ?? [] {
+                let hosts = await scan.resolution.value
+                guard self?.hostResolutionGeneration == generation, !Task.isCancelled else { return }
+                if let hosts { resolved.append((scan, hosts)) }
             }
-            guard !Task.isCancelled,
-                  let self,
-                  self.hostResolutionGeneration == generation else {
-                return
-            }
+            guard let self else { return }
+            self.pendingScans.removeAll()
             self.hostResolutionTask = nil
-            self.commitResolvedSnapshot(snapshot, hosts: hosts)
+            for (scan, hosts) in resolved {
+                self.commitResolvedSnapshot(scan.snapshot, hosts: hosts,
+                    disconnected: self.disconnectedSnapshotGeneration == scan.generation)
+            }
+            // Concurrent resolutions captured the same pre-batch records. Register
+            // reminders discovered in an earlier frame with the final Host selection.
+            if resolved.count > 1, self.hostResolver is any ReminderHostResolving,
+               self.sessions.contains(where: { $0.isRetainedReminder || ($0.isStale && $0.confirmedResult != nil) }) {
+                await self.reapplyEngineContextAsync(reResolveHosts: true)
+            }
         }
     }
 
-    private func commitResolvedSnapshot(_ snapshot: MonitorSnapshot, hosts: ResolvedSnapshotHosts) {
+    private func commitResolvedSnapshot(_ snapshot: MonitorSnapshot, hosts: ResolvedSnapshotHosts, disconnected: Bool = false) {
         let isFirstSnapshot = !engine.hasIngestedSnapshot
         let update = engine.ingest(
             snapshot: snapshot,
             hosts: hosts,
             projects: configuredProjects,
             favorites: preferences.favorites,
-            autoSort: true
+            autoSort: true,
+            disconnected: disconnected, now: reminderClock.now
         )
         handleIngestionUpdate(update, isFirstSnapshot: isFirstSnapshot)
         harnessOnboarding?.observeHeartbeats(in: snapshot)
@@ -944,21 +1047,20 @@ public final class DeckStore: ObservableObject {
     private func reapplyEngineContext(reResolveHosts: Bool) {
         guard engine.hasIngestedSnapshot else { return }
         if reResolveHosts {
-            hostResolutionTask?.cancel()
-            hostResolutionTask = nil
+            cancelPendingScans()
             contextReapplyTask?.cancel()
             contextReapplyTask = nil
             hostResolutionGeneration &+= 1
         }
         let hosts: ResolvedSnapshotHosts? = reResolveHosts
-            ? engine.lastSnapshot.map { hostResolver.resolveHosts(for: $0, t3Enabled: isT3Enabled) }
+            ? engine.lastSnapshot.map { hostResolution(for: $0, t3Enabled: isT3Enabled)() }
             : nil
         let update = engine.reapplyContext(
             hosts: hosts,
             projects: configuredProjects,
             favorites: preferences.favorites,
             t3Enabled: isT3Enabled,
-            autoSort: true
+            autoSort: true, now: reminderClock.now
         )
         handleIngestionUpdate(update, isFirstSnapshot: false)
     }
@@ -977,11 +1079,9 @@ public final class DeckStore: ObservableObject {
         hostResolutionGeneration &+= 1
         let generation = hostResolutionGeneration
         let t3Enabled = isT3Enabled
-        let resolver = hostResolver
+        let resolve = hostResolution(for: snapshot, t3Enabled: t3Enabled)
         let task = Task<Bool, Never> { [weak self] in
-            guard let hosts = await HostBackgroundExecutor.run({
-                resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-            }) else {
+            guard let hosts = await HostBackgroundExecutor.run(resolve) else {
                 return false
             }
             guard !Task.isCancelled,
@@ -995,7 +1095,7 @@ public final class DeckStore: ObservableObject {
                 projects: self.configuredProjects,
                 favorites: self.preferences.favorites,
                 t3Enabled: self.isT3Enabled,
-                autoSort: true
+                autoSort: true, now: reminderClock.now
             )
             self.handleIngestionUpdate(update, isFirstSnapshot: false)
             return update.boardChanged
@@ -1005,8 +1105,8 @@ public final class DeckStore: ObservableObject {
     }
 
     private func scheduleWatermarkPersistenceIfNeeded(_ update: SessionStateUpdate) {
-        if let dirtyWatermarks = update.dirtyWatermarks {
-            readStateWriter.scheduleSave(dirtyWatermarks)
+        if update.dirtyWatermarks != nil || update.resultsChanged {
+            readStateWriter.scheduleSave(records: engine.records)
         }
         if update.readStateSaveError != nil {
             message = "已读记录保存失败，重启后可能再次提醒。"
@@ -1016,11 +1116,15 @@ public final class DeckStore: ObservableObject {
     private func applyEngineReadErrorAndTransitions(
         _ update: SessionStateUpdate,
         updateLastRefresh: Bool,
-        forceRefreshTimestamp: Bool = false
+        forceRefreshTimestamp: Bool = false,
+        recoverResults: Bool = true
     ) {
         scheduleWatermarkPersistenceIfNeeded(update)
-        if update.boardChanged {
-            boardState = update.state
+        let previous = boardState
+        if update.boardChanged { boardState = update.state }
+        // A terminal result may be filtered out before it can change the board.
+        if recoverResults && (update.boardChanged || !turnLookups.isEmpty) {
+            recoverLostTurns(after: previous)
         }
         if updateLastRefresh && (update.boardChanged || forceRefreshTimestamp || lastRefresh == nil) {
             lastRefresh = Date()
@@ -1029,6 +1133,52 @@ public final class DeckStore: ObservableObject {
         for transitioned in update.transitionedSessions {
             didTransition?(transitioned)
         }
+    }
+
+    private func recoverLostTurns(after previous: SessionBoardState) {
+        guard let reader = hostResolver as? any CodexTurnMetadataReading else { return }
+        let current = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        // Invalidate on the first conflicting observation. A later empty board
+        // must not make a superseded reply eligible again.
+        for (key, pending) in turnLookups where !canRecover(pending.request, current: current[key.sessionID]) {
+            pending.task.cancel()
+        }
+        for session in previous.sessions {
+            guard current[session.id]?.isMonitoringAvailable != true,
+                  let lookup = CodexTurnLookup(session),
+                  !checkedTurns.contains(lookup.key), canRecover(lookup, current: current[session.id]) else { continue }
+            if checkedTurns.count >= SessionStateEngine.watermarkRetentionLimit { checkedTurns.removeFirst() }
+            checkedTurns.insert(lookup.key)
+            let task = Task { [weak self] in
+                defer { self?.turnLookups.removeValue(forKey: lookup.key) }
+                guard !Task.isCancelled, let metadata = try? await reader.latestCodexTurn(threadID: lookup.threadID),
+                      !Task.isCancelled, let turn = lookup.result(from: metadata), let self,
+                      self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
+                      let update = self.engine.recoverTurn(turn, now: self.reminderClock.now)
+                else { return }
+                self.handleIngestionUpdate(update, isFirstSnapshot: false)
+                // A scan without terminal evidence could not yet register this
+                // result for Host changes, even if its stale row remained listed.
+                if self.hostResolver is any ReminderHostResolving,
+                   self.sessions.contains(where: { $0.id == lookup.key.sessionID && $0.confirmedResult == turn.result }) {
+                    await self.reapplyEngineContextAsync(reResolveHosts: true)
+                }
+            }
+            turnLookups[lookup.key] = (lookup, task)
+        }
+    }
+
+    private func canRecover(_ lookup: CodexTurnLookup, current: DeckSession?) -> Bool {
+        if let current { return lookup.matches(current) }
+        guard let snapshot = engine.lastSnapshot else { return false }
+        for row in snapshot.sessions where row.sessionId == lookup.key.sessionID
+            || row.instances.contains(where: { $0.instanceId == lookup.key.evidence.rootInstanceId }) {
+            guard lookup.matchesExit(row) else { return false }
+        }
+        if let owner = lookup.host.ownerThreadGroupKey, sessions.contains(where: { $0.host.ownerThreadGroupKey == owner }) {
+            return false
+        }
+        return true
     }
 
     private func handleIngestionUpdate(_ update: SessionStateUpdate, isFirstSnapshot: Bool) {
@@ -1061,15 +1211,18 @@ public final class DeckStore: ObservableObject {
     // Reuse the host change check off the main actor and back off on unrelated WAL writes.
     private func updateHostMonitoring() {
         let monitoredKinds = hostResolver.monitoredReadStateHostKinds(t3Enabled: isT3Enabled)
-        let shouldMonitorVisits = attentionQueue.contains {
-            $0.hasUnseenFinished && (
+        // A new Host turn invalidates even an accepted result on a still-listed row.
+        let shouldMonitorResults = boardState.sessions.contains {
+            guard let result = $0.confirmedResult, result.state == .finished || result.state == .error else { return false }
+            return (
                 $0.hasPersistentHostEntry
                 || monitoredKinds.contains($0.host.kind)
+                || engine.completionHostKind(for: $0.id).map(monitoredKinds.contains) == true
             )
         }
         let shouldMonitorQuestions = monitoredKinds.contains(.t3)
             && boardState.sessions.contains(where: \.canReceiveHostQuestions)
-        guard monitoringRequested, shouldMonitorVisits || shouldMonitorQuestions else {
+        guard monitoringRequested, shouldMonitorResults || shouldMonitorQuestions else {
             hostVisitTask?.cancel()
             hostVisitTask = nil
             return
@@ -1104,6 +1257,16 @@ public final class DeckStore: ObservableObject {
 
     public func acknowledgeSession(_ id: String) {
         applyBoardMutation(engine.acknowledge(sessionID: id))
+    }
+
+    /// A displayed result can be older than the current turn when the action runs.
+    public func acknowledgeSession(_ displayed: DeckSession) {
+        guard let current = pendingResult(matching: displayed) else { return }
+        acknowledgeSession(current.id)
+    }
+
+    private func pendingResult(matching requested: DeckSession) -> DeckSession? {
+        sessions.first { $0.id == requested.id && $0.hasSamePendingResult(as: requested) }
     }
 
     @discardableResult
@@ -1198,14 +1361,13 @@ public final class DeckStore: ObservableObject {
             || previousT3Enabled != currentT3Enabled
         if needsContextReapply {
             if previousT3Enabled != currentT3Enabled {
-                hostResolutionTask?.cancel()
-                hostResolutionTask = nil
+                cancelPendingScans()
                 contextReapplyTask?.cancel()
                 contextReapplyTask = nil
                 hostResolutionGeneration &+= 1
             }
             let resolvedHosts: ResolvedSnapshotHosts? = (previousT3Enabled != currentT3Enabled)
-                ? engine.lastSnapshot.map { hostResolver.resolveHosts(for: $0, t3Enabled: currentT3Enabled) }
+                ? engine.lastSnapshot.map { hostResolution(for: $0, t3Enabled: currentT3Enabled)() }
                 : nil
             let update = engine.reapplyContext(
                 hosts: resolvedHosts,
@@ -1213,7 +1375,7 @@ public final class DeckStore: ObservableObject {
                 favorites: preferences.favorites,
                 removedProjectIDs: removed,
                 t3Enabled: currentT3Enabled,
-                autoSort: true
+                autoSort: true, now: reminderClock.now
             )
             applyEngineReadErrorAndTransitions(update, updateLastRefresh: engine.hasIngestedSnapshot)
             engineChanged = update.boardChanged
@@ -1430,12 +1592,22 @@ public final class DeckStore: ObservableObject {
     private func openInHost(session: DeckSession) async -> HostJumpOutcome {
         if feedbackBannerSlice.retrySessionID == session.id { message = nil }
         let outcome = await hostRouter.jump(to: session, t3Enabled: isT3Enabled)
-        // The host can finish opening after a newer turn has already reported an alert.
-        if outcome.didJump, session.hasUnseenError || session.hasUnseenFinished,
-           sessions.first(where: { $0.id == session.id })?.watermark == session.watermark {
-            acknowledgeSession(session.id)
+        // A delivered link may already have produced a matching read receipt.
+        // Reuse ordinary completion reconciliation without treating that receipt as an open.
+        if case .jumped(let kind, _, .unconfirmed) = outcome, kind == .codexDesktop || kind == .t3,
+           kind == session.host.kind, hostResolver is any ReminderHostResolving,
+           pendingResult(matching: session)?.hasUnseenFinished == true {
+            await reapplyEngineContextAsync(reResolveHosts: true)
         }
-        if let msg = outcome.userMessage {
+        // The host can finish opening after a newer turn has already reported an alert.
+        if outcome.didJump, let current = pendingResult(matching: session) {
+            if outcome.openedSession(session), outcome.openedSession(current) {
+                acknowledgeSession(session.id)
+            } else if current.host == session.host {
+                message = outcome.userMessage ?? "未能确认已打开原会话，已保留提醒。"
+                feedbackBannerSlice.retrySessionID = session.id
+            }
+        } else if let msg = outcome.userMessage {
             message = msg
             if case .failed = outcome { feedbackBannerSlice.retrySessionID = session.id }
         }
@@ -1463,5 +1635,24 @@ public final class DeckStore: ObservableObject {
     public func openSelection() {
         guard let session = selection else { return }
         openSession(session)
+    }
+}
+
+private extension DeckSession {
+    func hasSamePendingResult(as requested: DeckSession) -> Bool {
+        guard host.hasSameSessionTarget(as: requested.host),
+              harness == requested.harness, nativeSessionId == requested.nativeSessionId,
+              rootInstanceId == requested.rootInstanceId, groupId == requested.groupId,
+              watermark == requested.watermark
+                || (requested.isRetainedReminder && watermark.suppliesMissingCounter(for: requested.watermark)),
+              (hasUnseenFinished && requested.hasUnseenFinished) || (hasUnseenError && requested.hasUnseenError)
+        else { return false }
+        // The matching watermarks already include the fork identity when either
+        // side has no live root. T3 also owns its lineage independently of the root.
+        if host.lineageMetadata != nil || isRetainedReminder || requested.isRetainedReminder { return true }
+        let rootID = rootInstanceId ?? id
+        let root = instances.first { $0.instanceId == rootID }
+        let original = requested.instances.first { $0.instanceId == rootID }
+        return root?.forkedFrom == original?.forkedFrom && (root?.role == "fork") == (original?.role == "fork")
     }
 }

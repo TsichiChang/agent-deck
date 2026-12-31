@@ -47,6 +47,39 @@ final class Wave2CoreHostTests: XCTestCase {
     // MARK: - 1. Off-Main Async Host Resolution, Stale Generation Drop, T3 Availability & Catalog Sync
 
     @MainActor
+    func testLossWhileResolvingATerminalSnapshotPreservesItsOnlyResult() async throws {
+        for terminal in [DeckState.error, .finished] {
+            let resolver = GatedAsyncTestHostResolver()
+            let stream = ControlledMonitorStream()
+            let store = DeckStore(monitor: stream, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                                  hostResolver: resolver)
+            let clock = TestReminderClock()
+            clock.now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-25T05:31:00Z"))
+            store.reminderClock = clock
+            store.startMonitoring()
+            defer { store.stopMonitoring() }
+            let id = "claude:deploy"
+            let work = makeAggregate(id: id)
+            stream.yield(.snapshot(.init(capturedAt: work.updatedAt, sessions: [work])))
+            await TestSupport.waitUntil { store.runningCount == 1 }
+            let event = makeAggregate(id: id, state: terminal, reason: terminal == .error ? "api_error" : "turn_completed",
+                                      updatedAt: "2026-12-25T05:30:10.000Z")
+            resolver.blockSnapshot(capturedAt: event.updatedAt)
+            stream.yield(.snapshot(.init(capturedAt: event.updatedAt, sessions: [event])))
+            await TestSupport.waitUntil { resolver.hasEntered(capturedAt: event.updatedAt) }
+            let loss = makeAggregate(id: id, state: .stale, reason: "process_lost", updatedAt: "2026-12-25T05:30:20Z")
+            stream.yield(.snapshot(.init(capturedAt: loss.updatedAt, sessions: terminal == .error ? [loss] : [])))
+            await TestSupport.waitUntil { resolver.hasCompleted(capturedAt: loss.updatedAt) }
+            resolver.releaseSnapshot(capturedAt: event.updatedAt)
+            await TestSupport.waitUntil { resolver.hasCompleted(capturedAt: event.updatedAt) && store.runningCount == 0 }
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), [event.updatedAt])
+            XCTAssertEqual(store.selection?.displayState, terminal)
+            XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
+            XCTAssertEqual(store.selection?.instances.count, terminal == .error ? 1 : 0)
+        }
+    }
+
+    @MainActor
     func testMonitorStreamResolvesHostsOffMainActorAndDropsStaleOutOfOrderGenerations() async throws {
         let resolver = GatedAsyncTestHostResolver()
         let streamControl = ControlledMonitorStream()
@@ -95,6 +128,31 @@ final class Wave2CoreHostTests: XCTestCase {
         XCTAssertEqual(store.sessions.map(\.id), ["claude:s2"], "Stale out-of-order snapshot must never overwrite newer committed state")
         XCTAssertTrue(resolver.allCallsRanOffMainThread, "All async stream host resolutions must run off @MainActor")
         XCTAssertGreaterThanOrEqual(resolver.resolvedCount, 2)
+    }
+
+    @MainActor
+    func testDisconnectWhileResolvingLastSnapshotKeepsItsErrorWithoutRestoringMonitoring() async throws {
+        let resolver = GatedAsyncTestHostResolver()
+        let stream = ControlledMonitorStream()
+        let store = DeckStore(monitor: stream, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: resolver)
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        let id = "claude:deploy"
+        let work = makeAggregate(id: id)
+        stream.yield(.snapshot(.init(capturedAt: work.updatedAt, sessions: [work])))
+        await TestSupport.waitUntil { store.runningCount == 1 }
+        let failure = makeAggregate(id: id, state: .error, reason: "runtime_error",
+                                    updatedAt: "2026-12-25T05:30:10.000Z")
+        resolver.blockSnapshot(capturedAt: failure.updatedAt)
+        stream.yield(.snapshot(.init(capturedAt: failure.updatedAt, sessions: [failure])))
+        await TestSupport.waitUntil { resolver.hasEntered(capturedAt: failure.updatedAt) }
+        stream.yield(.disconnected(reason: "offline"))
+        await TestSupport.waitUntil { !store.isMonitorConnected }
+        resolver.releaseSnapshot(capturedAt: failure.updatedAt)
+        await TestSupport.waitUntil { store.errorCount == 1 }
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [failure.updatedAt])
+        XCTAssertFalse(try XCTUnwrap(store.selection).isMonitoringAvailable)
     }
 
     @MainActor
@@ -442,7 +500,8 @@ final class Wave2CoreHostTests: XCTestCase {
         XCTAssertEqual(feedbackCount, 0)
         XCTAssertEqual(monitorCount, 0)
 
-        // 5. Monitor status lifecycle notifies ONLY monitorStatusSlice.
+        // 5. Connecting only changes the monitor status. Losing the stream also
+        // withdraws the selected session's command eligibility exactly once.
         resetCounts()
         store.startMonitoring()
         XCTAssertEqual(store.monitorStatusSlice.connectionState, .connecting)
@@ -458,7 +517,8 @@ final class Wave2CoreHostTests: XCTestCase {
         }
         XCTAssertEqual(store.monitorStatusSlice.monitorError, "daemon offline")
         XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(gateCount, 0)
+        XCTAssertFalse(store.commandGateSlice.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(gateCount, 1)
         XCTAssertEqual(feedbackCount, 0)
         store.stopMonitoring(synchronously: false)
     }
@@ -1042,5 +1102,91 @@ private final class Wave2HostExecutionBackend: HostExecutionBackend, @unchecked 
 
     @MainActor func resolveApplicationBundleIdentifier(forPID pid: Int) -> String? {
         bundleByPID[pid]
+    }
+}
+
+private struct GatedReceiptResolver: ReminderHostResolving {
+    let gate = GatedAsyncTestHostResolver()
+    func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+        resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: [])
+    }
+
+    func resolveHosts(
+        for snapshot: MonitorSnapshot, t3Enabled: Bool, reminders: [SavedSessionResult]
+    ) -> ResolvedSnapshotHosts {
+        _ = gate.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
+        let desktop = DeckHost.codexDesktop(nativeSessionId: "original", workspacePath: nil)
+        var hosts = ResolvedSnapshotHosts(hostsBySessionID: snapshot.sessions.isEmpty ? [:] : ["codex:original": desktop])
+        for result in reminders where result.host == desktop {
+            hosts.resultUpdates[result.watermark] = .observed(
+                .codex(nativeID: "original", readAt: nil, unreadByIdentity: [:], readTurnID: "current")
+            )
+        }
+        return hosts
+    }
+}
+
+private struct GatedCodexTurnReader: SessionHostResolving, CodexTurnMetadataReading {
+    let gate = GatedAsyncTestHostResolver()
+    func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+        _ = gate.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
+        return .init()
+    }
+    func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
+        .init(threadID: threadID, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+    }
+}
+
+extension Wave2CoreHostTests {
+    @MainActor
+    func testOverlappingCompletionAndEmptyScanReconcileTheNewReminderWithItsHost() async {
+        let resolver = GatedReceiptResolver()
+        let reads = InMemorySessionReadStateStore()
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: resolver, readStateStore: reads)
+        store.reminderClock = TestReminderClock()
+        let done = makeAggregate(id: "codex:original", harness: .codex, state: .finished,
+                                 reason: "turn_completed", updatedAt: "2026-12-21T07:00:00.000Z")
+        let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:00:01.000Z", sessions: [])
+        resolver.gate.blockSnapshot(capturedAt: done.updatedAt)
+        let first = Task { await store.ingestSnapshotAsync(.init(capturedAt: done.updatedAt, sessions: [done])) }
+        await TestSupport.waitUntil { resolver.gate.hasEntered(capturedAt: done.updatedAt) }
+        let last = Task { await store.ingestSnapshotAsync(empty) }
+        await TestSupport.waitUntil { resolver.gate.hasCompleted(capturedAt: empty.capturedAt) }
+        resolver.gate.releaseSnapshot(capturedAt: done.updatedAt)
+        await first.value
+        await last.value
+        XCTAssertTrue(store.sessions.isEmpty)
+        store.flushPersistence()
+        XCTAssertEqual(reads.watermarks[done.sessionId]?.stateSince, done.updatedAt)
+    }
+
+    @MainActor
+    func testOverlappingInitialCodexScanAndEmptySnapshotRecoverTheMissingTurn() async {
+        for overlap in [false, true] {
+            let reader = GatedCodexTurnReader()
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                                  hostResolver: reader, readStateStore: InMemorySessionReadStateStore())
+            let clock = TestReminderClock()
+            clock.now.addTimeInterval(30)
+            store.reminderClock = clock
+            var row = TestSupport.aggregate(id: "codex:original", harness: .codex, state: .working,
+                                            reason: "unknown", cwd: "/tmp/project", title: "Task", turnGeneration: 0)
+            row.instances[0].lastSeenAt = "2026-12-21T07:00:10.400Z"
+            row.instances[0].confidence = "inferred"
+            row.instances[0].blindSpots = ["background_tasks", "approval_state", "user_question", "transient_retry"]
+            let first = MonitorSnapshot(capturedAt: row.instances[0].lastSeenAt, sessions: [row])
+            let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:00:30.000Z", sessions: [])
+            if overlap { reader.gate.blockSnapshot(capturedAt: first.capturedAt) }
+            let initialScan = Task { await store.ingestSnapshotAsync(first) }
+            await TestSupport.waitUntil { reader.gate.hasEntered(capturedAt: first.capturedAt) }
+            if !overlap { await initialScan.value }
+            let emptyScan = Task { await store.ingestSnapshotAsync(empty) }
+            await TestSupport.waitUntil { reader.gate.hasEntered(capturedAt: empty.capturedAt) }
+            reader.gate.releaseSnapshot(capturedAt: first.capturedAt)
+            await initialScan.value
+            await emptyScan.value
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:original"], "overlap=\(overlap)")
+        }
     }
 }
