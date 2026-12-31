@@ -38,6 +38,82 @@ private extension OffscreenViewHost where Content == SettingsWindowView {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
+    func testMacLightTracksMirrorMembersButDrawsOnlyOnceOnTheSourceUntilExtendedAgain() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        fixture.connect([Desk.a, Desk.b, Desk.c])
+        fixture.startWork()
+        let host = fixture.host()
+        defer { host.teardown() }
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("指定屏幕")
+        try host.press("在「工位屏（左侧）」展示顶部灯带")
+        try host.press("在「内置屏幕」展示顶部灯带")
+        let single = fixture.settings.store.preferences.menuBarLightDisplayTarget
+        XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
+
+        var b = Desk.b
+        var c = Desk.c
+        swap(&b.frame, &c.frame)
+        swap(&b.visibleFrame, &c.visibleFrame)
+        fixture.connect([Desk.a, c, b])
+        host.pumpLayout()
+        XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+        XCTAssertEqual(try host.isChecked("工位屏（右侧）"), true)
+        b.serial = 0
+        b.uuid = nil
+        fixture.connect([Desk.a, c, b])
+        host.pumpLayout()
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "工位屏（左侧），屏幕状态：未连接"))
+
+        // In hardware mirroring AppKit only supplies a desktop for C. B remains online.
+        var member = Desk.b
+        member.name = ""
+        member.frame = .zero
+        member.visibleFrame = .zero
+        // The device is identifiable again before the drawable desktop arrives.
+        fixture.connect([Desk.a, member])
+        host.pumpLayout()
+        XCTAssertEqual(fixture.visibleFrames, [])
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "内置屏幕，主屏幕临时接替"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂时没有可用画面"))
+        member.mirrorSource = Desk.c.displayID
+        fixture.connect([Desk.a, member, Desk.c])
+        host.pumpLayout()
+        XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "内置屏幕，主屏幕临时接替"))
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "工位屏（左侧），屏幕状态：未连接"))
+        XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, single)
+        let source = "工位屏（镜像组 1，源屏）"
+        let mirrored = "显示器 2（镜像组 1，副屏 1）"
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(source)，屏幕状态：展示中"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(mirrored)，屏幕状态：展示中"))
+        XCTAssertEqual(try host.isChecked(source), false)
+        XCTAssertEqual(try host.isChecked(mirrored), true)
+        fixture.connect([Desk.a, Desk.b, Desk.c])
+        host.pumpLayout()
+        XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
+        XCTAssertEqual(try host.isChecked("工位屏（右侧）"), false)
+
+        // Even when both desktops report different frames, only draw on C.
+        member = Desk.b
+        member.mirrorSource = Desk.c.displayID
+        fixture.connect([Desk.a, member, Desk.c])
+        host.pumpLayout()
+        try host.press("在「\(source)」展示顶部灯带")
+        XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+        XCTAssertEqual(try host.isChecked(source), true)
+        XCTAssertEqual(try host.isChecked("工位屏（镜像组 1，副屏 1）"), true)
+        let pair = fixture.settings.store.preferences.menuBarLightDisplayTarget
+        fixture.connect([Desk.a, Desk.b, Desk.c])
+        host.pumpLayout()
+        XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar, Desk.rightBar])
+        XCTAssertEqual(try host.isChecked("工位屏（左侧）"), true)
+        XCTAssertEqual(try host.isChecked("工位屏（右侧）"), true)
+        XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, pair)
+    }
+
     func testMacLightTracksUniqueUUIDWhenHardwareDetailsAreMissingAndRejectsUnidentifiedScreens() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
@@ -46,7 +122,7 @@ extension SettingsConsolidationAndFocusTests {
         b.serial = 0
         var c = Desk.c
         c.serial = .max
-        c.uuid = nil
+        c.uuid = UUID(uuidString: "00000000-0000-0000-0000-000000000000")
         fixture.connect([Desk.a, b, c])
         let host = fixture.host()
         defer { host.teardown() }
