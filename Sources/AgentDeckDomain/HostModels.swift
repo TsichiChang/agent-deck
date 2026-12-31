@@ -837,6 +837,7 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
 }
 
 public struct ResolvedSnapshotHosts: Equatable, Sendable {
+    package var completionEvidenceBySessionID: [String: HostCompletionEvidence] = [:]
     public var hostsBySessionID: [String: DeckHost]
     public var persistentHostSessionIDs: Set<String>
     public var externalLinksBySessionID: [String: String]

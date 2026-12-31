@@ -297,6 +297,7 @@ public struct SessionStateEngine: Sendable {
         let lastCompletion: SessionStateWatermark?
     }
     private var knownStates: [String: TransitionBaseline] = [:]
+    private var hostReadStates: [String: HostCompletionReadState] = [:]
     private var lastHosts: ResolvedSnapshotHosts = .init()
     private var configuredProjects: [DeckProject] = []
 
@@ -714,7 +715,9 @@ public struct SessionStateEngine: Sendable {
             let entry = ResolvedAggregateEntry(
                 aggregate: aggregate,
                 host: host,
-                hostVisitedAt: hosts.lastVisitedAtBySessionID[id],
+                // Legacy resolvers only supply a timestamp. Scoped observations are reconciled
+                // against the projected result below, after owner folding.
+                hostVisitedAt: hosts.completionEvidenceBySessionID[id] == nil ? hosts.lastVisitedAtBySessionID[id] : nil,
                 hasPersistentHost: hasPersistentHost,
                 externalLink: hosts.externalLinksBySessionID[id],
                 isSubagent: isSubagent,
@@ -753,6 +756,7 @@ public struct SessionStateEngine: Sendable {
         var indexByID: [String: Int] = [:]
         indexByID.reserveCapacity(resolvedEntries.count)
         var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
+        var nextHostReadStates: [String: HostCompletionReadState] = [:]
 
         for entry in resolvedEntries {
             let id = entry.aggregate.sessionId
@@ -773,6 +777,16 @@ public struct SessionStateEngine: Sendable {
             )
             var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
+            if hosts.completionEvidenceBySessionID[id] != nil || hostReadStates[id] != nil {
+                var observation = hostReadStates[id] ?? .init()
+                if session.hasUnseenFinished, let result = session.confirmedResult,
+                   observation.confirmsRead(of: result, nativeID: session.nativeSessionId, host: session.host,
+                                            evidence: hosts.completionEvidenceBySessionID[id]) {
+                    session.hasUnseenFinished = false
+                    newlyReconciledWatermarks[id] = result
+                }
+                nextHostReadStates[id] = observation
+            }
             if let existingIndex {
                 projected[existingIndex] = session
             } else {
@@ -783,6 +797,8 @@ public struct SessionStateEngine: Sendable {
                 newlyReconciledWatermarks[id] = reconciledWatermark
             }
         }
+
+        hostReadStates = nextHostReadStates
 
         // A host question changes what needs attention, not the underlying
         // monitor instances or their execution counts (ADR-0002).

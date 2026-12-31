@@ -129,7 +129,8 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
         var activeCacheKeys = Set<ProcessCacheKey>()
 
         var loadedCodexOriginators: [String: String]?
-        var codexReadStateSession = codexReadStateProvider.beginResolutionSession()
+        var codexReadStateSession = CodexDesktopReadStateProvider.ResolutionSession()
+        var completionEvidence: [String: HostCompletionEvidence] = [:]
 
         for aggregate in snapshot.sessions where !aggregate.archived {
             let policy = aggregate.harness.hostMetadata.processHostPolicy
@@ -154,6 +155,9 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                     persistentIDs.insert(aggregate.sessionId)
                 }
                 visits[aggregate.sessionId] = match.lastVisitedAt
+                completionEvidence[aggregate.sessionId] = .t3(
+                    nativeID: match.nativeId, runID: match.runID, visitedAt: match.lastVisitedAt
+                )
                 if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
                 }
@@ -234,26 +238,25 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 externalLinks[aggregate.sessionId] = link
             }
 
-            if case .codexDesktop(let desktopNativeID, _) = resolvedHost,
-               let visitedAt = codexReadStateProvider.resolveVisitTimestamp(
-                   for: aggregate,
-                   nativeThreadID: desktopNativeID,
-                   session: &codexReadStateSession
-               ) {
-                visits[aggregate.sessionId] = visitedAt
+            if case .codexDesktop(let desktopNativeID, _) = resolvedHost {
+                completionEvidence[aggregate.sessionId] = codexReadStateProvider.completionEvidence(
+                    nativeThreadID: desktopNativeID, session: &codexReadStateSession
+                )
             }
         }
 
         codexReadStateProvider.finishResolutionSession(codexReadStateSession)
         pruneCache(keeping: activeCacheKeys, now: now)
 
-        return ResolvedSnapshotHosts(
+        var hosts = ResolvedSnapshotHosts(
             hostsBySessionID: hostsBySessionID,
             persistentHostSessionIDs: persistentIDs,
             externalLinksBySessionID: externalLinks,
             lastVisitedAtBySessionID: visits,
             pendingQuestionsBySessionID: questions
         )
+        hosts.completionEvidenceBySessionID = completionEvidence
+        return hosts
     }
 
     static func classifyProcessPIDForWorkspace(

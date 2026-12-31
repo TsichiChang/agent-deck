@@ -8,6 +8,7 @@ public struct T3IdentityMatch: Equatable, Sendable {
     public var nativeId: String
     public var identity: T3ThreadIdentity
     public var lastVisitedAt: Date?
+    var runID: String?
     var pendingQuestions: [MonitorPendingBlocker] = []
     public var isArchived: Bool
     public var isDeleted: Bool
@@ -251,13 +252,14 @@ public final class T3SQLiteStore: @unchecked Sendable {
     private static func queryIdentityMatches(db: OpaquePointer, environmentId: String?) -> [T3IdentityMatch] {
         // Some T3 databases only expose the thread projection. Keep identity resolution
         // and the monitor timestamp comparison available without the run projection.
-        let runColumns = ["thread_id", "ordinal", "completed_at"]
-        let hasRuns = runColumns.allSatisfy { column in
+        func hasRunColumn(_ column: String) -> Bool {
             sqlite3_table_column_metadata(
                 db, nil, "orchestration_v2_projection_runs", column,
                 nil, nil, nil, nil, nil
             ) == SQLITE_OK
         }
+        let hasRuns = ["thread_id", "ordinal", "completed_at"].allSatisfy(hasRunColumn)
+        let hasRunID = hasRuns && hasRunColumn("run_id")
         let runJoin = hasRuns ? """
         LEFT JOIN orchestration_v2_projection_runs r
           ON r.thread_id = pt.thread_id AND r.ordinal = pt.last_run_ordinal
@@ -329,7 +331,8 @@ public final class T3SQLiteStore: @unchecked Sendable {
           CASE WHEN json_valid(t.payload_json)
             AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
             THEN 1 ELSE 0
-          END AS is_subagent
+          END AS is_subagent,
+          \(hasRunID ? "r.run_id" : "NULL")
         FROM orchestration_v2_projection_provider_threads pt
         JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
         \(runJoin)
@@ -412,6 +415,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
                 isArchived: isArchived,
                 isDeleted: isDeleted
             )
+            match.runID = columnText(17)
             if !questions.isEmpty, let source = identity.sourceThreadId,
                let pending = questions[SessionKey(threadID: source, nativeID: nativeId)] {
                 match.pendingQuestions = pending
