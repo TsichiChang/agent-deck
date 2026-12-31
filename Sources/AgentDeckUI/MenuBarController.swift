@@ -22,14 +22,15 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     private(set) var sessionLight: MenuBarLight?
     private(set) var trialLight: MenuBarLight?
     var lightBar: MenuBarLight? { trialLight ?? sessionLight }
-    private var waitingFlash: AmbientActivity?
+    private(set) var activity = AmbientActivity.empty
 
     func shouldReplayWaitingFlash(after previous: Self?) -> Bool {
-        guard let waitingFlash, let prior = previous?.waitingFlash else { return false }
-        return waitingFlash.hasNewOccurrence(of: .waitingInput, since: prior)
+        guard sessionLight?.state == .waitingInput, sessionLight?.rule.style == .flash,
+              let previous else { return false }
+        return activity.hasNewOccurrence(of: .waitingInput, since: previous.activity)
     }
 
-    private func count(for key: AmbientStateKey) -> Int {
+    func count(for key: AmbientStateKey) -> Int {
         switch key {
         case .error: errors
         case .waitingInput: pending
@@ -137,9 +138,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         lightBarHideInFullScreen = snapshot.menuBarLightHideInFullScreen
             && (snapshot.menuBarLightEnabled || snapshot.screenLightTrial != nil)
         // A different question can arrive without changing the count or strip color.
-        if resolvedIndicatorState == .waitingInput, sessionLight?.rule.style == .flash {
-            waitingFlash = snapshot.ambientActivity
-        }
+        activity = snapshot.ambientActivity
         // A brief trial overrides only the strip, even if regular lighting is off.
         if let trial = snapshot.screenLightTrial {
             // A working session may already be showing the trial color. Try the

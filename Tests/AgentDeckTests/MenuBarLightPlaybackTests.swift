@@ -183,6 +183,47 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
     }
 
+    func testFullScreenAndBrightnessChangesDoNotRestartFlashesEvenWithOnlyCounts() throws {
+        var config = AmbientLightingConfig.standard
+        config.rules["waiting_input"]?.style = .flash
+        config.rules["waiting_input"]?.flashCount = 1
+        func show(_ errors: Int, question: String? = nil) {
+            let sessions = question.map { [DeckSession(sessionId: $0, state: .waitingInput)] } ?? []
+            let signature = MenuBarStatusSignature(snapshot: DeckSurfaceSnapshot(
+                sessions: sessions, attentionQueue: sessions, waitingInputCount: 1, unseenErrorCount: errors,
+                menuBarLightEnabled: true, menuBarLightHideInFullScreen: true, menuBarLighting: config
+            ))
+            controller.update(signature, at: now)
+        }
+        for question in [nil, "first"] {
+            show(0, question: question)
+            now += 2
+            screens.windows = [MacLightDisplayFixture.windowA]
+            controller.screenInventory.refresh()
+            try checkBands()
+            show(1, question: question)
+            now += 1
+            show(0, question: question)
+            screens.windows = []
+            controller.screenInventory.refresh()
+            now += 0.75
+            try checkBands(a) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+            config.brightness = 0.65
+            now += 1
+            show(0, question: question)
+            now += 0.75
+            try checkBands(a) { XCTAssertEqual($0.opacity, 0.65, accuracy: 0.001) }
+            config.brightness = 1
+        }
+        show(1, question: "first")
+        now += 2
+        show(1, question: "replacement")
+        now += 0.25
+        show(0, question: "replacement")
+        now += 0.5
+        try checkBands(a) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+    }
+
     func testMacLightFullScreenTransitionSettlesWithoutReplayingAFinishedFlash() async throws {
         var config = AmbientLightingConfig.standard
         var flash = config.rule(for: .waitingInput)

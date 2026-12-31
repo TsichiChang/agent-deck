@@ -204,6 +204,41 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "屏幕试灯中").isEmpty)
     }
 
+    func testMacLightTrialKeepsWaitingFlashProgressWhenAnErrorArrivesAndClears() throws {
+        var preferences = DeckPreferences.initial(project: nil)
+        preferences.menuBarLightEnabled = true
+        preferences.menuBarLighting.rules["waiting_input"]?.style = .flash
+        preferences.menuBarLighting.rules["waiting_input"]?.flashCount = 1
+        let clock = TestReminderClock()
+        let now = clock.mediaTimeSource()
+        let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences), mediaTime: now)
+        defer { fixture.shutdown() }
+        let store = fixture.settings.store
+        store.reminderClock = clock
+        let host = fixture.host()
+        defer { host.teardown() }
+        let question = TestSupport.aggregate(id: "claude:ask", harness: .claude, state: .waitingInput,
+                                             cwd: "/tmp", title: "Ask", updatedAt: clock.now.ISO8601Format())
+        store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: [question]))
+        clock.now.addTimeInterval(2)
+        try host.press("在选中屏幕试灯")
+        clock.now.addTimeInterval(1)
+        let error = TestSupport.aggregate(id: "claude:error", harness: .claude, state: .error,
+                                          cwd: "/tmp", title: "Error", updatedAt: clock.now.ISO8601Format())
+        store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: [question, error]))
+        XCTAssertEqual(store.errorCount, 1)
+        clock.now.addTimeInterval(1.75)
+        store.acknowledgeSession(error.sessionId)
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertEqual(try fixture.stripColor(), "2484FF")
+        clock.now.addTimeInterval(0.75)
+        XCTAssertEqual(try fixture.stripColor(), "FFB800")
+        XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
+        fixture.receiveQuestion(at: clock.now)
+        clock.now.addTimeInterval(0.75)
+        XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
+    }
+
     func testMacLightTrialFromWelcomeDoesNotReplayAnExistingWaitingFlash() throws {
         var preferences = DeckPreferences.initial(project: nil)
         preferences.menuBarLightEnabled = true
