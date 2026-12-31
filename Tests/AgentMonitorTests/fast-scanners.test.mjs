@@ -211,3 +211,17 @@ test('createFastCodexScanner resolves active writers from shared lsof probe with
   assert.equal(active.snapshots[0].payload.primary_state, 'working')
   assert.equal(active.snapshots[0].payload.process?.pid, process.pid)
 })
+
+test('createFastCodexScanner assigns fallback subagent role and topology blind spot for parentless subagent threads', async t => {
+  const { scanner, threadId, setWriter, cleanup } = createCodexFixture({ threadSource: 'subagent' })
+  t.after(cleanup)
+
+  setWriter(true)
+  const active = await scanner.scan({})
+  assert.equal(active.scope, 'full')
+  assert.equal(active.snapshots.length, 1)
+  const [child] = active.snapshots
+  assert.equal(child.instance_id, `codex:${threadId}`)
+  assert.deepEqual(child.payload.topology, { participation: 'participant', role: 'subagent' })
+  assert.ok(child.payload.blind_spots.includes('subagent_topology'))
+})

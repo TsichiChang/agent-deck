@@ -1033,6 +1033,130 @@ final class SubagentAggregationTests: XCTestCase {
         let persistedRecords = FileSessionReadStateStore(preferencesURL: prefsURL).loadRecords()
         XCTAssertTrue(persistedRecords.isEmpty, "Temporary proxy / subagent must not leave persisted completion reminders: \(persistedRecords)")
     }
+
+    // MARK: - 6. Embedded monitor orphan Codex subagent suppression (#56)
+
+    private func replayCodexMonitorSnapshots(threadId: String, threadSource: String) throws -> [MonitorSnapshot] {
+        let node = try XCTUnwrap(NodeRuntimeResolver.resolve())
+        let testsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("AgentMonitorTests", isDirectory: true)
+        let replay = Process()
+        replay.executableURL = URL(fileURLWithPath: node.executablePath)
+        replay.currentDirectoryURL = testsDir
+        replay.arguments = [
+            "--input-type=module",
+            "-e",
+            """
+            import { replayCodexScans } from './fixtures/codex-scanner.mjs'
+            await replayCodexScans({ threadId: '\(threadId)', threadSource: '\(threadSource)' })
+            """
+        ]
+        let output = Pipe()
+        replay.standardOutput = output
+        try replay.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        replay.waitUntilExit()
+        XCTAssertEqual(replay.terminationStatus, 0)
+        return try data.split(separator: 10).map { try XCTUnwrap(MonitorSnapshot.decodeNDJSONLine(Data($0))) }
+    }
+
+    @MainActor
+    func testOrphanCodexSubagentFromEmbeddedMonitorIsSuppressedWhenT3DisabledOrUnmatched() throws {
+        let orphanThreadID = "019a0000-1111-7222-8333-444455556666"
+        let normalThreadID = "019a0000-1111-7222-8333-999999999999"
+        let orphanSnapshots = try replayCodexMonitorSnapshots(threadId: orphanThreadID, threadSource: "subagent")
+        let normalSnapshots = try replayCodexMonitorSnapshots(threadId: normalThreadID, threadSource: "cli")
+        XCTAssertEqual(orphanSnapshots.count, 3)
+        XCTAssertEqual(normalSnapshots.count, 3)
+        XCTAssertEqual(orphanSnapshots.first?.sessions.first?.rootInstance?.role, "subagent")
+        XCTAssertNil(orphanSnapshots.first?.sessions.first?.rootInstance?.parentInstanceId)
+
+        // 1. T3 integration disabled: orphan Codex thread_source='subagent' never enters any surface,
+        // Attention Queue, or read-state.json across working -> finished -> stale transitions.
+        let disabledRoot = try makeSandbox()
+        let disabledPrefsURL = disabledRoot.appendingPathComponent("preferences.json")
+        let disabledReadStateURL = disabledRoot.appendingPathComponent("preferences.read-state.json")
+        let disabledT3 = T3HostAdapter(
+            userdataDirectoryPath: disabledRoot.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let disabledStore = DeckStore(
+            t3Host: disabledT3,
+            persistence: PreferenceStore(url: disabledPrefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: disabledT3)
+        )
+        XCTAssertTrue(disabledStore.edit(.t3IntegrationEnabled(false)))
+
+        for snapshot in orphanSnapshots {
+            disabledStore.ingestSnapshot(snapshot)
+            XCTAssertTrue(disabledStore.sessions.isEmpty)
+            XCTAssertTrue(disabledStore.attentionQueue.isEmpty)
+            XCTAssertTrue(disabledStore.surfaceSnapshot.sessions.isEmpty)
+            XCTAssertTrue(disabledStore.surfaceSnapshot.projectedItems.isEmpty)
+            XCTAssertTrue(disabledStore.surfaceSnapshot.projectedAttentionItems.isEmpty)
+            XCTAssertEqual(disabledStore.surfaceSnapshot.macroState, .idle)
+            XCTAssertEqual(disabledStore.surfaceSnapshot.ambientActivity, .empty)
+        }
+        disabledStore.flushPersistence()
+        if FileManager.default.fileExists(atPath: disabledReadStateURL.path) {
+            let raw = try String(contentsOf: disabledReadStateURL, encoding: .utf8)
+            XCTAssertFalse(raw.contains(orphanThreadID))
+        }
+        // Relaunching DeckStore against the same preferences directory also surfaces zero reminders.
+        let relaunchedDisabled = DeckStore(
+            t3Host: disabledT3,
+            persistence: PreferenceStore(url: disabledPrefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: disabledT3)
+        )
+        XCTAssertTrue(relaunchedDisabled.sessions.isEmpty)
+        XCTAssertTrue(relaunchedDisabled.attentionQueue.isEmpty)
+
+        // 2. T3 integration enabled, but T3 SQLite lags behind Codex index (neither thread exists in T3),
+        // even when the Codex process runs under T3 Code ancestry: orphan subagent is still suppressed
+        // while the normal cli session remains visible.
+        let laggingRoot = try makeSandbox()
+        try createT3Fixture(at: laggingRoot.appendingPathComponent("statev2.sqlite").path, envRoot: laggingRoot)
+        let laggingPrefsURL = laggingRoot.appendingPathComponent("preferences.json")
+        let laggingReadStateURL = laggingRoot.appendingPathComponent("preferences.read-state.json")
+        let laggingT3 = T3HostAdapter(
+            userdataDirectoryPath: laggingRoot.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let replayPid = orphanSnapshots.first?.sessions.first?.rootInstance?.process?.pid ?? Int(ProcessInfo.processInfo.processIdentifier)
+        let t3ProcessInspector = StaticProcessInspector(snapshots: [
+            replayPid: .init(pid: replayPid, ppid: 9000, routingEnv: [:], bundleIdentifier: nil, localizedAppName: nil),
+            9000: .init(pid: 9000, ppid: 1, routingEnv: [:], bundleIdentifier: "com.t3tools.t3code.beta", localizedAppName: "T3 Code (Beta)")
+        ])
+        let laggingStore = DeckStore(
+            t3Host: laggingT3,
+            persistence: PreferenceStore(url: laggingPrefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: laggingT3, processInspector: t3ProcessInspector)
+        )
+        for index in 0..<3 {
+            let combined = MonitorSnapshot(
+                capturedAt: orphanSnapshots[index].capturedAt,
+                sessions: orphanSnapshots[index].sessions + normalSnapshots[index].sessions
+            )
+            laggingStore.ingestSnapshot(combined)
+            XCTAssertEqual(laggingStore.sessions.map(\.id), ["codex:\(normalThreadID)"])
+            XCTAssertEqual(laggingStore.surfaceSnapshot.projectedItems.map(\.id), ["codex:\(normalThreadID)"])
+            XCTAssertFalse(laggingStore.attentionQueue.contains { $0.id.contains(orphanThreadID) })
+        }
+        laggingStore.flushPersistence()
+        if FileManager.default.fileExists(atPath: laggingReadStateURL.path) {
+            let raw = try String(contentsOf: laggingReadStateURL, encoding: .utf8)
+            XCTAssertFalse(raw.contains(orphanThreadID))
+        }
+    }
 }
 
 private struct StaticProcessInspector: ProcessInspecting {
