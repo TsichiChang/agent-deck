@@ -1027,6 +1027,38 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertTrue(again.attentionQueue.isEmpty)
     }
 
+    func testT3ErrorNeedsAFreshForegroundOpenForThisRequestNotAnOrdinaryVisit() async throws {
+        let root = try fixture()
+        let path = try t3Fixture(root)
+        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
+                               cliSearchPaths: [], system: NoopT3SystemBackend())
+        let backend = RecordingHostExecutionBackend()
+        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: HostResolver(t3Host: t3), hostRouter: HostRouter(backend: backend, t3Host: t3))
+        let row = session("codex:native-codex-ended-active", .codex, state: .error)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
+        let target = try XCTUnwrap(store.attentionQueue.first)
+        for action in ["visit", "otherThread", "background", "unchanged", "open"] {
+            backend.activationSucceeds = action != "background"
+            backend.onSessionDelivery = { [self] _ in
+                guard action != "unchanged" else { return }
+                let thread = action == "otherThread" ? "t3-top-claude" : "t3-codex-persisted"
+                let opened = action == "visit" ? 1797836400000 : Int64(Date().timeIntervalSince1970 * 1000)
+                do {
+                    try execute("""
+                        UPDATE orchestration_v2_projection_threads
+                        SET payload_json='{"lastVisitedAt":"\(Date().ISO8601Format())","opens":{"openedAt":\(opened)}}'
+                        WHERE thread_id='\(thread)'
+                        """, at: path)
+                } catch { XCTFail("\(error)") }
+            }
+            let outcome = await store.jumpSilently(to: target)
+            XCTAssertEqual(outcome.openedSession(target), action == "open", action)
+            XCTAssertEqual(store.errorCount, action == "open" ? 0 : 1, action)
+        }
+        XCTAssertNil(store.feedbackBannerSlice.retrySessionID)
+    }
+
     func testT3PriorRunCannotConsumeNewTurnWhileItsProjectionIsCatchingUp() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
@@ -2362,6 +2394,36 @@ extension SessionReadStateTests {
               ('fork','fork-turn',2,'failed',1797836300,1797836400);
             """, at: history)
         return (paths.stateDBPath, history)
+    }
+
+    func testCodexLinkImmediatelyReconcilesAnExactCompletionReceiptButNeverReadsAnError() async throws {
+        let root = try fixture()
+        let paths = try codexHistoryFixture(root)
+        let backend = RecordingHostExecutionBackend()
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: HostResolver(codexOriginatorReader: .init(codexHome: root)),
+                              hostRouter: HostRouter(backend: backend))
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(120)
+        store.reminderClock = clock
+        let done = session("codex:original", .codex)
+        let error = session("codex:fork", .codex, state: .error)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [done, error]))
+        let target = try XCTUnwrap(store.attentionQueue.first { $0.id == done.sessionId })
+        let failure = try XCTUnwrap(store.attentionQueue.first { $0.id == error.sessionId })
+        backend.onSessionDelivery = { [self] url in
+            guard url.lastPathComponent == "original" else { return }
+            do {
+                try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'",
+                            at: paths.index)
+            } catch { XCTFail("\(error)") }
+        }
+        await store.jumpSilently(to: target)
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertNil(store.feedbackBannerSlice.retrySessionID)
+        await store.jumpSilently(to: failure)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [error.sessionId])
+        XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, error.sessionId)
     }
 
     func testStaleLiveRowsFollowExactCodexReceiptsAndExplicitHostArchivesWithoutMoreSnapshots() async throws {

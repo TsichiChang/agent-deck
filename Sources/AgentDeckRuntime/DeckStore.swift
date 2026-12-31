@@ -1580,6 +1580,13 @@ public final class DeckStore: ObservableObject {
     private func openInHost(session: DeckSession) async -> HostJumpOutcome {
         if feedbackBannerSlice.retrySessionID == session.id { message = nil }
         let outcome = await hostRouter.jump(to: session, t3Enabled: isT3Enabled)
+        // A delivered link may already have produced a matching read receipt.
+        // Reuse ordinary completion reconciliation without treating that receipt as an open.
+        if case .jumped(let kind, _, .unconfirmed) = outcome, kind == .codexDesktop || kind == .t3,
+           kind == session.host.kind, hostResolver is any ReminderHostResolving,
+           pendingResult(matching: session)?.hasUnseenFinished == true {
+            await reapplyEngineContextAsync(reResolveHosts: true)
+        }
         // The host can finish opening after a newer turn has already reported an alert.
         if outcome.didJump, let current = pendingResult(matching: session) {
             if outcome.openedSession(session), outcome.openedSession(current) {

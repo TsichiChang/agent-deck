@@ -23,6 +23,26 @@ final class HostJumpResultTests: XCTestCase {
         )
     }
 
+    func testSuccessfulURLDeliveryAloneKeepsBothKindsOfResultRetryable() async throws {
+        let hosts: [DeckHost] = [.t3(.init(threadId: "fork", environmentId: "env")),
+                                 .codexDesktop(nativeSessionId: "branch", workspacePath: nil)]
+        for host in hosts {
+            for state in [DeckState.finished, .error] {
+                let backend = RecordingHostExecutionBackend()
+                let store = makeStore(host: host, router: HostRouter(backend: backend))
+                store.ingestSnapshot(snapshot(state))
+                let target = try XCTUnwrap(store.attentionQueue.first)
+                let outcome = await store.jumpSilently(to: target)
+                XCTAssertTrue(outcome.didJump)
+                XCTAssertFalse(outcome.openedSession(target))
+                XCTAssertEqual(backend.openedURLs.map(\.url.absoluteString), [host.deepLink])
+                XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+                XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id)
+                XCTAssertEqual(store.surfaceSnapshot.macroState, state == .finished ? .finished : .error)
+            }
+        }
+    }
+
     func testT3WorkspaceFallbackKeepsCompletionInQueueAndLights() async throws {
         let backend = RecordingHostExecutionBackend()
         let store = makeStore(host: .t3(.init(workspaceRoot: "/tmp/repo")), router: HostRouter(backend: backend))
@@ -47,6 +67,7 @@ final class HostJumpResultTests: XCTestCase {
             threadId: "fork", sourceThreadId: "fork", forkedFromThreadId: "parent",
             title: "部署", environmentId: "env"
         ))
+        backend.confirmedSession = fork
         let store = DeckStore(
             t3Host: .noop(availability: .available()),
             persistence: InMemoryPreferenceStore(), defaultProject: nil,
@@ -76,6 +97,7 @@ final class HostJumpResultTests: XCTestCase {
 
     func testCodexDeepLinkUsesTheNativeForkAndAcceptsItsCompletion() async throws {
         let backend = RecordingHostExecutionBackend()
+        backend.confirmedSession = .codexDesktop(nativeSessionId: "branch", workspacePath: nil)
         let store = makeStore(
             host: .codexDesktop(nativeSessionId: "branch", workspacePath: "/tmp/repo"),
             router: HostRouter(backend: backend)
@@ -307,6 +329,7 @@ final class HostJumpResultTests: XCTestCase {
         let backend = RecordingHostExecutionBackend()
         let router = HostRouter(backend: backend)
         let host = DeckHost.t3(.init(threadId: "task#fork", forkedFromThreadId: "task", environmentId: "env"))
+        backend.confirmedSession = host
         let session = DeckSession(sessionId: id, state: .finished, host: host)
 
         let outcome = await router.jump(to: session, t3Enabled: true)
