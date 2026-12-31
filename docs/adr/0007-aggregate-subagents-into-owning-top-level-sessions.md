@@ -24,7 +24,7 @@ AgentDeck 的所有 **Display Surface**（控制台、菜单栏浮窗、速切�
   - 单个 **Session** 内部与 `agent-monitor` 保持一致的局部优先级：`waiting_input`（存活**子代理**阻塞）> `working`（存活**子代理**执行中）> `error`（存活**子代理**异常，或晚于父会话最近完成轮次的未消化异常）。
   - 存活**子代理**在 T3 中产生的未解决异步提问（`user_input`）跨 **Harness** 汇总至所属 **Session** 的 `pendingHostQuestions`；**子代理**退出或提问解决后立即撤下。
   - **子代理**的 `finished`、`idle`、`stale` 或 `ended` 状态**绝不**覆写父会话状态、**绝不**将健康父会话拉入 `stale`、**绝不**加入持久保留集合，也**绝不**触发独立完成提醒。
-  - 卡片保持简洁，不新增独立子代理计数角标，仅在阻塞或异常时借现有摘要展示；点击卡片或通过 **Attention Queue** 跳转时始终打开所属父线程（`t3code://threads/<env>/<parentThreadId>`），不直接跳入临时子线程。
+  - 卡片保持简洁，不新增独立子代理计数角标，仅在阻塞或异常时借现有摘要展示；点击卡片或通过 **Attention Queue** 跳转时始终打开所属父线程（`t3code://threads/<env>/<parentThreadId>`），不直接跳入临时子代理。
 - **父会话暂不在快照时的临时代理**：
   - 若某可见 **Host** 线程当下无直接观测实例，但存在存活且处于 `waiting_input` / `working` / `error`（或持有未解决 T3 异步提问）的所属**子代理**，则以所属父线程名义（规范 ID `t3:<threadId>`、父线程标题/分支来源/深链与归属工作区路径，不加入持久保留集合）临时呈现唯一 1 条 **Session**；**Harness** 归属优先沿用 T3 SQLite 中父线程自身的 `driver`，查不到时才回退至活跃子代理的 **Harness**。
   - 待全部活跃**子代理**进入 `finished` / `idle` / `stale` / `ended`（且无未解决提问）后立即退场，不残留也不产生独立完成提醒；无可见归属线程或父线程已归档/删除的孤儿子代理直接过滤。

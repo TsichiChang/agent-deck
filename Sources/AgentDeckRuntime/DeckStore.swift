@@ -1172,7 +1172,7 @@ public final class DeckStore: ObservableObject {
                 // A scan without terminal evidence could not yet register this
                 // result for Host changes, even if its stale row remained listed.
                 if self.hostResolver is any ReminderHostResolving,
-                   self.sessions.contains(where: { $0.id == lookup.key.sessionID && $0.confirmedResult == turn.result }) {
+                   self.sessions.contains(where: { turn.matchesRecoveredSession($0) }) {
                     await self.reapplyEngineContextAsync(reResolveHosts: true)
                 }
             }
@@ -1504,7 +1504,7 @@ public final class DeckStore: ObservableObject {
     // MARK: - Variable 0…N Spatial Anchors & T3 Shortcuts
 
     public func anchors(matching session: DeckSession) -> [DeckAnchor] {
-        anchorCoordinator.anchors(matching: session, in: preferences.anchors)
+        anchorCoordinator.anchors(matching: session, in: preferences.anchors, among: sessions)
     }
 
     public static func anchorUrgencyTier(for session: DeckSession) -> Int {

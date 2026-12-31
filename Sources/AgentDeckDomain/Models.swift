@@ -201,7 +201,39 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
 
     package var canonicalT3RecordKey: String? {
         guard case .t3 = resultHost, let thread = hostThreadId?.nonEmptyTrimmed else { return nil }
-        return "t3:\(thread)"
+        return T3ThreadIdentity.canonicalKey(forThreadID: thread)
+    }
+
+    package var t3EnvironmentId: String? {
+        if case let .t3(env, _, _)? = resultHost { return env }
+        return nil
+    }
+
+    package func hasCompatibleT3Environment(with other: Self) -> Bool {
+        T3ThreadIdentity.areEnvironmentsCompatible(t3EnvironmentId, other.t3EnvironmentId)
+    }
+
+    package func matchesT3Identity(_ identity: T3ThreadIdentity, requireThreadId: Bool) -> Bool {
+        if let currentThread = identity.threadId {
+            if let storedThread = hostThreadId {
+                if storedThread != currentThread { return false }
+            } else if requireThreadId {
+                return false
+            }
+        } else if requireThreadId {
+            return false
+        }
+        if case let .t3(env, parent, _)? = resultHost {
+            if !T3ThreadIdentity.areEnvironmentsCompatible(env, identity.environmentId) {
+                return false
+            }
+            // Only compare fork lineage when the current Host positively resolved a thread;
+            // an unresolved T3 process-ancestry fallback (`threadId == nil`) omits lineage.
+            if identity.threadId != nil, parent != identity.forkedFromThreadId {
+                return false
+            }
+        }
+        return true
     }
 
     /// True when `recordKey` is an authorized storage key for this watermark's owner:
@@ -307,42 +339,56 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
             && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
     }
 
+    /// Iterates every normalized, non-empty runtime identity key belonging to this Session in
+    /// priority order without intermediate allocation. Stops early when `visitor` returns `true`.
+    @discardableResult
+    private func forEachIdentityKey(_ visitor: (String) -> Bool) -> Bool {
+        if let trimmedID = id.nonEmptyTrimmed, visitor(trimmedID) { return true }
+        if let ownerKey = host.ownerThreadGroupKey?.nonEmptyTrimmed, visitor(ownerKey) { return true }
+        if let root = rootInstanceId?.nonEmptyTrimmed {
+            if visitor(root) { return true }
+            if let bareRoot = MonitorSessionProjector.extractNativeSessionID(
+                from: root,
+                harness: harness
+            ).nonEmptyTrimmed, visitor(bareRoot) {
+                return true
+            }
+        }
+        if let native = nativeSessionId.nonEmptyTrimmed, visitor(native) { return true }
+        for associated in associatedSessionIDs {
+            if let trimmed = associated.nonEmptyTrimmed, visitor(trimmed) { return true }
+        }
+        for instance in instances {
+            if let instanceID = instance.instanceId.nonEmptyTrimmed {
+                if visitor(instanceID) { return true }
+                if let bareInstance = MonitorSessionProjector.extractNativeSessionID(
+                    from: instanceID,
+                    harness: instance.harness
+                ).nonEmptyTrimmed, visitor(bareInstance) {
+                    return true
+                }
+            }
+            if let sessionID = instance.sessionId.nonEmptyTrimmed {
+                if visitor(sessionID) { return true }
+                if let bareSession = MonitorSessionProjector.extractNativeSessionID(
+                    from: sessionID,
+                    harness: instance.harness
+                ).nonEmptyTrimmed, visitor(bareSession) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     /// All runtime identity keys identifying this Session across canonical `t3:<threadId>`,
     /// primary root/native identifiers, merged/contributing instance identifiers (prefixed and
     /// bare native), and associated owning-thread provider identifiers.
     package var identityMatchKeys: Set<String> {
-        var keys = associatedSessionIDs
-        keys.insert(id)
-        if let ownerKey = host.ownerThreadGroupKey {
-            keys.insert(ownerKey)
-        }
-        if let rootInstanceId = rootInstanceId?.nonEmptyTrimmed {
-            keys.insert(rootInstanceId)
-            let bareRoot = MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId, harness: harness)
-            if !bareRoot.isEmpty {
-                keys.insert(bareRoot)
-            }
-        }
-        if let native = nativeSessionId.nonEmptyTrimmed {
-            keys.insert(native)
-        }
-        for instance in instances {
-            keys.insert(instance.instanceId)
-            keys.insert(instance.sessionId)
-            let bareInstance = MonitorSessionProjector.extractNativeSessionID(
-                from: instance.instanceId,
-                harness: instance.harness
-            )
-            if !bareInstance.isEmpty {
-                keys.insert(bareInstance)
-            }
-            let bareSession = MonitorSessionProjector.extractNativeSessionID(
-                from: instance.sessionId,
-                harness: instance.harness
-            )
-            if !bareSession.isEmpty {
-                keys.insert(bareSession)
-            }
+        var keys = Set<String>()
+        forEachIdentityKey { key in
+            keys.insert(key)
+            return false
         }
         return keys
     }
@@ -351,48 +397,13 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     /// key, `rootInstanceId` / `nativeSessionId`, merged/contributing instance identifiers (with
     /// or without Harness prefix), and associated owning-thread provider identifiers.
     package func matchesSessionKey(_ key: String) -> Bool {
-        guard !key.isEmpty else { return false }
-        if id == key { return true }
-        if let ownerKey = host.ownerThreadGroupKey, ownerKey == key { return true }
-        if rootInstanceId == key || nativeSessionId == key { return true }
-        if let rootInstanceId,
-           MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId, harness: harness) == key {
-            return true
-        }
-        if associatedSessionIDs.contains(key) { return true }
-        for instance in instances {
-            if instance.instanceId == key || instance.sessionId == key { return true }
-            if MonitorSessionProjector.extractNativeSessionID(from: instance.instanceId, harness: instance.harness) == key {
-                return true
-            }
-            if MonitorSessionProjector.extractNativeSessionID(from: instance.sessionId, harness: instance.harness) == key {
-                return true
-            }
-        }
-        return false
+        guard let target = key.nonEmptyTrimmed else { return false }
+        return forEachIdentityKey { $0 == target }
     }
 
     package func isFavorite(in favorites: Set<String>) -> Bool {
         guard !favorites.isEmpty else { return false }
-        if favorites.contains(id) { return true }
-        if let ownerKey = host.ownerThreadGroupKey, favorites.contains(ownerKey) { return true }
-        if let rootInstanceId, favorites.contains(rootInstanceId) { return true }
-        if !nativeSessionId.isEmpty && favorites.contains(nativeSessionId) { return true }
-        if let rootInstanceId {
-            let bareRoot = MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId, harness: harness)
-            if !bareRoot.isEmpty && favorites.contains(bareRoot) { return true }
-        }
-        if !associatedSessionIDs.isEmpty && !associatedSessionIDs.isDisjoint(with: favorites) {
-            return true
-        }
-        for instance in instances {
-            if favorites.contains(instance.instanceId) || favorites.contains(instance.sessionId) { return true }
-            let bareInstance = MonitorSessionProjector.extractNativeSessionID(from: instance.instanceId, harness: instance.harness)
-            if !bareInstance.isEmpty && favorites.contains(bareInstance) { return true }
-            let bareSession = MonitorSessionProjector.extractNativeSessionID(from: instance.sessionId, harness: instance.harness)
-            if !bareSession.isEmpty && favorites.contains(bareSession) { return true }
-        }
-        return false
+        return forEachIdentityKey { favorites.contains($0) }
     }
 
     package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {
