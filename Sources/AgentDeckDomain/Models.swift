@@ -141,6 +141,12 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         }
     }
 
+    struct Owner: Codable, Hashable, Sendable {
+        let harness: DeckHarness
+        let groupId: String?
+        let isFork: Bool
+    }
+
     enum ResultHost: Codable, Hashable, Sendable {
         case t3(environment: String?, parent: String?, source: String?)
         case codexDesktop(nativeID: String)
@@ -166,8 +172,10 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     public let cancellationReason: String?
     private enum CodingKeys: String, CodingKey {
         case state, stateSince, turnGeneration, rootInstanceId, hostThreadId, forkedFrom, cancellationReason, errorWatermarks
+        case owner
         case resultHost = "errorHost" // Older acknowledgements only recorded this for failures.
     }
+    var owner: Owner?
     var resultHost: ResultHost?
     /// Only needed when workers contribute. The owner alone is identified by the fields above.
     var errorWatermarks: [String: InstanceError]?
@@ -192,6 +200,7 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     /// Legacy acknowledgements predate root IDs. A temporarily unavailable Host can
     /// omit its mapping, but a positive mapping to another branch is a different result.
     func matchesSource(_ other: Self) -> Bool {
+        if let owner, let otherOwner = other.owner, owner != otherOwner { return false }
         if let resultHost, let otherHost = other.resultHost, resultHost != otherHost { return false }
         if let rootInstanceId, let otherRoot = other.rootInstanceId, rootInstanceId != otherRoot { return false }
         if let hostThreadId, let otherThread = other.hostThreadId, hostThreadId != otherThread { return false }
@@ -211,6 +220,16 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
             return InstanceError(stateSince: stateSince, turnGeneration: turnGeneration).matches(read[rootInstanceId])
         }
         return state == saved.state && errorWatermarks == nil && stateSince == saved.stateSince
+    }
+
+    /// A cold scan can be the first observation of the event. Once a live counter
+    /// becomes available, pin it so the next non-zero generation is independent.
+    func suppliesMissingCounter(for saved: Self?) -> Bool {
+        guard let saved, saved.turnGeneration == 0, turnGeneration > 0,
+              saved.rootInstanceId != nil, saved.rootInstanceId == rootInstanceId,
+              saved.errorWatermarks == nil, errorWatermarks == nil,
+              saved.cancellationReason == cancellationReason else { return false }
+        return saved.matchesAcknowledgement(self)
     }
 
     /// Active children take precedence over the owner's result.

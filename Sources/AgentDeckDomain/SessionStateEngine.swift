@@ -40,7 +40,9 @@ public struct FileSessionReadStateStore: SessionReadStateStoring {
               let saved = try? JSONDecoder().decode([String: SessionReadRecord].self, from: data) else {
             return [:]
         }
-        return saved
+        return saved.filter { id, record in
+            id.nonEmptyTrimmed != nil && (record.acknowledgement != nil || record.result != nil)
+        }
     }
 
     public func save(_ watermarks: [String: SessionStateWatermark]) throws {
@@ -694,6 +696,7 @@ public struct SessionStateEngine: Sendable {
         // Use the same host identity for a result read from history and its live replay.
         var result = result
         result.resultHost = .init(host)
+        result.owner = .init(harness: harness, groupId: nil, isFork: result.forkedFrom != nil)
         return runIngestionPipeline(
             snapshot: snapshot, hosts: lastHosts, projects: configuredProjects, favorites: state.favorites,
             harnessCatalog: harnessCatalog, projectFilter: state.projectFilter, hostFilter: state.hostFilter,
@@ -887,11 +890,12 @@ public struct SessionStateEngine: Sendable {
 
         // Compare with the previous result before committing this snapshot's notification baseline.
         let transitions = detectTransitions(in: orderedSessions)
-        var resultsChanged = false
+        var resultsChanged = retireSupersededResults(in: orderedSessions)
         for session in orderedSessions {
             guard let result = session.confirmedResult,
                   !result.matchesAcknowledgement(records[session.id]?.result?.watermark) else { continue }
-            records[session.id, default: SessionReadRecord()].result = SavedSessionResult(session, watermark: result)
+            guard let saved = SavedSessionResult(session, watermark: result) else { continue }
+            records[session.id, default: SessionReadRecord()].result = saved
             resultsChanged = true
         }
         let dirtyWatermarks = mergeAndPruneWatermarks(newlyReconciledWatermarks, activeSessions: orderedSessions)
@@ -976,6 +980,41 @@ public struct SessionStateEngine: Sendable {
         return SessionStateUpdate(state: state, boardChanged: changed)
     }
 
+    private mutating func retireSupersededResults(in sessions: [DeckSession]) -> Bool {
+        // T3 can rotate its native provider without changing the visible owner.
+        // Only the root's turn event can invalidate a reminder. A host question,
+        // worker's activity, scan time or stale timestamp cannot.
+        var owners: [String: SessionStateWatermark] = [:]
+        var threads: [String: SessionStateWatermark] = [:]
+        for session in sessions {
+            guard let event = session.latestTurnEvidence,
+                  event.state == .working || event.state == .waitingInput || session.confirmedResult != nil,
+                  session.instances.isEmpty || session.instances.contains(where: {
+                      $0.instanceId == event.rootInstanceId && $0.sessionId == session.id
+                  }) else { continue }
+            if let thread = event.hostThreadId { threads[thread] = event }
+            if event.state == .working || event.state == .waitingInput { owners[session.id] = event }
+        }
+        guard !threads.isEmpty || !owners.isEmpty else { return false }
+        var retired: [String] = []
+        for (id, record) in records {
+            guard let saved = record.result?.watermark,
+                  let event = owners[id] ?? saved.hostThreadId.flatMap({ threads[$0] }),
+                  event.hostThreadId == saved.hostThreadId, event.resultHost == saved.resultHost,
+                  DeckSession.compareTimestampsDescending(event.stateSince, saved.stateSince) == .orderedAscending
+            else { continue }
+            retired.append(id)
+        }
+        for id in retired {
+            if records[id]?.acknowledgement == nil {
+                records.removeValue(forKey: id)
+            } else {
+                records[id]?.result = nil
+            }
+        }
+        return !retired.isEmpty
+    }
+
     private mutating func mergeAndPruneWatermarks(
         _ changes: [String: SessionStateWatermark],
         activeSessions: [DeckSession]
@@ -987,12 +1026,16 @@ public struct SessionStateEngine: Sendable {
         // A startup snapshot can be empty or partial. Only prune inactive history under pressure.
         if records.count > Self.watermarkRetentionLimit {
             let active = Set(activeSessions.map(\.id))
-            let inactive = records.filter { !active.contains($0.key) }.sorted {
-                DeckSession.compareTimestampsDescending($0.value.stateSince, $1.value.stateSince) == .orderedDescending
+            let oldestFirst = records.sorted {
+                let leftActive = active.contains($0.key)
+                if leftActive != active.contains($1.key) { return !leftActive }
+                let order = DeckSession.compareTimestampsDescending($0.value.stateSince, $1.value.stateSince)
+                return order == .orderedSame ? $0.key < $1.key : order == .orderedDescending
             }
-            for entry in inactive.prefix(records.count - Self.watermarkRetentionLimit) {
+            for entry in oldestFirst.prefix(records.count - Self.watermarkRetentionLimit) {
                 records.removeValue(forKey: entry.key)
             }
+            return acknowledgedWatermarks
         }
 
         return changes.isEmpty ? nil : acknowledgedWatermarks
@@ -1017,13 +1060,13 @@ public struct SessionStateEngine: Sendable {
             // Remember the result independently of display changes and user acceptance.
             // A matching disk replay with generation zero must not replace the live turn counter.
             let result = session.confirmedResult
+            let saved = records[session.id]?.result?.watermark
+            let replay = result.map { $0.matchesAcknowledgement(saved) || $0.suppliesMissingCounter(for: saved) } ?? false
             let newError = result.flatMap { result in
-                result.state == .error && !result.matchesAcknowledgement(previous?.lastError)
-                    && !result.matchesAcknowledgement(records[session.id]?.result?.watermark) ? result : nil
+                result.state == .error && !result.matchesAcknowledgement(previous?.lastError) && !replay ? result : nil
             }
             let newCompletion = result.flatMap { result in
-                result.state == .finished && !result.matchesAcknowledgement(previous?.lastCompletion)
-                    && !result.matchesAcknowledgement(records[session.id]?.result?.watermark) ? result : nil
+                result.state == .finished && !result.matchesAcknowledgement(previous?.lastCompletion) && !replay ? result : nil
             }
             nextKnown[session.id] = TransitionBaseline(
                 display: current, lastError: newError ?? previous?.lastError,
@@ -1404,7 +1447,8 @@ public struct SessionStateEngine: Sendable {
             turnGeneration: turnGeneration,
             rootInstanceId: aggregate.rootInstanceId
         )
-        let matchedPersisted = watermark.matchesAcknowledgement(persistedWatermark)
+        let strongerRead = result?.suppliesMissingCounter(for: persistedWatermark) == true
+        let matchedPersisted = strongerRead || watermark.matchesAcknowledgement(persistedWatermark)
         let hasUnseenError = watermark.state == .error && !matchedPersisted
 
         let hasUnseenFinished: Bool
@@ -1436,7 +1480,7 @@ public struct SessionStateEngine: Sendable {
             }
         } else {
             hasUnseenFinished = false
-            reconciledWatermark = nil
+            reconciledWatermark = strongerRead ? watermark : nil
         }
 
         let nativeID = aggregate.nativeSessionID
@@ -1661,6 +1705,7 @@ private extension MonitorSessionAggregate {
             rootInstanceId: rootInstanceId, hostThreadId: host.t3ThreadId, forkedFrom: rootInstance?.forkedFrom
         )
         result.resultHost = .init(host)
+        result.owner = turnOwner
         if !errors.isEmpty { result.errorWatermarks = errors }
         return result
     }
@@ -1676,6 +1721,10 @@ private extension MonitorSessionAggregate {
         return DeckSession.compareTimestampsDescending(result.stateSince, latest.stateSince) == .orderedDescending
     }
 
+    private var turnOwner: SessionStateWatermark.Owner {
+        .init(harness: harness, groupId: groupId, isFork: rootInstance?.role == "fork" || rootInstance?.forkedFrom != nil)
+    }
+
     func turnEvidence(
         after previous: DeckSession?, host: DeckHost, persistedResult: SessionStateWatermark? = nil
     ) -> SessionStateWatermark? {
@@ -1687,6 +1736,7 @@ private extension MonitorSessionAggregate {
             reason: root.reason
         )
         observed.resultHost = .init(host)
+        observed.owner = turnOwner
         if observed.cancellationReason != nil
             || root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
             || root.primaryState == .error

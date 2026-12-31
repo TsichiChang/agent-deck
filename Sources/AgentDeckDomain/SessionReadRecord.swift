@@ -6,8 +6,12 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     var acknowledgement: SessionStateWatermark?
     var result: SavedSessionResult?
 
-    package var pendingResult: SavedSessionResult? {
+    /// Eligibility for independent reminders only. A live Session and its read state
+    /// are still reconciled against the original result after this window.
+    package func pendingResult(at now: Date) -> SavedSessionResult? {
         guard let result, result.watermark.state == .finished || result.watermark.state == .error,
+              let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
+              now >= occurred, now < occurred.addingTimeInterval(24 * 60 * 60),
               !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
         return result
     }
@@ -23,9 +27,16 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     private enum CodingKeys: CodingKey { case result }
 
     public init(from decoder: Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        acknowledgement = try? SessionStateWatermark(from: decoder)
-        result = try fields.decodeIfPresent(SavedSessionResult.self, forKey: .result)
+        // Decode each Session and its legacy read marker independently. A truncated
+        // result must not discard an acknowledgement or its neighbours.
+        if let read = try? SessionStateWatermark(from: decoder), read.hasValidEvent,
+           read.state == .finished || read.state == .error {
+            acknowledgement = read
+        }
+        if let fields = try? decoder.container(keyedBy: CodingKeys.self),
+           let saved = try? fields.decode(SavedSessionResult.self, forKey: .result), saved.isValid {
+            result = saved
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -39,15 +50,46 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 /// Never encode DeckSession, DeckHost, or monitor instances: they can contain user text and paths.
 package struct SavedSessionResult: Codable, Equatable, Sendable {
     package let watermark: SessionStateWatermark
-    package let harness: DeckHarness
-    package let groupId: String?
+    package var harness: DeckHarness { owner.harness }
+    package var groupId: String? { owner.groupId }
+    package var isFork: Bool { owner.isFork }
+    private let owner: SessionStateWatermark.Owner
     private let fallbackKind: DeckHostKind?
 
-    init(_ session: DeckSession, watermark: SessionStateWatermark) {
+    init?(_ session: DeckSession, watermark: SessionStateWatermark) {
+        guard let owner = watermark.owner else { return nil }
         self.watermark = watermark
-        harness = session.harness
-        groupId = session.groupId
+        self.owner = owner
         fallbackKind = watermark.resultHost == nil ? session.host.kind : nil
+    }
+
+    private enum CodingKeys: CodingKey { case watermark, fallbackKind }
+
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
+        fallbackKind = try fields.decodeIfPresent(DeckHostKind.self, forKey: .fallbackKind)
+        guard let owner = watermark.owner else {
+            throw DecodingError.dataCorruptedError(forKey: .watermark, in: fields, debugDescription: "Missing turn owner")
+        }
+        self.owner = owner
+    }
+
+    var isValid: Bool {
+        guard watermark.hasValidEvent, let root = watermark.rootInstanceId?.nonEmptyTrimmed,
+              groupId?.isEmpty != true else { return false }
+        switch watermark.resultHost {
+        case let .t3(environment, _, source):
+            guard let thread = watermark.hostThreadId?.nonEmptyTrimmed,
+                  environment?.nonEmptyTrimmed != nil else { return false }
+            return source == nil || source == thread
+        case .codexDesktop(let nativeID):
+            return watermark.hostThreadId == nil && nativeID.nonEmptyTrimmed != nil
+                && nativeID == MonitorSessionProjector.extractNativeSessionID(from: root, harness: harness)
+        case .other, nil:
+            return watermark.hostThreadId == nil && (watermark.resultHost != nil || fallbackKind != nil)
+                && host.kind != .t3 && host.kind != .codexDesktop
+        }
     }
 
     package var host: DeckHost {
@@ -62,5 +104,16 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
         case nil:
             .statusOnly(kind: fallbackKind ?? .unknownTerminal)
         }
+    }
+}
+
+private extension SessionStateWatermark {
+    var hasValidEvent: Bool {
+        guard turnGeneration >= 0, RFC3339DateParser.parse(stateSince) != nil,
+              errorWatermarks?.allSatisfy({ id, error in
+                  id.nonEmptyTrimmed != nil && error.turnGeneration >= 0 && RFC3339DateParser.parse(error.stateSince) != nil
+              }) != false else { return false }
+        if state == .idle { return DeckSession.isCancellationReason(cancellationReason) }
+        return cancellationReason == nil && (state == .finished || state == .error)
     }
 }

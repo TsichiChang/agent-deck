@@ -422,7 +422,8 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertFalse(reopened.sessions.contains(where: \.isAlive))
         XCTAssertFalse(reopened.canUseQuickCommandsOnSelection)
         let records = local.loadRecords()
-        let saved = try XCTUnwrap(records[fork.sessionId]?.pendingResult)
+        let noon = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T19:00:00Z"))
+        let saved = try XCTUnwrap(records[fork.sessionId]?.pendingResult(at: noon))
         XCTAssertEqual(saved.harness, .codex)
         XCTAssertEqual(saved.watermark.stateSince, finishedAt)
         XCTAssertEqual(saved.watermark.forkedFrom, "codex:source")
@@ -430,7 +431,7 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(saved.host, .t3(.init(threadId: "t3-fork", sourceThreadId: "t3-fork",
                                             forkedFromThreadId: "t3-parent", environmentId: "env")))
         XCTAssertEqual(saved.host.deepLink, "t3code://threads/env/t3-fork")
-        let error = try XCTUnwrap(records[failure.sessionId]?.pendingResult)
+        let error = try XCTUnwrap(records[failure.sessionId]?.pendingResult(at: noon))
         XCTAssertEqual(error.host, .codexDesktop(nativeSessionId: "desktop", workspacePath: nil))
         XCTAssertEqual(error.watermark.state, .error)
         XCTAssertEqual(error.watermark.stateSince, finishedAt)
@@ -440,6 +441,232 @@ final class SessionReadStateTests: XCTestCase {
                           "title", "activitySummary", "errorMessage", "pendingBlockers", "completionRead", "lastSeenAt"] {
             XCTAssertFalse(json.contains(forbidden), forbidden)
         }
+    }
+
+    func testOnlyPendingRecordsCanBeReusedBeforeTheOriginal24HourDeadline() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let store = DeckStore(persistence: preferences, defaultProject: nil)
+        let finished = session("codex:done", .codex)
+        let failed = session("claude:failed", .claude, state: .error)
+        let read = session("codex:read", .codex, state: .error)
+        let accepted = session("codex:accepted", .codex)
+        let cancelled = TestSupport.aggregate(id: "codex:cancelled", harness: .codex, state: .idle,
+                                              reason: "user_interrupted", cwd: "/tmp/alpha", title: "Cancelled")
+        let rows = [finished, failed, read, accepted, cancelled, session("codex:unknown", .codex, state: .stale)]
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
+        store.acknowledgeSession(accepted.sessionId)
+        store.acknowledgeSession(read.sessionId)
+        let loss = "2026-12-21T07:12:00Z"
+        let lost = rows.map {
+            TestSupport.aggregate(id: $0.sessionId, harness: $0.harness, state: .stale,
+                                  reason: "process_lost", cwd: "/tmp/alpha", title: "Renamed", updatedAt: loss)
+        }
+        store.ingestSnapshot(.init(capturedAt: loss, sessions: lost))
+        store.ingestSnapshot(.init(capturedAt: "2026-12-21T08:00:00Z", sessions: []))
+        store.flushPersistence()
+        let records = local.loadRecords()
+        func eligible(_ time: String) throws -> Set<String> {
+            let now = try XCTUnwrap(DeckSession.parseISO8601(time))
+            return Set(records.compactMapValues { $0.pendingResult(at: now) }.keys)
+        }
+        XCTAssertEqual(try eligible("2026-12-21T06:59:59Z"), [])
+        XCTAssertEqual(try eligible("2026-12-22T06:59:59.999Z"), [finished.sessionId, failed.sessionId])
+        XCTAssertEqual(try eligible("2026-12-22T07:00:00Z"), [])
+        let reopened = DeckStore(persistence: preferences, defaultProject: nil)
+        reopened.ingestSnapshot(.init(capturedAt: "2026-12-22T07:00:01Z", sessions: rows))
+        XCTAssertEqual(Set(reopened.attentionQueue.map(\.id)), [finished.sessionId, failed.sessionId])
+        reopened.flushPersistence()
+        XCTAssertEqual(Set(local.load().keys), [accepted.sessionId, read.sessionId])
+    }
+
+    func testBadEntriesDoNotEraseLegacyAcknowledgementsOrSupplyReminderIdentity() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let settings = try JSONEncoder().encode(DeckPreferences(projects: []))
+        try settings.write(to: preferences.url)
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let good = session("codex:good", .codex)
+        let old = session("codex:legacy", .codex)
+        let first = DeckStore(persistence: preferences, defaultProject: nil)
+        first.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [good]))
+        first.flushPersistence()
+
+        var entries = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: local.url)) as? [String: Any])
+        entries[old.sessionId] = ["state": "finished", "stateSince": finishedAt, "turnGeneration": 1]
+        entries["codex:invalid"] = "not a record"
+        entries["codex:broken"] = ["result": ["watermark": "incomplete"]]
+        for (id, change) in [
+            ("missing", ["rootInstanceId": NSNull()] as [String: Any]),
+            ("empty", ["rootInstanceId": " "]), ("bad-date", ["stateSince": "PRIVATE"]),
+            ("bad-counter", ["turnGeneration": -2]), ("missing-host", ["hostThreadId": "t3-fork"]),
+            ("broken-cancellation", ["cancellationReason": "PRIVATE"])
+        ] {
+            var event: [String: Any] = ["state": "finished", "stateSince": finishedAt,
+                                         "turnGeneration": 1, "rootInstanceId": "codex:" + id,
+                                         "owner": ["harness": "codex", "isFork": false]]
+            event.merge(change) { _, new in new }
+            entries["codex:" + id] = ["result": ["watermark": event, "fallbackKind": "unknownTerminal"]]
+        }
+        try JSONSerialization.data(withJSONObject: entries).write(to: local.url)
+        let now = try XCTUnwrap(DeckSession.parseISO8601(finishedAt))
+        let loaded = local.loadRecords()
+        XCTAssertEqual(Set(loaded.compactMapValues { $0.pendingResult(at: now) }.keys), [good.sessionId])
+        XCTAssertEqual(Set(local.load().keys), [old.sessionId])
+        let reopened = DeckStore(persistence: preferences, defaultProject: nil)
+        reopened.ingestSnapshot(.init(capturedAt: finishedAt, sessions: []))
+        reopened.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [old, good]))
+        XCTAssertEqual(reopened.attentionQueue.map(\.id), [good.sessionId])
+        reopened.acknowledgeSession(good.sessionId)
+        reopened.flushPersistence()
+        XCTAssertEqual(try Data(contentsOf: preferences.url), settings)
+        XCTAssertEqual(Set(local.loadRecords().keys), [good.sessionId, old.sessionId])
+        XCTAssertFalse(try String(contentsOf: local.url, encoding: .utf8).contains("PRIVATE"))
+    }
+
+    func testRestartPrunesMixedResultsAndReadMarkersInOneBudgetEvenWithoutNewReads() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let store = DeckStore(persistence: preferences, defaultProject: nil)
+        let active = session("codex:active", .codex)
+        let inactive = session("codex:inactive", .codex, state: .error)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [active, inactive]))
+        store.flushPersistence()
+        var entries = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: local.url)) as? [String: Any])
+        for i in 0..<2048 {
+            entries["codex:old-\(i)"] = ["state": "finished", "turnGeneration": 1,
+                "stateSince": i == 0 ? "2026-12-21T07:05:00Z" : "2026-12-21T07:10:00Z"]
+        }
+        try JSONSerialization.data(withJSONObject: entries).write(to: local.url)
+        let restarted = DeckStore(persistence: preferences, defaultProject: nil)
+        restarted.ingestSnapshot(.init(capturedAt: "2026-12-21T08:00:00Z", sessions: [active]))
+        restarted.flushPersistence()
+        let kept = local.loadRecords()
+        XCTAssertEqual(kept.count, 2048)
+        XCTAssertNotNil(kept[active.sessionId])
+        XCTAssertNil(kept[inactive.sessionId])
+        XCTAssertNil(kept["codex:old-0"])
+        XCTAssertNotNil(kept["codex:old-1"])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [active.sessionId])
+    }
+
+    func testRestartDoesNotTransferReadStateOrNotificationSuppressionToAnotherSource() throws {
+        struct Target: SessionHostResolving {
+            var thread = "one"
+            var parent = "parent"
+            var environment = "local"
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                .init(hostsBySessionID: ["codex:task": .t3(.init(threadId: thread, forkedFromThreadId: parent,
+                                                                environmentId: environment))])
+            }
+        }
+        let directory = try fixture()
+        for change in ["root", "fork", "role", "group", "host", "parent", "environment", "harness", "turn"] {
+            let preferences = PreferenceStore(url: directory.appendingPathComponent(change + ".json"))
+            let original = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Target())
+            var row = session("codex:task", .codex)
+            original.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
+            original.acknowledgeSession(row.sessionId)
+            original.flushPersistence()
+
+            var target = Target()
+            switch change {
+            case "root":
+                row.rootInstanceId = "codex:replacement"
+                row.instances[0].instanceId = "codex:replacement"
+            case "fork": row.instances[0].forkedFrom = "codex:other"
+            case "role": row.instances[0].role = "fork"
+            case "group": row.groupId = "other"
+            case "host": target.thread = "two"
+            case "parent": target.parent = "other"
+            case "environment": target.environment = "remote"
+            case "harness":
+                row.harness = .claude
+                row.instances[0].harness = .claude
+            default: row.instances[0].turnGeneration += 1
+            }
+            let restarted = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: target)
+            var alerts = [String]()
+            restarted.didTransition = { alerts.append($0.id) }
+            var start = row
+            start.aggregatedState = .working
+            start.instances[0].primaryState = .working
+            start.instances[0].reason = "running"
+            start.instances[0].stateSince = "2026-12-21T06:59:00Z"
+            restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: []))
+            restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [start]))
+            restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
+            XCTAssertEqual(restarted.attentionQueue.map(\.id), [row.sessionId], change)
+            XCTAssertEqual(alerts, [row.sessionId], change)
+            restarted.flushPersistence()
+        }
+    }
+
+    func testANewOwnerTurnRetiresThePreviousReminderAcrossRestartsWithoutTouchingAFork() throws {
+        struct Hosts: SessionHostResolving {
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                let owner = DeckHost.t3(.init(threadId: "owner", environmentId: "local"))
+                return .init(hostsBySessionID: [
+                    "codex:old": owner, "codex:new": owner,
+                    "codex:fork": .t3(.init(threadId: "fork", forkedFromThreadId: "owner", environmentId: "local"))
+                ])
+            }
+        }
+        let directory = try fixture()
+        for nextID in ["codex:old", "codex:new"] {
+            let preferences = PreferenceStore(url: directory.appendingPathComponent(nextID + ".json"))
+            let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+            let store = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
+            let fork = session("codex:fork", .codex, state: .error)
+            let previous = session("codex:old", .codex)
+            store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [previous, fork]))
+            store.flushPersistence()
+            let next = TestSupport.aggregate(id: nextID, harness: .codex, state: .working, cwd: "/tmp/alpha",
+                                             title: "Private task", updatedAt: "2026-12-21T07:10:00Z", turnGeneration: 0)
+            let restarted = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
+            restarted.ingestSnapshot(.init(capturedAt: next.updatedAt, sessions: [next]))
+            restarted.ingestSnapshot(.init(capturedAt: "2026-12-21T07:11:00Z", sessions: []))
+            restarted.flushPersistence()
+            let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T07:12:00Z"))
+            XCTAssertEqual(Set(local.loadRecords().compactMapValues { $0.pendingResult(at: now) }.keys), [fork.sessionId])
+            XCTAssertTrue(local.load().isEmpty)
+            let reopened = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
+            let lost = TestSupport.aggregate(id: nextID, harness: .codex, state: .stale, reason: "process_lost",
+                                             cwd: "/tmp/alpha", title: "Private task", updatedAt: "2026-12-21T07:12:00Z",
+                                             turnGeneration: 0)
+            reopened.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+            XCTAssertEqual(reopened.sessions.first { $0.id == nextID }?.displayState, .stale)
+            reopened.flushPersistence()
+        }
+    }
+
+    func testFirstColdCompletionCanAcquireALiveCounterExactlyOnce() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        var pending = session("codex:pending", .codex)
+        var read = session("codex:read", .codex)
+        pending.instances[0].turnGeneration = 0
+        read.instances[0].turnGeneration = 0
+        let first = DeckStore(persistence: preferences, defaultProject: nil)
+        first.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [pending, read]))
+        first.acknowledgeSession(read.sessionId)
+        first.flushPersistence()
+
+        let restarted = DeckStore(persistence: preferences, defaultProject: nil)
+        var alerts = [String]()
+        restarted.didTransition = { alerts.append($0.id) }
+        restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [pending, read]))
+        for counter in [1, 2] {
+            pending.instances[0].turnGeneration = counter
+            read.instances[0].turnGeneration = counter
+            restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [pending, read]))
+            if counter == 1 {
+                XCTAssertTrue(alerts.isEmpty)
+                XCTAssertEqual(restarted.attentionQueue.map(\.id), [pending.sessionId])
+            } else {
+                XCTAssertEqual(alerts.sorted(), [pending.sessionId, read.sessionId])
+                XCTAssertEqual(restarted.finishedCount, 2)
+            }
+        }
+        restarted.flushPersistence()
     }
 
     func testLocalAcknowledgementsSurviveEmptyStartupAndMonitorRestartButNotAnotherTurn() throws {
