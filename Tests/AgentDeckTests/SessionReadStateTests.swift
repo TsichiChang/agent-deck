@@ -243,7 +243,15 @@ final class SessionReadStateTests: XCTestCase {
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
-        XCTAssertEqual(sqlite3_exec(db, "PRAGMA journal_mode=WAL", nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(db, """
+            PRAGMA journal_mode=WAL;
+            INSERT INTO orchestration_v2_projection_provider_threads VALUES (
+                'pt-root-agy', 't3-root-agy', NULL, 'antigravity', NULL, 'idle', 1, 1,
+                '2026-12-21T07:00:00Z',
+                '{"nativeThreadRef":{"driver":"antigravity","nativeId":"native-agy-root","strength":"strong"}}',
+                'antigravity', NULL
+            );
+            """, nil, nil, nil), SQLITE_OK)
         func visit(_ thread: String, _ time: String) {
             let sql = """
             UPDATE orchestration_v2_projection_threads
@@ -262,13 +270,17 @@ final class SessionReadStateTests: XCTestCase {
         let store = DeckStore(t3Host: t3Host, persistence: preferences, defaultProject: nil, hostResolver: resolver)
         store.startMonitoring()
         defer { store.stopMonitoring() }
-        let agy = session("agy:native-agy-child", .agy)
+        let agy = session("agy:native-agy-root", .agy)
+        let agySubagent = session("agy:native-agy-child", .agy)
         let claude = session("claude:native-claude-top", .claude)
-        let snapshot = MonitorSnapshot(capturedAt: finishedAt, sessions: [agy, claude])
+        let snapshot = MonitorSnapshot(capturedAt: finishedAt, sessions: [agy, agySubagent, claude])
 
         visit("t3-root-agy", "2026-12-21T14:59:59.999+08:00")
         visit("t3-top-claude", "invalid")
         store.ingestSnapshot(snapshot)
+        // Per ADR-0007, finished subagent `agy:native-agy-child` folds into `agy:native-agy-root`
+        // rather than surfacing a third finished row.
+        XCTAssertEqual(store.sessions.count, 2)
         XCTAssertEqual(store.finishedCount, 2)
 
         visit("t3-root-agy", "2026-12-21T15:00:01+08:00")
@@ -281,15 +293,19 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(read.effectiveAttentionState, .idle)
         store.flushPersistence()
 
+        // Without T3 host mapping on relaunch, pass the two top-level sessions so persisted
+        // watermarks suppress only the already-acknowledged AGY completion.
+        let topLevelOnly = MonitorSnapshot(capturedAt: finishedAt, sessions: [agy, claude])
         let reopened = DeckStore(persistence: preferences, defaultProject: nil)
-        reopened.ingestSnapshot(snapshot)
+        reopened.ingestSnapshot(topLevelOnly)
         XCTAssertEqual(reopened.attentionQueue.map(\.id), [claude.sessionId])
 
         visit("t3-top-claude", finishedAt)
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        store.ingestSnapshot(snapshot)
+        store.ingestSnapshot(topLevelOnly)
         XCTAssertEqual(store.attentionQueue.map(\.id), [claude.sessionId])
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
+        store.ingestSnapshot(snapshot)
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).finished, 0)
 
@@ -370,17 +386,37 @@ final class SessionReadStateTests: XCTestCase {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         store.ingestSnapshot(snapshot)
-        XCTAssertEqual(store.finishedCount, 3)
+        // Per ADR-0007, `child` (subagent of `fork`) folds into `fork` instead of surfacing
+        // as a third standalone card or finished count.
+        XCTAssertEqual(store.sessions.count, 2)
+        XCTAssertEqual(store.finishedCount, 2)
         XCTAssertEqual(store.sessions.first { $0.id == fork.sessionId }?.host.t3ThreadId, "t3-codex-persisted")
-        XCTAssertEqual(store.sessions.first { $0.id == child.sessionId }?.host.t3ThreadId, "t3-codex-persisted")
+        XCTAssertNil(store.sessions.first { $0.id == child.sessionId })
         let items = store.dashboardSurface.items
+        XCTAssertEqual(items.count, 2)
         XCTAssertTrue(items.first { $0.id == fork.sessionId }?.subtitle?.hasPrefix("分支 · 来自 Claude Top Thread") == true)
-        XCTAssertTrue(items.first { $0.id == child.sessionId }?.subtitle?.hasPrefix("分支子代理") == true)
-        for id in [fork.sessionId, child.sessionId] {
-            let row = try XCTUnwrap(store.sessions.first { $0.id == id })
-            XCTAssertEqual(row.title, "Codex Persisted")
-            XCTAssertEqual(row.externalLink, "t3code://threads/env-test/t3-codex-persisted")
-        }
+        XCTAssertFalse(items.contains { ($0.subtitle ?? "").contains("子代理") })
+        let forkRow = try XCTUnwrap(store.sessions.first { $0.id == fork.sessionId })
+        XCTAssertEqual(forkRow.title, "Codex Persisted")
+        XCTAssertEqual(forkRow.externalLink, "t3code://threads/env-test/t3-codex-persisted")
+
+        // While the fork's subagent is actively working, its state aggregates into the fork only
+        // (never into the original thread and never as a standalone subagent card).
+        var workingChild = snapshot
+        workingChild.sessions[2].aggregatedState = .working
+        workingChild.sessions[2].rootState = .working
+        workingChild.sessions[2].rootReason = "running"
+        workingChild.sessions[2].instances[0].primaryState = .working
+        workingChild.sessions[2].instances[0].reason = "running"
+        store.ingestSnapshot(workingChild)
+        XCTAssertEqual(store.sessions.count, 2)
+        XCTAssertEqual(store.sessions.first { $0.id == fork.sessionId }?.state, .working)
+        XCTAssertEqual(store.sessions.first { $0.id == original.sessionId }?.state, .finished)
+        XCTAssertEqual(store.finishedCount, 1)
+
+        // Once the fork's subagent finishes again, the fork returns to its own finished state.
+        store.ingestSnapshot(snapshot)
+        XCTAssertEqual(store.finishedCount, 2)
 
         // Visiting the fork in T3 does not emit a monitor snapshot.
         XCTAssertEqual(sqlite3_exec(db, """

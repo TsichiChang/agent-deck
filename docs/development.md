@@ -70,7 +70,7 @@ swift test -c release --filter ProjectionPerformanceTests
 
 ### 核对 T3 / Codex / Antigravity 状态
 
-- AgentDeck 通过原生会话编号关联 T3 线程，工作状态以内置监控为准；子代理状态汇总到所属主会话或分支会话。
+- AgentDeck 通过原生会话编号关联 T3 线程，工作状态以内置监控为准；子代理状态严格按 [ADR-0007](adr/0007-aggregate-subagents-into-owning-top-level-sessions.md) 汇总到所属主会话或分支会话，绝不独立展示。
 - Codex 可能先取得写锁再将线程写入索引；部分线程尚未落盘索引时，监控会先显示已读到的会话并继续重试。
 - T3 使用独立的 Antigravity 配置目录。[`Vendor/agent-monitor/agentdeck-t3-agy.mjs`](../Vendor/agent-monitor/agentdeck-t3-agy.mjs) 检查同一 Antigravity 进程是否同时打开索引与会话数据库，再读取原生状态；普通 `agy` 客户端仍按各自活跃列表扫描。
 - 详见 [`docs/agent-runtime-integration.md`](agent-runtime-integration.md) 与 [`docs/dsh-integration-research.md`](dsh-integration-research.md)。

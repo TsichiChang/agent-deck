@@ -647,6 +647,16 @@ public struct SessionStateEngine: Sendable {
 
     // MARK: - Single-Pass Pipeline Internals
 
+    private struct ResolvedAggregateEntry {
+        let aggregate: MonitorSessionAggregate
+        let host: DeckHost
+        let hostVisitedAt: Date?
+        let hasPersistentHost: Bool
+        let externalLink: String?
+        let isSubagent: Bool
+        let workspaceOverride: String?
+    }
+
     private mutating func runIngestionPipeline(
         snapshot: MonitorSnapshot,
         hosts: ResolvedSnapshotHosts,
@@ -663,37 +673,103 @@ public struct SessionStateEngine: Sendable {
         let projectIndex = DeckProjectIndex(projects)
         let previousIndices = Dictionary(uniqueKeysWithValues: state.sessions.indices.map { (state.sessions[$0].id, $0) })
 
-        var projected: [DeckSession] = []
-        projected.reserveCapacity(snapshot.sessions.count)
-        var indexByID: [String: Int] = [:]
-        indexByID.reserveCapacity(snapshot.sessions.count)
-        var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
-
-        // Pass 1+2 combined: active filtering, stale-shadow dedup, projection, and read/visit reconciliation.
-        for rawAggregate in snapshot.sessions {
+        // Stage 1: Deduplicate identical `aggregate.sessionId` (non-stale wins over stale shadow).
+        var deduped: [MonitorSessionAggregate] = []
+        deduped.reserveCapacity(snapshot.sessions.count)
+        var dedupIndexByID: [String: Int] = [:]
+        dedupIndexByID.reserveCapacity(snapshot.sessions.count)
+        for rawAggregate in snapshot.sessions where !rawAggregate.archived {
             let aggregate = rawAggregate.resolvingNativeCompletion
-            guard !aggregate.archived && (aggregate.isAlive || aggregate.hasPersistentHost(in: persistent)) else {
-                continue
-            }
             let id = aggregate.sessionId
-            let existingIndex = indexByID[id]
-            if let existingIndex, !(projected[existingIndex].isStale && aggregate.aggregatedState != .stale) {
-                continue
+            if let existingIndex = dedupIndexByID[id] {
+                if deduped[existingIndex].aggregatedState == .stale && aggregate.aggregatedState != .stale {
+                    deduped[existingIndex] = aggregate
+                }
+            } else {
+                dedupIndexByID[id] = deduped.count
+                deduped.append(aggregate)
             }
+        }
+
+        // Stage 2: Enforce ADR-0007 top-level / fork Session boundary.
+        // - Fold subagents & rotated provider sessions sharing one visible Host owner thread.
+        // - Suppress orphan native subagents and unowned/archived Host subagents.
+        enum ProjectionSlot {
+            case standalone(ResolvedAggregateEntry)
+            case ownerGroup(String)
+        }
+
+        var slots: [ProjectionSlot] = []
+        slots.reserveCapacity(deduped.count)
+        var ownerGroups: [String: [ResolvedAggregateEntry]] = [:]
+
+        for aggregate in deduped {
+            let id = aggregate.sessionId
             let hostPolicy = harnessCatalog[aggregate.harness]?.processHostPolicy
                 ?? aggregate.harness.hostMetadata.processHostPolicy
             let fallbackHostKind = hostPolicy.fallbackHostKind(for: aggregate)
             let host = hosts.hostsBySessionID[id] ?? .statusOnly(kind: fallbackHostKind)
-            var (session, reconciledWatermark) = Self.projectAndReconcile(
+            let hasPersistentHost = aggregate.hasPersistentHost(in: persistent)
+            let isSubagent = (host.lineageMetadata?.isSubagent == true) || aggregate.isOrphanSubagent
+            let entry = ResolvedAggregateEntry(
                 aggregate: aggregate,
+                host: host,
+                hostVisitedAt: hosts.lastVisitedAtBySessionID[id],
+                hasPersistentHost: hasPersistentHost,
+                externalLink: hosts.externalLinksBySessionID[id],
+                isSubagent: isSubagent,
+                workspaceOverride: nil
+            )
+
+            if let ownerKey = host.ownerThreadGroupKey {
+                if ownerGroups[ownerKey] == nil {
+                    slots.append(.ownerGroup(ownerKey))
+                }
+                ownerGroups[ownerKey, default: []].append(entry)
+            } else if !isSubagent && (aggregate.isAlive || hasPersistentHost) {
+                slots.append(.standalone(entry))
+            }
+        }
+
+        var resolvedEntries: [ResolvedAggregateEntry] = []
+        resolvedEntries.reserveCapacity(slots.count)
+        for slot in slots {
+            switch slot {
+            case .standalone(let entry):
+                resolvedEntries.append(entry)
+            case .ownerGroup(let ownerKey):
+                if let entries = ownerGroups[ownerKey],
+                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries) {
+                    resolvedEntries.append(folded)
+                }
+            }
+        }
+
+        // Stage 3: Project resolved top-level Sessions and reconcile watermarks / host visits.
+        var projected: [DeckSession] = []
+        projected.reserveCapacity(resolvedEntries.count)
+        var indexByID: [String: Int] = [:]
+        indexByID.reserveCapacity(resolvedEntries.count)
+        var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
+
+        for entry in resolvedEntries {
+            let id = entry.aggregate.sessionId
+            let existingIndex = indexByID[id]
+            if let existingIndex, !(projected[existingIndex].isStale && entry.aggregate.aggregatedState != .stale) {
+                continue
+            }
+            let (projectedSession, reconciledWatermark) = Self.projectAndReconcile(
+                aggregate: entry.aggregate,
                 previous: previousIndices[id].map { state.sessions[$0] },
                 projectIndex: projectIndex,
                 persistedWatermark: watermarks[id],
-                hostVisitedAt: hosts.lastVisitedAtBySessionID[id],
-                host: host,
-                hasPersistentHostEntry: aggregate.hasPersistentHost(in: persistent),
-                externalLink: hosts.externalLinksBySessionID[id]
+                hostVisitedAt: entry.hostVisitedAt,
+                host: entry.host,
+                hasPersistentHostEntry: entry.hasPersistentHost,
+                externalLink: entry.externalLink,
+                workspaceOverride: entry.workspaceOverride
             )
+            var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
             if let existingIndex {
                 projected[existingIndex] = session
@@ -878,6 +954,257 @@ public struct SessionStateEngine: Sendable {
         return changes
     }
 
+    // MARK: - ADR-0007 Host Owner-Thread Folding
+
+    private static func foldOwnerGroup(
+        ownerKey: String,
+        entries: [ResolvedAggregateEntry]
+    ) -> ResolvedAggregateEntry? {
+        let directCandidates = entries.filter { !$0.isSubagent && ($0.aggregate.isAlive || $0.hasPersistentHost) }
+        if !directCandidates.isEmpty {
+            let primary = directCandidates.min(by: primaryDirectEarlier) ?? directCandidates[0]
+            let subagents = entries.filter { $0.isSubagent }
+            let secondaryDirect = directCandidates.filter {
+                $0.aggregate.sessionId != primary.aggregate.sessionId
+                    && $0.aggregate.isAlive
+                    && $0.aggregate.aggregatedState != .stale
+            }
+            let merged = mergeOwner(
+                primary: primary.aggregate,
+                supporting: subagents.map(\.aggregate) + secondaryDirect.map(\.aggregate)
+            )
+            return ResolvedAggregateEntry(
+                aggregate: merged,
+                host: primary.host.owningHost,
+                hostVisitedAt: primary.hostVisitedAt,
+                hasPersistentHost: primary.hasPersistentHost,
+                externalLink: primary.externalLink ?? primary.host.owningHost.deepLink,
+                isSubagent: false,
+                workspaceOverride: nil
+            )
+        }
+
+        // No direct owner aggregate is present in the monitor snapshot: surface the owning Host
+        // thread ONLY while at least one subagent is alive and actively waiting/working/errored.
+        let activeSubagents = entries.filter { entry in
+            guard entry.isSubagent && entry.aggregate.isAlive else { return false }
+            switch entry.aggregate.aggregatedState {
+            case .waitingInput, .working, .error:
+                return true
+            case .finished, .idle, .stale:
+                return false
+            }
+        }
+        guard !activeSubagents.isEmpty else { return nil }
+
+        let primary = activeSubagents.min(by: activeSubagentEarlier) ?? activeSubagents[0]
+        let merged = synthesizeOwnerProxy(
+            ownerKey: ownerKey,
+            primary: primary.aggregate,
+            activeSubagents: activeSubagents.map(\.aggregate)
+        )
+        let ownerHost = primary.host.owningHost
+        return ResolvedAggregateEntry(
+            aggregate: merged,
+            host: ownerHost,
+            hostVisitedAt: primary.hostVisitedAt,
+            hasPersistentHost: false,
+            externalLink: primary.externalLink ?? ownerHost.deepLink,
+            isSubagent: false,
+            workspaceOverride: ownerHost.preferredWorkspacePath
+        )
+    }
+
+    private static func primaryDirectEarlier(_ lhs: ResolvedAggregateEntry, _ rhs: ResolvedAggregateEntry) -> Bool {
+        if lhs.aggregate.isAlive != rhs.aggregate.isAlive { return lhs.aggregate.isAlive }
+        let lhsStale = lhs.aggregate.aggregatedState == .stale
+        let rhsStale = rhs.aggregate.aggregatedState == .stale
+        if lhsStale != rhsStale { return !lhsStale }
+        let cmp = DeckSession.compareTimestampsDescending(lhs.aggregate.updatedAt, rhs.aggregate.updatedAt)
+        if cmp != .orderedSame { return cmp == .orderedAscending }
+        if lhs.aggregate.aggregatedState.priority != rhs.aggregate.aggregatedState.priority {
+            return lhs.aggregate.aggregatedState.priority < rhs.aggregate.aggregatedState.priority
+        }
+        return lhs.aggregate.sessionId < rhs.aggregate.sessionId
+    }
+
+    private static func activeSubagentEarlier(_ lhs: ResolvedAggregateEntry, _ rhs: ResolvedAggregateEntry) -> Bool {
+        let lRank = activeSubagentRank(lhs.aggregate.aggregatedState)
+        let rRank = activeSubagentRank(rhs.aggregate.aggregatedState)
+        if lRank != rRank { return lRank < rRank }
+        let cmp = DeckSession.compareTimestampsDescending(lhs.aggregate.updatedAt, rhs.aggregate.updatedAt)
+        if cmp != .orderedSame { return cmp == .orderedAscending }
+        return lhs.aggregate.sessionId < rhs.aggregate.sessionId
+    }
+
+    private static func activeSubagentRank(_ state: DeckState) -> Int {
+        switch state {
+        case .waitingInput: 0
+        case .working: 1
+        case .error: 2
+        case .finished: 3
+        case .stale: 4
+        case .idle: 5
+        }
+    }
+
+    private static func isUndigestedEndedChildError(
+        child: MonitorSessionAggregate,
+        owner: MonitorSessionAggregate
+    ) -> Bool {
+        guard child.aggregatedState == .error else { return false }
+        let ownerDigested = (owner.aggregatedState == .finished && owner.effectiveReason == "turn_completed")
+            || (owner.aggregatedState == .idle && owner.effectiveReason == "user_interrupted")
+        if ownerDigested {
+            return DeckSession.compareTimestampsDescending(child.effectiveStateSince, owner.effectiveStateSince) == .orderedAscending
+        }
+        return true
+    }
+
+    private static func mergeOwner(
+        primary: MonitorSessionAggregate,
+        supporting: [MonitorSessionAggregate]
+    ) -> MonitorSessionAggregate {
+        var contributing: [MonitorSessionAggregate] = []
+        var hasAliveWaiting = false
+        var hasAliveWorking = false
+        var hasContributingError = false
+
+        for child in supporting {
+            switch child.aggregatedState {
+            case .waitingInput where child.isAlive:
+                hasAliveWaiting = true
+                contributing.append(child)
+            case .working where child.isAlive:
+                hasAliveWorking = true
+                contributing.append(child)
+            case .error where child.isAlive || isUndigestedEndedChildError(child: child, owner: primary):
+                hasContributingError = true
+                contributing.append(child)
+            default:
+                // Subagent finished / idle / stale / digested ended error never alters the owner.
+                continue
+            }
+        }
+
+        guard !contributing.isEmpty else { return primary }
+
+        let aggregatedState: DeckState
+        if primary.aggregatedState == .waitingInput || hasAliveWaiting {
+            aggregatedState = .waitingInput
+        } else if primary.aggregatedState == .working || hasAliveWorking {
+            aggregatedState = .working
+        } else if primary.aggregatedState == .error || hasContributingError {
+            aggregatedState = .error
+        } else {
+            aggregatedState = primary.aggregatedState
+        }
+
+        var mergedInstances = primary.instances
+        var seenInstanceIDs = Set(mergedInstances.map(\.instanceId))
+        var attentionInstances = primary.attentionInstances
+        var seenAttentionIDs = Set(attentionInstances)
+        var counts = primary.countsByState
+        var latestUpdatedAt = primary.updatedAt
+
+        for child in contributing {
+            if DeckSession.compareTimestampsDescending(child.updatedAt, latestUpdatedAt) == .orderedAscending {
+                latestUpdatedAt = child.updatedAt
+            }
+            for inst in child.instances where seenInstanceIDs.insert(inst.instanceId).inserted {
+                mergedInstances.append(inst)
+                incrementCounts(&counts, for: inst)
+            }
+            for attID in child.attentionInstances where seenAttentionIDs.insert(attID).inserted {
+                attentionInstances.append(attID)
+            }
+        }
+
+        return MonitorSessionAggregate(
+            sessionId: primary.sessionId,
+            harness: primary.harness,
+            rootInstanceId: primary.rootInstanceId ?? primary.sessionId,
+            groupId: primary.groupId,
+            aggregatedState: aggregatedState,
+            rootState: primary.rootState,
+            rootReason: primary.rootReason,
+            hasDegradedNodes: primary.hasDegradedNodes || hasContributingError,
+            countsByState: counts,
+            attentionInstances: attentionInstances,
+            archived: false,
+            updatedAt: latestUpdatedAt,
+            evictionScheduledAt: primary.evictionScheduledAt,
+            instances: mergedInstances
+        )
+    }
+
+    private static func synthesizeOwnerProxy(
+        ownerKey: String,
+        primary: MonitorSessionAggregate,
+        activeSubagents: [MonitorSessionAggregate]
+    ) -> MonitorSessionAggregate {
+        var hasWaiting = false
+        var hasWorking = false
+        var hasError = false
+        var mergedInstances: [MonitorInstanceState] = []
+        var seenInstanceIDs = Set<String>()
+        var attentionInstances: [String] = []
+        var seenAttentionIDs = Set<String>()
+        var counts = MonitorStateCounts.zero
+        var latestUpdatedAt = primary.updatedAt
+
+        for sub in activeSubagents {
+            switch sub.aggregatedState {
+            case .waitingInput: hasWaiting = true
+            case .working: hasWorking = true
+            case .error: hasError = true
+            default: break
+            }
+            if DeckSession.compareTimestampsDescending(sub.updatedAt, latestUpdatedAt) == .orderedAscending {
+                latestUpdatedAt = sub.updatedAt
+            }
+            for inst in sub.instances where seenInstanceIDs.insert(inst.instanceId).inserted {
+                mergedInstances.append(inst)
+                incrementCounts(&counts, for: inst)
+            }
+            for attID in sub.attentionInstances where seenAttentionIDs.insert(attID).inserted {
+                attentionInstances.append(attID)
+            }
+        }
+
+        let aggregatedState: DeckState = hasWaiting ? .waitingInput : (hasWorking ? .working : .error)
+        return MonitorSessionAggregate(
+            sessionId: ownerKey,
+            harness: primary.harness,
+            rootInstanceId: primary.rootInstanceId ?? primary.sessionId,
+            groupId: primary.groupId,
+            aggregatedState: aggregatedState,
+            rootState: primary.rootState,
+            rootReason: primary.rootReason,
+            hasDegradedNodes: hasError,
+            countsByState: counts,
+            attentionInstances: attentionInstances,
+            archived: false,
+            updatedAt: latestUpdatedAt,
+            evictionScheduledAt: nil,
+            instances: mergedInstances
+        )
+    }
+
+    private static func incrementCounts(_ counts: inout MonitorStateCounts, for instance: MonitorInstanceState) {
+        if instance.participation == "auxiliary" && instance.primaryState != .waitingInput {
+            return
+        }
+        switch instance.primaryState {
+        case .idle: counts.idle += 1
+        case .working: counts.working += 1
+        case .waitingInput: counts.waitingInput += 1
+        case .finished: counts.finished += 1
+        case .error: counts.error += 1
+        case .stale: counts.stale += 1
+        }
+    }
+
     // MARK: - Single-Pass Projection & Reconciliation
 
     static func projectAndReconcile(
@@ -888,7 +1215,8 @@ public struct SessionStateEngine: Sendable {
         hostVisitedAt: Date?,
         host: DeckHost,
         hasPersistentHostEntry: Bool,
-        externalLink: String?
+        externalLink: String?,
+        workspaceOverride: String? = nil
     ) -> (session: DeckSession, reconciledWatermark: SessionStateWatermark?) {
         let evidence = aggregate.turnEvidence(after: previous, host: host)
         // A new scan can replay a previous turn even after its successor lost monitoring.
@@ -909,8 +1237,9 @@ public struct SessionStateEngine: Sendable {
 
         let cwd = rootInstance?.metadata.cwd?.nonEmptyTrimmed
             ?? aggregate.instances.lazy.compactMap { $0.metadata.cwd?.nonEmptyTrimmed }.first
-        let workspaceRoot = rootInstance?.metadata.workspaceRoot?.nonEmptyTrimmed
+        let rawWorkspaceRoot = rootInstance?.metadata.workspaceRoot?.nonEmptyTrimmed
             ?? aggregate.instances.lazy.compactMap { $0.metadata.workspaceRoot?.nonEmptyTrimmed }.first
+        let workspaceRoot = workspaceOverride?.nonEmptyTrimmed ?? rawWorkspaceRoot
         let project = projectIndex.resolve(workspaceRoot ?? cwd)
 
         let rawTitle = rootInstance?.metadata.title?.nonEmptyTrimmed

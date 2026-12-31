@@ -303,10 +303,11 @@ public final class T3SQLiteStore: @unchecked Sendable {
           COALESCE(rt.project_id, t.project_id) AS project_id,
           COALESCE(rt.title, t.title) AS title,
           p.workspace_root AS workspace_root,
-          COALESCE(
-            CASE WHEN rt.payload_json IS NOT NULL AND json_valid(rt.payload_json) THEN json_extract(rt.payload_json, '$.worktreePath') END,
+          CASE WHEN rt.thread_id IS NOT NULL THEN
+            CASE WHEN json_valid(rt.payload_json) THEN json_extract(rt.payload_json, '$.worktreePath') END
+          ELSE
             CASE WHEN json_valid(t.payload_json) THEN json_extract(t.payload_json, '$.worktreePath') END
-          ) AS worktree_path,
+          END AS worktree_path,
           (
             t.archived_at IS NOT NULL
             OR (rt.thread_id IS NOT NULL AND rt.archived_at IS NOT NULL)
@@ -324,7 +325,11 @@ public final class T3SQLiteStore: @unchecked Sendable {
           owners.fork_source, origin.title,
           CASE WHEN json_valid(COALESCE(rt.payload_json, t.payload_json))
             THEN json_extract(COALESCE(rt.payload_json, t.payload_json), '$.opens.openedAt')
-          END AS opened_at_ms
+          END AS opened_at_ms,
+          CASE WHEN json_valid(t.payload_json)
+            AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+            THEN 1 ELSE 0
+          END AS is_subagent
         FROM orchestration_v2_projection_provider_threads pt
         JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
         \(runJoin)
@@ -388,6 +393,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
             let identity = T3ThreadIdentity(
                 threadId: targetThreadId,
                 sourceThreadId: columnText(2),
+                isSubagentSource: sqlite3_column_int(stmt, 16) != 0,
                 forkedFromThreadId: columnText(13),
                 forkedFromTitle: columnText(14),
                 projectId: columnText(4),
