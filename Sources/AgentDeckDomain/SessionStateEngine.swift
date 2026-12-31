@@ -355,10 +355,13 @@ public struct SessionStateEngine: Sendable {
         }
     }
     private var ownerKnownKeys: [OwnerThreadKey: Set<String>] = [:]
-    /// Root instance IDs previously replaced by a newer root on the same Session ID.
+    /// Root instance IDs previously replaced by a newer root on the same owning Session.
     /// Prevents a superseded root's late `process_lost` / `exited` scan (whose loss timestamp
-    /// is newer than the successor's start) from replacing its active successor.
-    private var supersededRootIDs: [String: Set<String>] = [:]
+    /// is newer than the successor's start or completion) from replacing its successor.
+    private var supersededRootIDs: [OwnerThreadKey: Set<String>] = [:]
+    /// Last direct (non-proxy) root instance ID observed per owning Session so supersession is
+    /// still recorded even when a temporary owner proxy intervenes between rotated providers.
+    private var lastDirectRootByOwner: [OwnerThreadKey: String] = [:]
     private var configuredProjects: [DeckProject] = []
 
     public init(
@@ -605,9 +608,15 @@ public struct SessionStateEngine: Sendable {
             ?? candidateKeys.first.flatMap { records[$0] }
         let watermark = sessions[index].acknowledge(preserving: preservedRecord)
         if sessions[index].isRetainedReminder { sessions.remove(at: index) }
+        let fallbackKey: String = {
+            if session.isOwnerProxy {
+                return session.host.environmentScopedOwnerKey ?? id
+            }
+            return session.rootInstanceId ?? session.host.environmentScopedOwnerKey ?? id
+        }()
         let writeKey = canonicalRecordWriteKey(
             preferred: watermark.canonicalT3RecordKey ?? session.host.ownerThreadGroupKey ?? id,
-            fallback: session.rootInstanceId ?? id,
+            fallback: fallbackKey,
             host: session.host,
             watermark: watermark
         )
@@ -752,7 +761,7 @@ public struct SessionStateEngine: Sendable {
 
     // MARK: - Single-Pass Pipeline Internals
 
-    private struct ResolvedAggregateEntry {
+    fileprivate struct ResolvedAggregateEntry {
         var aggregate: MonitorSessionAggregate
         let host: DeckHost
         let hostVisitedAt: Date?
@@ -845,14 +854,14 @@ public struct SessionStateEngine: Sendable {
             isOwnerProxy: Bool,
             host: DeckHost
         ) -> Bool {
-            guard host.hasCompatibleT3Environment(with: self.host) else { return false }
-            if sessionID == id { return true }
             guard !isOwnerProxy,
-                  let expectedRoot = result.rootInstanceId?.nonEmptyTrimmed,
-                  let actualRoot = rootInstanceID?.nonEmptyTrimmed else {
+                  host.hasCompatibleT3Environment(with: self.host) else {
                 return false
             }
-            return expectedRoot == actualRoot
+            if let expectedRoot = result.rootInstanceId?.nonEmptyTrimmed {
+                return rootInstanceID?.nonEmptyTrimmed == expectedRoot
+            }
+            return sessionID == id
         }
 
         package func matchesRecoveredSession(_ session: DeckSession) -> Bool {
@@ -1163,15 +1172,23 @@ public struct SessionStateEngine: Sendable {
         }
 
         // A full scan can drop a writer without ever reporting a stale instance.
-        // Reconcile the missing owner's verified result with zero live instances.
-        if let recovered, !resolvedEntries.contains(where: {
-            recovered.matches(
-                sessionID: $0.aggregate.sessionId,
-                rootInstanceID: $0.aggregate.rootInstanceId,
-                isOwnerProxy: $0.isOwnerProxy,
-                host: $0.host
-            )
-        }) {
+        // Reconcile the missing owner's verified result with zero live instances,
+        // unless the same root is already present or a rotated direct owner occupies the thread.
+        if let recovered,
+           !resolvedEntries.contains(where: {
+               recovered.matches(
+                   sessionID: $0.aggregate.sessionId,
+                   rootInstanceID: $0.aggregate.rootInstanceId,
+                   isOwnerProxy: $0.isOwnerProxy,
+                   host: $0.host
+               )
+           }),
+           !resolvedEntries.contains(where: {
+               !$0.isOwnerProxy
+                   && recovered.host.ownerThreadGroupKey != nil
+                   && $0.host.ownerThreadGroupKey == recovered.host.ownerThreadGroupKey
+                   && $0.host.hasCompatibleT3Environment(with: recovered.host)
+           }) {
             let missing = MonitorSessionAggregate(
                 sessionId: recovered.id, harness: recovered.harness, rootInstanceId: recovered.result.rootInstanceId,
                 aggregatedState: .stale, updatedAt: recovered.result.stateSince, instances: []
@@ -1207,25 +1224,14 @@ public struct SessionStateEngine: Sendable {
         }
 
         mutating func index(key: String, record: SessionReadRecord) {
-            if T3ThreadIdentity.isCanonicalKey(key) {
-                var firstRoot: String?
-                if let ackRoot = record.acknowledgement?.rootInstanceId?.nonEmptyTrimmed {
-                    appendUnique(key, to: &canonicalKeysByRootInstanceID[ackRoot, default: []])
-                    firstRoot = ackRoot
+            let isT3Key = T3ThreadIdentity.isT3RecordKey(key)
+            for watermark in record.storedWatermarks {
+                if isT3Key, let root = watermark.rootInstanceId?.nonEmptyTrimmed {
+                    appendUnique(key, to: &canonicalKeysByRootInstanceID[root, default: []])
                 }
-                if let resRoot = record.result?.watermark.rootInstanceId?.nonEmptyTrimmed,
-                   resRoot != firstRoot {
-                    appendUnique(key, to: &canonicalKeysByRootInstanceID[resRoot, default: []])
+                if let thread = watermark.hostThreadId?.nonEmptyTrimmed {
+                    appendUnique(key, to: &keysByT3ThreadID[thread, default: []])
                 }
-            }
-            var firstThread: String?
-            if let ackThread = record.acknowledgement?.hostThreadId?.nonEmptyTrimmed {
-                appendUnique(key, to: &keysByT3ThreadID[ackThread, default: []])
-                firstThread = ackThread
-            }
-            if let resThread = record.result?.watermark.hostThreadId?.nonEmptyTrimmed,
-               resThread != firstThread {
-                appendUnique(key, to: &keysByT3ThreadID[resThread, default: []])
             }
         }
 
@@ -1299,25 +1305,32 @@ public struct SessionStateEngine: Sendable {
         appendIfPresent(sessionID)
         let ownerKey = host.ownerThreadGroupKey
         appendIfPresent(ownerKey)
+        appendIfPresent(host.environmentScopedOwnerKey)
 
         if !isOwnerProxy {
             appendIfPresent(rootInstanceID)
             appendIfPresent(nativeSessionID)
-            // T3 disabled / host index gap degradation: inherit canonical `t3:*` record by rootInstanceId.
+            // T3 disabled / host index gap degradation: inherit canonical/env-scoped `t3` record by rootInstanceId.
             if ownerKey == nil,
                let rootID = rootInstanceID?.nonEmptyTrimmed,
                let indexed = index.canonicalKeysByRootInstanceID[rootID] {
                 appendSortedMatchingKeys(indexed, in: records, into: &keys, seen: &seen) { record in
                     record.matchesRootInstance(rootID) && record.matchesHost(host)
                 }
+            } else if case .t3(let identity) = host,
+                      let threadId = identity.threadId,
+                      let indexed = index.keysByT3ThreadID[threadId] {
+                appendSortedMatchingKeys(indexed, in: records, into: &keys, seen: &seen) { record in
+                    record.matchesT3Thread(identity) && record.matchesHost(host)
+                }
             }
         } else if case .t3(let identity) = host,
                   let threadId = identity.threadId,
                   let indexed = index.keysByT3ThreadID[threadId] {
-            // Temporary proxy: inherit owning T3 thread records (e.g. legacy native key) without
-            // ever matching a subagent's own rootInstanceId/nativeSessionId.
+            // Temporary proxy: inherit owning T3 thread records (e.g. legacy native or env-scoped key)
+            // without ever matching a subagent's own rootInstanceId/nativeSessionId.
             appendSortedMatchingKeys(indexed, in: records, into: &keys, seen: &seen) { record in
-                record.matchesT3Thread(identity)
+                record.matchesT3Thread(identity) && record.matchesHost(host)
             }
         }
 
@@ -1332,31 +1345,28 @@ public struct SessionStateEngine: Sendable {
         board.sessions.reserveCapacity(resolvedEntries.count)
         board.indexByID.reserveCapacity(resolvedEntries.count)
 
-        for entry in resolvedEntries {
-            var aggregate = entry.aggregate
-            var id = aggregate.sessionId
-            var existingIndex = board.indexByID[id]
+        for var entry in resolvedEntries {
+            var id = entry.aggregate.sessionId
+            var existingIndex = entry.aggregate.instances.isEmpty ? nil : board.indexByID[id]
             if let existing = existingIndex {
                 if !board.sessions[existing].host.hasCompatibleT3Environment(with: entry.host) {
                     let fallbackID: String? = {
                         if !entry.isOwnerProxy, let rawOwner = entry.rawOwnerSessionID, rawOwner != id {
                             return rawOwner
                         }
-                        if case .t3(let identity) = entry.host,
-                           let env = identity.environmentId,
-                           let threadId = identity.threadId {
-                            let scoped = T3ThreadIdentity.environmentScopedKey(environmentId: env, threadId: threadId)
-                            if scoped != id { return scoped }
+                        if let scoped = entry.host.environmentScopedOwnerKey, scoped != id {
+                            return scoped
                         }
                         return entry.aggregate.rootInstanceId.flatMap { $0 != id ? $0 : nil }
                     }()
                     if let fallbackID {
                         id = fallbackID
-                        aggregate.sessionId = fallbackID
+                        entry.aggregate.sessionId = fallbackID
                         existingIndex = board.indexByID[id]
                     }
                 }
             }
+            let aggregate = entry.aggregate
             if let existingIndex, !(board.sessions[existingIndex].isStale && aggregate.aggregatedState != .stale) {
                 continue
             }
@@ -1379,22 +1389,26 @@ public struct SessionStateEngine: Sendable {
             let previousDirect = entry.isOwnerProxy
                 ? nil
                 : previousLookup.directSession(forID: id, rootInstanceID: aggregate.rootInstanceId, host: entry.host)
+            let directOwnerKey = OwnerThreadKey(
+                ownerKey: entry.host.ownerThreadGroupKey ?? id,
+                environmentId: entry.host.t3EnvironmentId
+            )
             let isPreviouslySuperseded: Bool = {
-                guard let root = aggregate.rootInstanceId?.nonEmptyTrimmed else { return false }
-                return supersededRootIDs[id]?.contains(root) == true
-                    || (entry.host.ownerThreadGroupKey.map { supersededRootIDs[$0]?.contains(root) == true } ?? false)
+                guard !entry.isOwnerProxy,
+                      let root = aggregate.rootInstanceId?.nonEmptyTrimmed else { return false }
+                return supersededRootIDs[directOwnerKey]?.contains(root) == true
             }()
+            if !entry.isOwnerProxy,
+               previousDirect == nil,
+               isPreviouslySuperseded,
+               aggregate.aggregatedState == .stale || !aggregate.isAlive {
+                continue
+            }
             let (projectedSession, reconciledWatermark, keptPrevious) = Self.projectAndReconcile(
-                aggregate: aggregate,
+                entry: entry,
                 previous: previousDirect,
                 projectIndex: projectIndex,
                 candidateRecords: candidateRecords,
-                hostVisitedAt: entry.hostVisitedAt,
-                host: entry.host,
-                hasPersistentHostEntry: entry.hasPersistentHost,
-                externalLink: entry.externalLink,
-                workspaceOverride: entry.workspaceOverride,
-                isOwnerProxy: entry.isOwnerProxy,
                 disconnected: monitorDisconnected,
                 isPreviouslySuperseded: isPreviouslySuperseded,
                 recoveredResult: recovered.flatMap {
@@ -1406,18 +1420,16 @@ public struct SessionStateEngine: Sendable {
                     ) ? $0.resolvedResult(for: entry.host) : nil
                 }
             )
-            if !keptPrevious,
-               let prevRoot = previousDirect?.rootInstanceId?.nonEmptyTrimmed,
-               let currRoot = projectedSession.rootInstanceId?.nonEmptyTrimmed,
-               prevRoot != currRoot {
-                supersededRootIDs[id, default: []].insert(prevRoot)
-                if let ownerKey = entry.host.ownerThreadGroupKey, ownerKey != id {
-                    supersededRootIDs[ownerKey, default: []].insert(prevRoot)
+            if !entry.isOwnerProxy,
+               !keptPrevious,
+               let currRoot = projectedSession.rootInstanceId?.nonEmptyTrimmed {
+                let priorRoot = previousDirect?.rootInstanceId?.nonEmptyTrimmed
+                    ?? lastDirectRootByOwner[directOwnerKey]
+                if let priorRoot, priorRoot != currRoot {
+                    supersededRootIDs[directOwnerKey, default: []].insert(priorRoot)
                 }
-                supersededRootIDs[id]?.remove(currRoot)
-                if let ownerKey = entry.host.ownerThreadGroupKey, ownerKey != id {
-                    supersededRootIDs[ownerKey]?.remove(currRoot)
-                }
+                supersededRootIDs[directOwnerKey]?.remove(currRoot)
+                lastDirectRootByOwner[directOwnerKey] = currRoot
             }
             // The file omits a redundant copy of an acknowledged result. Restore it
             // for this owner before tracking compaction or retiring it for a new task.
@@ -1531,9 +1543,16 @@ public struct SessionStateEngine: Sendable {
             })
             ownerKnownKeys = ownerKnownKeys.filter { activeKeys.contains($0.key) }
         }
-        if supersededRootIDs.count > Self.watermarkRetentionLimit {
-            let activeIDs = Set(board.sessions.map(\.id))
-            supersededRootIDs = supersededRootIDs.filter { activeIDs.contains($0.key) }
+        if supersededRootIDs.count > Self.watermarkRetentionLimit || lastDirectRootByOwner.count > Self.watermarkRetentionLimit {
+            let activeOwnerKeys = Set(board.sessions.map {
+                OwnerThreadKey(ownerKey: $0.host.ownerThreadGroupKey ?? $0.id, environmentId: $0.host.t3EnvironmentId)
+            })
+            if supersededRootIDs.count > Self.watermarkRetentionLimit {
+                supersededRootIDs = supersededRootIDs.filter { activeOwnerKeys.contains($0.key) }
+            }
+            if lastDirectRootByOwner.count > Self.watermarkRetentionLimit {
+                lastDirectRootByOwner = lastDirectRootByOwner.filter { activeOwnerKeys.contains($0.key) }
+            }
         }
 
         // A host question changes what needs attention, not the underlying
@@ -1542,11 +1561,25 @@ public struct SessionStateEngine: Sendable {
             for index in board.sessions.indices {
                 let session = board.sessions[index]
                 var seen = Set<String>()
-                board.sessions[index].pendingHostQuestions = session.hostQuestionSources.flatMap {
-                    hosts.pendingQuestionsBySessionID[$0] ?? []
-                }.filter { request in
-                    request.blockerId.map { seen.insert($0).inserted } ?? true
+                var questions: [MonitorPendingBlocker] = []
+                for source in session.ownerHostQuestionSources {
+                    for request in hosts.pendingQuestionsBySessionID[source] ?? [] {
+                        if request.blockerId.map({ seen.insert($0).inserted }) ?? true {
+                            questions.append(request)
+                        }
+                    }
                 }
+                var hasDelegated = false
+                for source in session.delegatedQuestionSources {
+                    for request in hosts.pendingQuestionsBySessionID[source] ?? [] {
+                        if request.blockerId.map({ seen.insert($0).inserted }) ?? true {
+                            questions.append(request)
+                            hasDelegated = true
+                        }
+                    }
+                }
+                board.sessions[index].pendingHostQuestions = questions
+                board.sessions[index].hasDelegatedPendingHostQuestions = hasDelegated
             }
         }
         return board
@@ -1668,14 +1701,22 @@ public struct SessionStateEngine: Sendable {
                }) {
                 continue
             }
+            let wasAcknowledged = candidateKeys.contains { key in
+                guard let ack = records[key]?.acknowledgement else { return false }
+                return result.matchesAcknowledgement(ack) || result.suppliesMissingCounter(for: ack)
+            } || records[writeKey]?.acknowledgement.map { ack in
+                result.matchesAcknowledgement(ack) || result.suppliesMissingCounter(for: ack)
+            } == true
             guard let saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
             saveResult(saved, to: writeKey, host: session.host, legacyKeys: candidateKeys, recordIndex: &recordIndex)
-            if session.confirmedResult == nil,
+            let coveredBySubagent = session.confirmedResult == nil || session.hasDelegatedPendingHostQuestions
+            if coveredBySubagent,
                result.state == .finished,
                session.isAlive,
                session.displayState == .working || session.displayState == .waitingInput,
                previous?.hasObserved(result) != true,
-               !candidateKeys.contains(where: { result.matchesAcknowledgement(records[$0]?.acknowledgement) }) {
+               !wasAcknowledged,
+               session.confirmedResult == nil || session.hasUnseenFinished {
                 if deferredCompletionNotifications.count >= Self.watermarkRetentionLimit {
                     deferredCompletionNotifications.removeFirst()
                 }
@@ -1698,6 +1739,43 @@ public struct SessionStateEngine: Sendable {
             guard case .codexDesktop = records[id]?.result?.watermark.resultHost else { continue }
             records[id]?.result?.codexReceiptStore = store
         }
+        func conflictsInFlight(
+            _ key: String,
+            host: DeckHost,
+            watermark: SessionStateWatermark,
+            in projection: SessionProjection
+        ) -> Bool {
+            if let liveIdx = projection.indexByID[key],
+               !projection.sessions[liveIdx].host.hasCompatibleT3Environment(with: host) {
+                return true
+            }
+            if let pendingAck = projection.acknowledgements[key],
+               !pendingAck.hasCompatibleT3Environment(with: watermark) {
+                return true
+            }
+            if let pendingRead = projection.hostReads[key]?.observedWatermark,
+               !pendingRead.hasCompatibleT3Environment(with: watermark) {
+                return true
+            }
+            return false
+        }
+
+        func nonCollidingInFlightKey(
+            preferred: String,
+            currentID: String,
+            event: SessionStateWatermark,
+            host: DeckHost,
+            in projection: SessionProjection
+        ) -> String? {
+            var candidates: [String] = []
+            for key in [preferred, currentID, event.rootInstanceId?.nonEmptyTrimmed, event.environmentScopedT3RecordKey] {
+                if let key, !candidates.contains(key) {
+                    candidates.append(key)
+                }
+            }
+            return candidates.first { !conflictsInFlight($0, host: host, watermark: event, in: projection) }
+        }
+
         let sortedUpdates = hosts.resultUpdates.sorted { lhs, rhs in
             let lKey = lhs.key.rootInstanceId ?? lhs.key.canonicalT3RecordKey ?? ""
             let rKey = rhs.key.rootInstanceId ?? rhs.key.canonicalT3RecordKey ?? ""
@@ -1706,33 +1784,21 @@ public struct SessionStateEngine: Sendable {
         for (event, update) in sortedUpdates {
             var candidateKeys: [String] = []
             if let canonical = event.canonicalT3RecordKey { candidateKeys.append(canonical) }
+            if let scoped = event.environmentScopedT3RecordKey, !candidateKeys.contains(scoped) { candidateKeys.append(scoped) }
             if let root = event.rootInstanceId, !candidateKeys.contains(root) { candidateKeys.append(root) }
             for id in candidateKeys {
                 guard let saved = records[id]?.result, saved.watermark == event else { continue }
                 let preferredKey = event.canonicalT3RecordKey ?? id
-                let inFlightConflicts: Bool = {
-                    if let liveIdx = projection.indexByID[preferredKey],
-                       !projection.sessions[liveIdx].host.hasCompatibleT3Environment(with: saved.host) {
-                        return true
-                    }
-                    if let pendingAck = projection.acknowledgements[preferredKey],
-                       !pendingAck.hasCompatibleT3Environment(with: event) {
-                        return true
-                    }
-                    if let pendingRead = projection.hostReads[preferredKey]?.observedWatermark,
-                       !pendingRead.hasCompatibleT3Environment(with: event) {
-                        return true
-                    }
-                    return false
-                }()
-                let writeKey = inFlightConflicts
-                    ? id
-                    : canonicalRecordWriteKey(
+                let canMigrateRecord = preferredKey != id
+                    && !conflictsInFlight(preferredKey, host: saved.host, watermark: event, in: projection)
+                let recordWriteKey = canMigrateRecord
+                    ? canonicalRecordWriteKey(
                         preferred: preferredKey,
                         fallback: id,
                         host: saved.host,
                         watermark: event
                     )
+                    : id
                 switch update {
                 case .unavailable:
                     continue
@@ -1740,46 +1806,51 @@ public struct SessionStateEngine: Sendable {
                     guard saved.retired != true else { continue }
                     var updated = saved
                     updated.retired = true
-                    saveResult(updated, to: writeKey, host: saved.host, legacyKeys: [id], recordIndex: &recordIndex)
+                    saveResult(updated, to: recordWriteKey, host: saved.host, legacyKeys: [id], recordIndex: &recordIndex)
                     resultsChanged = true
                 case .superseded(let started):
                     guard saved.supersededAt == nil else { continue }
                     var updated = saved
                     updated.retired = true
                     updated.supersededAt = started.ISO8601Format(.init(includingFractionalSeconds: true))
-                    saveResult(updated, to: writeKey, host: saved.host, legacyKeys: [id], recordIndex: &recordIndex)
+                    saveResult(updated, to: recordWriteKey, host: saved.host, legacyKeys: [id], recordIndex: &recordIndex)
                     resultsChanged = true
                 case .observed(let visit):
+                    guard let inFlightKey = nonCollidingInFlightKey(
+                        preferred: preferredKey,
+                        currentID: id,
+                        event: event,
+                        host: saved.host,
+                        in: projection
+                    ) else { continue }
                     let isLive = projection.sessions.contains {
                         !$0.isOwnerProxy && $0.host.hasCompatibleT3Environment(with: saved.host)
-                            && ($0.id == id || $0.id == writeKey || $0.id == event.rootInstanceId || $0.rootInstanceId == event.rootInstanceId)
+                            && ($0.id == id || $0.id == inFlightKey || $0.id == event.rootInstanceId || $0.rootInstanceId == event.rootInstanceId)
                     }
                     guard !isLive, records[id]?.pendingResult(at: now) != nil,
-                          let reminder = saved.reminder(sessionID: writeKey) else { continue }
+                          let reminder = saved.reminder(sessionID: inFlightKey) else { continue }
                     let existingObservation: HostCompletionReadState? = {
-                        if let candidate = hostReadStates[writeKey],
+                        if let candidate = hostReadStates[inFlightKey],
                            candidate.observedWatermark?.hasCompatibleT3Environment(with: event) != false {
                             return candidate
                         }
-                        return hostReadStates[id]
+                        if let candidate = hostReadStates[id],
+                           candidate.observedWatermark?.hasCompatibleT3Environment(with: event) != false {
+                            return candidate
+                        }
+                        return nil
                     }()
                     var observation = existingObservation ?? .init()
                     if observation.confirmsRead(of: event, nativeID: reminder.nativeSessionId, host: reminder.host,
                                                 evidence: visit, saved: saved) {
-                        projection.acknowledgements[writeKey] = event
-                        projection.absorbedLegacyKeys[writeKey, default: []].append(id)
+                        projection.acknowledgements[inFlightKey] = event
+                        projection.absorbedLegacyKeys[inFlightKey, default: []].append(id)
                     }
-                    projection.hostReads[writeKey] = observation
+                    projection.hostReads[inFlightKey] = observation
                 }
             }
         }
-        let sortedHostReads = projection.hostReads.sorted { lhs, rhs in
-            let lCanon = T3ThreadIdentity.isCanonicalKey(lhs.key)
-            let rCanon = T3ThreadIdentity.isCanonicalKey(rhs.key)
-            if lCanon != rCanon { return lCanon }
-            return lhs.key < rhs.key
-        }
-        for (id, observation) in sortedHostReads {
+        for (id, observation) in projection.hostReads.sortedCanonicalFirst() {
             guard let observedEvent = observation.observedWatermark else { continue }
             let targetKey: String
             if records[id]?.result?.watermark == observedEvent {
@@ -1790,6 +1861,9 @@ public struct SessionStateEngine: Sendable {
             } else if let canonical = observedEvent.canonicalT3RecordKey,
                       records[canonical]?.result?.watermark == observedEvent {
                 targetKey = canonical
+            } else if let scoped = observedEvent.environmentScopedT3RecordKey,
+                      records[scoped]?.result?.watermark == observedEvent {
+                targetKey = scoped
             } else if let idx = projection.indexByID[id] {
                 let session = projection.sessions[idx]
                 let keys = Self.candidateRecordKeys(in: records, index: recordIndex, for: session)
@@ -1801,12 +1875,17 @@ public struct SessionStateEngine: Sendable {
             guard var saved = records[targetKey]?.result else { continue }
             observation.saveEvidence(in: &saved)
             if saved != records[targetKey]?.result {
-                let writeKey = canonicalRecordWriteKey(
-                    preferred: saved.watermark.canonicalT3RecordKey ?? targetKey,
-                    fallback: targetKey,
-                    host: saved.host,
-                    watermark: saved.watermark
-                )
+                let preferredKey = saved.watermark.canonicalT3RecordKey ?? targetKey
+                let canMigrateRecord = preferredKey != targetKey
+                    && !conflictsInFlight(preferredKey, host: saved.host, watermark: saved.watermark, in: projection)
+                let writeKey = canMigrateRecord
+                    ? canonicalRecordWriteKey(
+                        preferred: preferredKey,
+                        fallback: targetKey,
+                        host: saved.host,
+                        watermark: saved.watermark
+                    )
+                    : targetKey
                 saveResult(saved, to: writeKey, host: saved.host, legacyKeys: [targetKey], recordIndex: &recordIndex)
                 resultsChanged = true
             }
@@ -1930,13 +2009,7 @@ public struct SessionStateEngine: Sendable {
         }
         var reminders: [String: DeckSession] = [:]
         var latest: [T3ThreadIdentity: (date: Date, storageID: String, displayID: String)] = [:]
-        let sortedRecords = records.sorted { lhs, rhs in
-            let lCanon = T3ThreadIdentity.isCanonicalKey(lhs.key)
-            let rCanon = T3ThreadIdentity.isCanonicalKey(rhs.key)
-            if lCanon != rCanon { return lCanon }
-            return lhs.key < rhs.key
-        }
-        for (id, record) in sortedRecords {
+        for (id, record) in records.sortedCanonicalFirst() {
             if let liveIndex = indexByID[id], record.matchesHost(live[liveIndex].host) {
                 continue
             }
@@ -1949,10 +2022,11 @@ public struct SessionStateEngine: Sendable {
             }
             if let saved = validPending {
                 let event = saved.watermark
-                let acknowledgedByAlias = [event.canonicalT3RecordKey, event.rootInstanceId]
+                let acknowledgedByAlias = [event.canonicalT3RecordKey, event.environmentScopedT3RecordKey, event.rootInstanceId]
                     .compactMap { $0 }
                     .contains { alias in
-                        alias != id && event.matchesAcknowledgement(records[alias]?.acknowledgement)
+                        guard alias != id, let ack = records[alias]?.acknowledgement else { return false }
+                        return event.matchesAcknowledgement(ack) || event.suppliesMissingCounter(for: ack)
                     }
                 if acknowledgedByAlias { continue }
             }
@@ -1988,11 +2062,20 @@ public struct SessionStateEngine: Sendable {
                        indexByID[root] == nil && reminders[root] == nil {
                         return root
                     }
+                    if let scoped = validPending?.watermark.environmentScopedT3RecordKey,
+                       indexByID[scoped] == nil && reminders[scoped] == nil {
+                        return scoped
+                    }
                 }
-                if (indexByID[id] != nil || reminders[id] != nil),
-                   let root = validPending?.watermark.rootInstanceId,
-                   indexByID[root] == nil && reminders[root] == nil {
-                    return root
+                if indexByID[id] != nil || reminders[id] != nil {
+                    if let root = validPending?.watermark.rootInstanceId,
+                       indexByID[root] == nil && reminders[root] == nil {
+                        return root
+                    }
+                    if let scoped = validPending?.watermark.environmentScopedT3RecordKey,
+                       indexByID[scoped] == nil && reminders[scoped] == nil {
+                        return scoped
+                    }
                 }
                 return id
             }()
@@ -2062,10 +2145,8 @@ public struct SessionStateEngine: Sendable {
             retired.append((id, event.stateSince))
         }
         for (id, supersededAt) in retired {
-            if let retiredWatermark = records[id]?.result?.watermark, !deferredCompletionNotifications.isEmpty {
-                deferredCompletionNotifications = deferredCompletionNotifications.filter {
-                    !(retiredWatermark.matchesAcknowledgement($0) || retiredWatermark.suppliesMissingCounter(for: $0))
-                }
+            if let retiredWatermark = records[id]?.result?.watermark {
+                pruneDeferredCompletions(matching: retiredWatermark)
             }
             if let supersededAt {
                 // Persist the identity independently of acceptance. A cold replay must stay silent.
@@ -2097,26 +2178,22 @@ public struct SessionStateEngine: Sendable {
         absorbedLegacyKeys: [String: [String]] = [:],
         recordIndex: inout RecordLookupIndex
     ) -> [String: SessionStateWatermark]? {
-        let sortedChanges = changes.sorted { lhs, rhs in
-            let lCanon = T3ThreadIdentity.isCanonicalKey(lhs.key)
-            let rCanon = T3ThreadIdentity.isCanonicalKey(rhs.key)
-            if lCanon != rCanon { return lCanon }
-            return lhs.key < rhs.key
-        }
-        for (id, read) in sortedChanges {
-            if !deferredCompletionNotifications.isEmpty {
-                deferredCompletionNotifications = deferredCompletionNotifications.filter {
-                    !(read.matchesAcknowledgement($0) || $0.matchesAcknowledgement(read))
-                }
-            }
+        for (id, read) in changes.sortedCanonicalFirst() {
+            pruneDeferredCompletions(matching: read)
             let preferredKey = read.canonicalT3RecordKey ?? id
-            let fallbackKey = (id != preferredKey ? id : nil) ?? read.rootInstanceId ?? id
-            let writeKey = canonicalRecordWriteKey(
-                preferred: preferredKey,
-                fallback: fallbackKey,
-                host: nil,
-                watermark: read
-            )
+            let fallbackKey = (id != preferredKey ? id : nil) ?? read.rootInstanceId ?? read.environmentScopedT3RecordKey ?? id
+            let liveEnvConflicts = records[preferredKey] == nil && activeSessions.contains {
+                $0.id == preferredKey
+                    && !T3ThreadIdentity.areEnvironmentsCompatible($0.host.t3EnvironmentId, read.t3EnvironmentId)
+            }
+            let writeKey = liveEnvConflicts
+                ? fallbackKey
+                : canonicalRecordWriteKey(
+                    preferred: preferredKey,
+                    fallback: fallbackKey,
+                    host: nil,
+                    watermark: read
+                )
             records[writeKey, default: SessionReadRecord()].acknowledgement = read
             if T3ThreadIdentity.isCanonicalKey(writeKey) {
                 var legacyKeys = absorbedLegacyKeys[id] ?? []
@@ -2150,12 +2227,14 @@ public struct SessionStateEngine: Sendable {
                     guard let existing = records[alias],
                           !conflictsByT3Environment(existing, host: nil, watermark: read),
                           let saved = existing.result,
-                          saved.watermark.matchesRecordKey(alias),
-                          saved.watermark.matchesAcknowledgement(read) else { continue }
-                    if read.resultHost == nil,
-                       read.errorWatermarks == nil,
-                       saved.watermark.errorWatermarks == nil,
-                       read.turnGeneration == 0 || read.turnGeneration == saved.watermark.turnGeneration {
+                          saved.watermark.matchesRecordKey(alias) else { continue }
+                    let upgradedColdAck = saved.watermark.suppliesMissingCounter(for: read)
+                    guard upgradedColdAck || saved.watermark.matchesAcknowledgement(read) else { continue }
+                    if upgradedColdAck
+                        || (read.resultHost == nil
+                            && read.errorWatermarks == nil
+                            && saved.watermark.errorWatermarks == nil
+                            && (read.turnGeneration == 0 || read.turnGeneration == saved.watermark.turnGeneration)) {
                         records[alias]?.acknowledgement = saved.watermark
                     } else {
                         records[alias]?.acknowledgement = read
@@ -2190,6 +2269,32 @@ public struct SessionStateEngine: Sendable {
         }
 
         return changes.isEmpty ? nil : acknowledgedWatermarks
+    }
+
+    private func hasDeferredCompletion(matching event: SessionStateWatermark) -> Bool {
+        deferredCompletionNotifications.contains {
+            event.matchesAcknowledgement($0) || event.suppliesMissingCounter(for: $0)
+        }
+    }
+
+    @discardableResult
+    private mutating func consumeDeferredCompletion(matching event: SessionStateWatermark) -> Bool {
+        guard !deferredCompletionNotifications.isEmpty else { return false }
+        let before = deferredCompletionNotifications.count
+        deferredCompletionNotifications = deferredCompletionNotifications.filter {
+            !(event.matchesAcknowledgement($0) || event.suppliesMissingCounter(for: $0))
+        }
+        return deferredCompletionNotifications.count < before
+    }
+
+    private mutating func pruneDeferredCompletions(matching watermark: SessionStateWatermark) {
+        guard !deferredCompletionNotifications.isEmpty else { return }
+        deferredCompletionNotifications = deferredCompletionNotifications.filter {
+            !(watermark.matchesAcknowledgement($0)
+              || $0.matchesAcknowledgement(watermark)
+              || watermark.suppliesMissingCounter(for: $0)
+              || $0.suppliesMissingCounter(for: watermark))
+        }
     }
 
     private mutating func detectTransitions(
@@ -2252,26 +2357,28 @@ public struct SessionStateEngine: Sendable {
             let result = session.confirmedResult
             let candidateKeys = Self.candidateRecordKeys(in: records, index: recordIndex, for: session)
             let isDeferredCompletion: Bool
+            let hasPendingDeferredCompletion: Bool
             if let event = result, event.state == .finished, !deferredCompletionNotifications.isEmpty {
-                let matched = deferredCompletionNotifications.contains {
-                    event.matchesAcknowledgement($0) || event.suppliesMissingCounter(for: $0)
+                if current == .finished {
+                    isDeferredCompletion = consumeDeferredCompletion(matching: event)
+                    hasPendingDeferredCompletion = false
+                } else {
+                    isDeferredCompletion = false
+                    hasPendingDeferredCompletion = hasDeferredCompletion(matching: event)
                 }
-                if matched {
-                    deferredCompletionNotifications = deferredCompletionNotifications.filter {
-                        !(event.matchesAcknowledgement($0) || event.suppliesMissingCounter(for: $0))
-                    }
-                }
-                isDeferredCompletion = matched
             } else {
                 isDeferredCompletion = false
+                hasPendingDeferredCompletion = false
             }
+            let deferCompletionBaseline = current != .finished
+                && (hasPendingDeferredCompletion || session.hasDelegatedPendingHostQuestions)
             let replay = !isDeferredCompletion && result.map { event in
                 candidateKeys.contains { records[$0]?.result?.hasObserved(event) == true }
             } == true
             let newError = result.flatMap { result in
                 result.state == .error && !result.matchesAcknowledgement(previous?.lastError) && !replay ? result : nil
             }
-            let newCompletion = result.flatMap { result in
+            let newCompletion = deferCompletionBaseline ? nil : result.flatMap { result in
                 result.state == .finished && !result.matchesAcknowledgement(previous?.lastCompletion) && !replay ? result : nil
             }
             storeBaseline(
@@ -2573,34 +2680,34 @@ public struct SessionStateEngine: Sendable {
 
     // MARK: - Single-Pass Projection & Reconciliation
 
-    static func projectAndReconcile(
-        aggregate: MonitorSessionAggregate,
+    fileprivate static func projectAndReconcile(
+        entry: ResolvedAggregateEntry,
         previous: DeckSession? = nil,
         projectIndex: DeckProjectIndex,
         candidateRecords: [SessionReadRecord] = [],
-        hostVisitedAt: Date?,
-        host: DeckHost,
-        hasPersistentHostEntry: Bool,
-        externalLink: String?,
-        workspaceOverride: String? = nil,
-        isOwnerProxy: Bool = false,
         disconnected: Bool = false,
         isPreviouslySuperseded: Bool = false,
         recoveredResult: SessionStateWatermark? = nil
     ) -> (session: DeckSession, reconciledWatermark: SessionStateWatermark?, keptPrevious: Bool) {
+        let aggregate = entry.aggregate
+        let hostVisitedAt = entry.hostVisitedAt
+        let hasPersistentHostEntry = entry.hasPersistentHost
+        let externalLink = entry.externalLink
+        let workspaceOverride = entry.workspaceOverride
+        let isOwnerProxy = entry.isOwnerProxy
         let primaryRecord = candidateRecords.first
-        let offlineResult = disconnected && previous?.monitorDisconnected == true && previous?.host == host
+        let offlineResult = disconnected && previous?.monitorDisconnected == true && previous?.host == entry.host
             && previous?.instances == aggregate.instances
             ? previous?.confirmedResult : nil
         let evidence = recoveredResult ?? offlineResult
-            ?? (isOwnerProxy ? nil : aggregate.turnEvidence(after: previous, host: host, record: primaryRecord))
+            ?? (isOwnerProxy ? nil : aggregate.turnEvidence(after: previous, host: entry.host, record: primaryRecord))
         // A transient host-index change during loss cannot redirect the original
         // completion or count as a visit to it. Only live continuity reaches here.
         let keepOriginalHost = (evidence?.state == .finished || evidence?.state == .error)
             && previous?.latestTurnEvidence == evidence
-            && evidence?.resultHost != nil && evidence?.resultHost != .init(host)
+            && evidence?.resultHost != nil && evidence?.resultHost != .init(entry.host)
             && (aggregate.rootInstance?.primaryState == .stale || aggregate.rootInstance?.reason == "exited")
-        let host = keepOriginalHost ? previous?.host ?? host : host
+        let host = keepOriginalHost ? previous?.host ?? entry.host : entry.host
         // A new scan can replay a previous turn even after its successor lost monitoring.
         // Compare event times, never capturedAt, updatedAt or the time of the loss.
         if let previous, aggregate.isSuperseded(
@@ -2980,21 +3087,23 @@ private extension MonitorSessionAggregate {
         isPreviouslySuperseded: Bool = false
     ) -> Bool {
         if previous.rootInstanceId != rootInstanceId,
-           previous.state == .working || previous.state == .waitingInput || previous.state == .error,
            aggregatedState == .stale || !isAlive {
             if isPreviouslySuperseded {
                 return true
             }
-            let previousSince: String = {
-                if let latest = previous.latestTurnEvidence?.stateSince,
-                   DeckSession.compareTimestampsDescending(latest, previous.stateSince) == .orderedAscending {
-                    return latest
+            if previous.state == .working || previous.state == .waitingInput || previous.state == .error
+                || previous.state == .finished || previous.confirmedResult != nil {
+                let previousSince: String = {
+                    if let latest = previous.latestTurnEvidence?.stateSince,
+                       DeckSession.compareTimestampsDescending(latest, previous.stateSince) == .orderedAscending {
+                        return latest
+                    }
+                    return previous.stateSince
+                }()
+                let candidateSince = evidence?.stateSince ?? effectiveStateSince
+                if DeckSession.compareTimestampsDescending(candidateSince, previousSince) != .orderedAscending {
+                    return true
                 }
-                return previous.stateSince
-            }()
-            let candidateSince = evidence?.stateSince ?? effectiveStateSince
-            if DeckSession.compareTimestampsDescending(candidateSince, previousSince) != .orderedAscending {
-                return true
             }
         }
         guard let latest = previous.latestTurnEvidence,
@@ -3115,7 +3224,10 @@ extension DeckSession {
             guard record?.result?.hasObserved(saved) == true else { return result }
             owner = saved
         } else if isOwnerProxy {
-            guard saved.hostThreadId == result.hostThreadId, saved.resultHost == result.resultHost else { return result }
+            guard saved.hostThreadId == result.hostThreadId,
+                  let savedHost = saved.resultHost,
+                  let resultHost = result.resultHost,
+                  savedHost.matches(resultHost, threadId: result.hostThreadId) else { return result }
             owner = saved
         } else {
             guard let live = latestTurnEvidence, live.state == .finished,
@@ -3136,13 +3248,17 @@ extension DeckSession {
         externalLink: String? = nil
     ) {
         self = SessionStateEngine.projectAndReconcile(
-            aggregate: aggregate.resolvingNativeRoot,
+            entry: SessionStateEngine.ResolvedAggregateEntry(
+                aggregate: aggregate.resolvingNativeRoot,
+                host: host,
+                hostVisitedAt: nil,
+                hasPersistentHost: hasPersistentHostEntry,
+                externalLink: externalLink,
+                isSubagent: false,
+                workspaceOverride: nil
+            ),
             projectIndex: DeckProjectIndex(projects),
-            candidateRecords: acknowledged.map { [SessionReadRecord(acknowledgement: $0)] } ?? [],
-            hostVisitedAt: nil,
-            host: host,
-            hasPersistentHostEntry: hasPersistentHostEntry,
-            externalLink: externalLink
+            candidateRecords: acknowledged.map { [SessionReadRecord(acknowledgement: $0)] } ?? []
         ).session
     }
 }
@@ -3152,9 +3268,8 @@ extension DeckSession {
     /// Use the same eligibility for observing T3 and presenting its pending requests.
     package var canReceiveHostQuestions: Bool { !hostQuestionSources.isEmpty }
 
-    fileprivate var hostQuestionSources: [String] {
-        guard host.kind == .t3 else { return [] }
-        guard acceptsOwnerQuestions else { return delegatedQuestionSources }
+    fileprivate var ownerHostQuestionSources: [String] {
+        guard host.kind == .t3, acceptsOwnerQuestions else { return [] }
         var sources: [String] = []
         if let rawOwner = ownerQuestionSourceID?.nonEmptyTrimmed {
             sources.append(rawOwner)
@@ -3164,7 +3279,12 @@ extension DeckSession {
         if !sources.contains(id) {
             sources.append(id)
         }
-        return sources + delegatedQuestionSources
+        return sources
+    }
+
+    fileprivate var hostQuestionSources: [String] {
+        guard host.kind == .t3 else { return [] }
+        return ownerHostQuestionSources + delegatedQuestionSources
     }
 
     private var acceptsOwnerQuestions: Bool {
@@ -3176,6 +3296,17 @@ extension DeckSession {
         else { return false }
         if state == .stale || root.primaryState == .stale { return hasPersistentHostEntry }
         return root.lifecycle == .alive || (root.primaryState == .finished && hasPersistentHostEntry)
+    }
+}
+
+private extension Dictionary where Key == String {
+    func sortedCanonicalFirst() -> [(key: String, value: Value)] {
+        sorted { lhs, rhs in
+            let lCanon = T3ThreadIdentity.isCanonicalKey(lhs.key)
+            let rCanon = T3ThreadIdentity.isCanonicalKey(rhs.key)
+            if lCanon != rCanon { return lCanon }
+            return lhs.key < rhs.key
+        }
     }
 }
 

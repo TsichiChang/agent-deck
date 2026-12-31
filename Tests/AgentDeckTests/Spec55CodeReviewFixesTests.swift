@@ -977,4 +977,895 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             XCTAssertEqual(engine.finishedCount, 1)
         }
     }
+
+    // MARK: - Pass-2 Fix 1: Cross-environment reconcileHostUpdates Loop 1 & Loop 2 (Standards Hard #1)
+
+    func testCrossEnvironmentReconcileHostUpdatesPreservesLiveInFlightAckAndHostReadAndBlocksLoop2Migration() throws {
+        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
+        let envBCompleted = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:00:00Z"))
+        let envACompleted = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:02:00Z"))
+        let visitedAfterBoth = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:03:00Z"))
+        let visitedBefore = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T11:59:00Z"))
+
+        func singleEnvRecordJSON(key: String, rootID: String, env: String, since: String) -> Data {
+            Data("""
+            {
+              "\(key)": {
+                "result": {
+                  "watermark": {
+                    "state": "finished",
+                    "stateSince": "\(since)",
+                    "turnGeneration": 1,
+                    "rootInstanceId": "\(rootID)",
+                    "hostThreadId": "same",
+                    "owner": { "harness": "codex", "isFork": false },
+                    "errorHost": { "t3": { "environment": "\(env)", "source": "same" } }
+                  }
+                }
+              }
+            }
+            """.utf8)
+        }
+
+        // Loop 1A: Off-board env-b stored at records["t3:same"] + live env-a on "t3:same" BOTH confirmed read in the same pass.
+        // Loop 1 must NOT overwrite env-a's in-flight projection.acknowledgements["t3:same"] or hostReads["t3:same"].
+        do {
+            let root = try makeSandbox(prefix: "spec55-p2-loop1a")
+            let prefsURL = root.appendingPathComponent("preferences.json")
+            let readStore = FileSessionReadStateStore(preferencesURL: prefsURL)
+            try singleEnvRecordJSON(key: "t3:same", rootID: "codex:b-1", env: "env-b", since: "2026-12-30T12:00:00Z")
+                .write(to: readStore.url)
+            let envBEvent = try XCTUnwrap(readStore.loadRecords()["t3:same"]?.pendingResult(at: now)?.watermark)
+
+            let envAHost = DeckHost.t3(T3ThreadIdentity(threadId: "same", environmentId: "env-a"))
+            var resolved = ResolvedSnapshotHosts(
+                hostsBySessionID: ["codex:a-1": envAHost],
+                persistentHostSessionIDs: ["codex:a-1"]
+            )
+            resolved.completionEvidenceBySessionID["codex:a-1"] = .t3(
+                nativeID: "a-1",
+                run: .init(id: "run-a-1", ordinal: 1),
+                visitedAt: visitedAfterBoth,
+                completedAt: envACompleted
+            )
+            resolved.resultUpdates[envBEvent] = .observed(.t3(
+                nativeID: "b-1",
+                run: .init(id: "run-b-1", ordinal: 1),
+                visitedAt: visitedAfterBoth,
+                completedAt: envBCompleted
+            ))
+
+            let clock = TestReminderClock()
+            clock.now = now
+            let store = DeckStore(
+                persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
+                defaultProject: nil,
+                hostResolver: StubHostResolver(resolved)
+            )
+            store.reminderClock = clock
+
+            let envADone = TestSupport.aggregate(
+                id: "codex:a-1",
+                harness: .codex,
+                state: .finished,
+                reason: "turn_completed",
+                cwd: "/tmp/env-a",
+                title: "Env A",
+                updatedAt: "2026-12-30T12:02:00Z",
+                turnGeneration: 1
+            )
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:04:00Z", sessions: [envADone]))
+            XCTAssertEqual(store.finishedCount, 0, "Both env-a and env-b were confirmed read")
+            XCTAssertEqual(store.sessions.first { $0.rootInstanceId == "codex:a-1" }?.boundT3Run, .init(id: "run-a-1", ordinal: 1))
+            store.flushPersistence()
+
+            // Cold restart with empty snapshot: NEITHER env-a NOR env-b may resurrect as unread!
+            let restarted = DeckStore(
+                persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
+                defaultProject: nil,
+                hostResolver: StubHostResolver()
+            )
+            restarted.reminderClock = clock
+            restarted.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: []))
+            XCTAssertTrue(
+                restarted.sessions.isEmpty,
+                "env-a's in-flight acknowledgement must NOT be clobbered by off-board env-b's reconcileHostUpdates Loop 1 write"
+            )
+            let onDisk = readStore.loadRecords()
+            XCTAssertNil(onDisk["codex:a-1"]?.pendingResult(at: now), "env-a must be persisted as acknowledged")
+            XCTAssertNil(onDisk["t3:same"]?.pendingResult(at: now), "env-b must be persisted as acknowledged")
+            XCTAssertEqual(onDisk["codex:a-1"]?.resultForHostLookup(at: now, listed: true)?.t3Run, .init(id: "run-a-1", ordinal: 1), "env-a hostRead evidence must not be clobbered")
+        }
+
+        // Loop 1B: Off-board env-b at records["t3:same"] binds run-b-1 (unvisited) while live env-a on "t3:same"
+        // is confirmed read and binds run-a-1 -> env-a stays acked with run-a-1, env-b stays pending with run-b-1.
+        do {
+            let root = try makeSandbox(prefix: "spec55-p2-loop1b")
+            let prefsURL = root.appendingPathComponent("preferences.json")
+            let readStore = FileSessionReadStateStore(preferencesURL: prefsURL)
+            try singleEnvRecordJSON(key: "t3:same", rootID: "codex:b-1", env: "env-b", since: "2026-12-30T12:00:00Z")
+                .write(to: readStore.url)
+            let envBEvent = try XCTUnwrap(readStore.loadRecords()["t3:same"]?.pendingResult(at: now)?.watermark)
+
+            let envAHost = DeckHost.t3(T3ThreadIdentity(threadId: "same", environmentId: "env-a"))
+            var resolved = ResolvedSnapshotHosts(
+                hostsBySessionID: ["codex:a-1": envAHost],
+                persistentHostSessionIDs: ["codex:a-1"]
+            )
+            resolved.completionEvidenceBySessionID["codex:a-1"] = .t3(
+                nativeID: "a-1",
+                run: .init(id: "run-a-1", ordinal: 1),
+                visitedAt: visitedAfterBoth,
+                completedAt: envACompleted
+            )
+            resolved.resultUpdates[envBEvent] = .observed(.t3(
+                nativeID: "b-1",
+                run: .init(id: "run-b-1", ordinal: 1),
+                visitedAt: visitedBefore,
+                completedAt: envBCompleted
+            ))
+
+            let clock = TestReminderClock()
+            clock.now = now
+            let store = DeckStore(
+                persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
+                defaultProject: nil,
+                hostResolver: StubHostResolver(resolved)
+            )
+            store.reminderClock = clock
+
+            let envADone = TestSupport.aggregate(
+                id: "codex:a-1",
+                harness: .codex,
+                state: .finished,
+                reason: "turn_completed",
+                cwd: "/tmp/env-a",
+                title: "Env A",
+                updatedAt: "2026-12-30T12:02:00Z",
+                turnGeneration: 1
+            )
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:04:00Z", sessions: [envADone]))
+            XCTAssertEqual(store.finishedCount, 1, "Only unvisited off-board env-b should remain pending")
+            let envBCard = try XCTUnwrap(store.sessions.first { $0.rootInstanceId == "codex:b-1" })
+            XCTAssertEqual(envBCard.boundT3Run, .init(id: "run-b-1", ordinal: 1))
+            store.flushPersistence()
+
+            let onDisk = readStore.loadRecords()
+            XCTAssertEqual(onDisk["codex:a-1"]?.resultForHostLookup(at: now, listed: true)?.t3Run, .init(id: "run-a-1", ordinal: 1))
+            XCTAssertNil(onDisk["codex:a-1"]?.pendingResult(at: now))
+            XCTAssertEqual(onDisk["t3:same"]?.pendingResult(at: now)?.t3Run, .init(id: "run-b-1", ordinal: 1))
+        }
+
+        // Loop 2: Off-board env-b stored at records["codex:b-1"] receives .observed(visit) binding run-b-1
+        // while live env-a (.working, no persisted record yet) occupies projection.indexByID["t3:same"].
+        // Loop 2 must NOT migrate env-b onto records["t3:same"]!
+        do {
+            let root = try makeSandbox(prefix: "spec55-p2-loop2")
+            let prefsURL = root.appendingPathComponent("preferences.json")
+            let readStore = FileSessionReadStateStore(preferencesURL: prefsURL)
+            try singleEnvRecordJSON(key: "codex:b-1", rootID: "codex:b-1", env: "env-b", since: "2026-12-30T12:00:00Z")
+                .write(to: readStore.url)
+            let envBEvent = try XCTUnwrap(readStore.loadRecords()["codex:b-1"]?.pendingResult(at: now)?.watermark)
+
+            let envAHost = DeckHost.t3(T3ThreadIdentity(threadId: "same", environmentId: "env-a"))
+            var resolved = ResolvedSnapshotHosts(
+                hostsBySessionID: ["codex:a-1": envAHost],
+                persistentHostSessionIDs: ["codex:a-1"]
+            )
+            resolved.resultUpdates[envBEvent] = .observed(.t3(
+                nativeID: "b-1",
+                run: .init(id: "run-b-1", ordinal: 1),
+                visitedAt: visitedBefore,
+                completedAt: envBCompleted
+            ))
+
+            let clock = TestReminderClock()
+            clock.now = now
+            let store = DeckStore(
+                persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
+                defaultProject: nil,
+                hostResolver: StubHostResolver(resolved)
+            )
+            store.reminderClock = clock
+
+            let envAWorking = TestSupport.aggregate(
+                id: "codex:a-1",
+                harness: .codex,
+                state: .working,
+                reason: "thinking",
+                cwd: "/tmp/env-a",
+                title: "Env A",
+                updatedAt: "2026-12-30T12:02:00Z",
+                turnGeneration: 1
+            )
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:04:00Z", sessions: [envAWorking]))
+            store.flushPersistence()
+
+            let onDisk = readStore.loadRecords()
+            XCTAssertNil(
+                onDisk["t3:same"],
+                "Loop 2 must NOT migrate off-board env-b onto canonical records[\"t3:same\"] while live env-a occupies \"t3:same\""
+            )
+            XCTAssertEqual(onDisk["codex:b-1"]?.pendingResult(at: now)?.t3Run, .init(id: "run-b-1", ordinal: 1))
+        }
+    }
+
+    // MARK: - Pass-2 Fix 2: Superseded p1 reappearing after rotated p2 completes + proxy-intervening rotation (Spec (c) #1)
+
+    func testSupersededProviderReappearingStaleOrExitedAfterRotatedSuccessorCompletesOrAcrossProxyCannotOverwriteSuccessor() throws {
+        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:15:00Z"))
+        let p1Working = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .working,
+            reason: "thinking",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:00:00Z",
+            turnGeneration: 1
+        )
+        let sub1Working = TestSupport.aggregate(
+            id: "codex:cx-sub-1",
+            harness: .codex,
+            state: .working,
+            reason: "thinking",
+            cwd: "/tmp/wt-sub-1",
+            title: "Subtask 1",
+            updatedAt: "2026-12-30T12:01:00Z",
+            turnGeneration: 1
+        )
+        let p2Working = TestSupport.aggregate(
+            id: "codex:cx-main-2",
+            harness: .codex,
+            state: .working,
+            reason: "thinking",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:05:00Z",
+            turnGeneration: 1
+        )
+        let p2Finished = TestSupport.aggregate(
+            id: "codex:cx-main-2",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:06:00Z",
+            turnGeneration: 1
+        )
+        let p2StaleAfterFinish = TestSupport.aggregate(
+            id: "codex:cx-main-2",
+            harness: .codex,
+            state: .stale,
+            reason: "process_lost",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:06:30Z",
+            turnGeneration: 1
+        )
+        let p1LateStale = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .stale,
+            reason: "process_lost",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:07:00Z",
+            turnGeneration: 1
+        )
+        let p1LateExited = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .finished,
+            lifecycle: .ended,
+            reason: "exited",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:07:30Z",
+            turnGeneration: 1
+        )
+
+        // Subcase A: p1 -> p2 (working -> finished -> stale-with-confirmed-result), then late dead p1 reappears
+        do {
+            let root = try makeSandbox(prefix: "spec55-p2-superseded-fin")
+            try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
+            let clock = TestReminderClock()
+            clock.now = now
+            let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
+
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:00:00Z", sessions: [p1Working]))
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [p2Working]))
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:06:00Z", sessions: [p2Finished]))
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2")
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(store.finishedCount, 1)
+
+            // Late dead p1 (.stale at 12:07 > 12:06) reappears alone -> MUST NOT overwrite p2's .finished!
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:07:00Z", sessions: [p1LateStale]))
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2", "Superseded dead p1 must not overwrite completed p2")
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(store.finishedCount, 1)
+
+            // Same if p2 went .stale while retaining its confirmed .finished result, and p1 reappears exited
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:06:30Z", sessions: [p2StaleAfterFinish]))
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:07:30Z", sessions: [p1LateExited]))
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2", "Superseded exited p1 must not overwrite p2's confirmed result")
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(store.finishedCount, 1)
+
+            // Even after p2 leaves the live list (off-board ADR-0008 reminder), dead p1 reappearing must NOT suppress p2's reminder!
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:08:00Z", sessions: []))
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2")
+            XCTAssertEqual(store.finishedCount, 1)
+
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:09:00Z", sessions: [p1LateStale]))
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2", "Dead superseded p1 must not suppress p2's off-board ADR-0008 reminder")
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(store.finishedCount, 1)
+        }
+
+        // Subcase B: Temporary owner proxy intervenes between direct p1 and direct p2 -> p1 is STILL marked superseded!
+        do {
+            let root = try makeSandbox(prefix: "spec55-p2-superseded-proxy")
+            try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
+            let clock = TestReminderClock()
+            clock.now = now
+            let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
+
+            // 1. Direct p1 live
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:00:00Z", sessions: [p1Working]))
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-1")
+
+            // 2. Temporary owner proxy intervenes while p1 is absent and sub-1 is working
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:01:00Z", sessions: [sub1Working]))
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.sessions.first?.displayState, .working)
+
+            // 3. Direct p2 arrives and completes
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [p2Working]))
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2")
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:06:00Z", sessions: [p2Finished]))
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+
+            // 4. Late dead p1 (.stale at 12:07 > 12:06) reappears -> MUST be blocked because p1 was superseded across the proxy handoff!
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:07:00Z", sessions: [p1LateStale]))
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-2", "p1 superseded across intervening proxy must not overwrite p2")
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(store.finishedCount, 1)
+        }
+    }
+
+    // MARK: - Pass-2 Fix 3: Cold-scanned (turnGeneration == 0) completion acknowledged while T3 integration is OFF (Spec (c) #2)
+
+    func testColdScannedZeroGenerationAcknowledgementWhileT3IsOffPropagatesToCanonicalRecordAndBlocksResurrection() throws {
+        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
+        let root = try makeSandbox(prefix: "spec55-p2-cold-t3off")
+        try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
+
+        let clock = TestReminderClock()
+        clock.now = now
+        let (store, prefsStore, prefsURL) = makeT3Store(root: root, clock: clock, nowProvider: { now })
+
+        let liveDoneGen1 = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:00:00Z",
+            turnGeneration: 1
+        )
+        let coldDoneGen0 = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:00:00Z",
+            turnGeneration: 0
+        )
+
+        // 1. T3 ON: live completion with turnGeneration == 1 persisted under records["t3:t3-main"]
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:00:00Z", sessions: [liveDoneGen1]))
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+        XCTAssertEqual(store.finishedCount, 1)
+        store.flushPersistence()
+
+        // 2. Cold restart with T3 integration OFF + cold-scanned turnGeneration == 0 completion
+        _ = try prefsStore.apply(.t3IntegrationEnabled(false), to: store.preferences)
+        let (t3OffStore, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
+        t3OffStore.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:01:00Z", sessions: [coldDoneGen0]))
+        XCTAssertEqual(t3OffStore.sessions.map(\.id), ["codex:cx-main-1"])
+        XCTAssertEqual(t3OffStore.sessions.first?.turnGeneration, 0)
+        XCTAssertEqual(t3OffStore.finishedCount, 1)
+
+        // 3. Acknowledge the cold-scanned native session while T3 is OFF
+        t3OffStore.acknowledgeSession("codex:cx-main-1")
+        XCTAssertEqual(t3OffStore.finishedCount, 0)
+        t3OffStore.flushPersistence()
+
+        // 4. Session exits while T3 is STILL OFF -> records["t3:t3-main"] must NOT resurrect!
+        t3OffStore.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:02:00Z", sessions: []))
+        XCTAssertTrue(
+            t3OffStore.sessions.isEmpty,
+            "Cold-scanned (turnGeneration == 0) acknowledgement with T3 OFF must not let records[\"t3:t3-main\"] resurrect on exit"
+        )
+
+        // 5. Canonical record on disk MUST be acknowledged with pinned turnGeneration == 1 (so gen 2 stays independent!)
+        let readStore = FileSessionReadStateStore(preferencesURL: prefsURL)
+        var onDisk = readStore.loadRecords()
+        XCTAssertNil(
+            onDisk["t3:t3-main"]?.pendingResult(at: now),
+            "Canonical t3:t3-main record must be acknowledged when acknowledging matching cold-scanned turnGeneration == 0 native session"
+        )
+
+        // Evict native key, re-enable T3, and verify neither empty snapshot resurrects nor gen 2 is suppressed
+        onDisk.removeValue(forKey: "codex:cx-main-1")
+        try readStore.saveRecords(onDisk)
+        _ = try prefsStore.apply(.t3IntegrationEnabled(true), to: t3OffStore.preferences)
+
+        let (t3OnAgain, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
+        t3OnAgain.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:03:00Z", sessions: []))
+        XCTAssertTrue(t3OnAgain.sessions.isEmpty, "Re-enabling T3 must not resurrect acknowledged t3:t3-main")
+
+        let liveDoneGen2 = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:00:00Z",
+            turnGeneration: 2
+        )
+        t3OnAgain.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:04:00Z", sessions: [liveDoneGen2]))
+        XCTAssertEqual(t3OnAgain.finishedCount, 1, "Pinned turnGeneration == 1 acknowledgement must keep turnGeneration == 2 independent")
+
+        // 6. Also verify independentReminders directly honors suppliesMissingCounter on an existing turnGeneration == 0 alias ack
+        do {
+            let aliasRoot = try makeSandbox(prefix: "spec55-p2-cold-alias")
+            let aliasPrefsURL = aliasRoot.appendingPathComponent("preferences.json")
+            let aliasReadStore = FileSessionReadStateStore(preferencesURL: aliasPrefsURL)
+            let rawJSON = """
+            {
+              "t3:t3-main": {
+                "result": {
+                  "watermark": {
+                    "state": "finished",
+                    "stateSince": "2026-12-30T12:00:00Z",
+                    "turnGeneration": 1,
+                    "rootInstanceId": "codex:cx-main-1",
+                    "hostThreadId": "t3-main",
+                    "owner": { "harness": "codex", "isFork": false },
+                    "errorHost": { "t3": { "environment": "env-review", "source": "t3-main" } }
+                  }
+                }
+              },
+              "codex:cx-main-1": {
+                "state": "finished",
+                "stateSince": "2026-12-30T12:00:00Z",
+                "turnGeneration": 0,
+                "rootInstanceId": "codex:cx-main-1",
+                "owner": { "harness": "codex", "isFork": false }
+              }
+            }
+            """
+            try Data(rawJSON.utf8).write(to: aliasReadStore.url)
+            let aliasStore = DeckStore(
+                persistence: PreferenceStore(url: aliasPrefsURL, writeMode: .synchronous),
+                defaultProject: nil,
+                hostResolver: StubHostResolver()
+            )
+            aliasStore.reminderClock = clock
+            aliasStore.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: []))
+            XCTAssertTrue(
+                aliasStore.sessions.isEmpty,
+                "independentReminders must suppress records[\"t3:t3-main\"] when native alias holds matching turnGeneration == 0 acknowledgement"
+            )
+        }
+    }
+
+    // MARK: - Pass-2 Fix 4: Deferred completion notification survives pending T3 host question until displayState == .finished (Spec (c) #3)
+
+    func testDeferredCompletionNotificationWaitsUntilPendingHostQuestionResolvesForBothWorkingAndSubagentQuestionCoverage() throws {
+        let ownerHost = DeckHost.t3(T3ThreadIdentity(threadId: "t3-main", title: "Main Thread", environmentId: "env-review"))
+        let subHost = DeckHost.t3(T3ThreadIdentity(
+            threadId: "t3-main",
+            sourceThreadId: "sub-1",
+            isSubagentSource: true,
+            title: "Main Thread",
+            ownerDriver: "codex",
+            environmentId: "env-review"
+        ))
+        let parentWorking = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .working,
+            reason: "thinking",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:00:00Z",
+            turnGeneration: 1
+        )
+        let parentFinished = TestSupport.aggregate(
+            id: "codex:cx-main-1",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/review-repo",
+            title: "Main Thread",
+            updatedAt: "2026-12-30T12:02:00Z",
+            turnGeneration: 1
+        )
+        let subWorking = TestSupport.aggregate(
+            id: "codex:cx-sub-1",
+            harness: .codex,
+            state: .working,
+            reason: "thinking",
+            cwd: "/tmp/wt-sub-1",
+            title: "Subtask 1",
+            updatedAt: "2026-12-30T12:01:00Z",
+            turnGeneration: 1
+        )
+        let subFinishedAlive = TestSupport.aggregate(
+            id: "codex:cx-sub-1",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/wt-sub-1",
+            title: "Subtask 1",
+            updatedAt: "2026-12-30T12:01:30Z",
+            turnGeneration: 1
+        )
+        let question = MonitorPendingBlocker(
+            blockerId: "t3:q-sub-1",
+            kind: "user_question",
+            summary: "Confirm subagent action?",
+            requestedAt: "2026-12-30T12:01:30Z"
+        )
+        let baseHosts = ResolvedSnapshotHosts(
+            hostsBySessionID: [
+                "codex:cx-main-1": ownerHost,
+                "codex:cx-sub-1": subHost
+            ],
+            persistentHostSessionIDs: ["codex:cx-main-1"]
+        )
+
+        // Case A: Working subagent covers parent's completion, then working subagent finishes while a T3 host question
+        // remains open (displayState == .waitingInput while confirmedResult == .finished). Answering the question must
+        // emit exactly ONE .finished notification and never duplicate afterwards.
+        do {
+            let resolver = StubHostResolver(baseHosts)
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
+            var finishedAlerts: [String] = []
+            store.didTransition = { if $0.displayState == .finished { finishedAlerts.append($0.id) } }
+
+            // 1. Live parent working + subagent working
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:01:00Z", sessions: [parentWorking, subWorking]))
+            XCTAssertTrue(finishedAlerts.isEmpty)
+
+            // 2. Parent finishes while covered by working subagent (queues deferred completion)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:02:00Z", sessions: [parentFinished, subWorking]))
+            XCTAssertEqual(store.sessions.first?.displayState, .working)
+            XCTAssertTrue(finishedAlerts.isEmpty)
+
+            // 3. Working subagent finishes, BUT a pending T3 host question keeps displayState == .waitingInput!
+            var hostsWithQuestion = baseHosts
+            hostsWithQuestion.pendingQuestionsBySessionID["codex:cx-main-1"] = [question]
+            resolver.setResolved(hostsWithQuestion)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:03:00Z", sessions: [parentFinished]))
+            XCTAssertEqual(store.sessions.first?.displayState, .waitingInput)
+            XCTAssertTrue(finishedAlerts.isEmpty, "Must not emit .finished while host question still covers displayState")
+
+            // 4. Host question resolves -> displayState becomes .finished -> MUST emit .finished ONCE!
+            resolver.setResolved(baseHosts)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:04:00Z", sessions: [parentFinished]))
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(finishedAlerts, ["t3:t3-main"], "Deferred completion must fire once when covering host question resolves")
+
+            // 5. Covering again and uncovering must NEVER duplicate
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [parentFinished, subWorking]))
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:06:00Z", sessions: [parentFinished]))
+            XCTAssertEqual(finishedAlerts, ["t3:t3-main"], "Same turn must never re-fire after already notifying")
+        }
+
+        // Case B: Parent finishes while directly covered by a live subagent's pending T3 host question
+        // (confirmedResult != nil && displayState == .waitingInput). Answering subagent's question must emit
+        // .finished ONCE and never duplicate afterwards.
+        do {
+            var hostsWithSubQuestion = baseHosts
+            hostsWithSubQuestion.pendingQuestionsBySessionID["codex:cx-sub-1"] = [question]
+            let resolver = StubHostResolver(hostsWithSubQuestion)
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
+            var finishedAlerts: [String] = []
+            store.didTransition = { if $0.displayState == .finished { finishedAlerts.append($0.id) } }
+
+            // 1. Parent working while live subagent already has a pending T3 host question
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:01:30Z", sessions: [parentWorking, subFinishedAlive]))
+            XCTAssertEqual(store.sessions.first?.displayState, .waitingInput)
+            XCTAssertTrue(finishedAlerts.isEmpty)
+
+            // 2. Parent finishes while still covered by live subagent's pending T3 host question
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:02:00Z", sessions: [parentFinished, subFinishedAlive]))
+            XCTAssertEqual(store.sessions.first?.displayState, .waitingInput)
+            XCTAssertEqual(store.sessions.first?.confirmedResult?.state, .finished)
+            XCTAssertTrue(finishedAlerts.isEmpty)
+
+            // 3. Subagent's host question resolves -> displayState becomes .finished -> MUST emit .finished ONCE!
+            resolver.setResolved(baseHosts)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:03:00Z", sessions: [parentFinished, subFinishedAlive]))
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(
+                finishedAlerts,
+                ["t3:t3-main"],
+                "Parent completion hidden behind a live subagent's pending T3 host question must fire once when the question resolves"
+            )
+
+            // 4. Re-covering with subagent question and resolving again must NEVER duplicate
+            resolver.setResolved(hostsWithSubQuestion)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:04:00Z", sessions: [parentFinished, subFinishedAlive]))
+            resolver.setResolved(baseHosts)
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [parentFinished, subFinishedAlive]))
+            XCTAssertEqual(finishedAlerts, ["t3:t3-main"])
+        }
+    }
+
+    // MARK: - Pass-2 Fix 5: RecoveredTurn.matches rejects owner proxies and mismatched rotated roots (Spec (c) #4)
+
+    func testRecoveredTurnNeverMatchesOwnerProxyOrRotatedNewerRootSharingCanonicalSessionID() throws {
+        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
+        let start = "2026-12-30T12:00:00Z"
+        let finish = "2026-12-30T12:00:20Z"
+        let ownerHost = DeckHost.t3(T3ThreadIdentity(threadId: "t3-main", title: "Main Thread", environmentId: "env-review"))
+        let subHost = DeckHost.t3(T3ThreadIdentity(
+            threadId: "t3-main",
+            sourceThreadId: "sub-1",
+            isSubagentSource: true,
+            title: "Main Thread",
+            ownerDriver: "codex",
+            environmentId: "env-review"
+        ))
+        let hosts = ResolvedSnapshotHosts(
+            hostsBySessionID: [
+                "codex:cx-main-1": ownerHost,
+                "codex:cx-main-2": ownerHost,
+                "codex:cx-sub-1": subHost
+            ],
+            persistentHostSessionIDs: ["codex:cx-main-1", "codex:cx-main-2"]
+        )
+        let recoveredOldRoot = SessionStateEngine.RecoveredTurn(
+            sessionID: "t3:t3-main",
+            harness: .codex,
+            host: ownerHost,
+            hasPersistentHost: true,
+            result: SessionStateWatermark(
+                state: .finished,
+                stateSince: finish,
+                turnGeneration: 0,
+                rootInstanceId: "codex:cx-main-1",
+                hostThreadId: "t3-main"
+            )
+        )
+
+        // Subcase A: Temporary owner proxy active on "t3:t3-main" must NOT swallow lost parent's recovered turn;
+        // once the subagent ends, the parent's recovered completion must surface as an ADR-0008 reminder!
+        do {
+            let p1Working = TestSupport.aggregate(
+                id: "codex:cx-main-1",
+                harness: .codex,
+                state: .working,
+                reason: "unknown",
+                cwd: "/tmp/review-repo",
+                title: "Main Thread",
+                updatedAt: start,
+                turnGeneration: 0
+            )
+            let subWorking = TestSupport.aggregate(
+                id: "codex:cx-sub-1",
+                harness: .codex,
+                state: .working,
+                reason: "thinking",
+                cwd: "/tmp/wt-sub-1",
+                title: "Subtask 1",
+                updatedAt: "2026-12-30T12:00:10Z",
+                turnGeneration: 1
+            )
+            var engine = SessionStateEngine()
+            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: start, sessions: [p1Working]), hosts: hosts, now: now)
+            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: "2026-12-30T12:00:30Z", sessions: [subWorking]), hosts: hosts, now: now)
+            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(engine.sessions.first?.displayState, .working)
+
+            _ = engine.recoverTurn(recoveredOldRoot, now: now)
+            let proxySession = try XCTUnwrap(engine.sessions.first)
+            XCTAssertEqual(proxySession.displayState, .working, "Proxy remains working while subagent is active")
+            XCTAssertFalse(
+                recoveredOldRoot.matchesRecoveredSession(proxySession),
+                "RecoveredTurn must never report matching a temporary owner proxy"
+            )
+
+            // Subagent exits -> parent's recovered turn must be preserved as ADR-0008 independent reminder!
+            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: "2026-12-30T12:01:00Z", sessions: []), hosts: hosts, now: now)
+            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"], "Recovered parent turn must survive proxy exit as ADR-0008 reminder")
+            XCTAssertEqual(engine.sessions.first?.rootInstanceId, "codex:cx-main-1")
+            XCTAssertEqual(engine.sessions.first?.displayState, .finished)
+            XCTAssertEqual(engine.finishedCount, 1)
+        }
+
+        // Subcase B: Rotated newer root p2 (stale/unknown on "t3:t3-main") must NOT attach old lost root p1's recovered turn!
+        do {
+            let p2Stale = TestSupport.aggregate(
+                id: "codex:cx-main-2",
+                harness: .codex,
+                state: .stale,
+                reason: "process_lost",
+                cwd: "/tmp/review-repo",
+                title: "Main Thread",
+                updatedAt: "2026-12-30T12:05:00Z",
+                turnGeneration: 0
+            )
+            var engine = SessionStateEngine()
+            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [p2Stale]), hosts: hosts, now: now)
+            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(engine.sessions.first?.rootInstanceId, "codex:cx-main-2")
+            XCTAssertEqual(engine.sessions.first?.displayState, .stale)
+
+            _ = engine.recoverTurn(recoveredOldRoot, now: now)
+            let p2Session = try XCTUnwrap(engine.sessions.first)
+            XCTAssertEqual(p2Session.rootInstanceId, "codex:cx-main-2")
+            XCTAssertEqual(
+                p2Session.displayState,
+                .stale,
+                "Old lost root p1's recovered turn must NOT attach onto rotated newer root p2 sharing canonical ID t3:t3-main"
+            )
+            XCTAssertNil(p2Session.confirmedResult)
+            XCTAssertEqual(engine.finishedCount, 0)
+            XCTAssertFalse(recoveredOldRoot.matchesRecoveredSession(p2Session))
+        }
+    }
+
+    // MARK: - Pass-2 Fix 6: Cross-environment colliding temporary-proxy error acknowledgement (Spec (c) #5)
+
+    func testCrossEnvironmentCollidingTemporaryProxyErrorAcknowledgementUsesEnvScopedOwnerKeyAndPersistsWhenDirectParentReturns() throws {
+        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
+        let root = try makeSandbox(prefix: "spec55-p2-proxy-xenv-err")
+        let prefsURL = root.appendingPathComponent("preferences.json")
+        let readStore = FileSessionReadStateStore(preferencesURL: prefsURL)
+
+        // env-local already occupies canonical records["t3:same"]
+        let localAckedJSON = """
+        {
+          "t3:same": {
+            "state": "finished",
+            "stateSince": "2026-12-30T12:00:00Z",
+            "turnGeneration": 1,
+            "rootInstanceId": "codex:local-1",
+            "hostThreadId": "same",
+            "owner": { "harness": "codex", "isFork": false },
+            "errorHost": { "t3": { "environment": "env-local", "source": "same" } },
+            "result": {
+              "watermark": {
+                "state": "finished",
+                "stateSince": "2026-12-30T12:00:00Z",
+                "turnGeneration": 1,
+                "rootInstanceId": "codex:local-1",
+                "hostThreadId": "same",
+                "owner": { "harness": "codex", "isFork": false },
+                "errorHost": { "t3": { "environment": "env-local", "source": "same" } }
+              }
+            }
+          }
+        }
+        """
+        try Data(localAckedJSON.utf8).write(to: readStore.url)
+
+        let localOwnerHost = DeckHost.t3(T3ThreadIdentity(threadId: "same", title: "Local Same", environmentId: "env-local"))
+        let remoteOwnerHost = DeckHost.t3(T3ThreadIdentity(threadId: "same", title: "Remote Same", environmentId: "env-remote"))
+        let remoteSubHost = DeckHost.t3(T3ThreadIdentity(
+            threadId: "same",
+            sourceThreadId: "sub-remote",
+            isSubagentSource: true,
+            title: "Remote Same",
+            ownerDriver: "codex",
+            environmentId: "env-remote"
+        ))
+        let resolver = StubHostResolver(ResolvedSnapshotHosts(
+            hostsBySessionID: [
+                "codex:local-1": localOwnerHost,
+                "codex:remote-parent": remoteOwnerHost,
+                "agy:remote-sub": remoteSubHost
+            ],
+            persistentHostSessionIDs: ["codex:local-1", "codex:remote-parent"]
+        ))
+        let clock = TestReminderClock()
+        clock.now = now
+        let store = DeckStore(
+            persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
+            defaultProject: nil,
+            hostResolver: resolver
+        )
+        store.reminderClock = clock
+
+        let localDone = TestSupport.aggregate(
+            id: "codex:local-1",
+            harness: .codex,
+            state: .finished,
+            reason: "turn_completed",
+            cwd: "/tmp/local",
+            title: "Local Same",
+            updatedAt: "2026-12-30T12:00:00Z",
+            turnGeneration: 1
+        )
+        let remoteSubError = TestSupport.aggregate(
+            id: "agy:remote-sub",
+            harness: .agy,
+            state: .error,
+            reason: "runtime_error",
+            cwd: "/tmp/remote-sub",
+            title: "Remote Sub",
+            updatedAt: "2026-12-30T12:02:00Z",
+            turnGeneration: 1,
+            errorMessage: "worker failed"
+        )
+        let remoteParentIdle = TestSupport.aggregate(
+            id: "codex:remote-parent",
+            harness: .codex,
+            state: .idle,
+            reason: "idle",
+            cwd: "/tmp/remote",
+            title: "Remote Same",
+            updatedAt: "2026-12-30T12:01:00Z",
+            turnGeneration: 1
+        )
+
+        // 1. Live env-local at "t3:same" + colliding env-remote temporary proxy surfacing subagent error
+        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:02:00Z", sessions: [localDone, remoteSubError]))
+        let remoteProxy = try XCTUnwrap(store.sessions.first { $0.externalLink == "t3code://threads/env-remote/same" })
+        XCTAssertEqual(remoteProxy.id, "t3env:env-remote:same")
+        XCTAssertEqual(remoteProxy.displayState, .error)
+        XCTAssertEqual(store.errorCount, 1)
+
+        // 2. Acknowledge colliding temporary proxy error -> MUST persist under env-scoped owner key, NOT transient subagent key!
+        store.acknowledgeSession(remoteProxy.id)
+        XCTAssertEqual(store.errorCount, 0)
+        store.flushPersistence()
+
+        let persistedAcks = readStore.load()
+        XCTAssertNil(
+            persistedAcks["agy:remote-sub"],
+            "Colliding proxy error acknowledgement must NOT fall back to transient subagent key (ADR-0007)"
+        )
+        XCTAssertNotNil(
+            persistedAcks["t3env:env-remote:same"],
+            "Colliding proxy error acknowledgement must fall back to environment-scoped owner key"
+        )
+        XCTAssertEqual(
+            persistedAcks["t3:same"]?.rootInstanceId,
+            "codex:local-1",
+            "env-local canonical record must remain completely untouched"
+        )
+
+        // 3. env-remote direct parent returns while subagent error and env-local collision persist -> MUST NOT re-alert!
+        var errorAlerts: [String] = []
+        store.didTransition = { if $0.displayState == .error { errorAlerts.append($0.id) } }
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:03:00Z",
+            sessions: [localDone, remoteParentIdle, remoteSubError]
+        ))
+        let remoteDirect = try XCTUnwrap(store.sessions.first { $0.externalLink == "t3code://threads/env-remote/same" })
+        XCTAssertEqual(remoteDirect.rootInstanceId, "codex:remote-parent")
+        XCTAssertEqual(remoteDirect.displayState, .error)
+        XCTAssertFalse(
+            remoteDirect.hasUnseenError,
+            "Returning direct parent must inherit the colliding proxy's env-scoped error acknowledgement without re-alerting"
+        )
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertTrue(errorAlerts.isEmpty)
+    }
 }
