@@ -29,9 +29,9 @@ extension SettingsConsolidationAndFocusTests {
         do {
             let host = settings.host(screenInventory: menu.screenInventory)
             defer { host.teardown() }
-            try host.pressLightControl("在选中屏幕试灯")
+            try host.press("在选中屏幕试灯")
             XCTAssertEqual(try fixture.stripColor(), "2484FF")
-            try host.pressLightControl("所有屏幕")
+            try host.press("所有屏幕")
         }
         clock.now.addTimeInterval(1)
         fixture.screens.environment.displays = [MacLightDisplayFixture.builtIn, MacLightDisplayFixture.external]
@@ -52,27 +52,27 @@ extension SettingsConsolidationAndFocusTests {
         store.reminderClock = clock
         let host = fixture.host()
         defer { host.teardown() }
-        try host.pressLightControl("启用 Mac 顶部灯带")
+        try host.press("启用 Mac 顶部灯带")
         store.ingestSnapshot(MonitorSnapshot(capturedAt: clock.now.ISO8601Format(), sessions: [
             TestSupport.aggregate(id: "claude:error", harness: .claude, state: .error, cwd: "/tmp", title: "Error"),
             TestSupport.aggregate(id: "claude:ask", harness: .claude, state: .waitingInput, cwd: "/tmp", title: "Ask")
         ]))
         XCTAssertEqual(try fixture.stripColor(), "FF1E28")
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "只在设置窗口内预览").isEmpty)
-        try host.pressLightControl("预览「工作中」灯效")
+        try host.press("预览「工作中」灯效")
         XCTAssertEqual(try fixture.stripColor(), "FF1E28")
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
         clock.now.addTimeInterval(1)
-        try host.pressLightControl("启用「异常」灯效")
-        try host.pressLightControl("启用「工作中」灯效")
+        try host.press("启用「异常」灯效")
+        try host.press("启用「工作中」灯效")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
         clock.now.addTimeInterval(2)
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         let trial = try fixture.stripColor()
         XCTAssertNotEqual(trial, "FFB800")
-        try host.pressLightControl("启用 Mac 顶部灯带")
+        try host.press("启用 Mac 顶部灯带")
         XCTAssertEqual(try fixture.stripColor(), trial)
         clock.now.addTimeInterval(3)
         host.pumpLayout()
@@ -105,7 +105,7 @@ extension SettingsConsolidationAndFocusTests {
         let entry = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "顶部灯带显示屏幕").first)
         XCTAssertTrue(entry.accessibilityPerformPress())
         host.pumpLayout()
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         XCTAssertEqual(fixture.visibleFrames, [barB])
         clock.now.addTimeInterval(1)
         fixture.screens.environment.displays = [a]
@@ -125,7 +125,7 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(store.preferences.menuBarLightDisplayTarget.displayIDs, ["B"])
 
         // Start another trial on the fallback. Reconnecting B must not restart it.
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
         clock.now.addTimeInterval(2)
         fixture.screens.environment.displays = [a, b]
@@ -147,7 +147,7 @@ extension SettingsConsolidationAndFocusTests {
         fixture.settings.store.reminderClock = clock
         let host = fixture.host()
         defer { host.teardown() }
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         clock.now.addTimeInterval(1)
         XCTAssertEqual(try fixture.opacity(at: now()), 0.68, accuracy: 0.001)
         fixture.screens.environment.reduceMotion = true
@@ -178,16 +178,16 @@ extension SettingsConsolidationAndFocusTests {
         store.reminderClock = clock
         let host = fixture.host()
         defer { host.teardown() }
-        try host.pressLightControl("启用 Mac 顶部灯带")
-        try host.pressLightControl("预览「异常」灯效")
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("预览「异常」灯效")
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "当前预览：异常").isEmpty)
         XCTAssertEqual(fixture.visibleFrames, [])
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         let color = try fixture.stripColor()
         clock.now.addTimeInterval(1)
         fixture.receiveQuestion(at: clock.now)
         XCTAssertEqual(store.pendingCount, 1)
-        try host.pressLightControl("预览「待验收」灯效")
+        try host.press("预览「待验收」灯效")
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "当前预览：待验收").isEmpty)
         XCTAssertEqual(try fixture.stripColor(), color)
         clock.now.addTimeInterval(1)
@@ -260,7 +260,7 @@ extension SettingsConsolidationAndFocusTests {
         store.didTransition = { notifications.append($0.id) }
         store.ambientPreviewRequested = { _ in XCTFail("屏幕试灯不应触发键盘试灯") }
         XCTAssertEqual(try fixture.stripColor(), "00FF00")
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         let trial = try fixture.stripColor()
         XCTAssertNotEqual(trial, "00FF00")
         clock.now.addTimeInterval(1)
@@ -291,10 +291,10 @@ extension SettingsConsolidationAndFocusTests {
         let store = fixture.settings.store
         let clock = TestReminderClock()
         store.reminderClock = clock
-        try host.pressLightControl("所有屏幕")
+        try host.press("所有屏幕")
         let before = store.preferences
         XCTAssertFalse(before.menuBarLightEnabled)
-        try host.pressLightControl("在选中屏幕试灯")
+        try host.press("在选中屏幕试灯")
         clock.now.addTimeInterval(2.99)
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
         clock.now.addTimeInterval(0.01)
@@ -347,14 +347,5 @@ private extension MacLightDisplayFixture {
         let rgb = try XCTUnwrap(NSColor(cgColor: tint)?.usingColorSpace(.sRGB))
         return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
             .map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
-    }
-}
-
-@MainActor
-private extension OffscreenViewHost where Content == SettingsWindowView {
-    func pressLightControl(_ label: String, line: UInt = #line) throws {
-        let control = try XCTUnwrap(findAccessibilityElement(exactLabel: label), label, line: line)
-        XCTAssertTrue(control.accessibilityPerformPress(), label, line: line)
-        pumpLayout()
     }
 }
