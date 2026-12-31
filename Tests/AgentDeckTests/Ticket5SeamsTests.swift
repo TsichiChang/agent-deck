@@ -110,11 +110,12 @@ final class Ticket5SeamsTests: XCTestCase {
         // under its owning top-level T3 thread key (`t3:t3-root-agy`), never as a standalone subagent.
         XCTAssertEqual(
             Set(store.sessions.map(\.id)),
-            ["claude:native-claude-top", "t3:t3-root-agy", "codex:native-codex-ended-active"]
+            ["t3:t3-top-claude", "t3:t3-root-agy", "t3:t3-codex-persisted"]
         )
 
         // Canonical 6-state from agent-monitor MUST NEVER be overwritten by T3's status column
-        let claudeSession = try XCTUnwrap(store.sessions.first { $0.id == "claude:native-claude-top" })
+        let claudeSession = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-top-claude" })
+        XCTAssertEqual(claudeSession.nativeSessionId, "native-claude-top")
         XCTAssertEqual(claudeSession.state, .waitingInput)
         XCTAssertEqual(claudeSession.host.kind, .t3)
         XCTAssertEqual(claudeSession.host.t3ThreadId, "t3-top-claude")
@@ -135,7 +136,8 @@ final class Ticket5SeamsTests: XCTestCase {
         )
 
         // Ended session backed by non-archived T3 thread stays persistent and retains canonical .error state
-        let endedPersisted = try XCTUnwrap(store.sessions.first { $0.id == "codex:native-codex-ended-active" })
+        let endedPersisted = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-codex-persisted" })
+        XCTAssertEqual(endedPersisted.nativeSessionId, "native-codex-ended-active")
         XCTAssertEqual(endedPersisted.state, .error)
         XCTAssertTrue(endedPersisted.hasPersistentHostEntry)
         XCTAssertEqual(endedPersisted.host.t3ThreadId, "t3-codex-persisted")
@@ -661,7 +663,7 @@ final class Ticket5SeamsTests: XCTestCase {
         store.hostFilter = .tmux
         XCTAssertEqual(store.visible.map(\.id), ["claude:tmux-live"])
         store.hostFilter = .t3
-        XCTAssertEqual(Set(store.visible.map(\.id)), ["claude:native-claude-top", "codex:native-codex-ended-active"])
+        XCTAssertEqual(Set(store.visible.map(\.id)), ["t3:t3-top-claude", "t3:t3-codex-persisted"])
         store.hostFilter = nil
         XCTAssertEqual(store.visible.count, 4)
 
@@ -760,7 +762,7 @@ final class Ticket5SeamsTests: XCTestCase {
         )
         store.ingestSnapshot(snapshot)
 
-        let t3Session = try XCTUnwrap(store.sessions.first { $0.id == "claude:native-claude-top" })
+        let t3Session = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-top-claude" })
         let tmuxSession = try XCTUnwrap(store.sessions.first { $0.id == "claude:tmux-only" })
         let alphaProject = try XCTUnwrap(store.preferences.projects.first)
 

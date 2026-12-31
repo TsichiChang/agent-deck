@@ -164,7 +164,7 @@ final class SessionProjectionTests: XCTestCase {
         )
         XCTAssertTrue(baseline.boardChanged)
         XCTAssertTrue(baseline.transitionedSessions.isEmpty, "Cold-start baseline must not emit transitions")
-        XCTAssertEqual(Set(engine.sessions.map(\.id)), ["claude:s1", "codex:s2", "dsh:fork-1"])
+        XCTAssertEqual(Set(engine.sessions.map(\.id)), ["claude:s1", "t3:t3-codex", "dsh:fork-1"])
         XCTAssertEqual(engine.workspaceCounts, [alpha.id: 2, beta.id: 1])
         XCTAssertEqual(engine.hostCounts, [.tmux: 1, .t3: 1, .observer: 1])
         XCTAssertEqual(engine.harnessCounts, [.claude: 1, .codex: 1, dshHarness: 1])
@@ -214,9 +214,9 @@ final class SessionProjectionTests: XCTestCase {
         XCTAssertEqual(engine.finishedCount, 0)
         XCTAssertEqual(engine.errorCount, 1)
         let reconciledDirty = try XCTUnwrap(reconciled.dirtyWatermarks)
-        XCTAssertEqual(Set(reconciledDirty.keys), ["codex:s2", "dsh:fork-1"])
+        XCTAssertEqual(Set(reconciledDirty.keys), ["t3:t3-codex", "dsh:fork-1"])
         try readStore.save(reconciledDirty)
-        XCTAssertEqual(Set(readStore.watermarks.keys), ["codex:s2", "dsh:fork-1"])
+        XCTAssertEqual(Set(readStore.watermarks.keys), ["t3:t3-codex", "dsh:fork-1"])
 
         // Filter switches update visibleSessions & selection WITHOUT auto-acknowledging unread state.
         engine.setProjectFilter(beta.id)
@@ -238,13 +238,13 @@ final class SessionProjectionTests: XCTestCase {
         XCTAssertNil(engine.hostFilter)
         XCTAssertTrue(engine.attentionQueue.isEmpty)
         let revealedDirty = try XCTUnwrap(revealed.dirtyWatermarks)
-        XCTAssertEqual(Set(revealedDirty.keys), ["claude:s1", "codex:s2", "dsh:fork-1"])
+        XCTAssertEqual(Set(revealedDirty.keys), ["claude:s1", "t3:t3-codex", "dsh:fork-1"])
         try readStore.save(revealedDirty)
-        XCTAssertEqual(Set(readStore.watermarks.keys), ["claude:s1", "codex:s2", "dsh:fork-1"])
+        XCTAssertEqual(Set(readStore.watermarks.keys), ["claude:s1", "t3:t3-codex", "dsh:fork-1"])
 
         // reapplyContext(t3Enabled: false) clears .t3 host filter and drops ended T3 persistent sessions.
         engine.setHostFilter(.t3)
-        XCTAssertEqual(engine.visibleSessions.map(\.id), ["codex:s2"])
+        XCTAssertEqual(engine.visibleSessions.map(\.id), ["t3:t3-codex"])
         let withoutT3 = engine.reapplyContext(
             hosts: ResolvedSnapshotHosts(hostsBySessionID: [
                 "claude:s1": .tmux(paneId: "%1", socketPath: nil, outerAppBundleId: nil)

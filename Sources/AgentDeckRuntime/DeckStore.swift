@@ -1135,23 +1135,37 @@ public final class DeckStore: ObservableObject {
 
     private func recoverLostTurns(after previous: SessionBoardState) {
         guard let reader = hostResolver as? any CodexTurnMetadataReading else { return }
-        let current = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        let currentByID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        let currentDirectByRoot = Dictionary(
+            sessions.compactMap { session -> (String, DeckSession)? in
+                guard !session.isOwnerProxy, let root = session.rootInstanceId?.nonEmptyTrimmed else { return nil }
+                return (root, session)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        func currentMatch(sessionID: String, rootInstanceID: String?) -> DeckSession? {
+            currentByID[sessionID] ?? rootInstanceID.flatMap { currentDirectByRoot[$0] }
+        }
         // Invalidate on the first conflicting observation. A later empty board
         // must not make a superseded reply eligible again.
-        for (key, pending) in turnLookups where !canRecover(pending.request, current: current[key.sessionID]) {
+        for (key, pending) in turnLookups
+        where !canRecover(pending.request, current: currentMatch(sessionID: key.sessionID, rootInstanceID: key.evidence.rootInstanceId)) {
             pending.task.cancel()
         }
         for session in previous.sessions {
-            guard current[session.id]?.isMonitoringAvailable != true,
+            let current = currentMatch(sessionID: session.id, rootInstanceID: session.rootInstanceId)
+            guard current?.isMonitoringAvailable != true,
                   let lookup = CodexTurnLookup(session),
-                  !checkedTurns.contains(lookup.key), canRecover(lookup, current: current[session.id]) else { continue }
+                  !checkedTurns.contains(lookup.key), canRecover(lookup, current: current) else { continue }
             if checkedTurns.count >= SessionStateEngine.watermarkRetentionLimit { checkedTurns.removeFirst() }
             checkedTurns.insert(lookup.key)
             let task = Task { [weak self] in
                 defer { self?.turnLookups.removeValue(forKey: lookup.key) }
                 guard !Task.isCancelled, let metadata = try? await reader.latestCodexTurn(threadID: lookup.threadID),
-                      !Task.isCancelled, let turn = lookup.result(from: metadata), let self,
-                      self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
+                      !Task.isCancelled, let turn = lookup.result(from: metadata), let self else { return }
+                let latestMatch = self.sessions.first { $0.id == lookup.key.sessionID }
+                    ?? self.sessions.first { !$0.isOwnerProxy && $0.rootInstanceId == lookup.key.evidence.rootInstanceId }
+                guard self.canRecover(lookup, current: latestMatch),
                       let update = self.engine.recoverTurn(turn, now: self.reminderClock.now)
                 else { return }
                 self.handleIngestionUpdate(update, isFirstSnapshot: false)

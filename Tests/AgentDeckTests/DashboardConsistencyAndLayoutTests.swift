@@ -200,7 +200,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         XCTAssertEqual(waitingSignal.compactLabel, "等待回复 2")
         XCTAssertFalse(waitingSignal.compactLabel.contains("待处理"))
 
-        let errorSession = try XCTUnwrap(store.sessions.first { $0.id == "claude:err-1" })
+        let errorSession = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-err" })
         let errorSignal = DeckSessionSignal(session: errorSession)
         XCTAssertEqual(errorSignal.compactLabel, "异常")
         XCTAssertEqual(DeckState.error.title, "异常")
@@ -214,7 +214,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         XCTAssertEqual(SessionInspectorPanel.errorCalloutTitle, "异常")
 
         // Rendered DeckView top bar exposes 「异常」「等待回复」「工作中」 controls without 「失败 / 待处理」.
-        store.selectSession("claude:err-1", acknowledge: false)
+        store.selectSession("t3:t3-err", acknowledge: false)
         let ui = DeckViewState()
         let host = OffscreenViewHost(
             rootView: DeckView(
@@ -246,7 +246,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         XCTAssertEqual(store.selectedID, "pi:901:work-1")
         XCTAssertTrue(errorPillBtn.accessibilityPerformPress())
         host.pumpLayout()
-        XCTAssertEqual(store.selectedID, "claude:err-1")
+        XCTAssertEqual(store.selectedID, "t3:t3-err")
         XCTAssertEqual(store.errorCount, 1, "Top-bar error locator previews without clearing unread error")
     }
 
@@ -422,9 +422,9 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             router.jumpResult = { .failed(host: .t3, message: "未能打开窗口") }
             _ = await switcher.submitSelection()
             update(1)
-            XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:1"])
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:a"])
             XCTAssertTrue(switcher.statusHint?.contains("重试") == true)
-            XCTAssertEqual(switcher.selectedSessionID, "claude:1")
+            XCTAssertEqual(switcher.selectedSessionID, "t3:a")
 
             // A newer turn arrives while the previous jump is in flight.
             router.jumpResult = {
@@ -453,7 +453,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             TestSupport.aggregate(id: "codex:b", harness: .codex, state: .working, cwd: "/tmp/b", title: "B")
         ]))
         router.jumpResult = { .failed(host: .t3, message: "未能打开窗口") }
-        XCTAssertEqual(store.activateNextAttentionSession()?.id, "claude:a")
+        XCTAssertEqual(store.activateNextAttentionSession()?.id, "t3:a")
         await TestSupport.waitUntil { store.feedbackBannerSlice.retrySessionID != nil }
         store.selectSession("codex:b", acknowledge: false)
         XCTAssertEqual(store.errorCount, 1)
@@ -469,7 +469,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         let retry = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "重试", role: .button))
         XCTAssertTrue(retry.accessibilityPerformPress())
         await TestSupport.waitUntil { store.errorCount == 0 }
-        XCTAssertEqual(router.jumpedSessionIDs, ["claude:a", "claude:a"])
+        XCTAssertEqual(router.jumpedSessionIDs, ["t3:a", "t3:a"])
         XCTAssertEqual(store.errorCount, 0)
         XCTAssertNil(store.feedbackBannerSlice.retrySessionID)
         XCTAssertNil(store.message)
@@ -486,7 +486,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         let b = TestSupport.aggregate(id: "codex:2", harness: .codex, state: .working, cwd: beta.path, title: "部署")
         let both = MonitorSnapshot(capturedAt: baseTimestamp, sessions: [a, b])
         store.ingestSnapshot(both)
-        store.selectSession("claude:1", acknowledge: false)
+        store.selectSession("t3:a", acknowledge: false)
         let ui = DeckViewState()
         let host = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}),
                                      size: DeckWindowLayout.minimumContentSize)
@@ -504,7 +504,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         store.filter = beta.id
         XCTAssertEqual(try editor().string, "")
         try typeDraft("部署 beta")
-        store.selectSession("claude:1", acknowledge: false)
+        store.selectSession("t3:a", acknowledge: false)
         XCTAssertEqual(try editor().string, "检查 alpha 登录")
         let send = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "发送指令").first)
         XCTAssertTrue(send.accessibilityPerformPress())
@@ -514,7 +514,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         store.cancelIntent()
         XCTAssertEqual(try editor().string, "部署 beta")
         store.ingestSnapshot(both)
-        store.selectSession("claude:1", acknowledge: false)
+        store.selectSession("t3:a", acknowledge: false)
         XCTAssertEqual(try editor().string, "检查 alpha 登录")
         ui.newMode = true
         ui.newProject = alpha.id
@@ -653,13 +653,13 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         }
 
         // 1. Single-click on unseen error card selects for preview WITHOUT clearing unread or jumping.
-        let errCardControl = try cardControl(sessionID: "claude:err-jump")
+        let errCardControl = try cardControl(sessionID: "t3:t3-err")
         host.sendClick(to: errCardControl, clickCount: 1)
         store.flushPersistence()
 
-        XCTAssertEqual(store.selectedID, "claude:err-jump")
+        XCTAssertEqual(store.selectedID, "t3:t3-err")
         XCTAssertEqual(store.errorCount, 2)
-        XCTAssertEqual(store.sessions.first { $0.id == "claude:err-jump" }?.hasUnseenError, true)
+        XCTAssertEqual(store.sessions.first { $0.id == "t3:t3-err" }?.hasUnseenError, true)
         XCTAssertTrue(readStateStore.watermarks.isEmpty)
         XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
 
@@ -711,17 +711,17 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         XCTAssertEqual(store.errorCount, 1)
 
         // 5. Double-click on jumpable unseen error card jumps directly to Host AND clears unread.
-        let jumpableErrCard = try cardControl(sessionID: "claude:err-jump")
+        let jumpableErrCard = try cardControl(sessionID: "t3:t3-err")
         host.sendClick(to: jumpableErrCard, clickCount: 2)
         await TestSupport.waitUntil(timeout: .seconds(2)) {
-            router.jumpedSessionIDs.contains("claude:err-jump")
+            router.jumpedSessionIDs.contains("t3:t3-err")
         }
         store.flushPersistence()
 
-        XCTAssertEqual(store.selectedID, "claude:err-jump")
+        XCTAssertEqual(store.selectedID, "t3:t3-err")
         XCTAssertEqual(store.errorCount, 0)
-        XCTAssertEqual(store.sessions.first { $0.id == "claude:err-jump" }?.hasUnseenError, false)
-        XCTAssertNotNil(readStateStore.watermarks["claude:err-jump"])
+        XCTAssertEqual(store.sessions.first { $0.id == "t3:t3-err" }?.hasUnseenError, false)
+        XCTAssertNotNil(readStateStore.watermarks["t3:t3-err"])
 
         // 6. Clicking the card's progressive open-in-host button jumps & acknowledges unread state.
         var freshFinished = TestSupport.aggregate(
@@ -751,7 +751,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         ))
         // Single-click selects for preview (showing open button) without clearing unread finished.
         host.pumpLayout()
-        let openBtnCard = try cardControl(sessionID: "agy:fin-open-btn")
+        let openBtnCard = try cardControl(sessionID: "t3:fin-open-btn")
         host.sendClick(to: openBtnCard, clickCount: 1)
         XCTAssertEqual(store.finishedCount, 1)
         let cardOpenBtn = try XCTUnwrap(
@@ -759,11 +759,11 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         )
         XCTAssertTrue(cardOpenBtn.accessibilityPerformPress())
         await TestSupport.waitUntil(timeout: .seconds(2)) {
-            router.jumpedSessionIDs.contains("agy:fin-open-btn")
+            router.jumpedSessionIDs.contains("t3:fin-open-btn")
         }
         store.flushPersistence()
         XCTAssertEqual(store.finishedCount, 0)
-        XCTAssertNotNil(readStateStore.watermarks["agy:fin-open-btn"])
+        XCTAssertNotNil(readStateStore.watermarks["t3:fin-open-btn"])
 
         // 7. Double-click on waitingInput card jumps to Host while preserving it in Attention Queue per rules.
         let waitSession = try XCTUnwrap(store.sessions.first { $0.id == "codex:wait-jump" })
@@ -995,15 +995,15 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         updateCodex(.finished)
         try checkRows()
 
-        store.acknowledgeSession("codex:layout")
+        store.acknowledgeSession("t3:codex")
         interaction.render(snapshot: store.surfaceSnapshot)
-        let codex = try XCTUnwrap(interaction.snapshot.sessions.first { $0.id == "codex:layout" })
+        let codex = try XCTUnwrap(interaction.snapshot.sessions.first { $0.id == "t3:codex" })
         XCTAssertEqual(codex.state, .finished)
         XCTAssertFalse(codex.hasUnseenFinished)
         try checkRows()
 
         // Focus shows the same quick-command button that consumes space on hover.
-        interaction.focusedSessionID = "codex:layout"
+        interaction.focusedSessionID = "t3:codex"
         try checkRows()
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
     }

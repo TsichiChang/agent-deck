@@ -200,8 +200,9 @@ final class SubagentAggregationTests: XCTestCase {
         XCTAssertFalse(resolved1.persistentHostSessionIDs.contains("agy:agy-sub-2"))
 
         store.ingestSnapshot(snap1)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         let main1 = try XCTUnwrap(store.sessions.first)
+        XCTAssertEqual(main1.nativeSessionId, "cx-main-new")
         XCTAssertEqual(main1.title, "Main Thread")
         XCTAssertEqual(main1.state, .waitingInput)
         XCTAssertEqual(main1.pendingBlockers, [blocker])
@@ -224,7 +225,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap2)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .working)
         XCTAssertFalse(store.sessions.first?.hasDegradedNodes ?? true)
         XCTAssertEqual(store.finishedCount, 0)
@@ -241,7 +242,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap3)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .working)
         XCTAssertFalse(store.sessions.first?.hasDegradedNodes ?? true)
         XCTAssertEqual(store.finishedCount, 0)
@@ -256,7 +257,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap4)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .finished)
         XCTAssertEqual(store.finishedCount, 1)
         XCTAssertEqual(store.errorCount, 0)
@@ -270,7 +271,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap5)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .error)
         XCTAssertEqual(store.sessions.first?.summary, "late child crash")
         XCTAssertEqual(store.errorCount, 1)
@@ -372,7 +373,8 @@ final class SubagentAggregationTests: XCTestCase {
         )
         store.ingestSnapshot(snapshot)
 
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+        XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-new")
         XCTAssertEqual(store.sessions.first?.state, .working)
     }
 
@@ -387,7 +389,7 @@ final class SubagentAggregationTests: XCTestCase {
         var old = makeAggregate(sessionId: "codex:cx-main-old", harness: .codex, state: .finished,
                                 reason: "turn_completed", stateSince: "2026-12-30T11:50:00Z")
         store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: [old]))
-        store.acknowledgeSession(old.sessionId)
+        store.acknowledgeSession("t3:t3-main")
         let current = makeAggregate(sessionId: "codex:cx-main-new", harness: .codex, state: .working)
         store.ingestSnapshot(.init(capturedAt: current.updatedAt, sessions: [current]))
         old.updatedAt = "2026-12-30T12:05:00Z"
@@ -395,7 +397,8 @@ final class SubagentAggregationTests: XCTestCase {
                                  reason: "process_lost", stateSince: "2026-12-30T12:04:00Z")
         for rows in [[old, current], [lost, old], [old, lost]] {
             store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [current.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId)
             XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -414,7 +417,7 @@ final class SubagentAggregationTests: XCTestCase {
             let host: DeckHost = state == .working ? childHost : .statusOnly(kind: .unknownTerminal)
             let hosts = ResolvedSnapshotHosts(hostsBySessionID: [owner.sessionId: ownerHost, childID: host])
             engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [owner, child]), hosts: hosts)
-            XCTAssertEqual(engine.state.sessions.map(\.id), [owner.sessionId])
+            XCTAssertEqual(engine.state.sessions.map(\.id), ["t3:owner"])
             engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: []))
             XCTAssertTrue(engine.state.sessions.isEmpty)
         }
@@ -423,7 +426,8 @@ final class SubagentAggregationTests: XCTestCase {
             childID: .t3(.init(threadId: "new-owner", environmentId: "local"))
         ])
         engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [reassigned]), hosts: hosts)
-        XCTAssertEqual(engine.state.sessions.map(\.id), [childID])
+        XCTAssertEqual(engine.state.sessions.map(\.id), ["t3:new-owner"])
+        XCTAssertEqual(engine.state.sessions.first?.rootInstanceId, childID)
     }
 
     @MainActor
@@ -439,7 +443,8 @@ final class SubagentAggregationTests: XCTestCase {
                                  stateSince: "2026-12-30T12:04:00Z")
         for rows in [[old, current], [lost, old], [old, lost]] {
             store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [current.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:main"])
+            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId)
             XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -481,7 +486,7 @@ final class SubagentAggregationTests: XCTestCase {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
         func ingest(_ rows: [MonitorSessionAggregate]) {
             store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [owner.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:fork"])
             XCTAssertEqual(store.selection?.displayState, .error)
         }
         ingest([owner])
@@ -489,7 +494,7 @@ final class SubagentAggregationTests: XCTestCase {
         ingest([lost])
         XCTAssertTrue(store.attentionQueue.isEmpty)
         ingest([lost, worker])
-        XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:fork"])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
         store.acknowledgeSession(try XCTUnwrap(store.selection))
         for rows in [[owner, worker], [lost, worker], [owner], [lost], [worker, owner]] {
@@ -526,7 +531,7 @@ final class SubagentAggregationTests: XCTestCase {
             let visible = state == .finished || state == .stale ? DeckState.error : state
             XCTAssertEqual(store.sessions.map(\.displayState), [visible])
             XCTAssertEqual(store.errorCount, visible == .error ? 1 : 0)
-            XCTAssertEqual(store.attentionQueue.map(\.id), visible == .working ? [] : [owner.sessionId])
+            XCTAssertEqual(store.attentionQueue.map(\.id), visible == .working ? [] : ["t3:main"])
         }
         store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [owner]))
         XCTAssertEqual(notifications, [.error, .waitingInput])
@@ -545,13 +550,13 @@ final class SubagentAggregationTests: XCTestCase {
         ])
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
         store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
-        store.acknowledgeSession(done.sessionId)
+        store.acknowledgeSession("t3:main")
         store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [lost, worker]))
         XCTAssertEqual(store.errorCount, 1)
-        store.acknowledgeSession(done.sessionId)
+        store.acknowledgeSession("t3:main")
         for rows in [[lost], [done], [done, worker], [lost, worker], [lost]] {
             store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [done.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:main"])
             XCTAssertEqual(store.selection?.displayState, rows.contains(worker) ? .error : .finished)
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -567,7 +572,7 @@ final class SubagentAggregationTests: XCTestCase {
                               hostResolver: HostResolver(t3Host: t3))
         let done = makeAggregate(sessionId: "codex:cx-main-new", harness: .codex, state: .finished, reason: "turn_completed")
         store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
-        store.acknowledgeSession(done.sessionId)
+        store.acknowledgeSession("t3:t3-main")
         let lost = makeAggregate(sessionId: done.sessionId, harness: .codex, state: .stale, reason: "process_lost",
                                  stateSince: "2026-12-30T12:04:00Z")
         for state in [DeckState.working, .waitingInput, .error, .finished] {
@@ -575,7 +580,7 @@ final class SubagentAggregationTests: XCTestCase {
                                       reason: state == .finished ? "turn_completed" : state.rawValue,
                                       stateSince: "2026-12-30T12:05:00Z")
             store.ingestSnapshot(.init(capturedAt: child.updatedAt, sessions: [lost, child]))
-            XCTAssertEqual(store.sessions.map(\.id), [done.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
             XCTAssertEqual(store.selection?.displayState, state)
             XCTAssertFalse(store.canUseQuickCommandsOnSelection)
             XCTAssertEqual(store.finishedCount, 0)

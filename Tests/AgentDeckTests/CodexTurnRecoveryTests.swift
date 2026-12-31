@@ -371,9 +371,9 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(store.attentionQueue.map(\.stateSince), [finish, finish])
         XCTAssertEqual(store.attentionQueue.map(\.host.t3ThreadId), ["owner", "branch"])
         XCTAssertTrue(transitions.isEmpty)
-        store.acknowledgeSession(fork.sessionId)
+        store.acknowledgeSession("t3:branch")
         store.ingestSnapshot(missing)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:owner"])
         XCTAssertEqual(store.pendingCount, 1)
         XCTAssertEqual(store.finishedCount, 0)
         XCTAssertTrue(transitions.isEmpty)
@@ -482,8 +482,8 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
 
         let original = await recover(branch)
-        XCTAssertEqual(original.attentionQueue.map(\.id), [row.sessionId])
-        original.acknowledgeSession(row.sessionId)
+        XCTAssertEqual(original.attentionQueue.map(\.id), ["t3:fork"])
+        original.acknowledgeSession("t3:fork")
         original.flushPersistence()
 
         let failure = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .error, reason: "runtime_error",

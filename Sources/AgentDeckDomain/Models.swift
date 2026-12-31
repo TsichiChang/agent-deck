@@ -303,7 +303,8 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
         // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
-        return root.sessionId == id && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
+        return (root.sessionId == id || host.ownerThreadGroupKey == id)
+            && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
     }
 
     /// All runtime identity keys identifying this Session across canonical `t3:<threadId>`,
@@ -425,6 +426,9 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var attentionInstances: [String]
     public var pendingBlockers: [MonitorPendingBlocker]
     /// Host questions can outlive the turn. Keep the monitor's blockers and watermark intact.
+    // Raw monitor session ID of the direct owner (distinct from canonical `t3:<threadId>`) for
+    // querying `ResolvedSnapshotHosts.pendingQuestionsBySessionID`.
+    var ownerQuestionSourceID: String?
     // A live delegate may still have an open Host request after its work finished.
     var delegatedQuestionSources: [String] = []
     package internal(set) var boundT3Run: HostCompletionEvidence.T3Run?
