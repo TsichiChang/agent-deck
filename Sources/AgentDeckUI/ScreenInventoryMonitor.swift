@@ -4,10 +4,12 @@ import AppKit
 import Combine
 
 struct ScreenEnvironment: Equatable, Sendable {
+    typealias FullScreenWindows = [CGDirectDisplayID: Set<ScreenFullScreenWindow.ID>]
+
     var displays: [ConnectedDisplayInfo]
     var reduceTransparency = false
     var reduceMotion = false
-    var fullScreenWindows: [CGDirectDisplayID: Set<ScreenFullScreenWindow.ID>] = [:]
+    var fullScreenWindows: FullScreenWindows = [:]
     var primary: ConnectedDisplayInfo? { displays.first(where: \.isPrimary) }
 
     static func sample(_ read: () -> Self) -> Self {
@@ -78,6 +80,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private let readEnvironment: @MainActor () -> ScreenEnvironment
     private let readPresentation: @MainActor () -> (pid_t?, Bool)
     private let readWindows: @MainActor () -> [NSDictionary]?
+    private var confirmedFullScreenWindows: ScreenEnvironment.FullScreenWindows = [:]
     private var cancellables: Set<AnyCancellable> = []
     private weak var store: DeckStore?
 
@@ -131,7 +134,13 @@ package final class ScreenInventoryMonitor: ObservableObject {
         if hideInFullScreen, !next.reduceTransparency, !next.displays.isEmpty {
             let (pid, fullScreen) = readPresentation()
             next.updateFullScreenWindows(readWindows() ?? [], frontmostPID: pid, fullScreen: fullScreen,
-                                         previous: environment)
+                                         previous: confirmedFullScreenWindows)
+            confirmedFullScreenWindows = next.fullScreenWindows
+        } else if !confirmedFullScreenWindows.isEmpty {
+            // Sampling is paused. Keep evidence for connected desktops, but never
+            // hide a strip until the visible windows have been checked again.
+            let desktops = Set(next.displays.map(\.desktopID))
+            confirmedFullScreenWindows = confirmedFullScreenWindows.filter { desktops.contains($0.key) }
         }
         return next
     }

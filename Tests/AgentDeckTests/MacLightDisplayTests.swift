@@ -25,6 +25,7 @@ struct MacLightDisplayFixture {
     final class Screens {
         var environment = ScreenEnvironment(displays: [MacLightDisplayFixture.builtIn])
         var windows: [NSDictionary]? = []
+        var windowReadsAllowed = true
         var frontmostPID: pid_t? = 42
         var fullScreen = true
 
@@ -32,7 +33,10 @@ struct MacLightDisplayFixture {
             ScreenInventoryMonitor(
                 readEnvironment: { self.environment },
                 readPresentation: { (self.frontmostPID, self.fullScreen) },
-                readWindows: { self.windows }
+                readWindows: {
+                    XCTAssertTrue(self.windowReadsAllowed, "暂停全屏判断时不应读取窗口列表")
+                    return self.windows
+                }
             )
         }
     }
