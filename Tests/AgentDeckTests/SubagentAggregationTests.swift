@@ -400,6 +400,25 @@ final class SubagentAggregationTests: XCTestCase {
     }
 
     @MainActor
+    func testTemporaryT3IndexGapDoesNotPromoteADelegateToIndependentSession() {
+        let owner = makeAggregate(sessionId: "codex:owner", harness: .codex, state: .idle)
+        let childID = "codex:delegate"
+        let ownerHost = DeckHost.t3(.init(threadId: "owner", environmentId: "local"))
+        let childHost = DeckHost.t3(.init(threadId: "owner", sourceThreadId: "delegate", environmentId: "local"))
+        var engine = SessionStateEngine()
+        for state in [DeckState.working, .finished, .finished] {
+            let child = makeAggregate(sessionId: childID, harness: .codex, state: state,
+                                      reason: state == .finished ? "turn_completed" : "running")
+            let host: DeckHost = state == .working ? childHost : .statusOnly(kind: .unknownTerminal)
+            let hosts = ResolvedSnapshotHosts(hostsBySessionID: [owner.sessionId: ownerHost, childID: host])
+            engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [owner, child]), hosts: hosts)
+            XCTAssertEqual(engine.state.sessions.map(\.id), [owner.sessionId])
+        }
+        engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: []))
+        XCTAssertTrue(engine.state.sessions.isEmpty)
+    }
+
+    @MainActor
     func testRescannedT3ProviderErrorCannotHideTheCurrentProviderOrItsLostTurn() {
         let host = DeckHost.t3(.init(threadId: "main", environmentId: "env"))
         let old = makeAggregate(sessionId: "codex:old", harness: .codex, state: .error, reason: "api_error",

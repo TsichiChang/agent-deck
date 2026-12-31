@@ -9,7 +9,7 @@ extension CodexSQLiteOriginatorReader {
         let readTurn: String?
         var receiptStore: String?
         var missingFromStore: String?
-        var confirmedRead = false
+        var confirmedReadTurnID: String?
         var resultState: DeckState?
         var newerStart: Date?
     }
@@ -126,7 +126,9 @@ extension CodexSQLiteOriginatorReader {
                 if start > end { metadata.newerStart = start }
             }
             guard sqlite3_step(stmt) == SQLITE_DONE else { continue }
-            metadata.confirmedRead = metadata.resultState == .finished && metadata.readTurn == turn
+            if metadata.resultState == .finished, metadata.readTurn == turn {
+                metadata.confirmedReadTurnID = turn
+            }
             result[id] = metadata
         }
     }

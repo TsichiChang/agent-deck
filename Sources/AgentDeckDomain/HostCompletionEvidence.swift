@@ -12,7 +12,7 @@ package enum HostCompletionEvidence: Equatable, Sendable {
         }
     }
 
-    package struct T3Run: Equatable, Codable, Sendable {
+    package struct T3Run: Hashable, Codable, Sendable {
         package let id: String
         package let ordinal: Int64
 
@@ -23,7 +23,7 @@ package enum HostCompletionEvidence: Equatable, Sendable {
     }
 
     case t3(nativeID: String, run: T3Run?, visitedAt: Date?, completedAt: Date? = nil)
-    case codexReceipt(nativeID: String)
+    case codexReceipt(nativeID: String, turnID: String)
     case codex(nativeID: String, readAt: Date?, unreadByIdentity: [LocalIdentity: Bool])
 
     package var visitTimestamp: Date? {
@@ -54,11 +54,32 @@ struct HostReadHistory: Equatable, Sendable {
     var previousT3RunID: String?
     var consumedThrough: Date?
 
+    enum CodexReceipt: Codable, Equatable, Sendable {
+        case consumed(turnID: String)
+        case ambiguousSecond
+    }
+    var codexReceipt: CodexReceipt?
+
     init(for event: SessionStateWatermark, previous: SavedSessionResult?) {
         guard let previous, event.matchesSource(previous.watermark),
               event.resultHost == previous.watermark.resultHost else { return }
+        let sameResult = previous.hasObserved(event)
         consumedThrough = previous.consumedThrough
-        if previous.hasObserved(event) {
+        // The history index can lag a second completion. Its single matching
+        // row is not unique evidence when the monitor already saw two turns.
+        if case .codexDesktop = event.resultHost, event.state == .finished {
+            if sameResult {
+                codexReceipt = previous.codexReceipt
+            } else if previous.watermark.state == .finished,
+                      let prior = RFC3339DateParser.parse(previous.watermark.stateSince),
+                      let current = RFC3339DateParser.parse(event.stateSince),
+                      floor(prior.timeIntervalSince1970) == floor(current.timeIntervalSince1970) {
+                codexReceipt = .ambiguousSecond
+            } else if case .consumed = previous.codexReceipt {
+                codexReceipt = previous.codexReceipt
+            }
+        }
+        if sameResult {
             t3Run = previous.t3Run
             previousT3RunID = previous.previousT3RunID
         } else {
@@ -111,6 +132,10 @@ struct HostCompletionReadState: Sendable {
         return true
     }
 
+    func boundRun(for result: SessionStateWatermark) -> HostCompletionEvidence.T3Run? {
+        completion == result ? history?.t3Run : nil
+    }
+
     func saveEvidence(in result: inout SavedSessionResult) {
         guard completion == result.watermark, let history else { return }
         result.store(history)
@@ -139,8 +164,12 @@ struct HostCompletionReadState: Sendable {
             guard history?.matchesRun(run, completedAt: runCompletedAt, occurred: completed) == true,
                   result.state == .finished else { return false }
             return consume(visitedAt, after: completed)
-        case let (.codexDesktop(threadID, _), .codexReceipt(source)):
-            return result.state == .finished && threadID == nativeID && source == nativeID && result.hostThreadId == nil
+        case let (.codexDesktop(threadID, _), .codexReceipt(source, turnID)):
+            guard result.state == .finished, threadID == nativeID, source == nativeID, result.hostThreadId == nil,
+                  history?.codexReceipt != .ambiguousSecond,
+                  history?.codexReceipt != .consumed(turnID: turnID) else { return false }
+            history?.codexReceipt = .consumed(turnID: turnID)
+            return true
         case let (.codexDesktop(threadID, _), .codex(source, readAt, unread)):
             guard result.state == .finished, threadID == nativeID, source == nativeID, result.hostThreadId == nil else { return false }
             if target == nil { target = .codex(nativeID: threadID) }

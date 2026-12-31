@@ -1105,6 +1105,25 @@ private final class Wave2HostExecutionBackend: HostExecutionBackend, @unchecked 
     }
 }
 
+private struct GatedReceiptResolver: ReminderHostResolving {
+    let gate = GatedAsyncTestHostResolver()
+    func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+        resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: [])
+    }
+
+    func resolveHosts(
+        for snapshot: MonitorSnapshot, t3Enabled: Bool, reminders: [SavedSessionResult]
+    ) -> ResolvedSnapshotHosts {
+        _ = gate.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
+        let desktop = DeckHost.codexDesktop(nativeSessionId: "original", workspacePath: nil)
+        var hosts = ResolvedSnapshotHosts(hostsBySessionID: snapshot.sessions.isEmpty ? [:] : ["codex:original": desktop])
+        for result in reminders where result.host == desktop {
+            hosts.resultUpdates[result.watermark] = .observed(.codexReceipt(nativeID: "original", turnID: "current"))
+        }
+        return hosts
+    }
+}
+
 private struct GatedCodexTurnReader: SessionHostResolving, CodexTurnMetadataReading {
     let gate = GatedAsyncTestHostResolver()
     func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
@@ -1117,6 +1136,29 @@ private struct GatedCodexTurnReader: SessionHostResolving, CodexTurnMetadataRead
 }
 
 extension Wave2CoreHostTests {
+    @MainActor
+    func testOverlappingCompletionAndEmptyScanReconcileTheNewReminderWithItsHost() async {
+        let resolver = GatedReceiptResolver()
+        let reads = InMemorySessionReadStateStore()
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: resolver, readStateStore: reads)
+        store.reminderClock = TestReminderClock()
+        let done = makeAggregate(id: "codex:original", harness: .codex, state: .finished,
+                                 reason: "turn_completed", updatedAt: "2026-12-21T07:00:00.000Z")
+        let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:00:01.000Z", sessions: [])
+        resolver.gate.blockSnapshot(capturedAt: done.updatedAt)
+        let first = Task { await store.ingestSnapshotAsync(.init(capturedAt: done.updatedAt, sessions: [done])) }
+        await TestSupport.waitUntil { resolver.gate.hasEntered(capturedAt: done.updatedAt) }
+        let last = Task { await store.ingestSnapshotAsync(empty) }
+        await TestSupport.waitUntil { resolver.gate.hasCompleted(capturedAt: empty.capturedAt) }
+        resolver.gate.releaseSnapshot(capturedAt: done.updatedAt)
+        await first.value
+        await last.value
+        XCTAssertTrue(store.sessions.isEmpty)
+        store.flushPersistence()
+        XCTAssertEqual(reads.watermarks[done.sessionId]?.stateSince, done.updatedAt)
+    }
+
     @MainActor
     func testOverlappingInitialCodexScanAndEmptySnapshotRecoverTheMissingTurn() async {
         for overlap in [false, true] {

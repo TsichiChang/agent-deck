@@ -385,9 +385,8 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
             } else if metadata.resultState == event.state, let started = metadata.newerStart, started <= now {
                 hosts.resultUpdates[event] = .superseded(startedAt: started)
             } else if event.state == .finished {
-                let evidence: HostCompletionEvidence = metadata.confirmedRead
-                    ? .codexReceipt(nativeID: id)
-                    : completionEvidence(nativeThreadID: id, session: &session)
+                let evidence = metadata.confirmedReadTurnID.map { HostCompletionEvidence.codexReceipt(nativeID: id, turnID: $0) }
+                    ?? completionEvidence(nativeThreadID: id, session: &session)
                 hosts.resultUpdates[event] = .observed(evidence)
             }
         }

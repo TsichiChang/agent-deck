@@ -836,6 +836,19 @@ public struct ResolvedSnapshotHosts: Equatable, Sendable {
     package var codexReceiptStores: [String: String] = [:]
     package var resultUpdates: [SessionStateWatermark: HostResultUpdate] = [:]
 
+    func update(for event: SessionStateWatermark?, saved: SavedSessionResult?) -> HostResultUpdate? {
+        guard let event else { return nil }
+        if let exact = resultUpdates[event] { return exact }
+        // Archiving can remove the T3 mapping in the very same refresh.
+        // A missing target permits retiring the same event, never interpreting a visit.
+        guard event.resultHost == nil, let saved, saved.hasObserved(event),
+              let change = resultUpdates[saved.watermark] else { return nil }
+        switch change {
+        case .removed, .superseded: return change
+        case .unavailable, .observed: return nil
+        }
+    }
+
     func evidence(for event: SessionStateWatermark, sessionID: String) -> HostCompletionEvidence? {
         guard let update = resultUpdates[event] else { return completionEvidenceBySessionID[sessionID] }
         guard case .observed(let evidence) = update else { return nil }

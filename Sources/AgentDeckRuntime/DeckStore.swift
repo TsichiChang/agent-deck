@@ -935,9 +935,10 @@ public final class DeckStore: ObservableObject {
             guard let resolver = resolver as? any ReminderHostResolving else {
                 return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
             }
-            let live = Set(snapshot.sessions.lazy.filter { !$0.archived && $0.isAlive }.map(\.sessionId))
+            // A persistent Host can keep an exited row listed until monitor archival.
+            let listed = Set(snapshot.sessions.lazy.filter { !$0.archived }.map(\.sessionId))
             let reminders = records.compactMap { id, record -> SavedSessionResult? in
-                guard let result = record.pendingResult(at: now, listed: live.contains(id)),
+                guard let result = record.resultForHostLookup(at: now, listed: listed.contains(id)),
                       result.watermark.rootInstanceId == id else { return nil }
                 return result
             }
@@ -1019,6 +1020,12 @@ public final class DeckStore: ObservableObject {
             for (scan, hosts) in resolved {
                 self.commitResolvedSnapshot(scan.snapshot, hosts: hosts,
                     disconnected: self.disconnectedSnapshotGeneration == scan.generation)
+            }
+            // Concurrent resolutions captured the same pre-batch records. Register
+            // reminders discovered in an earlier frame with the final Host selection.
+            if resolved.count > 1, self.hostResolver is any ReminderHostResolving,
+               self.sessions.contains(where: { $0.isRetainedReminder || ($0.isStale && $0.confirmedResult != nil) }) {
+                await self.reapplyEngineContextAsync(reResolveHosts: true)
             }
         }
     }
@@ -1145,15 +1152,15 @@ public final class DeckStore: ObservableObject {
             let task = Task { [weak self] in
                 defer { self?.turnLookups.removeValue(forKey: lookup.key) }
                 guard !Task.isCancelled, let metadata = try? await reader.latestCodexTurn(threadID: lookup.threadID),
-                      !Task.isCancelled, let result = lookup.result(from: metadata), let self,
+                      !Task.isCancelled, let turn = lookup.result(from: metadata), let self,
                       self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
-                      let update = self.engine.recoverTurn(result, now: self.reminderClock.now)
+                      let update = self.engine.recoverTurn(turn, now: self.reminderClock.now)
                 else { return }
                 self.handleIngestionUpdate(update, isFirstSnapshot: false)
-                // The empty scan preceded this lookup, so it couldn't watch the
-                // recovered reminder's host yet. Register it on the existing path.
+                // A scan without terminal evidence could not yet register this
+                // result for Host changes, even if its stale row remained listed.
                 if self.hostResolver is any ReminderHostResolving,
-                   self.attentionQueue.contains(where: { $0.id == lookup.key.sessionID && $0.isRetainedReminder }) {
+                   self.sessions.contains(where: { $0.id == lookup.key.sessionID && $0.confirmedResult == turn.result }) {
                     await self.reapplyEngineContextAsync(reResolveHosts: true)
                 }
             }
@@ -1204,8 +1211,10 @@ public final class DeckStore: ObservableObject {
     // Reuse the host change check off the main actor and back off on unrelated WAL writes.
     private func updateHostMonitoring() {
         let monitoredKinds = hostResolver.monitoredReadStateHostKinds(t3Enabled: isT3Enabled)
-        let shouldMonitorVisits = attentionQueue.contains {
-            ($0.hasUnseenFinished || $0.hasUnseenError) && (
+        // A new Host turn invalidates even an accepted result on a still-listed row.
+        let shouldMonitorResults = boardState.sessions.contains {
+            guard let result = $0.confirmedResult, result.state == .finished || result.state == .error else { return false }
+            return (
                 $0.hasPersistentHostEntry
                 || monitoredKinds.contains($0.host.kind)
                 || engine.completionHostKind(for: $0.id).map(monitoredKinds.contains) == true
@@ -1213,7 +1222,7 @@ public final class DeckStore: ObservableObject {
         }
         let shouldMonitorQuestions = monitoredKinds.contains(.t3)
             && boardState.sessions.contains(where: \.canReceiveHostQuestions)
-        guard monitoringRequested, shouldMonitorVisits || shouldMonitorQuestions else {
+        guard monitoringRequested, shouldMonitorResults || shouldMonitorQuestions else {
             hostVisitTask?.cancel()
             hostVisitTask = nil
             return

@@ -77,12 +77,12 @@ swift test -c release --filter ProjectionPerformanceTests
 - T3 使用独立的 Antigravity 配置目录。[`Vendor/agent-monitor/agentdeck-t3-agy.mjs`](../Vendor/agent-monitor/agentdeck-t3-agy.mjs) 检查同一 Antigravity 进程是否同时打开索引与会话数据库，再读取原生状态；普通 `agy` 客户端仍按各自活跃列表扫描。
 - 详见 [`docs/agent-runtime-integration.md`](agent-runtime-integration.md) 与 [`docs/dsh-integration-research.md`](dsh-integration-research.md)。
 
-### 核对空快照下的宿主操作
+### 核对宿主访问、归档和新轮次
 
-按 [ADR-0008](adr/0008-preserve-confirmed-results-after-observation-loss.md)，独立提醒沿用宿主变更检查。完成后的访问只验收匹配的待验收结果。未读异常仍需手动处理、成功打开原会话，或确认原会话已归档、已删除或开始新一轮。
+按 [ADR-0008](adr/0008-preserve-confirmed-results-after-observation-loss.md)，实时列表和独立提醒共用宿主变更检查。即使用户已验收或已读，仍在列表中的会话也要核对宿主是否开始了新一轮。确认换轮后清除旧结果，保留原有的验收和已读记录。完成后的访问只验收匹配的待验收结果。未读异常仍需手动处理、成功打开原会话，或确认原会话已归档、已删除或开始新一轮。
 
-- T3 按原环境和可见线程核对 `archived_at`、`deleted_at`。新一轮需要不同的 `run_id`、更大的 `ordinal` 和实际开始时间。旧库缺少这些字段时，排队、取消排队或切换底层工具都不能单独撤掉提醒。
-- Codex App 沿用桌面端的访问时间和同一本地身份的未读变化。支持分页历史时，用原生线程及唯一匹配的完成时间核对 `thread_turns`，再匹配[持久回执](https://github.com/openai/codex/blob/main/codex-rs/state/migrations/0061_thread_read_state.sql)或后续执行。仅在线程和之前见过的回执从同一数据库一起消失时确认硬删除。重启后没有回执基准、旧库缺表、索引重建或库文件被替换时，缺项都不能证明删除。
+- T3 先核对执行编号和完成时间，跳转期间执行编号变化时保留提醒。按原环境和可见线程核对 `archived_at`、`deleted_at`。新一轮需要不同的 `run_id`、更大的 `ordinal` 和实际开始时间。旧库缺少这些字段时，排队、取消排队或切换底层工具都不能单独撤掉提醒。
+- Codex App 沿用桌面端的访问时间和同一本地身份的未读变化。支持分页历史时，用原生线程及唯一匹配的完成时间核对 `thread_turns`，再匹配[持久回执](https://github.com/openai/codex/blob/main/codex-rs/state/migrations/0061_thread_read_state.sql)或后续执行。同一秒内观察到两轮完成时，宿主索引可能只写入了第一轮。此时不能仅凭完成时间匹配回执，已使用的回执也不能再次验收其他轮次。仅在线程和之前见过的回执从同一数据库一起消失时确认硬删除。重启后没有回执基准、旧库缺表、索引重建或库文件被替换时，缺项都不能证明删除。
 - 暂时读不到宿主数据时保留提醒，仍从结果发生时起算 24 小时。用 `swift test --filter 'SessionReadStateTests/testIndependent|CodexTurnRecoveryTests/testRecoveredIndependent'` 在临时数据库中验证。
 
 ## 联调本地 `Made90Lighting`

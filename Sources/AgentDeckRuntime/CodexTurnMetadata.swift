@@ -21,9 +21,11 @@ struct CodexTurnMetadata: Sendable {
     let startedAt: Int64
     let completedAt: Int64
     let readTurnID: String?
+    let archived: Bool
 
     init(threadID: String, turnID: String, status: String, startedAt: Int64, completedAt: Int64,
-         readTurnID: String? = nil) {
+         readTurnID: String? = nil, archived: Bool = false) {
+        self.archived = archived
         self.threadID = threadID
         self.turnID = turnID
         self.status = CodexTurnStatus(rawValue: status)
@@ -50,7 +52,7 @@ extension CodexSQLiteOriginatorReader {
 
         // A receipt may already exist before the last live row goes stale.
         // It is usable only with this exact native turn on the desktop Host.
-        let readTurnID = reminderMetadata(for: [threadID: ""]).value[threadID]?.readTurn
+        let thread = reminderMetadata(for: [threadID: ""]).value[threadID]
         // Select the latest turn BEFORE validating it. A later in-progress turn
         // must prevent a match with an earlier, already completed one.
         let sql = """
@@ -76,7 +78,7 @@ extension CodexSQLiteOriginatorReader {
             return CodexTurnMetadata(
                 threadID: String(cString: id), turnID: String(cString: turn), status: String(cString: status),
                 startedAt: sqlite3_column_int64(statement, 3), completedAt: sqlite3_column_int64(statement, 4),
-                readTurnID: readTurnID
+                readTurnID: thread?.readTurn, archived: thread?.archived == true
             )
         }
     }
@@ -193,8 +195,15 @@ struct CodexTurnLookup: Sendable {
             hostThreadId: evidence.hostThreadId, forkedFrom: evidence.forkedFrom,
             reason: status == .interrupted ? "user_interrupted" : nil
         )
+        var update: HostResultUpdate?
+        if case .codexDesktop(let nativeID, _) = host, nativeID == threadID {
+            if metadata.archived {
+                update = .removed
+            } else if status == .completed, metadata.readTurnID == metadata.turnID {
+                update = .observed(.codexReceipt(nativeID: nativeID, turnID: metadata.turnID))
+            }
+        }
         return .init(sessionID: key.sessionID, harness: harness, host: host,
-                     hasPersistentHost: hasPersistentHost, result: result,
-                     confirmedRead: status == .completed && host.kind == .codexDesktop && metadata.readTurnID == metadata.turnID)
+                     hasPersistentHost: hasPersistentHost, result: result, hostUpdate: update)
     }
 }

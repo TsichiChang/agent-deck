@@ -216,7 +216,9 @@ public struct HostRouter: HostRouting, Sendable {
             // A delivered URL can land on the home screen. Only a new open of
             // this exact foreground target during delivery confirms the jump.
             guard case .jumped(.t3, let detail, .unconfirmed) = outcome, let before,
-                  let after = await t3Target(session), let opened = after.openedAt,
+                  let after = await t3Target(session), before.run == after.run,
+                  session.boundT3Run == nil || after.run == session.boundT3Run,
+                  let opened = after.openedAt,
                   before.openedAt.map({ opened > $0 }) ?? true,
                   opened.timeIntervalSince(requestedAt) > -0.001, opened <= Date(),
                   let bundle = DeckHostKind.t3.bundleIdentifier,
@@ -555,7 +557,7 @@ public struct HostRouter: HostRouting, Sendable {
 
             let target = DeckHost.tmux(paneId: paneId, socketPath: socketPath, outerAppBundleId: outerAppBundleId)
             // A detached session also accepts select-pane, but no client displays the result.
-            let focused = activated && selected != nil && targetSessionName != nil
+            let focused = activated && selected?.matchedBundleId != nil && targetSessionName != nil
             return .jumped(
                 host: .tmux, detail: "tmux select-pane -t \(paneId)",
                 destination: focused ? .session(target) : .unconfirmed

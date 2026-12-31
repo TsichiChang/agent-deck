@@ -494,7 +494,7 @@ final class HostJumpResultTests: XCTestCase {
     func testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane() async throws {
         let backend = RecordingHostExecutionBackend()
         backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "display-message", result: .init(stdout: "work\t@3\n"))
-        let host = DeckHost.tmux(paneId: "%32", socketPath: nil, outerAppBundleId: nil)
+        let host = DeckHost.tmux(paneId: "%32", socketPath: nil, outerAppBundleId: "com.apple.Terminal")
         let store = makeStore(host: host, router: HostRouter(backend: backend))
         store.ingestSnapshot(snapshot(.error))
         let target = try XCTUnwrap(store.attentionQueue.first)

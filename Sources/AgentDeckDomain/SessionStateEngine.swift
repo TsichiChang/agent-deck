@@ -430,6 +430,7 @@ public struct SessionStateEngine: Sendable {
         now: Date = Date()
     ) -> SessionStateUpdate {
         monitorDisconnected = disconnected
+        let hosts = preservingDelegates(in: hosts, snapshot: snapshot)
         lastSnapshot = snapshot
         lastHosts = hosts
         if let projects {
@@ -472,7 +473,11 @@ public struct SessionStateEngine: Sendable {
         now: Date = Date()
     ) -> SessionStateUpdate {
         if let hosts {
-            lastHosts = hosts
+            if let lastSnapshot, t3Enabled != false {
+                lastHosts = preservingDelegates(in: hosts, snapshot: lastSnapshot)
+            } else {
+                lastHosts = hosts
+            }
         }
         if let projects {
             configuredProjects = projects
@@ -720,12 +725,12 @@ public struct SessionStateEngine: Sendable {
         let harness: DeckHarness
         let host: DeckHost
         let persistent: Bool
-        let result: SessionStateWatermark
-        let confirmedRead: Bool
+        package let result: SessionStateWatermark
+        let hostUpdate: HostResultUpdate?
 
         package init(sessionID: String, harness: DeckHarness, host: DeckHost,
-                     hasPersistentHost: Bool, result: SessionStateWatermark, confirmedRead: Bool = false) {
-            self.confirmedRead = confirmedRead
+                     hasPersistentHost: Bool, result: SessionStateWatermark, hostUpdate: HostResultUpdate? = nil) {
+            self.hostUpdate = hostUpdate
             id = sessionID
             self.harness = harness
             self.host = host
@@ -741,9 +746,7 @@ public struct SessionStateEngine: Sendable {
         guard let snapshot = lastSnapshot, let occurred = RFC3339DateParser.parse(turn.result.stateSince),
               occurred <= now else { return nil }
         var hosts = lastHosts
-        if turn.confirmedRead, case .codexDesktop(let native, _) = turn.host {
-            hosts.resultUpdates[turn.result] = .observed(.codexReceipt(nativeID: native))
-        }
+        if let update = turn.hostUpdate { hosts.resultUpdates[turn.result] = update }
         return runIngestionPipeline(
             snapshot: snapshot, hosts: hosts, projects: configuredProjects, favorites: state.favorites,
             projectFilter: state.projectFilter, hostFilter: state.hostFilter,
@@ -802,6 +805,28 @@ public struct SessionStateEngine: Sendable {
         )
         update.resultsChanged = observedChanges || hostChanges
         return update
+    }
+
+    /// A missing provider row does not promote a known T3 delegate into a new top-level Session.
+    /// Keep the mapping only while observing the same root without an explicit reassignment.
+    private func preservingDelegates(in hosts: ResolvedSnapshotHosts, snapshot: MonitorSnapshot) -> ResolvedSnapshotHosts {
+        guard let previous = lastSnapshot else { return hosts }
+        let missing = lastHosts.hostsBySessionID.filter { id, host in
+            host.lineageMetadata?.isSubagent == true && hosts.hostsBySessionID[id]?.lineageMetadata == nil
+        }
+        guard !missing.isEmpty else { return hosts }
+        var roots: [String: MonitorInstanceState] = [:]
+        for row in previous.sessions where !row.archived && missing[row.sessionId] != nil {
+            roots[row.sessionId] = row.rootInstance
+        }
+        var resolved = hosts
+        for row in snapshot.sessions where !row.archived {
+            guard let prior = roots[row.sessionId], let root = row.rootInstance,
+                  prior.instanceId == root.instanceId, prior.harness == root.harness,
+                  prior.forkedFrom == root.forkedFrom, prior.process == root.process else { continue }
+            resolved.hostsBySessionID[row.sessionId] = missing[row.sessionId]
+        }
+        return resolved
     }
 
     private static func deduplicatedSessions(in snapshot: MonitorSnapshot) -> [MonitorSessionAggregate] {
@@ -983,7 +1008,7 @@ public struct SessionStateEngine: Sendable {
             // Workers have independent clocks and must keep their own priority.
             var session = projectedSession
             session.delegatedQuestionSources = entry.delegatedQuestionSources
-            let update = session.confirmedResult.flatMap { hosts.resultUpdates[$0] }
+            let update = hosts.update(for: session.confirmedResult, saved: records[id]?.result)
             if let event = session.confirmedResult, records[id]?.isEarlierTurn(event) == true || update?.isSuperseded == true {
                 // The first snapshot may already show an obsolete result. Remember it for cold replays.
                 if update?.isSuperseded == true && records[id]?.result?.watermark != event {
@@ -1023,6 +1048,12 @@ public struct SessionStateEngine: Sendable {
                 board.hostReads[id] = observation
             } else {
                 board.hostReads[id] = hostReadStates[id]
+            }
+            if case .t3 = session.host, let event = session.confirmedResult {
+                session.boundT3Run = board.hostReads[id]?.boundRun(for: event)
+                if session.boundT3Run == nil, let saved = records[id]?.result, saved.watermark == event {
+                    session.boundT3Run = saved.t3Run
+                }
             }
             if let existingIndex {
                 board.sessions[existingIndex] = session

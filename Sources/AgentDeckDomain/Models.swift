@@ -304,6 +304,7 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     /// Host questions can outlive the turn. Keep the monitor's blockers and watermark intact.
     // A live delegate may still have an open Host request after its work finished.
     var delegatedQuestionSources: [String] = []
+    package internal(set) var boundT3Run: HostCompletionEvidence.T3Run?
     public internal(set) var pendingHostQuestions: [MonitorPendingBlocker] = []
     public var pendingRequestCount: Int { pendingBlockers.count + pendingHostQuestions.count }
     public var process: MonitorProcessFingerprint?

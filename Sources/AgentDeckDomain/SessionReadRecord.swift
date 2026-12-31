@@ -8,14 +8,18 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     var acknowledgement: SessionStateWatermark?
     var result: SavedSessionResult?
 
-    /// Eligibility for independent reminders only. A live Session and its read state
-    /// are still reconciled against the original result after this window.
-    package func pendingResult(at now: Date, listed: Bool = false) -> SavedSessionResult? {
+    package func pendingResult(at now: Date) -> SavedSessionResult? {
+        resultForHostLookup(at: now, listed: false)
+    }
+
+    /// A listed result can become obsolete even after the user handles it.
+    /// Only an independent reminder requires both unread status and a live deadline.
+    package func resultForHostLookup(at now: Date, listed: Bool) -> SavedSessionResult? {
         guard let result, result.retired != true, result.isValid,
               result.watermark.state == .finished || result.watermark.state == .error,
               let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
-              now >= occurred, listed || now < occurred.addingTimeInterval(Self.retention),
-              !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
+              now >= occurred, listed || (now < occurred.addingTimeInterval(Self.retention)
+                  && !result.watermark.matchesAcknowledgement(acknowledgement)) else { return nil }
         return result
     }
 
@@ -65,7 +69,7 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         // A worker failure may also carry a separate notification for the owner.
         if result?.watermark == acknowledgement, result?.hiddenCompletion == nil, result?.replaySince == nil,
            result?.compactingSince == nil, result?.t3Run == nil, result?.consumedThrough == nil,
-           result?.previousT3RunID == nil, result?.retired != true { return }
+           result?.previousT3RunID == nil, result?.codexReceipt == nil, result?.retired != true { return }
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encodeIfPresent(result, forKey: .result)
     }
@@ -87,6 +91,7 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     // T3 can still point to the preceding run when the monitor reports a new result.
     var previousT3RunID: String?
     var consumedThrough: Date?
+    var codexReceipt: HostReadHistory.CodexReceipt?
     package let watermark: SessionStateWatermark
     package var harness: DeckHarness { owner.harness }
     package var groupId: String? { owner.groupId }
@@ -120,6 +125,7 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
         t3Run = history.t3Run
         previousT3RunID = history.previousT3RunID
         consumedThrough = history.consumedThrough
+        codexReceipt = history.codexReceipt
     }
 
     func hasObserved(_ event: SessionStateWatermark) -> Bool {
@@ -132,13 +138,14 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
 
     private enum CodingKeys: CodingKey {
         case watermark, fallbackKind, hiddenCompletion, retired, supersededAt, replaySince, compactingSince
-        case t3Run, previousT3RunID, consumedThrough
+        case t3Run, previousT3RunID, consumedThrough, codexReceipt
     }
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
         consumedThrough = try fields.decodeIfPresent(Date.self, forKey: .consumedThrough)
+        codexReceipt = try fields.decodeIfPresent(HostReadHistory.CodexReceipt.self, forKey: .codexReceipt)
         previousT3RunID = try fields.decodeIfPresent(String.self, forKey: .previousT3RunID)
         t3Run = try fields.decodeIfPresent(HostCompletionEvidence.T3Run.self, forKey: .t3Run)
         compactingSince = try fields.decodeIfPresent(String.self, forKey: .compactingSince)
@@ -184,6 +191,7 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
             hasUnseenFinished: watermark.state == .finished
         )
         session.latestTurnEvidence = watermark
+        session.boundT3Run = t3Run
         return session
     }
 
