@@ -26,9 +26,9 @@ private extension MacLightDisplayFixture {
 }
 
 extension OffscreenViewHost where Content == SettingsWindowView {
-    func press(_ label: String, line: UInt = #line) throws {
-        let control = try XCTUnwrap(findAccessibilityElement(exactLabel: label), label, line: line)
-        XCTAssertTrue(control.accessibilityPerformPress(), label, line: line)
+    func press(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let control = try XCTUnwrap(findAccessibilityElement(exactLabel: label), label, file: file, line: line)
+        XCTAssertTrue(control.accessibilityPerformPress(), label, file: file, line: line)
         pumpLayout()
     }
 }

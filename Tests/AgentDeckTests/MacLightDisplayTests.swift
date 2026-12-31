@@ -274,11 +274,6 @@ extension SettingsConsolidationAndFocusTests {
         fixture.startWork()
         let host = fixture.host()
         defer { host.teardown() }
-        func press(_ label: String) throws {
-            let control = try XCTUnwrap(host.findAccessibilityElement(exactLabel: label), label)
-            XCTAssertTrue(control.accessibilityPerformPress(), label)
-            host.pumpLayout()
-        }
         func connect(_ displays: [ConnectedDisplayInfo]) {
             fixture.screens.environment.displays = displays
             NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -287,31 +282,31 @@ extension SettingsConsolidationAndFocusTests {
 
         let both = [MacLightDisplayFixture.builtIn, MacLightDisplayFixture.external]
         let bars = [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar]
-        try press("启用 Mac 顶部灯带")
-        try press("所有屏幕")
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("所有屏幕")
         connect(both)
         XCTAssertEqual(fixture.visibleFrames, bars)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：展示中"))
 
-        try press("指定屏幕")
+        try host.press("指定屏幕")
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：未选中"))
-        try press("在「外接屏幕」展示顶部灯带")
+        try host.press("在「外接屏幕」展示顶部灯带")
         XCTAssertEqual(fixture.visibleFrames, bars)
         connect([])
         XCTAssertTrue(fixture.visibleFrames.isEmpty)
         XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget.displayIDs, ["A", "B"])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：未连接"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：未连接"))
-        try press("移除「外接屏幕」")
+        try host.press("移除「外接屏幕」")
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：未连接"))
 
         connect(both)
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：未选中"))
-        try press("所有屏幕")
+        try host.press("所有屏幕")
         XCTAssertEqual(fixture.visibleFrames, bars)
     }
 

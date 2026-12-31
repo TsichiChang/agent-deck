@@ -214,7 +214,7 @@ final class MenuBarLightBandView: NSView {
     private let gradientAlphas: [CGFloat]
     private var currentLight: MenuBarLight?
     private var timing: MenuBarLightTiming?
-    private var currentTrialID: UUID?
+    private var currentPreviewID: UUID?
     private var reduceMotion = false
 
     init(frame: NSRect, overlaysMenuBar: Bool) {
@@ -241,10 +241,10 @@ final class MenuBarLightBandView: NSView {
         (band.presentation()?.colors ?? band.colors) as? [CGColor]
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil, timing: MenuBarLightTiming? = nil) {
-        let newTrial = trialID != nil && trialID != currentTrialID
-        currentTrialID = trialID
-        guard timing != nil || newTrial || currentLight != light ||
+    func display(_ light: MenuBarLight, reduceMotion: Bool, previewID: UUID? = nil, timing: MenuBarLightTiming? = nil) {
+        let newPreview = previewID != nil && previewID != currentPreviewID
+        currentPreviewID = previewID
+        guard timing != nil || newPreview || currentLight != light ||
                 self.reduceMotion != reduceMotion || band.frame != bounds else { return }
         self.timing = timing ?? MenuBarLightTiming(startedAt: CACurrentMediaTime(), fromColors: currentColors)
         currentLight = light

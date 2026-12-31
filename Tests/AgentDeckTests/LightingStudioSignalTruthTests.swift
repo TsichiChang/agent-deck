@@ -194,21 +194,28 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
     // MARK: - Slice 2: Mac Top Light Off-State Display Row Status
 
-    func testScreenLightDisplayRowStatusNeverShowsActiveGreenWhenMasterSwitchIsOff() {
+    func testScreenLightRowsShowDisabledWhenMasterIsOffAndNoScreenTrialIsRunning() {
         for isTargeted in [true, false] {
             let status = ScreenLightDisplayRowStatus.resolve(isLightEnabled: false, isTargeted: isTargeted)
             XCTAssertEqual(status, .disabled)
             XCTAssertEqual(status.badgeTitle, "未开启")
             XCTAssertFalse(status.isActiveGreen)
         }
+    }
+
+    func testScreenLightRowsShowActiveOnlyOnVisibleTargetScreens() {
         let active = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true, isVisible: true)
         XCTAssertEqual(active.badgeTitle, "展示中")
         XCTAssertTrue(active.isActiveGreen)
+    }
 
+    func testScreenLightRowsShowStandbyOnIdleTargetScreens() {
         let standby = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true)
         XCTAssertEqual(standby.badgeTitle, "待机")
         XCTAssertFalse(standby.isActiveGreen)
+    }
 
+    func testScreenLightRowsDistinguishUnselectedScreensFromIdleTargets() {
         let unselected = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: false)
         XCTAssertEqual(unselected, .unselected)
         XCTAssertFalse(unselected.isActiveGreen)

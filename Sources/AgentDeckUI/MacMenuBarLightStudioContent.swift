@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: - Mac Menu Bar Light Strip Studio Content
 
-private struct MenuBarLightTrial: Identifiable {
+private struct WindowLightPreview: Identifiable {
     let id = UUID()
     let state: AmbientStateKey
 }
@@ -20,7 +20,7 @@ struct MacMenuBarLightStudioContent: View {
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
     @ObservedObject private var screenInventory: ScreenInventoryMonitor
     @State private var choosingFirstDisplay = false
-    @State private var trial: MenuBarLightTrial?
+    @State private var windowPreview: WindowLightPreview?
     @State private var previewResetTask: Task<Void, Never>?
     @State private var draggingStateKey: AmbientStateKey?
     @State private var dropTargetStateKey: AmbientStateKey?
@@ -76,7 +76,7 @@ struct MacMenuBarLightStudioContent: View {
                 reduceTransparency: screenInventory.environment.reduceTransparency,
                 menuBarLighting: menuBarLighting,
                 isEnabled: isEnabled,
-                trial: trial
+                windowPreview: windowPreview
             )
             .padding(.horizontal, 20)
             .padding(.vertical, 7)
@@ -110,7 +110,7 @@ struct MacMenuBarLightStudioContent: View {
         .onDisappear {
             lightingDraft.flush()
             previewResetTask?.cancel()
-            trial = nil
+            windowPreview = nil
         }
     }
 
@@ -649,12 +649,12 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private func triggerPreview(for key: AmbientStateKey) {
-        trial = MenuBarLightTrial(state: key)
+        windowPreview = WindowLightPreview(state: key)
         previewResetTask?.cancel()
         previewResetTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3.0))
             guard !Task.isCancelled else { return }
-            trial = nil
+            windowPreview = nil
         }
     }
 }
@@ -666,15 +666,15 @@ private struct SettingsTopLightPreview: View {
     let reduceTransparency: Bool
     let menuBarLighting: AmbientLightingConfig
     let isEnabled: Bool
-    let trial: MenuBarLightTrial?
+    let windowPreview: WindowLightPreview?
 
     private func caption(for state: AmbientStateKey, light: MenuBarLight?) -> String {
         if reduceTransparency { return "已开启「降低透明度」，系统已隐藏灯带" }
-        if !isEnabled && trial == nil {
+        if !isEnabled && windowPreview == nil {
             return "Mac 顶部灯带未开启，可在下方预览各状态的灯效"
         }
         guard state != .idle else {
-            return surface.snapshot.menuBarLightPreview == nil ? "当前无活跃状态，灯带熄灭" : "当前无活跃状态"
+            return surface.snapshot.screenLightTrial == nil ? "当前无活跃状态，灯带熄灭" : "当前无活跃状态"
         }
         guard let light else { return "当前预览：\(state.title)已关闭，灯带熄灭" }
         let style = reduceMotion ? "静态" : light.rule.style.title
@@ -683,14 +683,14 @@ private struct SettingsTopLightPreview: View {
 
     var body: some View {
         let indicator = MenuBarStatusSignature(snapshot: surface.snapshot).indicator
-        let state = trial?.state ?? indicator.tone.ambientStateKey ?? .idle
-        let light = isEnabled || trial != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
+        let state = windowPreview?.state ?? indicator.tone.ambientStateKey ?? .idle
+        let light = isEnabled || windowPreview != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
 
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .top) {
                 DeckPalette.surfaceRecessed
                 if !reduceTransparency, let light {
-                    MenuBarLightPreviewBand(reduceMotion: reduceMotion, light: light, trialID: trial?.id)
+                    MenuBarLightPreviewBand(reduceMotion: reduceMotion, light: light, previewID: windowPreview?.id)
                         .frame(height: height)
                         .allowsHitTesting(false)
                 }
@@ -710,7 +710,7 @@ private struct SettingsTopLightPreview: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
-                if !reduceTransparency, surface.snapshot.menuBarLightPreview != nil {
+                if !reduceTransparency, surface.snapshot.screenLightTrial != nil {
                     Text("屏幕试灯中")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
@@ -726,13 +726,13 @@ private struct SettingsTopLightPreview: View {
 private struct MenuBarLightPreviewBand: NSViewRepresentable {
     let reduceMotion: Bool
     let light: MenuBarLight
-    let trialID: UUID?
+    let previewID: UUID?
 
     func makeNSView(context: Context) -> MenuBarLightBandView {
         MenuBarLightBandView(frame: .zero, overlaysMenuBar: false)
     }
 
     func updateNSView(_ view: MenuBarLightBandView, context: Context) {
-        view.display(light, reduceMotion: reduceMotion, trialID: trialID)
+        view.display(light, reduceMotion: reduceMotion, previewID: previewID)
     }
 }
