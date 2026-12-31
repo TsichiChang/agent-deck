@@ -11,6 +11,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     case standby
     case active
     case systemHidden
+    case fullScreenHidden
     case unselected
 
     public var badgeTitle: String {
@@ -19,6 +20,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         case .standby: "待机"
         case .active: "展示中"
         case .systemHidden: "系统已隐藏"
+        case .fullScreenHidden: "全屏已隐藏"
         case .unselected: "未选中"
         }
     }
@@ -31,11 +33,13 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         isLightEnabled: Bool,
         isTargeted: Bool,
         reduceTransparency: Bool = false,
+        hiddenInFullScreen: Bool = false,
         isVisible: Bool = false
     ) -> ScreenLightDisplayRowStatus {
         guard isLightEnabled else { return .disabled }
         guard isTargeted else { return .unselected }
         if reduceTransparency { return .systemHidden }
+        if hiddenInFullScreen { return .fullScreenHidden }
         return isVisible ? .active : .standby
     }
 }

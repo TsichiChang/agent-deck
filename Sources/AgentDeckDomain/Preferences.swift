@@ -287,6 +287,7 @@ public struct DeckPreferences: Codable, Equatable, Sendable {
     public var menuBarStyle: MenuBarDisplayStyle = .smartCount
     public var menuBarLightEnabled: Bool = false
     public var menuBarLightHeight = ScreenLightHeight.standard
+    public var menuBarLightHideInFullScreen = false
     public var menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary
     public var openWindowOnLaunch: Bool = true
     public var autoCheckUpdates: Bool = true
@@ -360,6 +361,7 @@ extension DeckPreferences {
         case menuBarStyle
         case menuBarLightEnabled
         case menuBarLightHeight
+        case menuBarLightHideInFullScreen
         case menuBarLightDisplayTarget
         case openWindowOnLaunch
         case autoCheckUpdates
@@ -419,6 +421,7 @@ extension DeckPreferences {
         menuBarLightHeight = ScreenLightHeight.normalized(
             try values.decodeIfPresent(Int.self, forKey: .menuBarLightHeight) ?? ScreenLightHeight.standard
         )
+        menuBarLightHideInFullScreen = try values.decodeIfPresent(Bool.self, forKey: .menuBarLightHideInFullScreen) ?? false
         menuBarLightDisplayTarget = (try values.decodeIfPresent(ScreenLightDisplayTarget.self, forKey: .menuBarLightDisplayTarget) ?? .primary).normalized()
         openWindowOnLaunch = try values.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
         autoCheckUpdates = try values.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
@@ -447,6 +450,7 @@ extension DeckPreferences {
         try container.encode(menuBarStyle, forKey: .menuBarStyle)
         try container.encode(menuBarLightEnabled, forKey: .menuBarLightEnabled)
         try container.encode(menuBarLightHeight, forKey: .menuBarLightHeight)
+        try container.encode(menuBarLightHideInFullScreen, forKey: .menuBarLightHideInFullScreen)
         try container.encode(menuBarLightDisplayTarget, forKey: .menuBarLightDisplayTarget)
         try container.encode(openWindowOnLaunch, forKey: .openWindowOnLaunch)
         try container.encode(autoCheckUpdates, forKey: .autoCheckUpdates)
@@ -472,6 +476,7 @@ public enum PreferenceEdit {
     case onboardingReminder(OnboardingPreferences.ReminderChoice)
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
     case menuBarLightHeight(Int)
+    case menuBarLightHideInFullScreen(Bool)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
     case ambientEnabled(Bool)
@@ -865,6 +870,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         case .menuBarIconEnabled(let value): next.menuBarIconEnabled = value
         case .menuBarStyle(let style): next.menuBarStyle = style
         case .menuBarLightHeight(let height): next.menuBarLightHeight = ScreenLightHeight.normalized(height)
+        case .menuBarLightHideInFullScreen(let value): next.menuBarLightHideInFullScreen = value
         case .menuBarLightEnabled(let value): next.menuBarLightEnabled = value
         case .menuBarLightDisplayTarget(let target): next.menuBarLightDisplayTarget = target.normalized()
         case .openWindowOnLaunch(let value): next.openWindowOnLaunch = value

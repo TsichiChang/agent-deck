@@ -64,13 +64,15 @@ final class MenuBarLightController: NSObject {
         _ signature: MenuBarStatusSignature, replay: Bool = false, at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
         update(signature.sessionLight, displayTarget: signature.lightBarDisplayTarget,
-               height: signature.lightBarHeight, trial: signature.trialLight, replay: replay, at: mediaTime)
+               height: signature.lightBarHeight, hideInFullScreen: signature.lightBarHideInFullScreen,
+               trial: signature.trialLight, replay: replay, at: mediaTime)
     }
 
     func update(
         _ next: MenuBarLight?,
         displayTarget nextTarget: ScreenLightDisplayTarget = .primary,
         height: Int = ScreenLightHeight.standard,
+        hideInFullScreen: Bool = false,
         trial nextTrial: MenuBarLight? = nil,
         replay: Bool = false,
         at mediaTime: CFTimeInterval = CACurrentMediaTime()
@@ -91,8 +93,10 @@ final class MenuBarLightController: NSObject {
         }
         let lightChanged = trialChanged || (trial == nil && sessionChanged)
         let layout = screenInventory.layout
-        guard lightChanged || normalizedTarget != layout.selection || height != layout.height else { return }
-        screenInventory.setSelection(normalizedTarget, height: height)
+        guard lightChanged || normalizedTarget != layout.selection || height != layout.height
+                || hideInFullScreen != screenInventory.hideInFullScreen else { return }
+        screenInventory.setSelection(normalizedTarget, height: height, hideInFullScreen: hideInFullScreen,
+                                     startingTrial: trialChanged && nextTrial != nil)
         refresh(lightChanged: lightChanged)
     }
 
@@ -170,7 +174,7 @@ final class MenuBarLightPanel: NSPanel {
         strip = MenuBarLightBandView(frame: NSRect(origin: .zero, size: frame.size), overlaysMenuBar: overlaysMenuBar)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllApplications]
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false

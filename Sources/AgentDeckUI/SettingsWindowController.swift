@@ -121,6 +121,7 @@ package enum SettingsSearchID {
     static let sessionColors = "session-colors"
     static let menuBarLight = "menubar-light"
     static let menuBarLightHeight = "menubar-light-height"
+    static let menuBarLightFullScreen = "menubar-light-full-screen"
     static let menuBarLightDisplays = "menubar-light-displays"
     static let menuBarLightRules = "menubar-light-rules"
     static let menuBarLightTransition = "menubar-light-transition"
@@ -169,6 +170,7 @@ public enum SettingsSearchIndex {
             // Mac 顶部灯带
             SettingsSearchEntry(id: SettingsSearchID.menuBarLight, pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关屏幕顶部灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "屏幕灯带", "菜单栏与屏幕灯带", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
             SettingsSearchEntry(id: SettingsSearchID.menuBarLightHeight, pane: .macMenuBar, title: "Mac 顶部灯带高度", subtitle: "统一调整各屏幕顶边的灯带高度，默认 24 pt", keywords: ["height", "light", "屏幕顶部", "贴顶", "厚度"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightFullScreen, pane: .macMenuBar, title: "全屏时隐藏灯带", subtitle: "只在全屏应用所在屏幕上隐藏 Mac 顶部灯带", keywords: ["fullscreen", "full screen", "演示", "视频"]),
             SettingsSearchEntry(id: SettingsSearchID.menuBarLightDisplays, pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "选择「跟随主屏幕」「所有屏幕」或「指定屏幕」，在选中屏幕试灯", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "primary", "屏幕试灯", "试灯", "多屏", "多显示器", "显示器", "屏幕", "主显示器", "副屏", "外接", "断开", "未连接", "离线", "重连", "主屏幕临时接替", "手动取消", "移除", "灯光工作室"]),
             SettingsSearchEntry(id: SettingsSearchID.menuBarLightRules, pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，在窗口内预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "窗口预览", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
             SettingsSearchEntry(id: SettingsSearchID.menuBarLightTransition, pane: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),

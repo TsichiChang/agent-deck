@@ -14,6 +14,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     public let style: MenuBarDisplayStyle
     public let lightBarEnabled: Bool
     private(set) var lightBarHeight = ScreenLightHeight.standard
+    private(set) var lightBarHideInFullScreen = false
     public let lightBarDisplayTarget: ScreenLightDisplayTarget
     public let ambientActive: Bool
     public let priorityOrder: [AmbientStateKey]
@@ -132,6 +133,9 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
         lightBarHeight = snapshot.menuBarLightHeight
+        // With the master off, sample windows only for the duration of a real screen trial.
+        lightBarHideInFullScreen = snapshot.menuBarLightHideInFullScreen
+            && (snapshot.menuBarLightEnabled || snapshot.screenLightTrial != nil)
         // A different question can arrive without changing the count or strip color.
         if resolvedIndicatorState == .waitingInput, sessionLight?.rule.style == .flash {
             waitingFlash = snapshot.ambientActivity

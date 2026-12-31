@@ -142,6 +142,16 @@ struct MacMenuBarLightStudioContent: View {
                     )
                 )
 
+                StudioToggleRow(
+                    title: "全屏时隐藏灯带",
+                    subtitle: "仅隐藏全屏应用所在屏幕的灯带和试灯，退出全屏后接续当前灯效。",
+                    isOn: Binding(
+                        get: { preferences.menuBarLightHideInFullScreen },
+                        set: { _ = store.edit(.menuBarLightHideInFullScreen($0)) }
+                    )
+                )
+                .settingsSearchHighlight([SettingsSearchID.menuBarLightFullScreen], highlightedID: highlightedEntryID, cornerRadius: 6)
+
                 if let accessibilityNotice {
                     inlineNoticeRow(icon: "info.circle.fill", color: DeckPalette.signalAmber, text: accessibilityNotice)
                 }
@@ -417,7 +427,7 @@ struct MacMenuBarLightStudioContent: View {
     private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus, display: ConnectedDisplayInfo) -> some View {
         let color: Color = switch status {
         case .active: DeckPalette.signalGreen
-        case .systemHidden: DeckPalette.signalAmber
+        case .systemHidden, .fullScreenHidden: DeckPalette.signalAmber
         case .disabled, .standby, .unselected: DeckPalette.textSecondary
         }
         return Text(status.badgeTitle)

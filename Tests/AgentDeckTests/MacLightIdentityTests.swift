@@ -91,6 +91,14 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(mirrored)，屏幕状态：展示中"))
         XCTAssertEqual(try host.isChecked(source), false)
         XCTAssertEqual(try host.isChecked(mirrored), true)
+        // Only the mirror member is selected. Both rows reflect the source's full-screen window.
+        fixture.screens.windows = [MacLightDisplayFixture.window(CGRect(x: 2100, y: -100, width: 1200, height: 800))]
+        try host.press("全屏时隐藏灯带")
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(source)，屏幕状态：全屏已隐藏"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(mirrored)，屏幕状态：全屏已隐藏"))
+        XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, single)
+        fixture.screens.windows = []
         fixture.connect([Desk.a, Desk.b, Desk.c])
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
