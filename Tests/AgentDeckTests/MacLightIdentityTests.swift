@@ -330,6 +330,35 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try host.isChecked("工位屏（右侧）"), false)
     }
 
+    func testMacLightRemembersACollisionFirstSeenWhileCheckingFullScreenForATrial() throws {
+        let url = try temporaryPreferencesURL()
+        var other = Desk.c
+        other.serial = Desk.b.serial
+        do {
+            let fixture = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+            defer { fixture.shutdown() }
+            fixture.connect([Desk.a, Desk.b])
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press("启用 Mac 顶部灯带")
+            try host.press("全屏时隐藏灯带")
+            try host.press("指定屏幕")
+            try host.press("在「工位屏」展示顶部灯带")
+            try host.press("在「内置屏幕」展示顶部灯带")
+            fixture.screens.environment.displays = ScreenDisplayIdentity.connectedDisplays(
+                online: [Desk.a, Desk.b, other], primary: 1
+            )
+            try host.press("在选中屏幕试灯")
+            XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
+            XCTAssertEqual(try host.isChecked("工位屏（左侧）"), true)
+        }
+        let fixture = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+        defer { fixture.shutdown() }
+        fixture.connect([Desk.a, other])
+        fixture.startWork()
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+    }
+
     func testMacLightOnlyAssociatesLegacyUUIDWithConfirmedHardwareBeforePortSwap() throws {
         let uuid = try XCTUnwrap(Desk.b.uuid?.uuidString)
         var other = Desk.c

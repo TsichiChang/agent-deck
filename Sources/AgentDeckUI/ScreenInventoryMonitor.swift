@@ -147,14 +147,31 @@ package final class ScreenInventoryMonitor: ObservableObject {
         if updated != target { store.edit(.menuBarLightDisplayTarget(updated)) }
     }
 
+    func selectionWithObservedIdentities(_ target: ScreenLightDisplayTarget) -> ScreenLightDisplayTarget {
+        var current = target
+        for id in target.displayIDs {
+            if let observed = layout.selection.identities[id] {
+                current.identities[id] = observed
+            }
+        }
+        return current
+    }
+
+    private func saveObservedIdentities() {
+        guard let store else { return }
+        // Only supplement the current keys. A late screen event must never restore
+        // a different mode, an old name, or a device the user has already removed.
+        let target = store.preferences.menuBarLightDisplayTarget
+        let updated = selectionWithObservedIdentities(target)
+        if target != updated { store.edit(.menuBarLightDisplayTarget(updated)) }
+    }
+
     func refresh() {
         let next = currentEnvironment()
         if next != environment {
             environment = next
             layout = ScreenLightLayout(environment: next, selection: layout.selection, height: layout.height)
-            if let store, store.preferences.menuBarLightDisplayTarget != layout.selection {
-                store.edit(.menuBarLightDisplayTarget(layout.selection))
-            }
+            saveObservedIdentities()
         }
         environmentChanged?()
     }
@@ -171,7 +188,13 @@ package final class ScreenInventoryMonitor: ObservableObject {
         } else if layout.selection == selection && layout.height == height {
             return
         }
-        layout = ScreenLightLayout(environment: environment, selection: selection, height: height)
+        layout = ScreenLightLayout(environment: environment, selection: selectionWithObservedIdentities(selection),
+                                   height: height)
+        if layout.selection != selection {
+            // A trial may be the first observation of a collision. Finish delivering
+            // the current DeckStore snapshot before publishing the additional evidence.
+            Task { @MainActor [weak self] in self?.saveObservedIdentities() }
+        }
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {

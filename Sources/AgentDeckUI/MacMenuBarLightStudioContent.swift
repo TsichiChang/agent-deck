@@ -60,7 +60,7 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private var displayTarget: ScreenLightDisplayTarget {
-        preferences.menuBarLightDisplayTarget
+        screenInventory.selectionWithObservedIdentities(preferences.menuBarLightDisplayTarget)
     }
 
     private var orderedActiveStates: [AmbientStateKey] {
