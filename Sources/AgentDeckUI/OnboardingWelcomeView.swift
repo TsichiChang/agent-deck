@@ -247,14 +247,23 @@ package struct OnboardingWelcomeView: View {
             }
             .buttonStyle(DeckSecondaryButtonStyle())
         } else {
-            Text("屏幕顶部用颜色提示会话状态。稍后可在「设置 → 灯光 → Mac 顶部灯带」选择屏幕和灯效。")
+            Text("灯带贴着屏幕顶边显示，隐藏菜单栏也能看到。可在「设置 → 灯光 → Mac 顶部灯带」选择屏幕、调节高度和灯效。")
                 .foregroundStyle(DeckPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            menuBarIllustration
+            DeckPalette.surfaceRecessed
+                .frame(height: 44)
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [DeckPalette.azure.opacity(0.8), .clear],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: CGFloat(ScreenLightHeight.standard))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(DeckPalette.border))
+                .accessibilityHidden(true)
             HStack(spacing: 18) {
                 StudioToggleRow(
                     title: "Mac 顶部灯带",
-                    subtitle: "试灯时，屏幕顶部的菜单栏会亮起 3 秒。",
+                    subtitle: "试灯时，选中屏幕的顶边会亮起 3 秒，无需先开启灯带。",
                     isOn: Binding(
                         get: { coordinator.macLightEnabled },
                         set: { coordinator.setLighting(.mac, enabled: $0) }

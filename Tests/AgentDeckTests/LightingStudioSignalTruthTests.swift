@@ -195,70 +195,21 @@ final class LightingStudioSignalTruthTests: XCTestCase {
     // MARK: - Slice 2: Mac Top Light Off-State Display Row Status
 
     func testScreenLightDisplayRowStatusNeverShowsActiveGreenWhenMasterSwitchIsOff() {
-        // Master switch OFF -> ALWAYS "未开启" and never active green across all display configurations.
         for isTargeted in [true, false] {
-            for isPrimary in [true, false] {
-                for hasMenuBar in [true, false] {
-                    for separateSpaces in [true, false] {
-                        let status = ScreenLightDisplayRowStatus.resolve(
-                            isLightEnabled: false,
-                            isTargeted: isTargeted,
-                            isPrimary: isPrimary,
-                            hasMenuBar: hasMenuBar,
-                            screensHaveSeparateSpaces: separateSpaces
-                        )
-                        XCTAssertEqual(status, .disabled)
-                        XCTAssertEqual(status.badgeTitle, "未开启")
-                        XCTAssertFalse(status.isActiveGreen)
-                        XCTAssertNotEqual(status.badgeTitle, "展示中")
-                    }
-                }
-            }
+            let status = ScreenLightDisplayRowStatus.resolve(isLightEnabled: false, isTargeted: isTargeted)
+            XCTAssertEqual(status, .disabled)
+            XCTAssertEqual(status.badgeTitle, "未开启")
+            XCTAssertFalse(status.isActiveGreen)
         }
+        let active = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true, isVisible: true)
+        XCTAssertEqual(active.badgeTitle, "展示中")
+        XCTAssertTrue(active.isActiveGreen)
 
-        // The controller confirms that the target has a visible light panel.
-        let activePrimary = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: true,
-            isTargeted: true,
-            isPrimary: true,
-            hasMenuBar: true,
-            screensHaveSeparateSpaces: true,
-            isVisible: true
-        )
-        XCTAssertEqual(activePrimary, .active)
-        XCTAssertEqual(activePrimary.badgeTitle, "展示中")
-        XCTAssertTrue(activePrimary.isActiveGreen)
+        let standby = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true)
+        XCTAssertEqual(standby.badgeTitle, "待机")
+        XCTAssertFalse(standby.isActiveGreen)
 
-        // Master switch ON + secondary without separate spaces -> ineligible (not active green)
-        let ineligibleSecondary = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: true,
-            isTargeted: true,
-            isPrimary: false,
-            hasMenuBar: false,
-            screensHaveSeparateSpaces: false
-        )
-        XCTAssertEqual(ineligibleSecondary, .ineligible)
-        XCTAssertFalse(ineligibleSecondary.isActiveGreen)
-
-        // Master switch ON + menu bar hidden -> menuBarHidden (not active green)
-        let hiddenMenuBar = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: true,
-            isTargeted: true,
-            isPrimary: true,
-            hasMenuBar: false,
-            screensHaveSeparateSpaces: true
-        )
-        XCTAssertEqual(hiddenMenuBar, .menuBarHidden)
-        XCTAssertFalse(hiddenMenuBar.isActiveGreen)
-
-        // Master switch ON + specific mode unchecked screen -> unselected
-        let unselected = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: true,
-            isTargeted: false,
-            isPrimary: false,
-            hasMenuBar: true,
-            screensHaveSeparateSpaces: true
-        )
+        let unselected = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: false)
         XCTAssertEqual(unselected, .unselected)
         XCTAssertFalse(unselected.isActiveGreen)
     }
@@ -410,8 +361,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertFalse(tile.isMacLightActive)
         XCTAssertEqual(tile.subtitle, "系统已隐藏")
         let row = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: true, isTargeted: true, isPrimary: true, hasMenuBar: true,
-            screensHaveSeparateSpaces: true, reduceTransparency: true
+            isLightEnabled: true, isTargeted: true, reduceTransparency: true
         )
         XCTAssertFalse(row.isActiveGreen)
         XCTAssertEqual(row.badgeTitle, "系统已隐藏")
