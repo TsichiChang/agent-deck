@@ -158,7 +158,11 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
             let bottom = (pixels.pixelsHigh * 3 / 4)..<pixels.pixelsHigh
             XCTAssertTrue(bottom.contains { y in
                 guard let pixel = pixels.colorAt(x: pixels.pixelsWide / 2, y: y)?.usingColorSpace(.sRGB) else { return false }
-                return pixel.redComponent > 0.8 && pixel.greenComponent > 0.8 && pixel.blueComponent < 0.4
+                // Compositing and display profiles change the RGB channels of the translucent strip.
+                // Check for bright, saturated yellow (60°) in the rendered image.
+                return abs(pixel.hueComponent * 360 - 60) < 10
+                    && pixel.saturationComponent > 0.5
+                    && pixel.brightnessComponent > 0.8
             }, "The \(state.title) card should display the selected yellow along its bottom edge")
         }
     }

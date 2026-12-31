@@ -165,7 +165,9 @@ extension SettingsConsolidationAndFocusTests {
         let clip = try XCTUnwrap(lowerControl.enclosingScrollView?.contentView)
         let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
         XCTAssertTrue(viewport.contains(target.accessibilityFrame()))
-        lowerControl.scrollToVisible(lowerControl.bounds)
+        // Revealing the lower control alone can leave part of the search target visible.
+        let bottomY = clip.isFlipped ? clip.documentRect.maxY - clip.bounds.height : clip.documentRect.minY
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: bottomY))
         host.pumpLayout(duration: 0.3)
         XCTAssertFalse(viewport.intersects(target.accessibilityFrame()))
         XCTAssertEqual(fixture.navigation.highlightedEntryID, "menubar-light-displays")
