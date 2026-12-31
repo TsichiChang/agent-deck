@@ -421,6 +421,50 @@ final class Ticket3SeamsTests: XCTestCase {
 
     // MARK: - Seam 3: Cross-Harness Notification Deduplication (SessionStateEngine)
 
+    @MainActor
+    func testCompletionNotifiesOnlyOnceAcrossArchiveRestartAndColdRescan() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let preferences = PreferenceStore(url: directory.appendingPathComponent("preferences.json"))
+        var notifications: [String] = []
+        func open() -> DeckStore {
+            let store = DeckStore(persistence: preferences, defaultProject: nil)
+            store.didTransition = { notifications.append($0.stateSince) }
+            return store
+        }
+        func snapshot(_ state: DeckState, _ at: String, generation: Int) -> MonitorSnapshot {
+            let row = TestSupport.aggregate(id: "claude:a", harness: .claude, state: state,
+                                            cwd: "/tmp/alpha", title: "Task", updatedAt: at, turnGeneration: generation)
+            return .init(capturedAt: at, sessions: [row])
+        }
+        let start = "2026-12-21T06:58:00Z"
+        let end = "2026-12-21T06:59:00Z"
+        let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:30:00Z", sessions: [])
+        let first = open()
+        first.ingestSnapshot(snapshot(.working, start, generation: 7))
+        first.ingestSnapshot(snapshot(.finished, end, generation: 7))
+        first.ingestSnapshot(empty)
+        first.flushPersistence()
+        XCTAssertEqual(notifications, [end])
+
+        let restarted = open()
+        restarted.ingestSnapshot(empty)
+        // The scanner can replay the beginning and end of the same task with a reset counter.
+        restarted.ingestSnapshot(snapshot(.working, start, generation: 0))
+        for counter in [0, 7, 0] {
+            restarted.ingestSnapshot(snapshot(.finished, end, generation: counter))
+            XCTAssertEqual(restarted.attentionQueue.map(\.stateSince), [end])
+            XCTAssertEqual(restarted.finishedCount, 1)
+        }
+        XCTAssertEqual(notifications, [end])
+        restarted.ingestSnapshot(snapshot(.working, "2026-12-21T07:31:00Z", generation: 0))
+        let next = "2026-12-21T07:32:00Z"
+        restarted.ingestSnapshot(snapshot(.finished, next, generation: 0))
+        restarted.ingestSnapshot(snapshot(.finished, next, generation: 0))
+        XCTAssertEqual(notifications, [end, next])
+        restarted.flushPersistence()
+    }
+
     func testSessionTransitionsEstablishesSilentBaselineDeduplicatesStaleOscillationAndSuppressesExitedSpam() {
         let project = DeckProject(path: "/tmp/repo")
         var engine = SessionStateEngine()

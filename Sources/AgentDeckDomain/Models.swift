@@ -141,14 +141,15 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         }
     }
 
-    enum ErrorHost: Codable, Hashable, Sendable {
-        case t3(environment: String?, parent: String?)
+    enum ResultHost: Codable, Hashable, Sendable {
+        case t3(environment: String?, parent: String?, source: String?)
         case codexDesktop(nativeID: String)
         case other(DeckHostKind)
 
         init?(_ host: DeckHost) {
             switch host {
-            case .t3(let thread): self = .t3(environment: thread.environmentId, parent: thread.forkedFromThreadId)
+            case .t3(let thread):
+                self = .t3(environment: thread.environmentId, parent: thread.forkedFromThreadId, source: thread.sourceThreadId)
             case .codexDesktop(let id, _): self = .codexDesktop(nativeID: id)
             case .statusOnly: return nil
             default: self = .other(host.kind)
@@ -163,7 +164,11 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     public let hostThreadId: String?
     public let forkedFrom: String?
     public let cancellationReason: String?
-    var errorHost: ErrorHost?
+    private enum CodingKeys: String, CodingKey {
+        case state, stateSince, turnGeneration, rootInstanceId, hostThreadId, forkedFrom, cancellationReason, errorWatermarks
+        case resultHost = "errorHost" // Older acknowledgements only recorded this for failures.
+    }
+    var resultHost: ResultHost?
     /// Only needed when workers contribute. The owner alone is identified by the fields above.
     var errorWatermarks: [String: InstanceError]?
 
@@ -187,7 +192,7 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     /// Legacy acknowledgements predate root IDs. A temporarily unavailable Host can
     /// omit its mapping, but a positive mapping to another branch is a different result.
     func matchesSource(_ other: Self) -> Bool {
-        if let errorHost, let otherHost = other.errorHost, errorHost != otherHost { return false }
+        if let resultHost, let otherHost = other.resultHost, resultHost != otherHost { return false }
         if let rootInstanceId, let otherRoot = other.rootInstanceId, rootInstanceId != otherRoot { return false }
         if let hostThreadId, let otherThread = other.hostThreadId, hostThreadId != otherThread { return false }
         return forkedFrom == other.forkedFrom

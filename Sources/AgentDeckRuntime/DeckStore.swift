@@ -999,8 +999,8 @@ public final class DeckStore: ObservableObject {
     }
 
     private func scheduleWatermarkPersistenceIfNeeded(_ update: SessionStateUpdate) {
-        if let dirtyWatermarks = update.dirtyWatermarks {
-            readStateWriter.scheduleSave(dirtyWatermarks)
+        if update.dirtyWatermarks != nil || update.resultsChanged {
+            readStateWriter.scheduleSave(records: engine.records)
         }
         if update.readStateSaveError != nil {
             message = "已读记录保存失败，重启后可能再次提醒。"

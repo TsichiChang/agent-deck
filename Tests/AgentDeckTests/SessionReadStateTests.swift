@@ -334,6 +334,114 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(store.errorCount, 1)
     }
 
+    func testRestartNeedsTheOriginalTurnEventBeforeRestoringResultsAfterLoss() throws {
+        let directory = try fixture()
+        for (state, reason, read) in [
+            (DeckState.finished, "turn_completed", false), (.finished, "turn_completed", true),
+            (.error, "runtime_error", false), (.error, "runtime_error", true),
+            (.idle, "user_interrupted", false), (.finished, "cancelled", false)
+        ] {
+            let preferences = PreferenceStore(url: directory.appendingPathComponent("\(reason)-\(read).json"))
+            let id = "codex:task"
+            let cancelled = reason == "user_interrupted" || reason == "cancelled"
+            let pending = !read && !cancelled
+            var result = TestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason,
+                                               cwd: "/tmp/alpha", title: "Private task", updatedAt: finishedAt,
+                                               turnGeneration: 7)
+            let first = DeckStore(persistence: preferences, defaultProject: nil)
+            first.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [result]))
+            if read { first.acknowledgeSession(id) }
+            first.flushPersistence()
+
+            let restarted = DeckStore(persistence: preferences, defaultProject: nil)
+            var alerts: [DeckState] = []
+            restarted.didTransition = { alerts.append($0.displayState) }
+            let lostAt = "2026-12-21T07:02:00Z"
+            restarted.ingestSnapshot(.init(capturedAt: lostAt, sessions: []))
+            XCTAssertFalse(restarted.sessions.contains(where: \.isAlive))
+            XCTAssertFalse(restarted.canUseQuickCommandsOnSelection)
+            restarted.flushPersistence()
+            var lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                             cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt,
+                                             turnGeneration: 7)
+            // Even a matching non-zero counter, title and session ID are not a turn event.
+            restarted.ingestSnapshot(.init(capturedAt: lostAt, sessions: [lost]))
+            XCTAssertEqual(restarted.selection?.displayState, .stale)
+            XCTAssertTrue(restarted.attentionQueue.isEmpty)
+
+            result.instances[0].turnGeneration = 0
+            result.instances[0].metadata.title = "Renamed"
+            restarted.ingestSnapshot(.init(capturedAt: lostAt, sessions: [result]))
+            for counter in [0, 7] {
+                lost.instances[0].turnGeneration = counter
+                restarted.ingestSnapshot(.init(capturedAt: lostAt, sessions: [lost]))
+                let restored = try XCTUnwrap(restarted.selection)
+                XCTAssertEqual(restored.displayState, cancelled ? .idle : state, reason)
+                XCTAssertEqual(restored.isCancelled, cancelled, reason)
+                XCTAssertEqual(restored.stateSince, finishedAt, reason)
+                XCTAssertFalse(restored.isMonitoringAvailable)
+                XCTAssertEqual(restarted.attentionQueue.map(\.id), pending ? [id] : [], reason)
+                XCTAssertEqual(restarted.finishedCount, pending && state == .finished ? 1 : 0)
+                XCTAssertEqual(restarted.errorCount, pending && state == .error ? 1 : 0)
+                XCTAssertEqual(restarted.surfaceSnapshot.macroState, pending ? (state == .error ? .error : .finished) : .idle)
+                XCTAssertTrue(alerts.isEmpty)
+            }
+            restarted.flushPersistence()
+        }
+    }
+
+    func testArchivedReminderRecordsKeepOnlyOriginalResultAndRoutingIdentifiers() throws {
+        struct Hosts: SessionHostResolving {
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                .init(hostsBySessionID: [
+                    "codex:child": .t3(.init(threadId: "t3-fork", sourceThreadId: "t3-fork", forkedFromThreadId: "t3-parent",
+                                              forkedFromTitle: "PRIVATE parent", title: "PRIVATE title",
+                                              worktreePath: "/PRIVATE/worktree", environmentId: "env")),
+                    "codex:desktop": .codexDesktop(nativeSessionId: "desktop", workspacePath: "/PRIVATE/work")
+                ])
+            }
+        }
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let store = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
+        var fork = session("codex:child", .codex)
+        fork.instances[0].forkedFrom = "codex:source"
+        fork.instances[0].activitySummary = "PRIVATE reply"
+        fork.instances[0].metadata.workspaceRoot = "/PRIVATE/project"
+        let failure = TestSupport.aggregate(id: "codex:desktop", harness: .codex, state: .error,
+                                            reason: "runtime_error", cwd: "/PRIVATE/work", title: "PRIVATE conversation",
+                                            updatedAt: finishedAt, blockerSummary: "PRIVATE prompt", errorMessage: "PRIVATE error")
+        var rows = [fork, failure]
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
+        for index in rows.indices { rows[index].archived = true }
+        store.ingestSnapshot(.init(capturedAt: "2026-12-21T08:00:00Z", sessions: rows))
+        store.flushPersistence()
+        let reopened = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
+        reopened.ingestSnapshot(.init(capturedAt: "2026-12-21T19:00:00Z", sessions: []))
+        reopened.flushPersistence()
+        XCTAssertFalse(reopened.sessions.contains(where: \.isAlive))
+        XCTAssertFalse(reopened.canUseQuickCommandsOnSelection)
+        let records = local.loadRecords()
+        let saved = try XCTUnwrap(records[fork.sessionId]?.pendingResult)
+        XCTAssertEqual(saved.harness, .codex)
+        XCTAssertEqual(saved.watermark.stateSince, finishedAt)
+        XCTAssertEqual(saved.watermark.forkedFrom, "codex:source")
+        XCTAssertEqual(saved.watermark.rootInstanceId, "codex:child")
+        XCTAssertEqual(saved.host, .t3(.init(threadId: "t3-fork", sourceThreadId: "t3-fork",
+                                            forkedFromThreadId: "t3-parent", environmentId: "env")))
+        XCTAssertEqual(saved.host.deepLink, "t3code://threads/env/t3-fork")
+        let error = try XCTUnwrap(records[failure.sessionId]?.pendingResult)
+        XCTAssertEqual(error.host, .codexDesktop(nativeSessionId: "desktop", workspacePath: nil))
+        XCTAssertEqual(error.watermark.state, .error)
+        XCTAssertEqual(error.watermark.stateSince, finishedAt)
+        XCTAssertTrue(local.load().isEmpty)
+        let json = try String(contentsOf: local.url, encoding: .utf8)
+        for forbidden in ["PRIVATE", "Private task", "alpha", "test-model", "instances", "cwd", "workspace", "summary",
+                          "title", "activitySummary", "errorMessage", "pendingBlockers", "completionRead", "lastSeenAt"] {
+            XCTAssertFalse(json.contains(forbidden), forbidden)
+        }
+    }
+
     func testLocalAcknowledgementsSurviveEmptyStartupAndMonitorRestartButNotAnotherTurn() throws {
         let root = try fixture()
         let preferences = PreferenceStore(url: root.appendingPathComponent("preferences.json"))
