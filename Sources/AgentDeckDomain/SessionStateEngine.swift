@@ -780,15 +780,17 @@ public struct SessionStateEngine: Sendable {
             )
             var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
-            if hosts.completionEvidenceBySessionID[id] != nil || hostReadStates[id] != nil {
+            if session.hasUnseenFinished, let result = session.confirmedResult,
+               let evidence = hosts.completionEvidenceBySessionID[id] {
                 var observation = hostReadStates[id] ?? .init()
-                if session.hasUnseenFinished, let result = session.confirmedResult,
-                   observation.confirmsRead(of: result, nativeID: session.nativeSessionId, host: session.host,
-                                            evidence: hosts.completionEvidenceBySessionID[id]) {
+                if observation.confirmsRead(of: result, nativeID: session.nativeSessionId,
+                                            host: session.host, evidence: evidence) {
                     session.hasUnseenFinished = false
                     newlyReconciledWatermarks[id] = result
                 }
                 nextHostReadStates[id] = observation
+            } else {
+                nextHostReadStates[id] = hostReadStates[id]
             }
             if let existingIndex {
                 projected[existingIndex] = session

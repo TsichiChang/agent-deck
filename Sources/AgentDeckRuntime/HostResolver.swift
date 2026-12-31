@@ -124,7 +124,6 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
         var hostsBySessionID: [String: DeckHost] = [:]
         var persistentIDs: Set<String> = []
         var externalLinks: [String: String] = [:]
-        var visits: [String: Date] = [:]
         var questions: [String: [MonitorPendingBlocker]] = [:]
         var activeCacheKeys = Set<ProcessCacheKey>()
 
@@ -155,7 +154,6 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                     persistentIDs.insert(aggregate.sessionId)
                 }
                 let visit = match.lastVisitedAt.flatMap { $0 <= now ? $0 : nil }
-                visits[aggregate.sessionId] = visit
                 completionEvidence[aggregate.sessionId] = .t3(
                     nativeID: match.nativeId, runID: match.runID, visitedAt: visit
                 )
@@ -254,7 +252,7 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             hostsBySessionID: hostsBySessionID,
             persistentHostSessionIDs: persistentIDs,
             externalLinksBySessionID: externalLinks,
-            lastVisitedAtBySessionID: visits,
+            lastVisitedAtBySessionID: completionEvidence.compactMapValues(\.visitTimestamp),
             pendingQuestionsBySessionID: questions
         )
         hosts.completionEvidenceBySessionID = completionEvidence

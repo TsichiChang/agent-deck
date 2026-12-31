@@ -260,7 +260,9 @@ public final class T3SQLiteStore: @unchecked Sendable {
         }
         let hasRuns = ["thread_id", "ordinal", "completed_at"].allSatisfy(hasRunColumn)
         let hasRunID = hasRuns && hasRunColumn("run_id")
-        let checkProvider = hasRuns && hasRunColumn("provider_thread_id")
+        let checkProvider = hasRuns && hasRunColumn("provider_thread_id") && sqlite3_table_column_metadata(
+            db, nil, "orchestration_v2_projection_provider_threads", "provider_thread_id", nil, nil, nil, nil, nil
+        ) == SQLITE_OK
         let runJoin = hasRuns ? """
         LEFT JOIN orchestration_v2_projection_runs r
           ON r.thread_id = pt.thread_id AND r.ordinal = pt.last_run_ordinal

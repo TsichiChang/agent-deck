@@ -314,6 +314,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     private var lastOriginatorGeneration: UInt64?
     private var lastConsumedGeneration = CodexSQLiteOriginatorReader.ReadStateGeneration()
 
+    /// Keep the graceInterval label for callers of the previous initializer. It no longer implies a read.
     public init(
         reader: CodexSQLiteOriginatorReader,
         nowProvider: @escaping @Sendable () -> Date = Date.init,

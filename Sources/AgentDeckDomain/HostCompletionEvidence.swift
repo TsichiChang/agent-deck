@@ -14,6 +14,12 @@ package enum HostCompletionEvidence: Equatable, Sendable {
 
     case t3(nativeID: String, runID: String?, visitedAt: Date?)
     case codex(nativeID: String, readAt: Date?, unreadByIdentity: [LocalIdentity: Bool])
+
+    package var visitTimestamp: Date? {
+        switch self {
+        case .t3(_, _, let date), .codex(_, let date, _): date
+        }
+    }
 }
 
 /// Keep the unread observation with the committed result, never with an in-flight SQLite query.
@@ -47,7 +53,7 @@ struct HostCompletionReadState: Sendable {
     }
 
     mutating func confirmsRead(
-        of result: SessionStateWatermark, nativeID: String, host: DeckHost, evidence: HostCompletionEvidence?
+        of result: SessionStateWatermark, nativeID: String, host: DeckHost, evidence: HostCompletionEvidence
     ) -> Bool {
         guard result.state == .finished, let completed = DeckSession.parseISO8601(result.stateSince) else { return false }
         if completion != result {

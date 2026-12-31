@@ -23,6 +23,41 @@ final class SessionReadStateTests: XCTestCase {
         )
     }
 
+    private func lost(_ row: MonitorSessionAggregate, at time: String = "2026-12-21T07:02:00Z") -> MonitorSessionAggregate {
+        var lost = row
+        lost.aggregatedState = .stale
+        lost.rootState = .stale
+        lost.rootReason = "process_lost"
+        lost.updatedAt = time
+        lost.instances[0].primaryState = .stale
+        lost.instances[0].reason = "process_lost"
+        lost.instances[0].stateSince = time
+        return lost
+    }
+
+    private func execute(_ sql: String, at path: String) throws {
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(db)))
+    }
+
+    private func hostReadStore(in root: URL, withT3: Bool = false, now: Date? = nil) -> DeckStore {
+        let t3 = withT3
+            ? T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
+                            cliSearchPaths: [], system: NoopT3SystemBackend())
+            : T3HostAdapter.unavailable()
+        let clock = now ?? Date(timeIntervalSince1970: 1_798_761_600) // 2027-01-01 UTC
+        let resolver = HostResolver(t3Host: t3, codexOriginatorReader: .init(codexHome: root), nowProvider: { clock })
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(initial: preferences),
+                              defaultProject: nil, hostResolver: resolver)
+        store.hostVisitPollBaseInterval = .milliseconds(25)
+        return store
+    }
+
     func testAcceptedCompletionSurvivesObservationLossAndRecoveryWithoutAnotherAlert() throws {
         let root = try fixture()
         let store = DeckStore(persistence: PreferenceStore(url: root.appendingPathComponent("preferences.json")), defaultProject: nil)
@@ -402,11 +437,7 @@ final class SessionReadStateTests: XCTestCase {
             CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, ordinal INTEGER, completed_at TEXT);
             INSERT INTO orchestration_v2_projection_runs VALUES ('t3-codex-persisted', 1, '2026-12-21T07:00:00.850Z');
             """, at: path)
-        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
-                               cliSearchPaths: [], system: NoopT3SystemBackend())
-        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: HostResolver(t3Host: t3))
-        store.hostVisitPollBaseInterval = .milliseconds(25)
+        let store = hostReadStore(in: root, withT3: true)
         let original = session("claude:native-claude-top", .claude)
         let fork = session("codex:native-codex-ended-active", .codex)
         let completed = MonitorSnapshot(capturedAt: finishedAt, sessions: [original, fork])
@@ -458,10 +489,7 @@ final class SessionReadStateTests: XCTestCase {
             INSERT INTO orchestration_v2_projection_runs VALUES
                 ('first', 't3-codex-persisted', 'pt-4', 1, '2026-12-21T07:00:00.250Z');
             """, at: path)
-        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
-                               cliSearchPaths: [], system: NoopT3SystemBackend())
-        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: HostResolver(t3Host: t3))
+        let store = hostReadStore(in: root, withT3: true)
         let finished = session("codex:native-codex-ended-active", .codex)
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [finished]))
         let loss = MonitorSnapshot(capturedAt: "2026-12-21T07:02:00Z", sessions: [lost(finished)])
@@ -499,11 +527,7 @@ final class SessionReadStateTests: XCTestCase {
         let paths = try createCodexDesktopFixture(
             in: root, originators: [("app", "Codex Desktop")], inboxItems: [("1", "app", nil)]
         )
-        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
-                               cliSearchPaths: [], system: NoopT3SystemBackend())
-        let resolver = HostResolver(t3Host: t3, codexOriginatorReader: .init(codexHome: root), nowProvider: { now })
-        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: resolver)
+        let store = hostReadStore(in: root, withT3: true, now: now)
         let rows = [session("codex:app", .codex), session("codex:native-codex-ended-active", .codex),
                     session("claude:native-claude-top", .claude)]
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
@@ -541,10 +565,7 @@ final class SessionReadStateTests: XCTestCase {
             INSERT INTO orchestration_v2_projection_runs VALUES
                 ('first','t3-codex-persisted','pt-4',1,'2026-12-21T07:00:00.200Z');
             """, at: path)
-        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
-                               cliSearchPaths: [], system: NoopT3SystemBackend())
-        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: HostResolver(t3Host: t3))
+        let store = hostReadStore(in: root, withT3: true)
         var row = session("codex:native-codex-ended-active", .codex)
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
         // A delayed visit to the prior run appears after a second completion rounded to the same second.
@@ -1105,38 +1126,14 @@ final class SessionReadStateTests: XCTestCase {
 
     // MARK: - Codex Desktop Read-State Synchronization
 
-    private func lost(_ row: MonitorSessionAggregate, at time: String = "2026-12-21T07:02:00Z") -> MonitorSessionAggregate {
-        var lost = row
-        lost.aggregatedState = .stale
-        lost.rootState = .stale
-        lost.rootReason = "process_lost"
-        lost.updatedAt = time
-        lost.instances[0].primaryState = .stale
-        lost.instances[0].reason = "process_lost"
-        lost.instances[0].stateSince = time
-        return lost
-    }
-
-    private func execute(_ sql: String, at path: String) throws {
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
-        let db = try XCTUnwrap(handle)
-        defer { sqlite3_close(db) }
-        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(db)))
-    }
-
     func testCodexUnreadTransitionAfterLossUpdatesSurfacesWithoutAnotherSnapshot() async throws {
         let root = try fixture()
         let paths = try createCodexDesktopFixture(
             in: root, originators: [("original", "Codex Desktop"), ("branch", "Codex Desktop")],
             globalReadStateJSON: #"{"version":1,"unreadByIdentity":{"acct":{"local":["original","branch"]}}}"#
         )
-        let resolver = HostResolver(t3Host: .unavailable(), codexOriginatorReader: .init(codexHome: root))
-        var preferences = DeckPreferences(projects: [])
-        preferences.menuBarLightEnabled = true
-        let store = DeckStore(t3Host: .unavailable(), persistence: InMemoryPreferenceStore(initial: preferences),
-                              defaultProject: nil, hostResolver: resolver)
-        store.hostVisitPollBaseInterval = .milliseconds(25)
+        let store = hostReadStore(in: root)
+        let preferences = store.preferences
         store.startMonitoring()
         defer { store.stopMonitoring() }
         var alerts: [String] = []
@@ -1177,9 +1174,7 @@ final class SessionReadStateTests: XCTestCase {
             in: root, originators: [("chat", "Codex Desktop"), ("late", "Codex Desktop"), ("next", "Codex Desktop")],
             globalReadStateJSON: #"{"version":1,"unreadByIdentity":{"a":{"local:mac":["chat","next"]}}}"#
         )
-        let resolver = HostResolver(t3Host: .unavailable(), codexOriginatorReader: .init(codexHome: root))
-        let store = DeckStore(t3Host: .unavailable(), persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: resolver)
+        let store = hostReadStore(in: root)
         let chat = session("codex:chat", .codex)
         let late = session("codex:late", .codex)
         var next = session("codex:next", .codex)
@@ -1220,11 +1215,7 @@ final class SessionReadStateTests: XCTestCase {
         let paths = try createCodexDesktopFixture(
             in: root, originators: [(native, "Codex Desktop")], inboxItems: [("1", native, nil)]
         )
-        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
-                               cliSearchPaths: [], system: NoopT3SystemBackend())
-        let resolver = HostResolver(t3Host: t3, codexOriginatorReader: .init(codexHome: root))
-        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: resolver)
+        let store = hostReadStore(in: root, withT3: true)
         let row = session("codex:" + native, .codex)
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
         XCTAssertEqual(store.attentionQueue.first?.host.kind, .codexDesktop)
@@ -1252,10 +1243,7 @@ final class SessionReadStateTests: XCTestCase {
             in: root, originators: [("chat", "Codex Desktop")],
             globalReadStateJSON: #"{"version":1,"unreadByIdentity":{"a":{"local":["chat"]}}}"#
         )
-        let resolver = HostResolver(t3Host: .unavailable(), codexOriginatorReader: .init(codexHome: root))
-        let store = DeckStore(t3Host: .unavailable(), persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: resolver)
-        store.hostVisitPollBaseInterval = .milliseconds(25)
+        let store = hostReadStore(in: root)
         let row = session("codex:chat", .codex)
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
         try execute("DELETE FROM threads", at: paths.stateDBPath)
@@ -1281,10 +1269,7 @@ final class SessionReadStateTests: XCTestCase {
             automationRuns: [("auto", "PENDING_REVIEW", nil), ("running", "IN_PROGRESS", ms + 100)],
             inboxItems: [("1", "inbox", ms - 1), ("2", "error", ms + 100), ("3", "waiting", ms + 100)]
         )
-        let resolver = HostResolver(t3Host: .unavailable(), codexOriginatorReader: .init(codexHome: root))
-        let store = DeckStore(t3Host: .unavailable(), persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: resolver)
-        store.hostVisitPollBaseInterval = .milliseconds(25)
+        let store = hostReadStore(in: root)
         store.startMonitoring()
         defer { store.stopMonitoring() }
         var auto = session("codex:auto", .codex)
