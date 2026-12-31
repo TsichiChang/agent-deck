@@ -131,7 +131,7 @@ public enum DeckState: String, Codable, CaseIterable, Identifiable, Hashable, Se
 }
 
 public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
-    struct InstanceError: Codable, Hashable, Sendable {
+    struct InstanceEvent: Codable, Hashable, Sendable {
         let stateSince: String
         let turnGeneration: Int
 
@@ -178,7 +178,7 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     var owner: Owner?
     var resultHost: ResultHost?
     /// Only needed when workers contribute. The owner alone is identified by the fields above.
-    var errorWatermarks: [String: InstanceError]?
+    var errorWatermarks: [String: InstanceEvent]?
 
     public init(
         state: DeckState, stateSince: String, turnGeneration: Int,
@@ -217,7 +217,7 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
                 return errorWatermarks.allSatisfy { id, error in error.matches(read[id]) }
             }
             guard let rootInstanceId else { return false }
-            return InstanceError(stateSince: stateSince, turnGeneration: turnGeneration).matches(read[rootInstanceId])
+            return InstanceEvent(stateSince: stateSince, turnGeneration: turnGeneration).matches(read[rootInstanceId])
         }
         return state == saved.state && errorWatermarks == nil && stateSince == saved.stateSince
     }

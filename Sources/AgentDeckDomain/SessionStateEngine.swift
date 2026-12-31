@@ -892,9 +892,13 @@ public struct SessionStateEngine: Sendable {
         let transitions = detectTransitions(in: orderedSessions)
         var resultsChanged = retireSupersededResults(in: orderedSessions)
         for session in orderedSessions {
-            guard let result = session.confirmedResult,
-                  !result.matchesAcknowledgement(records[session.id]?.result?.watermark) else { continue }
-            guard let saved = SavedSessionResult(session, watermark: result) else { continue }
+            guard let result = session.confirmedResult else { continue }
+            let previous = records[session.id]?.result
+            // A later host lookup can supply the real jump target for a previously
+            // status-only result. A transient lookup failure must never erase it.
+            if result.matchesAcknowledgement(previous?.watermark),
+               previous?.watermark.resultHost != nil || result.resultHost == nil { continue }
+            guard let saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
             records[session.id, default: SessionReadRecord()].result = saved
             resultsChanged = true
         }
@@ -1060,8 +1064,7 @@ public struct SessionStateEngine: Sendable {
             // Remember the result independently of display changes and user acceptance.
             // A matching disk replay with generation zero must not replace the live turn counter.
             let result = session.confirmedResult
-            let saved = records[session.id]?.result?.watermark
-            let replay = result.map { $0.matchesAcknowledgement(saved) || $0.suppliesMissingCounter(for: saved) } ?? false
+            let replay = result.flatMap { records[session.id]?.result?.hasObserved($0) } == true
             let newError = result.flatMap { result in
                 result.state == .error && !result.matchesAcknowledgement(previous?.lastError) && !replay ? result : nil
             }
@@ -1687,7 +1690,7 @@ private extension MonitorSessionAggregate {
     func errorResult(
         from failures: [MonitorInstanceState], owner: SessionStateWatermark?, host: DeckHost, turnGeneration: Int
     ) -> SessionStateWatermark {
-        var errors: [String: SessionStateWatermark.InstanceError] = [:]
+        var errors: [String: SessionStateWatermark.InstanceEvent] = [:]
         for instance in failures {
             errors[instance.instanceId] = .init(stateSince: instance.stateSince, turnGeneration: instance.turnGeneration)
         }

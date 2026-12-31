@@ -669,6 +669,60 @@ final class SessionReadStateTests: XCTestCase {
         restarted.flushPersistence()
     }
 
+    func testWorkerFailureCannotLeaveAnIndependentRecordOrRearmItsOwnersCompletion() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let done = session("codex:main", .codex)
+        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, reason: "api_error",
+                                           cwd: "/tmp/alpha", title: "Worker", updatedAt: "2026-12-21T07:01:00Z")
+        let hosts = StaticMapHostResolver(hosts: [
+            done.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
+            worker.sessionId: .t3(.init(threadId: "owner", sourceThreadId: "worker", isSubagentSource: true,
+                                         environmentId: "local"))
+        ])
+        var alerts: [String] = []
+        func start() -> DeckStore {
+            let store = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: hosts)
+            store.didTransition = { if $0.displayState == .finished { alerts.append($0.id) } }
+            return store
+        }
+        let first = start()
+        first.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [session(done.sessionId, .codex, state: .working)]))
+        first.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [done]))
+        first.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [done, worker]))
+        XCTAssertEqual(first.errorCount, 1)
+        first.flushPersistence()
+        let restarted = start()
+        restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [done, worker]))
+        restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [done]))
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [done.sessionId])
+        XCTAssertEqual(alerts, [done.sessionId])
+        restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [worker]))
+        restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: []))
+        restarted.flushPersistence()
+        XCTAssertEqual(Set(local.loadRecords().keys), [done.sessionId])
+    }
+
+    func testDelayedHostResolutionUpgradesTheStoredTargetWithoutRearmingTheTurn() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let now = try XCTUnwrap(DeckSession.parseISO8601(finishedAt))
+        let row = session("codex:task", .codex)
+        let resolved = DeckHost.t3(.init(threadId: "thread", environmentId: "local"))
+        let known = StaticMapHostResolver(hosts: [row.sessionId: resolved])
+        let unknown = StaticMapHostResolver(hosts: [:])
+        var alerts = [String]()
+        for host in [unknown, known, unknown] {
+            let store = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: host)
+            store.didTransition = { alerts.append($0.id) }
+            store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
+            store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: []))
+            store.flushPersistence()
+        }
+        XCTAssertTrue(alerts.isEmpty)
+        XCTAssertEqual(local.loadRecords()[row.sessionId]?.pendingResult(at: now)?.host, resolved)
+    }
+
     func testLocalAcknowledgementsSurviveEmptyStartupAndMonitorRestartButNotAnotherTurn() throws {
         let root = try fixture()
         let preferences = PreferenceStore(url: root.appendingPathComponent("preferences.json"))

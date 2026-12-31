@@ -55,20 +55,42 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     package var isFork: Bool { owner.isFork }
     private let owner: SessionStateWatermark.Owner
     private let fallbackKind: DeckHostKind?
+    private let hiddenCompletion: SessionStateWatermark.InstanceEvent?
 
-    init?(_ session: DeckSession, watermark: SessionStateWatermark) {
+    init?(_ session: DeckSession, watermark: SessionStateWatermark, previous: Self?) {
         guard let owner = watermark.owner else { return nil }
+        // A temporary T3 proxy contains only other Sessions' instances (ADR-0007).
+        guard session.instances.isEmpty || session.instances.contains(where: {
+            $0.instanceId == watermark.rootInstanceId && $0.sessionId == session.id
+        }) else { return nil }
         self.watermark = watermark
         self.owner = owner
         fallbackKind = watermark.resultHost == nil ? session.host.kind : nil
+        if watermark.state == .error, watermark.errorWatermarks != nil,
+           let previous, previous.watermark.matchesSource(watermark) {
+            hiddenCompletion = previous.watermark.state == .finished
+                ? .init(stateSince: previous.watermark.stateSince, turnGeneration: previous.watermark.turnGeneration)
+                : previous.hiddenCompletion
+        } else {
+            hiddenCompletion = nil
+        }
     }
 
-    private enum CodingKeys: CodingKey { case watermark, fallbackKind }
+    func hasObserved(_ event: SessionStateWatermark) -> Bool {
+        if event.matchesAcknowledgement(watermark) || event.suppliesMissingCounter(for: watermark) { return true }
+        // A worker can temporarily take priority over a previously notified owner.
+        guard event.state == .finished, event.matchesSource(watermark), let hiddenCompletion else { return false }
+        return SessionStateWatermark.InstanceEvent(stateSince: event.stateSince, turnGeneration: event.turnGeneration)
+            .matches(hiddenCompletion)
+    }
+
+    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion }
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
         fallbackKind = try fields.decodeIfPresent(DeckHostKind.self, forKey: .fallbackKind)
+        hiddenCompletion = try fields.decodeIfPresent(SessionStateWatermark.InstanceEvent.self, forKey: .hiddenCompletion)
         guard let owner = watermark.owner else {
             throw DecodingError.dataCorruptedError(forKey: .watermark, in: fields, debugDescription: "Missing turn owner")
         }
