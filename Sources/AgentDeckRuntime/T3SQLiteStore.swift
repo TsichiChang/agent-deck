@@ -8,6 +8,8 @@ public struct T3IdentityMatch: Equatable, Sendable {
     public var nativeId: String
     public var identity: T3ThreadIdentity
     public var lastVisitedAt: Date?
+    // A wall-clock open of this thread, distinct from activity and read markers.
+    var openedAt: Date?
     var run: HostCompletionEvidence.T3Run?
     var completedAt: Date?
     var pendingQuestions: [MonitorPendingBlocker] = []
@@ -34,7 +36,8 @@ public struct T3IdentityMatch: Equatable, Sendable {
         if let completedAt, let occurred, completedAt.timeIntervalSince(occurred) <= -1 {
             return .t3(nativeID: nativeId, run: nil, visitedAt: nil)
         }
-        return .t3(nativeID: nativeId, run: run, visitedAt: lastVisitedAt.flatMap { $0 <= now ? $0 : nil })
+        return .t3(nativeID: nativeId, run: run, visitedAt: lastVisitedAt.flatMap { $0 <= now ? $0 : nil },
+                   completedAt: completedAt)
     }
 
     public var isActive: Bool {
@@ -512,6 +515,9 @@ public final class T3SQLiteStore: @unchecked Sendable {
                 }
                 match.completedAt = RFC3339DateParser.parse(columnText(12))
                 match.lastVisitedAt = resultVisit()
+                if DeckSession.parseISO8601(columnText(10)) != nil {
+                    match.openedAt = columnEpochMillisecondsDate(15)
+                }
             }
             if !questions.isEmpty, let source = identity.sourceThreadId,
                let pending = questions[SessionKey(threadID: source, nativeID: nativeId)] {

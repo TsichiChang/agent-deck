@@ -10,11 +10,11 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 
     /// Eligibility for independent reminders only. A live Session and its read state
     /// are still reconciled against the original result after this window.
-    package func pendingResult(at now: Date) -> SavedSessionResult? {
+    package func pendingResult(at now: Date, listed: Bool = false) -> SavedSessionResult? {
         guard let result, result.retired != true, result.isValid,
               result.watermark.state == .finished || result.watermark.state == .error,
               let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
-              now >= occurred, now < occurred.addingTimeInterval(Self.retention),
+              now >= occurred, listed || now < occurred.addingTimeInterval(Self.retention),
               !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
         return result
     }
@@ -25,6 +25,17 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     /// independently provide evidence of a turn.
     var latestResult: SessionStateWatermark? {
         result?.watermark ?? (acknowledgement?.owner != nil ? acknowledgement : nil)
+    }
+
+    func isEarlierTurn(_ event: SessionStateWatermark) -> Bool {
+        guard let latest = latestResult, latest.errorWatermarks == nil, event.errorWatermarks == nil,
+              event.matchesSource(latest) else { return false }
+        if let result, let boundary = result.supersededAt {
+            // A new turn invalidates the previous result even if both timestamps are rounded.
+            return result.hasObserved(event)
+                || DeckSession.compareTimestampsDescending(event.stateSince, boundary) == .orderedDescending
+        }
+        return DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending
     }
 
     init(acknowledgement: SessionStateWatermark? = nil) {
@@ -52,7 +63,9 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         try acknowledgement?.encode(to: encoder)
         // The acknowledged event already contains its owner and terminal time.
         // A worker failure may also carry a separate notification for the owner.
-        if result?.watermark == acknowledgement, result?.hiddenCompletion == nil { return }
+        if result?.watermark == acknowledgement, result?.hiddenCompletion == nil, result?.replaySince == nil,
+           result?.compactingSince == nil, result?.t3Run == nil, result?.consumedThrough == nil,
+           result?.previousT3RunID == nil, result?.retired != true { return }
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encodeIfPresent(result, forKey: .result)
     }
@@ -63,11 +76,17 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 package struct SavedSessionResult: Codable, Equatable, Sendable {
     // Archive, deletion and a newer execution invalidate a reminder without claiming a user read.
     var retired: Bool?
+    // Host archives only retire the reminder. A newer turn also invalidates the result on live rows.
+    var supersededAt: String?
+    // MonitorCore may clamp a replayed terminal timestamp to the intervening loss.
+    var replaySince: String?
+    var compactingSince: String?
     // In-memory only. Never infer a hard delete from a missing index after a cold start.
     package var codexReceiptStore: String?
     package var t3Run: HostCompletionEvidence.T3Run?
     // T3 can still point to the preceding run when the monitor reports a new result.
     var previousT3RunID: String?
+    var consumedThrough: Date?
     package let watermark: SessionStateWatermark
     package var harness: DeckHarness { owner.harness }
     package var groupId: String? { owner.groupId }
@@ -85,6 +104,15 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
         self.watermark = watermark
         self.owner = owner
         fallbackKind = watermark.resultHost == nil ? session.host.kind : nil
+        if let previous, watermark.matchesSource(previous.watermark), watermark.resultHost == previous.watermark.resultHost {
+            consumedThrough = previous.consumedThrough
+            if previous.hasObserved(watermark) {
+                t3Run = previous.t3Run
+                previousT3RunID = previous.previousT3RunID
+            } else {
+                previousT3RunID = previous.t3Run?.id ?? previous.previousT3RunID
+            }
+        }
         if watermark.state == .error, watermark.errorWatermarks != nil,
            let previous, previous.watermark.matchesSource(watermark) {
             hiddenCompletion = previous.watermark.state == .finished
@@ -103,14 +131,21 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
             .matches(hiddenCompletion)
     }
 
-    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion, retired, t3Run, previousT3RunID }
+    private enum CodingKeys: CodingKey {
+        case watermark, fallbackKind, hiddenCompletion, retired, supersededAt, replaySince, compactingSince
+        case t3Run, previousT3RunID, consumedThrough
+    }
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
+        consumedThrough = try fields.decodeIfPresent(Date.self, forKey: .consumedThrough)
         previousT3RunID = try fields.decodeIfPresent(String.self, forKey: .previousT3RunID)
         t3Run = try fields.decodeIfPresent(HostCompletionEvidence.T3Run.self, forKey: .t3Run)
+        compactingSince = try fields.decodeIfPresent(String.self, forKey: .compactingSince)
+        replaySince = try fields.decodeIfPresent(String.self, forKey: .replaySince)
         retired = try fields.decodeIfPresent(Bool.self, forKey: .retired)
+        supersededAt = try fields.decodeIfPresent(String.self, forKey: .supersededAt)
         fallbackKind = try fields.decodeIfPresent(DeckHostKind.self, forKey: .fallbackKind)
         hiddenCompletion = try fields.decodeIfPresent(SessionStateWatermark.InstanceEvent.self, forKey: .hiddenCompletion)
         guard let owner = watermark.owner else {

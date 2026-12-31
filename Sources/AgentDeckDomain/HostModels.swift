@@ -631,18 +631,15 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
 /// authoritatively tracks thread hierarchy (such as T3 Code).
 public struct HostLineageMetadata: Equatable, Hashable, Sendable {
     public var isSubagent: Bool
-    public var hasResolvedOwner: Bool
     public var forkedFromId: String?
     public var forkedFromTitle: String?
 
     public init(
         isSubagent: Bool = false,
-        hasResolvedOwner: Bool = true,
         forkedFromId: String? = nil,
         forkedFromTitle: String? = nil
     ) {
         self.isSubagent = isSubagent
-        self.hasResolvedOwner = hasResolvedOwner
         self.forkedFromId = forkedFromId?.nonEmptyTrimmed
         self.forkedFromTitle = forkedFromTitle?.nonEmptyTrimmed
     }
@@ -747,7 +744,6 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
             guard identity.threadId != nil || identity.isSubagent else { return nil }
             return HostLineageMetadata(
                 isSubagent: identity.isSubagent,
-                hasResolvedOwner: identity.hasResolvedOwnerThread,
                 forkedFromId: identity.forkedFromThreadId,
                 forkedFromTitle: identity.forkedFromTitle
             )

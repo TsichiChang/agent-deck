@@ -155,6 +155,8 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         init?(_ host: DeckHost) {
             switch host {
             case .t3(let thread):
+                // Process ancestry alone identifies the app, never a thread or a branch.
+                guard thread.threadId != nil else { return nil }
                 self = .t3(environment: thread.environmentId, parent: thread.forkedFromThreadId, source: thread.sourceThreadId)
             case .codexDesktop(let id, _): self = .codexDesktop(nativeID: id)
             case .statusOnly: return nil
@@ -265,7 +267,8 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         guard !monitorDisconnected, isAlive, !isStale, reason != "exited" else { return false }
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
-        return root.lifecycle == .alive && root.primaryState != .stale
+        // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
+        return root.sessionId == id && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
     }
 
     package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {

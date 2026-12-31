@@ -18,8 +18,9 @@ final class SessionReminderTests: XCTestCase {
     private struct Hosts: SessionHostResolving {
         let hosts: [String: DeckHost]
         var persistent: Set<String> = []
+        var questions: [String: [MonitorPendingBlocker]] = [:]
         func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
-            .init(hostsBySessionID: hosts, persistentHostSessionIDs: persistent)
+            .init(hostsBySessionID: hosts, persistentHostSessionIDs: persistent, pendingQuestionsBySessionID: questions)
         }
     }
 
@@ -45,6 +46,286 @@ final class SessionReminderTests: XCTestCase {
 
     private func report(_ rows: [MonitorSessionAggregate], to store: DeckStore) {
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: rows))
+    }
+
+    func testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent() throws {
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
+        ])
+        let store = makeStore(hosts: hosts)
+        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
+                                           cwd: "/tmp/project", title: "worker")
+        report([completion, worker], to: store)
+        store.prepareSend("parent command")
+        let draft = try XCTUnwrap(store.intent)
+        let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                         reason: "process_lost", cwd: "/tmp/project", title: "owner")
+        report([lost, worker], to: store)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        report([worker], to: store)
+        let proxy = try XCTUnwrap(store.selection)
+        XCTAssertEqual(proxy.externalLink, "t3code://threads/local/owner")
+        XCTAssertFalse(proxy.isMonitoringAvailable)
+        XCTAssertFalse(store.canSendHostAction(to: proxy))
+        store.confirm(draft)
+        XCTAssertFalse(store.isSending)
+        store.prepareSend(to: proxy, prompt: "another command")
+        XCTAssertNil(store.intent)
+        report([completion, worker], to: store)
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+    }
+
+    func testT3WorkerQuestionsFollowTheirOwnerOrForkExactlyOnce() {
+        let request = MonitorPendingBlocker(blockerId: "t3:q", kind: "user_question")
+        let forkRequest = MonitorPendingBlocker(blockerId: "t3:f", kind: "user_question")
+        let hosts = Hosts(hosts: [
+            "agy:owner": .t3(.init(threadId: "main", environmentId: "local")),
+            "codex:c": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local")),
+            "codex:f": .t3(.init(threadId: "fork", sourceThreadId: "forkChild", forkedFromThreadId: "main",
+                                  environmentId: "local"))
+        ], questions: ["codex:c": [request, request], "codex:f": [forkRequest]])
+        let store = makeStore(hosts: hosts)
+        let rows = ["agy:owner", "codex:c", "codex:f"].map {
+            TestSupport.aggregate(id: $0, harness: $0 == "agy:owner" ? .agy : .codex,
+                                  state: .working, cwd: "/tmp", title: $0)
+        }
+        report(rows, to: store)
+        XCTAssertEqual(store.pendingCount, 2)
+        XCTAssertEqual(store.attentionQueue.first { $0.id == "agy:owner" }?.pendingHostQuestions, [request])
+        XCTAssertEqual(store.attentionQueue.first { $0.id == "t3:fork" }?.pendingHostQuestions, [forkRequest])
+        report([rows[0]], to: store)
+        XCTAssertEqual(store.pendingCount, 0)
+    }
+
+    func testWorkerActivityHidesButDoesNotDiscardTheFirstOwnerResult() {
+        for owner in [completion, failure] {
+            let hosts = Hosts(hosts: [
+                owner.sessionId: .t3(.init(threadId: "main", environmentId: "local")),
+                "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
+            ])
+            let local = fileStore()
+            let store = makeStore(local, hosts: hosts)
+            let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
+                                               cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T06:58:00Z")
+            report([owner, worker], to: store)
+            XCTAssertEqual(store.runningCount, 1)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            report([], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
+            store.flushPersistence()
+            let restarted = makeStore(local, hosts: hosts)
+            report([], to: restarted)
+            XCTAssertEqual(restarted.attentionQueue.map(\.displayState), [owner.aggregatedState])
+            XCTAssertEqual(restarted.selection?.stateSince, owner.updatedAt)
+        }
+    }
+
+    func testLostOwnerStillSuppressesAnExitedWorkerFailureBeforeItsAcceptedCompletion() {
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "main", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
+        ])
+        let store = makeStore(hosts: hosts)
+        var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+                                           reason: "runtime_error", cwd: "/tmp", title: "worker",
+                                           updatedAt: "2026-12-21T06:59:00Z")
+        worker.attentionInstances = [worker.sessionId]
+        report([completion, worker], to: store)
+        store.acknowledgeSession(completion.sessionId)
+        var alerts = [String]()
+        store.didTransition = { alerts.append($0.id) }
+        clock.now.addTimeInterval(120)
+        let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                         cwd: "/tmp", title: "owner", updatedAt: "2026-12-21T07:02:00Z")
+        report([lost, worker], to: store)
+        XCTAssertEqual(store.selection?.displayState, .finished)
+        XCTAssertEqual(store.errorCount, 0)
+        report([], to: store)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertTrue(alerts.isEmpty)
+    }
+
+    func testStartingANewTurnAtTheSameInstantRetiresTheOldResultAcrossColdReplay() {
+        for later in [completion.updatedAt, "2026-12-21T07:05:00Z"] {
+            let local = fileStore()
+            let store = makeStore(local)
+            report([completion], to: store)
+            let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                                             cwd: "/tmp", title: "Task", updatedAt: later, turnGeneration: 2)
+            report([next], to: store)
+            report([], to: store)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            store.flushPersistence()
+            let reopened = makeStore(local)
+            var replay = completion
+            replay.instances[0].turnGeneration = 0
+            report([replay], to: reopened)
+            XCTAssertTrue(reopened.attentionQueue.isEmpty)
+            XCTAssertEqual(reopened.selection?.displayState, .stale)
+            XCTAssertNil(reopened.selection?.confirmedResult)
+            report([], to: reopened)
+            XCTAssertTrue(reopened.sessions.isEmpty)
+            clock.now.addTimeInterval(600)
+            let current = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+                                                cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:06:00Z",
+                                                turnGeneration: 2)
+            report([current], to: reopened)
+            XCTAssertEqual(reopened.attentionQueue.map(\.stateSince), [current.updatedAt])
+        }
+    }
+
+    func testTemporaryT3ProviderGapCannotEraseTheKnownTargetOrProveAVisit() {
+        struct PartialT3: SessionHostResolving {
+            let first: String
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                let known = snapshot.capturedAt == first
+                let host = DeckHost.t3(.init(threadId: known ? "fork" : nil, sourceThreadId: known ? "fork" : nil,
+                                             forkedFromThreadId: known ? "parent" : nil, environmentId: "local"))
+                let ids = snapshot.sessions.map(\.sessionId)
+                return .init(hostsBySessionID: Dictionary(uniqueKeysWithValues: ids.map { ($0, host) }),
+                             lastVisitedAtBySessionID: known ? [:] : Dictionary(uniqueKeysWithValues: ids.map {
+                                ($0, Date(timeIntervalSince1970: 1797836401))
+                             }))
+            }
+        }
+        for row in [completion, failure] {
+            let local = fileStore()
+            let store = makeStore(local, hosts: PartialT3(first: clock.now.ISO8601Format()))
+            report([row], to: store)
+            clock.now.addTimeInterval(60)
+            report([row], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [row.sessionId])
+            report([], to: store)
+            store.flushPersistence()
+            let restarted = makeStore(local)
+            report([], to: restarted)
+            XCTAssertEqual(restarted.selection?.externalLink ?? restarted.selection?.host.deepLink,
+                           "t3code://threads/local/fork")
+            XCTAssertEqual(restarted.attentionQueue.map(\.displayState), [row.aggregatedState])
+        }
+    }
+
+    func testMonitorClampedReplayKeepsOriginalTimeNoticeAndDeadline() {
+        for terminal in [completion, failure] {
+            for handled in [false, true] {
+                let local = fileStore()
+                let store = makeStore(local)
+                var alerts = [DeckState]()
+                store.didTransition = { alerts.append($0.displayState) }
+                let working = TestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .working,
+                                                    cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T06:59:00Z",
+                                                    turnGeneration: 0)
+                var original = terminal
+                original.instances[0].turnGeneration = 0
+                report([working], to: store)
+                report([original], to: store)
+                if handled { store.acknowledgeSession(original.sessionId) }
+                // MonitorCore clamps an older source event to the state_since of process_lost.
+                let lost = TestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .stale,
+                                                 reason: "process_lost", cwd: "/tmp", title: "Task",
+                                                 updatedAt: "2026-12-21T07:02:00.000Z", turnGeneration: 0)
+                var restored = original
+                restored.instances[0].stateSince = lost.updatedAt
+                restored.updatedAt = "2026-12-21T07:04:00.000Z"
+                clock.now = Date(timeIntervalSince1970: 1797836640)
+                for frame in [lost, restored, restored] {
+                    report([frame], to: store)
+                    XCTAssertEqual(store.selection?.stateSince, original.updatedAt)
+                    XCTAssertEqual(store.attentionQueue.count, handled ? 0 : 1)
+                }
+                XCTAssertEqual(alerts, [original.aggregatedState])
+                store.flushPersistence()
+                let restarted = makeStore(local)
+                report([restored], to: restarted)
+                XCTAssertEqual(restarted.selection?.stateSince, original.updatedAt)
+                XCTAssertEqual(restarted.attentionQueue.count, handled ? 0 : 1)
+                clock.now = Date(timeIntervalSince1970: 1797836400 + 86400)
+                report([], to: restarted)
+                XCTAssertTrue(restarted.sessions.isEmpty)
+            }
+        }
+    }
+
+    func testAcceptedResultRemainsAcceptedWhenLossAndReplayBothFollowRestart() {
+        let local = fileStore()
+        let first = makeStore(local)
+        report([completion], to: first)
+        first.acknowledgeSession(completion.sessionId)
+        first.flushPersistence()
+
+        let restarted = makeStore(local)
+        var alerts = [DeckState]()
+        restarted.didTransition = { alerts.append($0.displayState) }
+        report([completion], to: restarted)
+        let loss = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                         reason: "process_lost", cwd: "/tmp/project", title: "Task",
+                                         updatedAt: "2026-12-21T07:02:00.000Z")
+        var replay = completion
+        replay.instances[0].stateSince = loss.updatedAt
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        report([loss], to: restarted)
+        report([replay], to: restarted)
+        XCTAssertEqual(restarted.selection?.stateSince, completion.updatedAt)
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+        XCTAssertTrue(alerts.isEmpty)
+    }
+
+    func testCodexCompactionOnlyTemporarilyHidesTheSameTurn() {
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        for handled in [false, true] {
+            let local = fileStore()
+            let store = makeStore(local)
+            var alerts = [DeckState]()
+            store.didTransition = { alerts.append($0.displayState) }
+            func frame(_ state: DeckState, _ reason: String, _ minute: Int) -> MonitorSessionAggregate {
+                TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: state, reason: reason,
+                                      cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:0\(minute):00.000Z")
+            }
+            let done = frame(.finished, "turn_completed", 1)
+            report([frame(.working, "running", 0)], to: store)
+            report([done], to: store)
+            if handled { store.acknowledgeSession(done.sessionId) }
+            report([frame(.working, "compacting", 2)], to: store)
+            XCTAssertEqual(store.runningCount, 1)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            store.flushPersistence()
+            let lost = makeStore(local)
+            report([], to: lost)
+            XCTAssertEqual(lost.attentionQueue.map(\.stateSince), handled ? [] : [done.updatedAt])
+            let post = frame(.finished, "turn_completed", 3)
+            report([post], to: lost)
+            XCTAssertEqual(lost.selection?.stateSince, done.updatedAt)
+            XCTAssertEqual(lost.finishedCount, handled ? 0 : 1)
+            for _ in 0..<2 {
+                report([post], to: store)
+                XCTAssertEqual(store.selection?.stateSince, done.updatedAt)
+                XCTAssertEqual(store.finishedCount, handled ? 0 : 1)
+            }
+            XCTAssertEqual(alerts, [.finished])
+            report([], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), handled ? [] : [done.updatedAt])
+        }
+    }
+
+    func testQuickSwitcherReadOnlyRowsAnnounceBothThePendingResultAndLostMonitoring() throws {
+        let store = makeStore()
+        report([completion, failure], to: store)
+        report([], to: store)
+        let switcher = QuickSwitcherModel(store: store)
+        let panel = OffscreenViewHost(
+            rootView: QuickSwitcherView(model: switcher, visibility: DeckWindowVisibility(isVisible: true),
+                                        onActivateItem: { _ in }, onClose: {}),
+            size: NSSize(width: QuickSwitcherModel.panelWidth, height: switcher.preferredPanelHeight)
+        )
+        defer { panel.teardown() }
+        for (id, status) in [(completion.sessionId, "待验收 · 失去监控"), (failure.sessionId, "异常 · 失去监控")] {
+            let session = try XCTUnwrap(store.sessions.first { $0.id == id })
+            let row = try XCTUnwrap(panel.findAccessibilityElements(role: .button, labelContains: session.title).first)
+            let label = try XCTUnwrap(row.accessibilityLabel())
+            XCTAssertTrue(label.contains("仅查看"), label)
+            XCTAssertTrue(label.contains(status), label)
+        }
     }
 
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
@@ -451,6 +732,9 @@ final class SessionReminderTests: XCTestCase {
         clock.now.addTimeInterval(3600)
         report([latest], to: store)
         report([completion], to: store)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [latest.sessionId])
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertEqual(store.finishedCount, 0)
         report([], to: store)
         XCTAssertEqual(store.attentionQueue.map(\.id), [latest.sessionId])
         store.acknowledgeSession(try XCTUnwrap(store.selection))

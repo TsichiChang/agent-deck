@@ -85,12 +85,23 @@ public protocol HostExecutionBackend: Sendable {
         timeout: TimeInterval
     ) async throws -> HostCommandResult
     @MainActor func openURL(_ url: URL, applicationBundleIdentifier: String?) async -> Bool
+    /// nil means delivery failed. A session destination requires a separate host confirmation.
+    @MainActor func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination?
+    @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool
     @MainActor func activateApplication(bundleIdentifier: String) async -> Bool
     @MainActor func activateApplication(pid: Int) async -> Bool
     @MainActor func resolveApplicationBundleIdentifier(forPID pid: Int) -> String?
 }
 
 public extension HostExecutionBackend {
+    @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool { false }
+
+    @MainActor
+    func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination? {
+        guard await openURL(url, applicationBundleIdentifier: applicationBundleIdentifier) else { return nil }
+        return .unconfirmed
+    }
+
     @MainActor func resolveApplicationBundleIdentifier(forPID pid: Int) -> String? { nil }
 }
 
@@ -162,6 +173,7 @@ public struct HostRouter: HostRouting, Sendable {
     }
 
     private let backend: any HostExecutionBackend
+    private var t3Store: T3SQLiteStore?
     private let t3ExecutableProvider: (@Sendable () -> String?)?
 
     public init(
@@ -184,20 +196,32 @@ public struct HostRouter: HostRouting, Sendable {
         t3Host: T3HostAdapter
     ) {
         self.init(backend: backend, t3ExecutableProvider: { t3Host.resolvedCLIExecutable })
+        t3Store = t3Host.store
     }
 
     @MainActor
     public func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
         switch session.host {
         case .t3(let identity):
-            return await jumpToT3(identity: identity, fallbackWorkspace: session.workspacePath, t3Enabled: t3Enabled)
+            let before = t3Enabled ? await t3Target(session) : nil
+            let requestedAt = Date()
+            let outcome = await jumpToT3(identity: identity, fallbackWorkspace: session.workspacePath, t3Enabled: t3Enabled)
+            // A delivered URL can land on the home screen. Only a new open of
+            // this exact foreground target during delivery confirms the jump.
+            guard case .jumped(.t3, let detail, .unconfirmed) = outcome, let before,
+                  let after = await t3Target(session), let opened = after.openedAt,
+                  before.openedAt.map({ opened > $0 }) ?? true,
+                  opened.timeIntervalSince(requestedAt) > -0.001, opened <= Date(),
+                  let bundle = DeckHostKind.t3.bundleIdentifier,
+                  backend.isApplicationFrontmost(bundleIdentifier: bundle) else { return outcome }
+            return .jumped(host: .t3, detail: detail, destination: .session(.t3(after.identity)))
 
         case .codexDesktop(let nativeId, let workspacePath):
             if nativeId == session.nativeSessionId,
                let deepLink = session.host.deepLink,
                let url = URL(string: deepLink),
-               await backend.openURL(url, applicationBundleIdentifier: DeckHostKind.codexDesktop.bundleIdentifier) {
-                return .jumped(host: .codexDesktop, detail: url.absoluteString, destination: .session(session.host))
+               let destination = await backend.openSessionURL(url, applicationBundleIdentifier: DeckHostKind.codexDesktop.bundleIdentifier) {
+                return .jumped(host: .codexDesktop, detail: url.absoluteString, destination: destination)
             }
             if let workspace = (workspacePath ?? session.workspacePath)?.nonEmptyTrimmed {
                 return await openNewSessionInHost(workspacePath: workspace, preferredHost: .codexDesktop, t3Enabled: false)
@@ -347,6 +371,15 @@ public struct HostRouter: HostRouting, Sendable {
         return backend.resolveExecutable(named: cli.binaryName, candidates: cli.candidatePaths())
     }
 
+    private func t3Target(_ session: DeckSession) async -> T3IdentityMatch? {
+        guard let t3Store, session.host.deepLink != nil else { return nil }
+        let catalog = await HostBackgroundExecutor.run { t3Store.identityCatalog() }
+        guard let match = catalog?.match(harness: session.harness, nativeSessionIDs: [session.nativeSessionId]),
+              match.isActive, !match.identity.isSubagent,
+              DeckHost.t3(match.identity).hasSameSessionTarget(as: session.host) else { return nil }
+        return match
+    }
+
     @MainActor
     private func jumpToT3(
         identity: T3ThreadIdentity,
@@ -359,8 +392,8 @@ public struct HostRouter: HostRouting, Sendable {
         let t3BundleId = DeckHostKind.t3.bundleIdentifier
         if let deepLink = identity.deepLink,
            let url = URL(string: deepLink),
-           await backend.openURL(url, applicationBundleIdentifier: t3BundleId) {
-            return .jumped(host: .t3, detail: deepLink, destination: .session(.t3(identity)))
+           let destination = await backend.openSessionURL(url, applicationBundleIdentifier: t3BundleId) {
+            return .jumped(host: .t3, detail: deepLink, destination: destination)
         }
         if let workspace = identity.preferredWorkspacePath ?? fallbackWorkspace?.nonEmptyTrimmed {
             return await openNewSessionInHost(workspacePath: workspace, preferredHost: .t3, t3Enabled: true)
@@ -502,17 +535,18 @@ public struct HostRouter: HostRouting, Sendable {
                 return .failed(host: .tmux, message: "tmux 切换窗格失败：\(err)")
             }
 
-            if let matchedBundle = selected?.matchedBundleId {
-                _ = await backend.activateApplication(bundleIdentifier: matchedBundle)
-            } else if let outerBundle = outerAppBundleId?.nonEmptyTrimmed {
-                _ = await backend.activateApplication(bundleIdentifier: outerBundle)
+            let activated: Bool
+            if let bundle = selected?.matchedBundleId ?? outerAppBundleId?.nonEmptyTrimmed {
+                activated = await backend.activateApplication(bundleIdentifier: bundle)
             } else if let clientPID = selected?.client.pid {
-                _ = await backend.activateApplication(pid: clientPID)
+                activated = await backend.activateApplication(pid: clientPID)
+            } else {
+                activated = false
             }
 
             let target = DeckHost.tmux(paneId: paneId, socketPath: socketPath, outerAppBundleId: outerAppBundleId)
             // A detached session also accepts select-pane, but no client displays the result.
-            let focused = selected != nil && targetSessionName != nil
+            let focused = activated && selected != nil && targetSessionName != nil
             return .jumped(
                 host: .tmux, detail: "tmux select-pane -t \(paneId)",
                 destination: focused ? .session(target) : .unconfirmed
@@ -558,10 +592,10 @@ public struct HostRouter: HostRouting, Sendable {
                     destination = .session(.cmux(workspaceId: workspaceId, paneId: pane, socketPath: socketPath))
                 }
             }
-            if let bundleId = DeckHostKind.cmux.bundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            return .jumped(host: .cmux, detail: "cmux select-workspace --workspace \(workspaceId)", destination: destination)
+            return await finishCLIJump(
+                wsRes, host: .cmux, detail: "cmux select-workspace --workspace \(workspaceId)",
+                destination: destination, failure: "cmux 切换工作区失败"
+            )
         } catch {
             return .failed(host: .cmux, message: "cmux 跳转失败：\(error.localizedDescription)")
         }
@@ -586,6 +620,9 @@ public struct HostRouter: HostRouting, Sendable {
             let message = "\(failure)：\(reason)"
             guard activated else { return .failed(host: host, message: message) }
             return .jumped(host: host, detail: detail, destination: .application(warning: message))
+        }
+        if !activated, case .session = destination {
+            return .jumped(host: host, detail: detail, destination: .unconfirmed)
         }
         return .jumped(host: host, detail: detail, destination: destination)
     }
@@ -735,6 +772,11 @@ public struct MacHostExecutionBackend: HostExecutionBackend {
     @MainActor
     public func openURL(_ url: URL, applicationBundleIdentifier: String?) async -> Bool {
         await MacAppActivation.openURL(url, applicationBundleIdentifier: applicationBundleIdentifier)
+    }
+
+    @MainActor
+    public func isApplicationFrontmost(bundleIdentifier: String) -> Bool {
+        MacAppActivation.isApplicationFrontmost(bundleIdentifier: bundleIdentifier)
     }
 
     @MainActor

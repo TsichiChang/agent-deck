@@ -47,6 +47,39 @@ final class Wave2CoreHostTests: XCTestCase {
     // MARK: - 1. Off-Main Async Host Resolution, Stale Generation Drop, T3 Availability & Catalog Sync
 
     @MainActor
+    func testLossWhileResolvingATerminalSnapshotPreservesItsOnlyResult() async throws {
+        for terminal in [DeckState.error, .finished] {
+            let resolver = GatedAsyncTestHostResolver()
+            let stream = ControlledMonitorStream()
+            let store = DeckStore(monitor: stream, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                                  hostResolver: resolver)
+            let clock = TestReminderClock()
+            clock.now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-25T05:31:00Z"))
+            store.reminderClock = clock
+            store.startMonitoring()
+            defer { store.stopMonitoring() }
+            let id = "claude:deploy"
+            let work = makeAggregate(id: id)
+            stream.yield(.snapshot(.init(capturedAt: work.updatedAt, sessions: [work])))
+            await TestSupport.waitUntil { store.runningCount == 1 }
+            let event = makeAggregate(id: id, state: terminal, reason: terminal == .error ? "api_error" : "turn_completed",
+                                      updatedAt: "2026-12-25T05:30:10.000Z")
+            resolver.blockSnapshot(capturedAt: event.updatedAt)
+            stream.yield(.snapshot(.init(capturedAt: event.updatedAt, sessions: [event])))
+            await TestSupport.waitUntil { resolver.hasEntered(capturedAt: event.updatedAt) }
+            let loss = makeAggregate(id: id, state: .stale, reason: "process_lost", updatedAt: "2026-12-25T05:30:20Z")
+            stream.yield(.snapshot(.init(capturedAt: loss.updatedAt, sessions: terminal == .error ? [loss] : [])))
+            await TestSupport.waitUntil { resolver.hasCompleted(capturedAt: loss.updatedAt) }
+            resolver.releaseSnapshot(capturedAt: event.updatedAt)
+            await TestSupport.waitUntil { resolver.hasCompleted(capturedAt: event.updatedAt) && store.runningCount == 0 }
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), [event.updatedAt])
+            XCTAssertEqual(store.selection?.displayState, terminal)
+            XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
+            XCTAssertEqual(store.selection?.instances.count, terminal == .error ? 1 : 0)
+        }
+    }
+
+    @MainActor
     func testMonitorStreamResolvesHostsOffMainActorAndDropsStaleOutOfOrderGenerations() async throws {
         let resolver = GatedAsyncTestHostResolver()
         let streamControl = ControlledMonitorStream()

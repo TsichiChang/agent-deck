@@ -105,6 +105,30 @@ final class CodexTurnRecoveryTests: XCTestCase {
         }
     }
 
+    func testFutureCompletionCannotReplaceUnknownOrBlockTheRealResult() async {
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "turn", status: "completed",
+                  startedAt: 1797836400, completedAt: 1797836400 + 86400)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(30)
+        store.reminderClock = clock
+        var alerts = [DeckState]()
+        store.didTransition = { alerts.append($0.displayState) }
+        let row = working()
+        store.ingestSnapshot(.init(capturedAt: start, sessions: [row]))
+        await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: [lost(row)]))
+        XCTAssertEqual(store.selection?.displayState, .stale)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertTrue(alerts.isEmpty)
+        let real = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+                                         cwd: "/tmp/project", title: "Task", updatedAt: finish, turnGeneration: 0)
+        store.ingestSnapshot(.init(capturedAt: loss, sessions: [real]))
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [finish])
+        XCTAssertEqual(alerts, [.finished])
+    }
+
     func testUnrelatedOrIncompleteTurnCannotSupplyAResult() async {
         let reader = Reader { thread in
             if thread == "failure" { throw CocoaError(.fileReadNoPermission) }

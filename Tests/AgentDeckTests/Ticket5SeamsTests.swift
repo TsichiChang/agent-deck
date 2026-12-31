@@ -1406,6 +1406,17 @@ final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Send
     private(set) var activatedPIDs: [Int] = []
     @MainActor var acceptsURL: @Sendable (URL) -> Bool = { _ in true }
     @MainActor var activationSucceeds = true
+    @MainActor var confirmedSession: DeckHost?
+    @MainActor var onSessionDelivery: (@MainActor @Sendable (URL) -> Void)?
+
+    @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool { activationSucceeds }
+
+    @MainActor
+    func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination? {
+        guard await openURL(url, applicationBundleIdentifier: applicationBundleIdentifier) else { return nil }
+        onSessionDelivery?(url)
+        return confirmedSession.map(HostJumpOutcome.Destination.session) ?? .unconfirmed
+    }
 
     func stubCLIOutput(executableSuffix: String, matchingArg: String, result: HostCommandResult) {
         lock.withLock {
@@ -1466,6 +1477,6 @@ final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Send
         lock.withLock {
             activatedPIDs.append(pid)
         }
-        return true
+        return activationSucceeds
     }
 }
