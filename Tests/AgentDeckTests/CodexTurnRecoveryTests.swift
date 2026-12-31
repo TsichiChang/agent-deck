@@ -480,4 +480,29 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(reader.queriedThreads, [])
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }
+
+    func testAnExitWithAnOldReadFlagCannotAcknowledgeTheNewlyVerifiedCompletion() async {
+        let row = working()
+        let hosts = ResolvedSnapshotHosts(
+            hostsBySessionID: [row.sessionId: .codexDesktop(nativeSessionId: "original", workspacePath: nil)],
+            persistentHostSessionIDs: [row.sessionId]
+        )
+        let reader = Reader(hosts: hosts) { thread in
+            .init(threadID: thread, turnID: "t", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let reads = InMemorySessionReadStateStore()
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: reader, readStateStore: reads)
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
+        var exit = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+                                         lifecycle: .ended, reason: "exited", cwd: "/tmp/project",
+                                         title: "Task", updatedAt: loss, turnGeneration: 0)
+        exit.instances[0].metadata.completionRead = true
+        let snapshot = MonitorSnapshot(capturedAt: loss, sessions: [exit])
+        await store.ingestSnapshotAsync(snapshot)
+        store.ingestSnapshot(snapshot)
+        store.flushPersistence()
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [finish])
+        XCTAssertTrue(reads.watermarks.isEmpty)
+    }
 }

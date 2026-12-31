@@ -1353,7 +1353,7 @@ public struct SessionStateEngine: Sendable {
             let rootID = aggregate.rootInstanceId ?? aggregate.sessionId
             let confirmedByRoot = aggregate.instances.contains {
                 $0.instanceId == rootID
-                    && $0.primaryState == .finished
+                    && $0.primaryState == .finished && $0.reason == "turn_completed"
                     && $0.metadata.completionRead == true
             }
             let confirmedByHostVisit: Bool
