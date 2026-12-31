@@ -29,22 +29,22 @@ struct MacLightDisplayFixture {
 
     private static let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
     let screens: Screens
-    let settings = MacMenuBarSettingsFixture()
+    let settings: MacMenuBarSettingsFixture
     let inventory: ScreenInventoryMonitor
     let controller: MenuBarLightController
     let subscription: AnyCancellable
 
-    init() throws {
+    init(persistence: any PreferenceStoring = InMemoryPreferenceStore()) throws {
         guard !NSScreen.screens.contains(where: { $0.frame.intersects(Self.testArea) }) else {
             throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
         }
         let screens = Screens()
         self.screens = screens
+        settings = MacMenuBarSettingsFixture(persistence: persistence)
         inventory = ScreenInventoryMonitor { screens.environment }
         controller = MenuBarLightController(screenInventory: inventory)
         subscription = settings.store.$surfaceSnapshot.sink { [controller] snapshot in
-            let state = MenuBarStatusSignature(snapshot: snapshot)
-            controller.update(state.lightBar, displayTarget: state.lightBarDisplayTarget)
+            controller.update(MenuBarStatusSignature(snapshot: snapshot))
         }
         settings.navigation.navigate(to: .macMenuBar)
     }
@@ -74,6 +74,66 @@ struct MacLightDisplayFixture {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
+    func testMacLightHeightAppliesToAllTargetsImmediatelyAndAfterRestart() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let both = [MacLightDisplayFixture.builtIn, MacLightDisplayFixture.external]
+        let taller = [
+            NSRect(x: -15000, y: -14325, width: 900, height: 25),
+            NSRect(x: -14100, y: -14225, width: 1200, height: 25)
+        ]
+        do {
+            let fixture = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+            defer { fixture.shutdown() }
+            fixture.screens.environment.displays = both
+            fixture.startWork()
+            let host = fixture.host()
+            defer { host.teardown() }
+            let store = fixture.settings.store
+            let mode = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "所有屏幕", role: .button))
+            XCTAssertTrue(mode.accessibilityPerformPress())
+            let master = try XCTUnwrap(host.findControl(exactLabel: "启用 Mac 顶部灯带", subrole: .switch))
+            XCTAssertTrue(master.accessibilityPerformPress())
+            host.pumpLayout()
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
+            let before = store.preferences
+            let height = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "灯带高度", role: .slider))
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "24 pt"))
+            XCTAssertTrue(height.accessibilityPerformIncrement())
+            host.pumpLayout()
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "25 pt"))
+            XCTAssertEqual(fixture.visibleFrames, taller)
+            XCTAssertEqual(store.preferences.menuBarLightDisplayTarget, before.menuBarLightDisplayTarget)
+            XCTAssertEqual(store.preferences.menuBarLighting, before.menuBarLighting)
+            XCTAssertTrue(store.preferences.menuBarLightEnabled)
+            store.flushPersistence()
+        }
+        let restarted = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+        defer { restarted.shutdown() }
+        restarted.screens.environment.displays = both
+        restarted.inventory.refresh()
+        restarted.startWork()
+        XCTAssertEqual(restarted.visibleFrames, taller)
+    }
+
+    func testMacLightWindowPreviewFollowsHeightWithoutTurningOnDesktopLight() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        let host = fixture.host()
+        defer { host.teardown() }
+        let height = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "灯带高度", role: .slider))
+        XCTAssertTrue(height.accessibilityPerformIncrement())
+        host.pumpLayout()
+        let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "预览「工作中」灯效", role: .button))
+        XCTAssertTrue(preview.accessibilityPerformPress())
+        host.pumpLayout()
+        let strip = try XCTUnwrap(host.allViews().compactMap { $0 as? MenuBarLightBandView }.first)
+        XCTAssertEqual(strip.band.frame.height, 25)
+        XCTAssertFalse(fixture.settings.store.preferences.menuBarLightEnabled)
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        XCTAssertNil(fixture.settings.store.surfaceSnapshot.menuBarLightPreview)
+    }
+
     func testMacLightRowsFollowVisiblePanelsWithoutChangingSelection() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
@@ -115,6 +175,9 @@ extension SettingsConsolidationAndFocusTests {
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
 
+        func windowPreview() -> MenuBarLightBandView? {
+            host.allViews().compactMap { $0 as? MenuBarLightBandView }.first
+        }
         func changeAccessibility() {
             NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
                                                       object: nil)
@@ -123,11 +186,17 @@ extension SettingsConsolidationAndFocusTests {
         fixture.screens.environment.reduceMotion = true
         changeAccessibility()
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "减少动态效果").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "当前预览：工作中（静态").isEmpty)
+        let staticPreview = try XCTUnwrap(windowPreview())
+        XCTAssertNil(staticPreview.band.mask)
+        XCTAssertTrue(staticPreview.band.animationKeys()?.isEmpty ?? true)
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
 
         fixture.screens.environment.reduceTransparency = true
         changeAccessibility()
         XCTAssertEqual(fixture.visibleFrames, [])
+        XCTAssertNil(windowPreview())
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "当前预览：工作中").isEmpty)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：系统已隐藏"))
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"))
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "降低透明度").isEmpty)
@@ -137,6 +206,49 @@ extension SettingsConsolidationAndFocusTests {
         changeAccessibility()
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"))
+        XCTAssertNotNil(windowPreview()?.band.mask)
+    }
+
+    func testMacLightOnboardingTrialRespondsToAccessibilityWhileSessionLightsAreOff() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        let store = fixture.settings.store
+        let flow = OnboardingCoordinator(
+            store: store, harnesses: fixture.settings.onboarding,
+            reduceTransparency: { fixture.screens.environment.reduceTransparency }
+        )
+        let host = fixture.host()
+        defer { host.teardown() }
+        let saved = store.preferences
+        flow.previewLighting(.mac, duration: .seconds(60))
+
+        func update(reduceMotion: Bool, reduceTransparency: Bool) {
+            fixture.screens.environment.reduceMotion = reduceMotion
+            fixture.screens.environment.reduceTransparency = reduceTransparency
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                                                      object: nil)
+            host.pumpLayout()
+        }
+        func checkTrial(animated: Bool, line: UInt = #line) throws {
+            let frame = MacLightDisplayFixture.builtInBar
+            XCTAssertEqual(fixture.visibleFrames, [frame], line: line)
+            let panel = NSApp.windows.first { $0 is MenuBarLightPanel && $0.frame == frame && $0.isVisible }
+            let band = try XCTUnwrap((panel?.contentView as? MenuBarLightBandView)?.band)
+            XCTAssertGreaterThan(band.opacity, 0, line: line)
+            XCTAssertEqual(band.mask != nil, animated, line: line)
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"), line: line)
+        }
+
+        host.pumpLayout()
+        try checkTrial(animated: true)
+        update(reduceMotion: true, reduceTransparency: false)
+        try checkTrial(animated: false)
+        update(reduceMotion: true, reduceTransparency: true)
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：系统已隐藏"))
+        update(reduceMotion: false, reduceTransparency: false)
+        try checkTrial(animated: true)
+        XCTAssertEqual(store.preferences, saved)
     }
 
     func testMacLightRowsDistinguishUnselectedAndOfflineAndKeepRemovalAvailableWithoutScreens() throws {
@@ -228,23 +340,29 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [originalBar])
     }
 
-    func testMacLightRowsNeverReportStandbyForAnActiveEffectDuringSpaceChanges() throws {
+    func testMacLightStaysOnBothScreensWithoutMenuBarsOrSeparateSpaces() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
+        fixture.screens.environment.displays.append(MacLightDisplayFixture.external)
         fixture.startWork()
         let host = fixture.host()
         defer { host.teardown() }
         let master = try XCTUnwrap(host.findControl(exactLabel: "启用 Mac 顶部灯带", subrole: .switch))
         XCTAssertTrue(master.accessibilityPerformPress())
-        host.pumpLayout()
-        for visible in [false, true] {
-            // AppKit can change the app-wide flag before the screen's visible frame changes.
+        let all = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "所有屏幕", role: .button))
+        XCTAssertTrue(all.accessibilityPerformPress())
+        XCTAssertTrue(fixture.settings.store.edit(.menuBarIconEnabled(false)))
+        for (visible, separate) in [(true, true), (false, true), (false, false), (true, false)] {
             fixture.screens.environment.menuBarVisible = visible
+            fixture.screens.environment.screensHaveSeparateSpaces = separate
             NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
             host.pumpLayout()
-            let status = fixture.visibleFrames.isEmpty ? "菜单栏已隐藏" : "展示中"
-            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：\(status)"))
-            XCTAssertNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：待机"))
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
+            for name in ["内置屏幕", "外接屏幕"] {
+                XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(name)，屏幕状态：展示中"))
+            }
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "副屏无法展示").isEmpty)
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "无独立菜单栏").isEmpty)
         }
     }
 }

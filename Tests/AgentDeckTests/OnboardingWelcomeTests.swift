@@ -20,7 +20,7 @@ final class OnboardingWelcomeTests: XCTestCase {
         )
     }
 
-    func testTemporaryMacPreviewLightsTheMenuBarWithoutChangingSessionIndicatorsOrPreferences() async throws {
+    func testTemporaryMacPreviewLightsScreenTopWithoutChangingSessionIndicatorsOrPreferences() async throws {
         let store = makeStore()
         let flow = OnboardingCoordinator(
             store: store, harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
@@ -160,7 +160,10 @@ extension OnboardingWelcomeTests {
     }
 
     func testNoKeyboardCanTryActualLightBeforeOptingIn() async throws {
-        let store = makeStore()
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        let store = fixture.settings.store
+        XCTAssertTrue(store.edit(.menuBarIconEnabled(false)))
         let flow = OnboardingCoordinator(
             store: store, harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
             reduceTransparency: { false }
@@ -170,20 +173,10 @@ extension OnboardingWelcomeTests {
         defer { host.teardown() }
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "MADE90").isEmpty)
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "设置 → 灯光 → Mac 顶部灯带").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "屏幕顶边").isEmpty)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "菜单栏会亮起").isEmpty)
         let previous = store.preferences
-        let frame = NSRect(x: -16000, y: -16000, width: 900, height: 24)
-        guard !NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else {
-            throw XCTSkip("No safe offscreen space for a menu bar panel")
-        }
-        let controller = MenuBarLightController(frameProvider: { _ in [frame] })
-        let subscription = store.$surfaceSnapshot.sink { snapshot in
-            let state = MenuBarStatusSignature(snapshot: snapshot)
-            controller.update(state.lightBar, displayTarget: state.lightBarDisplayTarget)
-        }
-        defer {
-            subscription.cancel()
-            controller.update(nil)
-        }
+        let frame = MacLightDisplayFixture.builtInBar
         try press("试灯", in: host)
         let panel = try XCTUnwrap(NSApp.windows.first { $0 is MenuBarLightPanel && $0.frame == frame && $0.isVisible })
         let layer = try XCTUnwrap(panel.contentView?.layer)

@@ -13,6 +13,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     public let iconEnabled: Bool
     public let style: MenuBarDisplayStyle
     public let lightBarEnabled: Bool
+    private(set) var lightBarHeight = ScreenLightHeight.standard
     public let lightBarDisplayTarget: ScreenLightDisplayTarget
     public let ambientActive: Bool
     public let priorityOrder: [AmbientStateKey]
@@ -128,6 +129,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             lighting: snapshot.menuBarLighting,
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
+        lightBarHeight = snapshot.menuBarLightHeight
         // A different question can arrive without changing the count or strip color.
         if snapshot.menuBarLightPreview == nil, resolvedIndicatorState == .waitingInput, lightBar?.rule.style == .flash {
             waitingFlash = snapshot.ambientActivity
@@ -376,7 +378,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         if !force, lastSignature == signature { return }
         let replay = signature.shouldReplayWaitingFlash(after: lastSignature)
         lastSignature = signature
-        lightBar.update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget, replay: replay)
+        lightBar.update(signature, replay: replay)
 
         if statusItem.isVisible != signature.iconEnabled {
             if !signature.iconEnabled {

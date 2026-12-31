@@ -187,6 +187,7 @@ extension SettingsConsolidationAndFocusTests {
             let host = fixture.host(size: size)
             defer { host.teardown() }
             for (query, id, label) in [
+                ("灯带高度", "menubar-light-height", "灯带高度"),
                 ("多屏", "menubar-light-displays", "指定屏幕"),
                 ("颜色过渡", "menubar-light-transition", "极柔"),
                 ("顶部灯带", "menubar-light", "启用 Mac 顶部灯带"),

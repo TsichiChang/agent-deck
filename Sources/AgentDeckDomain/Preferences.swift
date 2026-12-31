@@ -136,6 +136,16 @@ public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Identifiable, Se
     }
 }
 
+/// Shared height of the Mac top light, in screen points.
+public enum ScreenLightHeight {
+    public static let standard = 24
+    public static let range = 8...64
+
+    static func normalized(_ points: Int) -> Int {
+        min(range.upperBound, max(range.lowerBound, points))
+    }
+}
+
 public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
         case all
@@ -152,7 +162,7 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
         public var subtitle: String {
             switch self {
-            case .all: "在所有带菜单栏的屏幕上同时展示"
+            case .all: "所有屏幕同步展示，新接入的屏幕自动加入"
             case .specific: "仅在勾选的屏幕上展示"
             }
         }
@@ -269,6 +279,7 @@ public struct DeckPreferences: Codable, Equatable, Sendable {
     public var menuBarIconEnabled: Bool = true
     public var menuBarStyle: MenuBarDisplayStyle = .smartCount
     public var menuBarLightEnabled: Bool = false
+    public var menuBarLightHeight = ScreenLightHeight.standard
     public var menuBarLightDisplayTarget: ScreenLightDisplayTarget = .all
     public var openWindowOnLaunch: Bool = true
     public var autoCheckUpdates: Bool = true
@@ -341,6 +352,7 @@ extension DeckPreferences {
         case menuBarIconEnabled
         case menuBarStyle
         case menuBarLightEnabled
+        case menuBarLightHeight
         case menuBarLightDisplayTarget
         case openWindowOnLaunch
         case autoCheckUpdates
@@ -397,6 +409,9 @@ extension DeckPreferences {
         } else {
             menuBarLightEnabled = (rawMenuBarStyle == "lightBar")
         }
+        menuBarLightHeight = ScreenLightHeight.normalized(
+            try values.decodeIfPresent(Int.self, forKey: .menuBarLightHeight) ?? ScreenLightHeight.standard
+        )
         menuBarLightDisplayTarget = (try values.decodeIfPresent(ScreenLightDisplayTarget.self, forKey: .menuBarLightDisplayTarget) ?? .all).normalized()
         openWindowOnLaunch = try values.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
         autoCheckUpdates = try values.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
@@ -424,6 +439,7 @@ extension DeckPreferences {
         try container.encode(menuBarIconEnabled, forKey: .menuBarIconEnabled)
         try container.encode(menuBarStyle, forKey: .menuBarStyle)
         try container.encode(menuBarLightEnabled, forKey: .menuBarLightEnabled)
+        try container.encode(menuBarLightHeight, forKey: .menuBarLightHeight)
         try container.encode(menuBarLightDisplayTarget, forKey: .menuBarLightDisplayTarget)
         try container.encode(openWindowOnLaunch, forKey: .openWindowOnLaunch)
         try container.encode(autoCheckUpdates, forKey: .autoCheckUpdates)
@@ -448,6 +464,7 @@ public enum PreferenceEdit {
     case onboarding(OnboardingPreferences)
     case onboardingReminder(OnboardingPreferences.ReminderChoice)
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
+    case menuBarLightHeight(Int)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
     case ambientEnabled(Bool)
@@ -840,6 +857,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             }
         case .menuBarIconEnabled(let value): next.menuBarIconEnabled = value
         case .menuBarStyle(let style): next.menuBarStyle = style
+        case .menuBarLightHeight(let height): next.menuBarLightHeight = ScreenLightHeight.normalized(height)
         case .menuBarLightEnabled(let value): next.menuBarLightEnabled = value
         case .menuBarLightDisplayTarget(let target): next.menuBarLightDisplayTarget = target.normalized()
         case .openWindowOnLaunch(let value): next.openWindowOnLaunch = value
@@ -968,6 +986,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         next.colors = normalizedColors(value.colors)
         next.lighting = value.lighting.normalized()
         next.menuBarLighting = value.menuBarLighting.normalized()
+        next.menuBarLightHeight = ScreenLightHeight.normalized(value.menuBarLightHeight)
         next.menuBarLightDisplayTarget = value.menuBarLightDisplayTarget.normalized()
         let validCommandIDs = Set(next.commands.map(\.id))
         next.hotkeyBindings.t3Commands = next.hotkeyBindings.t3Commands.filter { validCommandIDs.contains($0.key) }

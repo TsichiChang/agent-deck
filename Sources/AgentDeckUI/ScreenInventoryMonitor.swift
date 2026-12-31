@@ -29,34 +29,15 @@ struct ScreenLightLayout {
     }
 
     let selection: ScreenLightDisplayTarget
+    let height: Int
     private(set) var targets: [Target] = []
     private(set) var frames: [NSRect] = []
 
-    init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget) {
-        self.init(
-            screens: environment.displays.map { .init(id: $0.id, frame: $0.frame, visible: $0.visibleFrame) },
-            separateSpaces: environment.screensHaveSeparateSpaces,
-            menuBarVisible: environment.menuBarVisible,
-            reduceTransparency: environment.reduceTransparency,
-            selection: selection
-        )
-    }
-
-    init(
-        screens: [MenuBarLightController.ScreenGeometry],
-        separateSpaces: Bool,
-        menuBarVisible: Bool,
-        reduceTransparency: Bool = false,
-        selection: ScreenLightDisplayTarget
-    ) {
+    init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget, height: Int = ScreenLightHeight.standard) {
         self.selection = selection.normalized()
-        // With independent Spaces the app-wide visibility flag cannot describe each screen.
-        let independent = separateSpaces && screens.count > 1
-        for (index, screen) in screens.enumerated() where self.selection.includes(displayID: screen.id) {
-            let eligible = independent || (index == 0 && menuBarVisible)
-            let frame = eligible && !reduceTransparency
-                ? MenuBarLightController.frame(screen: screen.frame, visible: screen.visible)
-                : nil
+        self.height = height
+        for screen in environment.displays where self.selection.includes(displayID: screen.id) {
+            let frame = environment.reduceTransparency ? nil : MenuBarLightController.frame(screen: screen.frame, height: height)
             targets.append(Target(id: screen.id, frame: frame))
             if let frame, !frames.contains(frame) { frames.append(frame) }
         }
@@ -67,13 +48,13 @@ struct ScreenLightLayout {
 package final class ScreenInventoryMonitor: ObservableObject {
     private(set) var environment: ScreenEnvironment
     @Published private(set) var layout: ScreenLightLayout
-    @Published private var visibleFrames: [NSRect] = []
+    // nil means no effect. An empty array means a session light or screen trial is currently hidden.
+    @Published private var visibleFrames: [NSRect]?
     var environmentChanged: (() -> Void)?
     private let readEnvironment: @MainActor () -> ScreenEnvironment
     private var cancellables: Set<AnyCancellable> = []
 
     var displays: [ConnectedDisplayInfo] { environment.displays }
-    var screensHaveSeparateSpaces: Bool { environment.screensHaveSeparateSpaces }
 
     init(readEnvironment: @escaping @MainActor () -> ScreenEnvironment = ScreenEnvironment.current) {
         self.readEnvironment = readEnvironment
@@ -98,30 +79,27 @@ package final class ScreenInventoryMonitor: ObservableObject {
         let next = readEnvironment()
         if next != environment {
             environment = next
-            layout = ScreenLightLayout(environment: next, selection: layout.selection)
+            layout = ScreenLightLayout(environment: next, selection: layout.selection, height: layout.height)
         }
         environmentChanged?()
     }
 
-    func recordVisibleFrames(_ frames: [NSRect]) {
+    func recordVisibleFrames(_ frames: [NSRect]?) {
         if visibleFrames != frames { visibleFrames = frames }
     }
 
-    func setSelection(_ selection: ScreenLightDisplayTarget) {
-        guard layout.selection != selection else { return }
-        layout = ScreenLightLayout(environment: environment, selection: selection)
+    func setSelection(_ selection: ScreenLightDisplayTarget, height: Int) {
+        guard layout.selection != selection || layout.height != height else { return }
+        layout = ScreenLightLayout(environment: environment, selection: selection, height: height)
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
         let target = layout.targets.first { $0.id == display.id }
         return .resolve(
-            isLightEnabled: isLightEnabled,
+            isLightEnabled: isLightEnabled || visibleFrames != nil,
             isTargeted: target != nil,
-            isPrimary: display.isPrimary,
-            hasMenuBar: target?.frame != nil,
-            screensHaveSeparateSpaces: screensHaveSeparateSpaces,
             reduceTransparency: environment.reduceTransparency,
-            isVisible: target?.frame.map(visibleFrames.contains) ?? false
+            isVisible: target?.frame.map { visibleFrames?.contains($0) == true } ?? false
         )
     }
 }

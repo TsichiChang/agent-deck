@@ -120,6 +120,7 @@ package enum SettingsSearchID {
     package static let softwareUpdates = "software-updates"
     static let sessionColors = "session-colors"
     static let menuBarLight = "menubar-light"
+    static let menuBarLightHeight = "menubar-light-height"
     static let menuBarLightDisplays = "menubar-light-displays"
     static let menuBarLightRules = "menubar-light-rules"
     static let menuBarLightTransition = "menubar-light-transition"
@@ -166,9 +167,10 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: SettingsSearchID.sessionColors, pane: .general, title: "会话状态颜色", subtitle: "调整会话卡片底部色条和键盘状态按键的配色", keywords: ["外观", "状态色", "状态未知", "同步", "session", "color"]),
 
             // Mac 顶部灯带
-            SettingsSearchEntry(id: SettingsSearchID.menuBarLight, pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关菜单栏灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "屏幕灯带", "菜单栏与屏幕灯带", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
-            SettingsSearchEntry(id: SettingsSearchID.menuBarLightDisplays, pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "在所有屏幕或指定屏幕上显示灯带", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
-            SettingsSearchEntry(id: SettingsSearchID.menuBarLightRules, pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "试灯", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLight, pane: .macMenuBar, title: "Mac 顶部灯带", subtitle: "开关屏幕顶部灯带，调整整体亮度和灯效预设", keywords: ["mac", "menubar", "menu bar", "light", "lightbar", "notch", "顶部灯带", "菜单栏灯带", "屏幕顶部", "屏幕灯带", "菜单栏与屏幕灯带", "灯箱", "背光", "灯光", "亮度", "预设", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightHeight, pane: .macMenuBar, title: "Mac 顶部灯带高度", subtitle: "统一调整各屏幕顶边的灯带高度，默认 24 pt", keywords: ["height", "light", "屏幕顶部", "贴顶", "厚度"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightDisplays, pane: .macMenuBar, title: "Mac 顶部灯带显示屏幕", subtitle: "选择在哪些屏幕的顶边显示灯带", keywords: ["mac", "menubar", "display", "screen", "monitor", "multi", "多屏", "多显示器", "显示器", "屏幕", "跟随主屏幕", "指定屏幕", "所有屏幕", "副屏", "外接", "灯光工作室"]),
+            SettingsSearchEntry(id: SettingsSearchID.menuBarLightRules, pane: .macMenuBar, title: "Mac 顶部灯带状态优先级", subtitle: "调整各状态的优先级、颜色和动效，在窗口内预览灯效", keywords: ["mac", "menubar", "priority", "color", "rule", "顶部灯带", "优先级", "颜色", "动效", "闪烁", "呼吸", "试灯", "异常", "等待输入", "待验收", "工作中", "灯光工作室"]),
             SettingsSearchEntry(id: SettingsSearchID.menuBarLightTransition, pane: .macMenuBar, title: "Mac 顶部灯带颜色过渡", subtitle: "调整屏幕顶部灯带切换颜色时的渐变时长", keywords: ["mac", "menubar", "transition", "fade", "过渡", "渐变", "时长", "灯光工作室"]),
 
             // Harnesses (Integration Health & Onboarding + T3 Host Integration)
