@@ -430,4 +430,29 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertNotEqual(store.surfaceSnapshot.macroState, .finished)
         XCTAssertTrue(alerts.isEmpty)
     }
+
+    func testHiddenCancellationInvalidatesAnOutstandingReplyEvenWhenBoardStaysEmpty() async {
+        let gate = AsyncStream<Void>.makeStream()
+        let reader = Reader { thread in
+            for await _ in gate.stream { break }
+            return .init(threadID: thread, turnID: "t", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let row = working()
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
+        let empty = MonitorSnapshot(capturedAt: loss, sessions: [])
+        let query = Task { await store.ingestSnapshotAsync(empty) }
+        await TestSupport.waitUntil { reader.queriedThreads == ["original"] }
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+        let cancelled = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+                                               lifecycle: .ended, reason: "cancelled", cwd: "/tmp/project",
+                                               title: "Task", updatedAt: loss, turnGeneration: 0)
+        store.ingestSnapshot(.init(capturedAt: loss, sessions: [cancelled]))
+        XCTAssertTrue(store.sessions.isEmpty)
+        store.ingestSnapshot(empty)
+        gate.continuation.finish()
+        await query.value
+        XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
 }

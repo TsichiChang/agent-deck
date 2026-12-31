@@ -1028,10 +1028,11 @@ public final class DeckStore: ObservableObject {
         recoverResults: Bool = true
     ) {
         scheduleWatermarkPersistenceIfNeeded(update)
-        if update.boardChanged {
-            let previous = boardState
-            boardState = update.state
-            if recoverResults { recoverLostTurns(after: previous) }
+        let previous = boardState
+        if update.boardChanged { boardState = update.state }
+        // A terminal result may be filtered out before it can change the board.
+        if recoverResults && (update.boardChanged || !turnLookups.isEmpty) {
+            recoverLostTurns(after: previous)
         }
         if updateLastRefresh && (update.boardChanged || forceRefreshTimestamp || lastRefresh == nil) {
             lastRefresh = Date()
