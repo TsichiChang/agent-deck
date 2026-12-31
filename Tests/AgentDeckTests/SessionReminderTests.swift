@@ -47,6 +47,34 @@ final class SessionReminderTests: XCTestCase {
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: rows))
     }
 
+    func testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent() throws {
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
+        ])
+        let store = makeStore(hosts: hosts)
+        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
+                                           cwd: "/tmp/project", title: "worker")
+        report([completion, worker], to: store)
+        store.prepareSend("parent command")
+        let draft = try XCTUnwrap(store.intent)
+        let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                         reason: "process_lost", cwd: "/tmp/project", title: "owner")
+        report([lost, worker], to: store)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        report([worker], to: store)
+        let proxy = try XCTUnwrap(store.selection)
+        XCTAssertEqual(proxy.externalLink, "t3code://threads/local/owner")
+        XCTAssertFalse(proxy.isMonitoringAvailable)
+        XCTAssertFalse(store.canSendHostAction(to: proxy))
+        store.confirm(draft)
+        XCTAssertFalse(store.isSending)
+        store.prepareSend(to: proxy, prompt: "another command")
+        XCTAssertNil(store.intent)
+        report([completion, worker], to: store)
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+    }
+
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)

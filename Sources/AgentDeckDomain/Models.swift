@@ -265,7 +265,8 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         guard !monitorDisconnected, isAlive, !isStale, reason != "exited" else { return false }
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
-        return root.lifecycle == .alive && root.primaryState != .stale
+        // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
+        return root.sessionId == id && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
     }
 
     package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {
