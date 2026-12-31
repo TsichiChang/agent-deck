@@ -197,21 +197,21 @@ final class Ticket6SeamsTests: XCTestCase {
                                       cwd: "/tmp/repo", updatedAt: "2026-12-21T10:01:00Z")
         store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
         store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
-        store.selectSession(id, acknowledge: false)
+        store.selectSession("t3:fork", acknowledge: false)
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         XCTAssertEqual(store.attentionQueue.map(\.stateSince), [done.updatedAt])
         XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
 
         router.jumpResult = { _ in .failed(host: .t3, message: "无法打开会话") }
         XCTAssertTrue(backend.simulatePress(shortcut))
-        await TestSupport.waitUntil { store.feedbackBannerSlice.retrySessionID == id }
-        XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id)
+        await TestSupport.waitUntil { store.feedbackBannerSlice.retrySessionID == "t3:fork" }
+        XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, "t3:fork")
         for destination in [HostJumpOutcome.Destination.application(), .workspace] {
             router.jumpResult = { _ in .jumped(host: .t3, detail: "fallback", destination: destination) }
             await store.jumpSilently(to: try XCTUnwrap(store.selection))
             XCTAssertEqual(store.finishedCount, 1)
             XCTAssertEqual(store.surfaceSnapshot.macroState, .finished)
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:fork"])
         }
 
         router.jumpResult = nil

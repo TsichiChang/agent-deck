@@ -150,8 +150,10 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     init?(_ session: DeckSession, watermark: SessionStateWatermark, previous: Self?) {
         guard let owner = watermark.owner else { return nil }
         // A temporary T3 proxy contains only other Sessions' instances (ADR-0007).
+        guard !session.isOwnerProxy else { return nil }
         guard session.instances.isEmpty || session.instances.contains(where: {
-            $0.instanceId == watermark.rootInstanceId && $0.sessionId == session.id
+            $0.instanceId == watermark.rootInstanceId
+                && ($0.sessionId == session.id || session.host.ownerThreadGroupKey == session.id)
         }) else { return nil }
         self.watermark = watermark
         self.owner = owner

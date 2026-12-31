@@ -557,7 +557,7 @@ final class InteractiveFunctionalTests: XCTestCase {
 
         store.filter = nil
         store.hostFilter = .t3
-        XCTAssertEqual(store.dashboardSurface.visibleSessions.map(\.id), ["claude:a1"])
+        XCTAssertEqual(store.dashboardSurface.visibleSessions.map(\.id), ["t3:t3-a1"])
         XCTAssertGreaterThan(dashCount, 0)
         resetCounts()
 
@@ -566,8 +566,8 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertEqual(store.dashboardSurface.visibleSessions.map(\.id), ["codex:b1"])
         XCTAssertGreaterThan(dashCount, 0)
         store.harnessFilter = nil
-        store.selectSession("claude:a1", acknowledge: false)
-        XCTAssertEqual(store.dashboardSurface.selectedSessionID, "claude:a1")
+        store.selectSession("t3:t3-a1", acknowledge: false)
+        XCTAssertEqual(store.dashboardSurface.selectedSessionID, "t3:t3-a1")
         resetCounts()
 
         // 4. Preferences edit, favorites, anchors
@@ -594,12 +594,12 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertGreaterThan(prefsCount, 0)
         XCTAssertGreaterThan(dashCount, 0)
         XCTAssertGreaterThan(switcherCount, 0)
-        XCTAssertEqual(store.dashboardSurface.items.first(where: { $0.id == "claude:a1" })?.anchorLabels, ["AlphaPin"])
-        XCTAssertEqual(switcher.results.first(where: { $0.id == "claude:a1" })?.matchingAnchors.map(\.label), ["AlphaPin"])
+        XCTAssertEqual(store.dashboardSurface.items.first(where: { $0.id == "t3:t3-a1" })?.anchorLabels, ["AlphaPin"])
+        XCTAssertEqual(switcher.results.first(where: { $0.id == "t3:t3-a1" })?.matchingAnchors.map(\.label), ["AlphaPin"])
         resetCounts()
 
         // 5. CommandGate prepare -> cancel -> prepare -> confirm
-        store.selectSession("claude:a1", acknowledge: false)
+        store.selectSession("t3:t3-a1", acknowledge: false)
         resetCounts()
         store.prepareSend("Run smoke check")
         XCTAssertNotNil(store.commandGateSlice.intent)
@@ -796,7 +796,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             let running = try XCTUnwrap(deckHost.findControl(exactLabel: "1 个工作中会话（点击定位）", role: .button))
             XCTAssertTrue(running.accessibilityPerformPress())
             deckHost.pumpLayout()
-            XCTAssertEqual(store.selectedID, "codex:ui-2")
+            XCTAssertEqual(store.selectedID, enabled ? "t3:t3-codex:ui-2" : "codex:ui-2")
         }
 
         // 2. DashboardView standalone + newMode transition
@@ -1576,7 +1576,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertEqual(store.dashboardSurface.errorCount, 1)
         XCTAssertEqual(store.dashboardSurface.finishedCount, 1)
         XCTAssertEqual(store.dashboardSurface.runningCount, 1)
-        XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:a-wait", "codex:a-err", "agy:b-fin"])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-aw", "codex:a-err", "agy:b-fin"])
 
         // 3. Filter combinations & selection sync WITHOUT auto-acknowledging unread sessions
         store.filter = projB.id
@@ -1613,13 +1613,13 @@ final class InteractiveFunctionalTests: XCTestCase {
         store.flushPersistence()
         XCTAssertFalse(try XCTUnwrap(store.sessions.first(where: { $0.id == "codex:a-err" })).hasUnseenError)
         XCTAssertNotNil(readStateStore.watermarks["codex:a-err"])
-        XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:a-wait", "agy:b-fin"])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-aw", "agy:b-fin"])
 
         // 4. Favorite toggle promotes session in sidebar without altering Attention Queue order
         let workSession = try XCTUnwrap(store.sessions.first(where: { $0.id == "claude:b-work" }))
         store.toggleFavorite(workSession)
         XCTAssertEqual(store.dashboardSurface.visibleSessions.first?.id, "claude:b-work")
-        XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:a-wait", "agy:b-fin"])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-aw", "agy:b-fin"])
 
         // 5. Anchor binding & urgency activation
         let wsAnchor = DeckAnchor(label: "RepoA", target: .workspace(path: repoA.path, preferredHost: .t3), indicatorKey: .numpad1)
@@ -1629,12 +1629,12 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertTrue(store.edit(.upsertAnchor(emptyAnchor)))
         XCTAssertTrue(store.edit(.upsertAnchor(offlineAnchor)))
 
-        // RepoA has both waitingInput ("claude:a-wait") and acknowledged error ("codex:a-err") -> urgency chooses waitingInput!
-        XCTAssertEqual(store.primarySession(for: wsAnchor)?.id, "claude:a-wait")
+        // RepoA has both waitingInput ("t3:t3-aw") and acknowledged error ("codex:a-err") -> urgency chooses waitingInput!
+        XCTAssertEqual(store.primarySession(for: wsAnchor)?.id, "t3:t3-aw")
         XCTAssertEqual(store.surfaceSnapshot.keyIndicators[.numpad1], .state(.waitingInput))
         let jumpOutcome = await store.activateAnchor(wsAnchor)
         XCTAssertEqual(jumpOutcome?.didJump, true)
-        XCTAssertEqual(router.snapshotJumpedSessionIDs().last, "claude:a-wait")
+        XCTAssertEqual(router.snapshotJumpedSessionIDs().last, "t3:t3-aw")
 
         // Empty workspace anchor launches preferred host directly
         let launchOutcome = await store.activateAnchor(emptyAnchor)
@@ -1809,7 +1809,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertFalse(menuBar.isPanelVisible, "Enter on unpinned popover opens session and dismisses")
         XCTAssertEqual(backend.totalActiveCount, 0)
         await TestSupport.waitUntil { !router.snapshotJumpedSessionIDs().isEmpty }
-        XCTAssertEqual(router.snapshotJumpedSessionIDs().last, "claude:p1")
+        XCTAssertEqual(router.snapshotJumpedSessionIDs().last, "t3:t3-p1")
 
         // Reopen -> Esc directly dismisses cleanly
         menuBar.openPanel()
@@ -1824,13 +1824,13 @@ final class InteractiveFunctionalTests: XCTestCase {
         standaloneInteraction.selectedProjectID = UUID() // Stale project ID no longer in store.allProjects
         XCTAssertNil(standaloneInteraction.effectiveProjectID(in: store))
         let rendered = standaloneInteraction.partitionItems(in: store)
-        XCTAssertEqual((rendered.attention + rendered.secondary).map(\.id), ["claude:p1", "codex:p2"])
+        XCTAssertEqual((rendered.attention + rendered.secondary).map(\.id), ["t3:t3-p1", "codex:p2"])
         standaloneInteraction.moveFocus(by: 1, store: store)
-        XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "claude:p1")
+        XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "t3:t3-p1")
         standaloneInteraction.moveFocus(by: 1, store: store)
         XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "codex:p2")
         standaloneInteraction.moveFocus(by: -1, store: store)
-        XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "claude:p1")
+        XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "t3:t3-p1")
         XCTAssertTrue(preparedCommands.isEmpty)
     }
 
@@ -1965,7 +1965,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
             let outcome = await store.jumpSilently(to: target)
             XCTAssertTrue(outcome.didJump)
-            XCTAssertEqual(router.snapshotJumpedSessionIDs().last, id)
+            XCTAssertEqual(router.snapshotJumpedSessionIDs().last, "t3:thread-A")
             store.prepareSend(to: target, prompt: command.prompt)
             XCTAssertNil(store.intent)
             XCTAssertFalse(store.triggerT3HostCommandShortcut(id: command.id))
@@ -2086,15 +2086,15 @@ final class InteractiveFunctionalTests: XCTestCase {
         ui.isHostActionDeckExpanded = true
         let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
         defer { dashboard.teardown() }
-        XCTAssertEqual(store.selection?.id, "claude:alpha")
+        XCTAssertEqual(store.selection?.id, "t3:thread-A")
         let oldButton = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
         store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-25T12:11:00.000Z", sessions: [
             TestSupport.aggregate(id: "codex:beta", harness: .codex, state: .working, cwd: dir.path, title: "Beta")
         ]))
-        XCTAssertEqual(store.selection?.id, "codex:beta")
+        XCTAssertEqual(store.selection?.id, "t3:thread-B")
         XCTAssertTrue(oldButton.accessibilityPerformPress())
         XCTAssertNil(store.intent)
-        XCTAssertEqual(store.selection?.id, "codex:beta")
+        XCTAssertEqual(store.selection?.id, "t3:thread-B")
         XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
     }
 
@@ -2104,7 +2104,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         let performer = InteractiveHostActionPerformer()
         let store = commandStore(in: dir, performer: performer)
         let interaction = PopoverInteractionModel()
-        interaction.toggleQuickCommands(for: "codex:beta")
+        interaction.toggleQuickCommands(for: "t3:thread-B")
         let menu = commandMenu(store: store, interaction: interaction)
         defer { menu.teardown() }
         let button = try XCTUnwrap(menu.findAccessibilityElement(exactLabel: "快捷命令 C2：运行测试", role: .button))
@@ -2114,7 +2114,7 @@ final class InteractiveFunctionalTests: XCTestCase {
                 TestSupport.aggregate(id: "claude:alpha", harness: .claude, state: .waitingInput, cwd: dir.path, title: "Alpha")
             ]
         ))
-        XCTAssertEqual(store.selection?.id, "claude:alpha")
+        XCTAssertEqual(store.selection?.id, "t3:thread-A")
         XCTAssertTrue(button.accessibilityPerformPress())
         XCTAssertNil(store.intent)
         XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
@@ -2158,7 +2158,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             TestSupport.aggregate(id: "claude:a", harness: .claude, state: .working, cwd: repo.path, title: "控制台目标"),
             TestSupport.aggregate(id: "codex:b", harness: .codex, state: .working, cwd: repo.path, title: "菜单栏目标")
         ]))
-        store.selectSession("claude:a", acknowledge: false)
+        store.selectSession("t3:thread-a", acknowledge: false)
         let ui = DeckViewState()
         ui.isHostActionDeckExpanded = true
         let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
@@ -2194,7 +2194,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         XCTAssertNil(store.commandGateSlice.intent)
         XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
 
-        interaction.focusedSessionID = "codex:b"
+        interaction.focusedSessionID = "t3:thread-b"
         menu.pumpLayout()
         let drawer = try XCTUnwrap(menu.findControl(exactLabel: "向「菜单栏目标」发送快捷命令", role: .button))
         XCTAssertTrue(drawer.accessibilityPerformPress())

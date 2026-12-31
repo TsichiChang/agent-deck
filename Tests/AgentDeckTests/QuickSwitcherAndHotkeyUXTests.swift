@@ -165,8 +165,8 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         switcher.select(sessionID: "claude:iterm-wait")
         XCTAssertEqual(switcher.selectedItem?.id, "claude:iterm-wait")
         switcher.resetForPresentation()
-        XCTAssertEqual(switcher.selectedSessionID, "claude:t3-work")
-        XCTAssertEqual(switcher.selectedItem?.id, "claude:t3-work")
+        XCTAssertEqual(switcher.selectedSessionID, "t3:t3-1")
+        XCTAssertEqual(switcher.selectedItem?.id, "t3:t3-1")
     }
 
     @MainActor
@@ -254,7 +254,7 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         ))
 
         switcher.resetForPresentation()
-        XCTAssertEqual(switcher.selectedItem?.id, "claude:t3-anchored")
+        XCTAssertEqual(switcher.selectedItem?.id, "t3:t3-anchored")
 
         // 3. Searching explicitly for a read-only session focuses it; clearing query returns focus to jumpable session.
         switcher.query = "iTerm"
@@ -262,7 +262,7 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
         XCTAssertEqual(switcher.selectedItem?.id, "claude:iterm-only")
 
         switcher.query = ""
-        XCTAssertEqual(switcher.selectedItem?.id, "claude:t3-anchored")
+        XCTAssertEqual(switcher.selectedItem?.id, "t3:t3-anchored")
 
         // 4. Switching to `.unboundOnly` removes the anchored jumpable session, falling back cleanly to read-only.
         switcher.scope = .unboundOnly

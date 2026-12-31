@@ -868,8 +868,15 @@ public struct ResolvedSnapshotHosts: Equatable, Sendable {
         }
     }
 
-    func evidence(for event: SessionStateWatermark, sessionID: String) -> HostCompletionEvidence? {
-        guard let update = resultUpdates[event] else { return completionEvidenceBySessionID[sessionID] }
+    func evidence(
+        for event: SessionStateWatermark,
+        sessionID: String,
+        fallbackSessionID: String? = nil
+    ) -> HostCompletionEvidence? {
+        guard let update = resultUpdates[event] else {
+            return completionEvidenceBySessionID[sessionID]
+                ?? fallbackSessionID.flatMap { completionEvidenceBySessionID[$0] }
+        }
         guard case .observed(let evidence) = update else { return nil }
         return evidence
     }

@@ -415,15 +415,15 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             capturedAt: "2026-12-30T12:05:00Z",
             sessions: [otherNewer, forkWorking, mainOlder]
         ))
-        XCTAssertEqual(store.sessions.first?.id, "codex:cx-main-new", "Legacy-favorited session must sort first")
+        XCTAssertEqual(store.sessions.first?.id, "t3:t3-main", "Legacy-favorited session must sort first")
         store.prioritize()
-        XCTAssertEqual(store.sessions.first?.id, "codex:cx-main-new", "prioritize() must also respect legacy favorites")
+        XCTAssertEqual(store.sessions.first?.id, "t3:t3-main", "prioritize() must also respect legacy favorites")
         let normalMain = try XCTUnwrap(store.sessions.first)
         XCTAssertTrue(store.surfaceSnapshot.projectedItems.first(where: { $0.id == normalMain.id })?.isFavorite == true)
         XCTAssertTrue(store.surfaceSnapshot.projectedItem(for: normalMain).isFavorite)
         XCTAssertTrue(store.dashboardSurface.items.first(where: { $0.id == normalMain.id })?.isFavorite == true)
-        XCTAssertFalse(store.surfaceSnapshot.projectedItems.first(where: { $0.id == "codex:cx-other" })?.isFavorite ?? true)
-        XCTAssertFalse(store.surfaceSnapshot.projectedItems.first(where: { $0.id == "codex:cx-fork" })?.isFavorite ?? true)
+        XCTAssertFalse(store.surfaceSnapshot.projectedItems.first(where: { $0.id == "t3:t3-other" })?.isFavorite ?? true)
+        XCTAssertFalse(store.surfaceSnapshot.projectedItems.first(where: { $0.id == "t3:t3-fork" })?.isFavorite ?? true)
         XCTAssertEqual(try Data(contentsOf: prefsURL), originalDiskBytes, "Reading legacy favorites must not rewrite preferences.json")
 
         // 2. Multi-instance merge (with waiting_input so it enters projectedAttentionItems)
@@ -441,8 +441,8 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             capturedAt: "2026-12-30T12:05:00Z",
             sessions: [otherNewer, mainOlder, sub2Waiting]
         ))
-        XCTAssertEqual(store.sessions.first?.id, "codex:cx-main-new")
-        XCTAssertTrue(store.surfaceSnapshot.projectedAttentionItems.first(where: { $0.id == "codex:cx-main-new" })?.isFavorite == true)
+        XCTAssertEqual(store.sessions.first?.id, "t3:t3-main")
+        XCTAssertTrue(store.surfaceSnapshot.projectedAttentionItems.first(where: { $0.id == "t3:t3-main" })?.isFavorite == true)
 
         // 3. Parent-unloaded temporary proxy (only sub-1 working, older than otherNewer)
         let sub1Working = TestSupport.aggregate(
@@ -457,7 +457,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             capturedAt: "2026-12-30T12:05:00Z",
             sessions: [otherNewer, sub1Working]
         ))
-        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main", "codex:cx-other"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main", "t3:t3-other"])
         let proxyMain = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-main" })
         XCTAssertTrue(store.surfaceSnapshot.projectedItems.first(where: { $0.id == "t3:t3-main" })?.isFavorite == true)
         XCTAssertTrue(store.surfaceSnapshot.projectedItem(for: proxyMain).isFavorite)
@@ -467,7 +467,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         store.toggleFavorite(proxyMain)
         XCTAssertTrue(store.preferences.favorites.isEmpty, "Unfavoriting must remove all matching legacy keys")
         XCTAssertFalse(store.surfaceSnapshot.projectedItems.first(where: { $0.id == "t3:t3-main" })?.isFavorite ?? true)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-other", "t3:t3-main"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-other", "t3:t3-main"])
 
         // Reload from disk to verify no ghost star returns
         let (reopenedAfterUnfav, _, _) = makeT3Store(root: root)
@@ -475,15 +475,15 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             capturedAt: "2026-12-30T12:05:00Z",
             sessions: [otherNewer, mainOlder]
         ))
-        XCTAssertEqual(reopenedAfterUnfav.sessions.map(\.id), ["codex:cx-other", "codex:cx-main-new"])
-        XCTAssertFalse(reopenedAfterUnfav.surfaceSnapshot.projectedItems.first(where: { $0.id == "codex:cx-main-new" })?.isFavorite ?? true)
+        XCTAssertEqual(reopenedAfterUnfav.sessions.map(\.id), ["t3:t3-other", "t3:t3-main"])
+        XCTAssertFalse(reopenedAfterUnfav.surfaceSnapshot.projectedItems.first(where: { $0.id == "t3:t3-main" })?.isFavorite ?? true)
 
         // 5. Re-favorite on direct session -> writes canonical t3:<threadId> and matches both normal & proxy states!
-        let directMain = try XCTUnwrap(reopenedAfterUnfav.sessions.first { $0.id == "codex:cx-main-new" })
+        let directMain = try XCTUnwrap(reopenedAfterUnfav.sessions.first { $0.id == "t3:t3-main" })
         reopenedAfterUnfav.toggleFavorite(directMain)
         XCTAssertEqual(reopenedAfterUnfav.preferences.favorites, ["t3:t3-main"])
-        XCTAssertEqual(reopenedAfterUnfav.sessions.first?.id, "codex:cx-main-new")
-        XCTAssertTrue(reopenedAfterUnfav.surfaceSnapshot.projectedItems.first(where: { $0.id == "codex:cx-main-new" })?.isFavorite == true)
+        XCTAssertEqual(reopenedAfterUnfav.sessions.first?.id, "t3:t3-main")
+        XCTAssertTrue(reopenedAfterUnfav.surfaceSnapshot.projectedItems.first(where: { $0.id == "t3:t3-main" })?.isFavorite == true)
 
         // Transition back to temporary proxy -> canonical favorite still matches and sorts first
         reopenedAfterUnfav.ingestSnapshot(MonitorSnapshot(
@@ -569,7 +569,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 updatedAt: "2026-12-30T12:00:00Z"
             )
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:00:00Z", sessions: [mainDone, forkDone]))
-            XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:cx-fork"])
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-fork"])
         }
 
         // Part B: Pre-ADR-0008 bare native key watermark on disk (no rootInstanceId / hostThreadId)
@@ -647,12 +647,12 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             store.didTransition = { if $0.displayState == .error { errorAlerts.append($0.id) } }
 
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:00:00Z", sessions: [mainDone]))
-            store.acknowledgeSession("codex:cx-main-new")
+            store.acknowledgeSession("t3:t3-main")
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [mainDone, sub2Error]))
             XCTAssertEqual(store.errorCount, 1)
             XCTAssertEqual(errorAlerts.count, 1)
 
-            store.acknowledgeSession("codex:cx-main-new")
+            store.acknowledgeSession("t3:t3-main")
             XCTAssertEqual(store.errorCount, 0)
             XCTAssertTrue(store.attentionQueue.isEmpty)
 
@@ -674,7 +674,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:00:00Z", sessions: [mainDone]))
-            store.acknowledgeSession("codex:cx-main-new")
+            store.acknowledgeSession("t3:t3-main")
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [sub2Error]))
             XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
             XCTAssertEqual(store.errorCount, 1)
@@ -684,13 +684,15 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
 
             // Parent returns alongside worker error -> direct parent MUST surface (not dropped!) and worker error stays read
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:06:00Z", sessions: [mainDone, sub2Error]))
-            XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-new")
             XCTAssertEqual(store.errorCount, 0, "Worker error acknowledged on proxy must remain read when parent returns")
             XCTAssertTrue(store.attentionQueue.isEmpty)
 
             // Worker disappears -> parent remains visible and its earlier acceptance MUST still hold
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:07:00Z", sessions: [mainDone]))
-            XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-new")
             XCTAssertEqual(store.finishedCount, 0, "Acknowledging proxy worker error must not undo parent's earlier acceptance")
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -801,10 +803,10 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 updatedAt: "2026-12-30T12:00:00Z"
             )
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [mainDone]))
-            XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
             XCTAssertEqual(store.finishedCount, 1)
 
-            store.acknowledgeSession("codex:cx-main-new")
+            store.acknowledgeSession("t3:t3-main")
             XCTAssertEqual(store.finishedCount, 0)
             XCTAssertTrue(store.attentionQueue.isEmpty)
 

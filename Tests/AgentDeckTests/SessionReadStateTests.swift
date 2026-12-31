@@ -462,7 +462,7 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertFalse(reopened.canUseQuickCommandsOnSelection)
         let records = local.loadRecords()
         let noon = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T19:00:00Z"))
-        let saved = try XCTUnwrap(records[fork.sessionId]?.pendingResult(at: noon))
+        let saved = try XCTUnwrap(records["t3:t3-fork"]?.pendingResult(at: noon))
         XCTAssertEqual(saved.harness, .codex)
         XCTAssertEqual(saved.watermark.stateSince, finishedAt)
         XCTAssertEqual(saved.watermark.forkedFrom, "codex:source")
@@ -604,7 +604,7 @@ final class SessionReadStateTests: XCTestCase {
             let original = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Target())
             var row = session("codex:task", .codex)
             original.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
-            original.acknowledgeSession(row.sessionId)
+            original.acknowledgeSession("t3:one")
             original.flushPersistence()
 
             var target = Target()
@@ -634,8 +634,9 @@ final class SessionReadStateTests: XCTestCase {
             restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: []))
             restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [start]))
             restarted.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
-            XCTAssertEqual(restarted.attentionQueue.map(\.id), [row.sessionId], change)
-            XCTAssertEqual(alerts, [row.sessionId], change)
+            let expectedID = change == "host" ? "t3:two" : "t3:one"
+            XCTAssertEqual(restarted.attentionQueue.map(\.id), [expectedID], change)
+            XCTAssertEqual(alerts, [expectedID], change)
             restarted.flushPersistence()
         }
     }
@@ -666,14 +667,14 @@ final class SessionReadStateTests: XCTestCase {
             restarted.ingestSnapshot(.init(capturedAt: "2026-12-21T07:11:00Z", sessions: []))
             restarted.flushPersistence()
             let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T07:12:00Z"))
-            XCTAssertEqual(Set(local.loadRecords().compactMapValues { $0.pendingResult(at: now) }.keys), [fork.sessionId])
+            XCTAssertEqual(Set(local.loadRecords().compactMapValues { $0.pendingResult(at: now) }.keys), ["t3:fork"])
             XCTAssertTrue(local.load().isEmpty)
             let reopened = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
             let lost = TestSupport.aggregate(id: nextID, harness: .codex, state: .stale, reason: "process_lost",
                                              cwd: "/tmp/alpha", title: "Private task", updatedAt: "2026-12-21T07:12:00Z",
                                              turnGeneration: 0)
             reopened.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
-            XCTAssertEqual(reopened.sessions.first { $0.id == nextID }?.displayState, .stale)
+            XCTAssertEqual(reopened.sessions.first { $0.id == "t3:owner" }?.displayState, .stale)
             reopened.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [previous]))
             XCTAssertTrue(reopened.attentionQueue.isEmpty)
             reopened.flushPersistence()
@@ -736,12 +737,12 @@ final class SessionReadStateTests: XCTestCase {
         let restarted = start()
         restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [done, worker]))
         restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [done]))
-        XCTAssertEqual(restarted.attentionQueue.map(\.id), [done.sessionId])
-        XCTAssertEqual(alerts, [done.sessionId])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:owner"])
+        XCTAssertEqual(alerts, ["t3:owner"])
         restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [worker]))
         restarted.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: []))
         restarted.flushPersistence()
-        XCTAssertEqual(Set(local.loadRecords().keys), [done.sessionId])
+        XCTAssertEqual(Set(local.loadRecords().keys), ["t3:owner"])
     }
 
     func testDelayedHostResolutionUpgradesTheStoredTargetWithoutRearmingTheTurn() throws {
@@ -761,7 +762,7 @@ final class SessionReadStateTests: XCTestCase {
             store.flushPersistence()
         }
         XCTAssertTrue(alerts.isEmpty)
-        XCTAssertEqual(local.loadRecords()[row.sessionId]?.pendingResult(at: now)?.host, resolved)
+        XCTAssertEqual(local.loadRecords()["t3:thread"]?.pendingResult(at: now)?.host, resolved)
     }
 
     func testOlderColdResultCannotReplaceTheLastConfirmedTurnOrItsNotificationBaseline() throws {
@@ -891,15 +892,15 @@ final class SessionReadStateTests: XCTestCase {
         // The visit predates process loss. T3 publishes it only after monitoring is gone.
         try visitFork("2026-12-21T07:00:01Z")
         await TestSupport.waitUntil { store.finishedCount == 1 }
-        XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
-        let read = try XCTUnwrap(store.sessions.first { $0.id == fork.sessionId })
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
+        let read = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-codex-persisted" })
         XCTAssertEqual(read.stateSince, finishedAt)
         XCTAssertEqual(read.displayState, .finished)
         XCTAssertFalse(read.isMonitoringAvailable)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).finished, 1)
         try visitFork("invalid")
         store.ingestSnapshot(completed)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
     }
 
     func testT3LostCompletionRejectsVisitsForAReplacedRunOrDifferentNativeRoot() throws {
@@ -968,7 +969,7 @@ final class SessionReadStateTests: XCTestCase {
             WHERE thread_id='t3-top-claude'
             """, at: path)
         store.ingestSnapshot(loss)
-        XCTAssertEqual(Set(store.attentionQueue.map(\.id)), Set(rows.map(\.sessionId)))
+        XCTAssertEqual(Set(store.attentionQueue.map(\.id)), ["codex:app", "t3:t3-codex-persisted", "t3:t3-top-claude"])
         try execute("UPDATE inbox_items SET read_at=\(ms - 1000)", at: paths.desktopDBPath)
         try execute("""
             UPDATE orchestration_v2_projection_runs SET run_id='own', provider_thread_id='pt-4';
@@ -1171,9 +1172,9 @@ final class SessionReadStateTests: XCTestCase {
         visit("t3-root-agy", "2026-12-21T15:00:01+08:00")
         // Reading a finished reply in T3 doesn't itself generate an agent-monitor event.
         await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
-        XCTAssertEqual(store.attentionQueue.map(\.id), [claude.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         XCTAssertEqual(store.surfaceSnapshot.unseenFinishedCount, 1)
-        let read = try XCTUnwrap(store.sessions.first { $0.id == agy.sessionId })
+        let read = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-root-agy" })
         XCTAssertEqual(read.state, .finished)
         XCTAssertEqual(read.effectiveAttentionState, .idle)
         store.flushPersistence()
@@ -1197,7 +1198,7 @@ final class SessionReadStateTests: XCTestCase {
         var next = snapshot
         next.sessions[0].instances[0].stateSince = "2026-12-21T07:00:02Z"
         store.ingestSnapshot(next)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [agy.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-root-agy"])
     }
 
     func testDSHForksKeepSeparateUnreadResultsAcrossProfilesAndTurns() throws {
@@ -1275,13 +1276,13 @@ final class SessionReadStateTests: XCTestCase {
         // as a third standalone card or finished count.
         XCTAssertEqual(store.sessions.count, 2)
         XCTAssertEqual(store.finishedCount, 2)
-        XCTAssertEqual(store.sessions.first { $0.id == fork.sessionId }?.host.t3ThreadId, "t3-codex-persisted")
+        XCTAssertEqual(store.sessions.first { $0.id == "t3:t3-codex-persisted" }?.host.t3ThreadId, "t3-codex-persisted")
         XCTAssertNil(store.sessions.first { $0.id == child.sessionId })
         let items = store.dashboardSurface.items
         XCTAssertEqual(items.count, 2)
-        XCTAssertTrue(items.first { $0.id == fork.sessionId }?.subtitle?.hasPrefix("分支 · 来自 Claude Top Thread") == true)
+        XCTAssertTrue(items.first { $0.id == "t3:t3-codex-persisted" }?.subtitle?.hasPrefix("分支 · 来自 Claude Top Thread") == true)
         XCTAssertFalse(items.contains { ($0.subtitle ?? "").contains("子代理") })
-        let forkRow = try XCTUnwrap(store.sessions.first { $0.id == fork.sessionId })
+        let forkRow = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-codex-persisted" })
         XCTAssertEqual(forkRow.title, "Codex Persisted")
         XCTAssertEqual(forkRow.externalLink, "t3code://threads/env-test/t3-codex-persisted")
 
@@ -1295,8 +1296,8 @@ final class SessionReadStateTests: XCTestCase {
         workingChild.sessions[2].instances[0].reason = "running"
         store.ingestSnapshot(workingChild)
         XCTAssertEqual(store.sessions.count, 2)
-        XCTAssertEqual(store.sessions.first { $0.id == fork.sessionId }?.state, .working)
-        XCTAssertEqual(store.sessions.first { $0.id == original.sessionId }?.state, .finished)
+        XCTAssertEqual(store.sessions.first { $0.id == "t3:t3-codex-persisted" }?.state, .working)
+        XCTAssertEqual(store.sessions.first { $0.id == "t3:t3-top-claude" }?.state, .finished)
         XCTAssertEqual(store.finishedCount, 1)
 
         // Once the fork's subagent finishes again, the fork returns to its own finished state.
@@ -1310,7 +1311,7 @@ final class SessionReadStateTests: XCTestCase {
             WHERE thread_id='t3-codex-persisted'
             """, nil, nil, nil), SQLITE_OK)
         await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
-        XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).finished, 1)
 
         // A later visit to the original must not read a new result in the fork.
@@ -1323,7 +1324,7 @@ final class SessionReadStateTests: XCTestCase {
             WHERE thread_id='t3-top-claude'
             """, nil, nil, nil), SQLITE_OK)
         store.ingestSnapshot(next)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [fork.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-codex-persisted"])
     }
 
     func testNestedForkKeepsItsOwnTargetEvenWhenOriginalIsArchived() throws {
@@ -2204,17 +2205,17 @@ extension SessionReadStateTests {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         await TestSupport.waitUntil { store.finishedCount == 1 }
-        XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
-        XCTAssertEqual(store.dashboardSurface.items.map(\.id), [original.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
+        XCTAssertEqual(store.dashboardSurface.items.map(\.id), ["t3:t3-top-claude"])
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         store.flushPersistence()
 
         try visit("invalid")
         let restarted = hostReadStore(in: root, withT3: true, clock: clock)
         restarted.ingestSnapshot(empty)
-        XCTAssertEqual(restarted.sessions.map(\.id), [original.sessionId])
+        XCTAssertEqual(restarted.sessions.map(\.id), ["t3:t3-top-claude"])
         restarted.ingestSnapshot(finished)
-        XCTAssertEqual(restarted.attentionQueue.map(\.id), [original.sessionId])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:t3-top-claude"])
     }
 
     private func t3Fixture(_ root: URL) throws -> String {
@@ -2249,7 +2250,7 @@ extension SessionReadStateTests {
               WHERE thread_id='t3-top-claude';
             """, at: path)
         await TestSupport.waitUntil { store.errorCount == 1 }
-        XCTAssertEqual(store.attentionQueue.map(\.id), [other.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-codex-persisted"])
         try execute("""
             UPDATE orchestration_v2_projection_threads SET deleted_at='2026-12-21T07:00:58Z'
               WHERE thread_id='t3-codex-persisted';
@@ -2895,7 +2896,7 @@ extension SessionReadStateTests {
         let old = MonitorSnapshot(capturedAt: finishedAt, sessions: [row])
         let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:05:00Z", sessions: [])
         store.ingestSnapshot(old)
-        if handled { store.acknowledgeSession(row.sessionId) }
+        if handled { store.acknowledgeSession("t3:t3-codex-persisted") }
         clock.now.addTimeInterval(300)
         try execute("""
             INSERT INTO orchestration_v2_projection_runs VALUES

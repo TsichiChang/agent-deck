@@ -606,7 +606,8 @@ final class OpenClawHermesHostBaselineTests: XCTestCase {
 
         store.ingestSnapshot(mixedSnapshot)
         let mixedByID = Dictionary(uniqueKeysWithValues: store.sessions.map { ($0.id, $0) })
-        let codexSession = try XCTUnwrap(mixedByID["codex:collision"])
+        let codexSession = try XCTUnwrap(mixedByID["t3:native-thread"])
+        XCTAssertEqual(codexSession.rootInstanceId, "codex:collision")
         let openclawDegraded = try XCTUnwrap(mixedByID["openclaw:collision"])
         let hermesDegraded = try XCTUnwrap(mixedByID["hermes:collision"])
 
@@ -816,11 +817,12 @@ final class OpenClawHermesHostBaselineTests: XCTestCase {
         let byID = Dictionary(uniqueKeysWithValues: store.sessions.map { ($0.id, $0) })
 
         XCTAssertEqual(byID["claude:hook-shared"]?.host, .wezterm(paneId: "31", unixSocket: "/tmp/wez-claude.sock"))
-        XCTAssertEqual(byID["claude:native-claude-top"]?.host.t3ThreadId, "t3-top-claude")
+        XCTAssertEqual(byID["t3:t3-top-claude"]?.host.t3ThreadId, "t3-top-claude")
+        XCTAssertEqual(byID["t3:t3-top-claude"]?.nativeSessionId, "native-claude-top")
         XCTAssertEqual(byID["codex:cx-tui-1"]?.host, .tmux(paneId: "%12", socketPath: "/tmp/tmux-501/default", outerAppBundleId: nil))
         XCTAssertEqual(byID["codex:cx-desktop-1"]?.host, .codexDesktop(nativeSessionId: "cx-desktop-1", workspacePath: "/tmp/cx-desk"))
-        XCTAssertEqual(byID["codex:native-codex-ended-active"]?.host.t3ThreadId, "t3-codex-persisted")
-        XCTAssertEqual(byID["codex:native-codex-ended-active"]?.hasPersistentHostEntry, true)
+        XCTAssertEqual(byID["t3:t3-codex-persisted"]?.host.t3ThreadId, "t3-codex-persisted")
+        XCTAssertEqual(byID["t3:t3-codex-persisted"]?.hasPersistentHostEntry, true)
         XCTAssertEqual(byID["agy:standalone-1"]?.host, .cursor(workspacePath: "/tmp/agy-standalone"))
         // Per ADR-0007, an active T3 subagent with no direct parent surfaces once under its owning T3 thread ID.
         XCTAssertNil(byID["agy:native-agy-child"], "T3 subagent must not surface under its native child ID")
@@ -836,7 +838,7 @@ final class OpenClawHermesHostBaselineTests: XCTestCase {
         // Verify jump routing succeeds for shared-hook claude, shared-scan codex, processless agy, and pi
         for (id, expectedKind) in [
             ("claude:hook-shared", DeckHostKind.wezterm),
-            ("claude:native-claude-top", DeckHostKind.t3),
+            ("t3:t3-top-claude", DeckHostKind.t3),
             ("codex:cx-tui-1", DeckHostKind.tmux),
             ("codex:cx-desktop-1", DeckHostKind.codexDesktop),
             ("agy:standalone-1", DeckHostKind.cursor),
