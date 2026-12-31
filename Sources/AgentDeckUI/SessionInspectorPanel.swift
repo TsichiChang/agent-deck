@@ -636,7 +636,7 @@ struct SessionInspectorPanel: View {
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (newMode
                 ? allProjects.contains(where: { $0.id == newProject })
-                : (selectedSession != nil && selectedSession?.isStale != true))
+                : selectedSession?.isMonitoringAvailable == true)
 
         return VStack(alignment: .leading, spacing: 8) {
             if !prompt.isEmpty, !newMode, let session = selectedSession {

@@ -1,5 +1,16 @@
 import Foundation
 
+extension ActionIntent {
+    /// Recheck the frozen target both at confirmation and when the async sender starts.
+    package func hasAvailableSession(in sessions: [DeckSession]) -> Bool {
+        guard case let .existing(sessionID, _, project) = target else { return true }
+        return sessions.contains {
+            $0.host.kind == hostKind && $0.host.hostActionTargetID == sessionID
+                && $0.project.id == project.id && $0.isMonitoringAvailable
+        }
+    }
+}
+
 /// Audit record of a confirmed Host Action dispatched through `CommandGate`.
 public struct CommandActionRecord: Equatable, Identifiable, Sendable {
     public let id: UUID
@@ -55,7 +66,7 @@ package struct CommandGate: Sendable {
         guard !enabledActionHosts.isEmpty else {
             throw Rejection(message: "请先开启宿主控制集成，再发送指令。")
         }
-        guard let session = selection, !session.isStale else {
+        guard let session = selection, session.isMonitoringAvailable else {
             throw Rejection(message: "请选择连接正常的会话。")
         }
         guard enabledActionHosts.contains(session.host.kind),
@@ -107,13 +118,8 @@ package struct CommandGate: Sendable {
             throw Rejection(message: "\(intent.hostKind.displayName) 控制未启用，已取消该操作。")
         }
         switch intent.target {
-        case let .existing(sessionID, _, project):
-            guard sessions.contains(where: {
-                $0.host.kind == intent.hostKind
-                    && $0.host.hostActionTargetID == sessionID
-                    && $0.project.id == project.id
-                    && !$0.isStale
-            }) else {
+        case .existing:
+            guard intent.hasAvailableSession(in: sessions) else {
                 phase = .idle
                 throw Rejection(message: "目标会话已不可用，未发送。")
             }

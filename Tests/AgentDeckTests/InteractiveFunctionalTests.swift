@@ -1923,6 +1923,83 @@ final class InteractiveFunctionalTests: XCTestCase {
     }
 
     @MainActor
+    func testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes() async throws {
+        let dir = try makeTempDir(prefix: "accepted-offline")
+        let performer = InteractiveHostActionPerformer()
+        let router = InteractiveHostRouter()
+        let id = "claude:alpha"
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: PreferenceStore(url: dir.appendingPathComponent("preferences.json")),
+            defaultProject: dir.path,
+            hostResolver: InteractiveHostResolver { _, _ in
+                ResolvedSnapshotHosts(
+                    hostsBySessionID: [id: .t3(.init(threadId: "thread-A", workspaceRoot: dir.path))],
+                    persistentHostSessionIDs: [id]
+                )
+            },
+            hostRouter: router, readStateStore: InMemorySessionReadStateStore(), actionPerformers: [performer]
+        )
+        let completed = TestSupport.aggregate(id: id, harness: .claude, state: .finished, reason: "turn_completed",
+                                               cwd: dir.path, title: "Alpha")
+        let live = MonitorSnapshot(capturedAt: completed.updatedAt, sessions: [completed])
+        let command = try XCTUnwrap(store.preferences.commands.first)
+        for reason in ["process_lost", "exited"] {
+            store.ingestSnapshot(live)
+            store.acknowledgeSession(id)
+            store.input(.command(0))
+            let draft = try XCTUnwrap(store.intent)
+            var lost = TestSupport.aggregate(
+                id: id, harness: .claude, state: reason == "exited" ? .finished : .stale,
+                lifecycle: reason == "exited" ? .ended : .alive, reason: reason, cwd: dir.path, title: "Alpha",
+                updatedAt: "2026-12-21T07:02:00Z"
+            )
+            store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+            let target = try XCTUnwrap(store.selection)
+            XCTAssertEqual(target.displayState, .finished)
+            XCTAssertEqual(target.stateSince, completed.updatedAt)
+            XCTAssertFalse(store.commandGateSlice.canUseQuickCommandsOnSelection)
+            store.confirm(draft)
+            await TestSupport.waitUntil { !store.isSending }
+            XCTAssertNil(store.intent)
+            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+            let outcome = await store.jumpSilently(to: target)
+            XCTAssertTrue(outcome.didJump)
+            XCTAssertEqual(router.snapshotJumpedSessionIDs().last, id)
+            store.prepareSend(to: target, prompt: command.prompt)
+            XCTAssertNil(store.intent)
+            XCTAssertFalse(store.triggerT3HostCommandShortcut(id: command.id))
+            XCTAssertNil(store.intent)
+            lost.archived = true
+            store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+            XCTAssertTrue(store.sessions.isEmpty)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+
+        store.ingestSnapshot(live)
+        XCTAssertTrue(store.commandGateSlice.canUseQuickCommandsOnSelection)
+        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: command.id))
+        store.confirm(try XCTUnwrap(store.intent))
+        await TestSupport.waitUntil { !store.isSending }
+        XCTAssertEqual(performer.snapshotPerformedIntents().map(\.prompt), [command.prompt])
+    }
+
+    @MainActor
+    func testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend() async throws {
+        let dir = try makeTempDir(prefix: "command-dispatch")
+        let performer = InteractiveHostActionPerformer()
+        let store = commandStore(in: dir, performer: performer)
+        store.input(.command(0))
+        store.confirm(try XCTUnwrap(store.intent))
+        let lost = TestSupport.aggregate(id: "claude:alpha", harness: .claude, state: .stale,
+                                         reason: "process_lost", cwd: dir.path, title: "Alpha")
+        store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+        await TestSupport.waitUntil { !store.isSending }
+        XCTAssertFalse(store.isSending)
+        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
+    }
+
+    @MainActor
     func testF14ConfirmsCurrentC2AfterProfileResetAndRestart() async throws {
         let dir = try makeTempDir(prefix: "command-restart")
         let performer = InteractiveHostActionPerformer()

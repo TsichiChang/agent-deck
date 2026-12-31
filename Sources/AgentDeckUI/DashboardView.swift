@@ -112,9 +112,7 @@ struct DashboardView: View {
     }
 
     private var canUseQuickCommandsOnSelectedSession: Bool {
-        guard let session = selectedSession, !session.isStale else { return false }
-        return commandGateSlice.enabledActionHosts.contains(session.host.kind)
-            && session.host.supportsSessionHostAction
+        selectedSession?.canReceiveCommands(enabledActionHosts: commandGateSlice.enabledActionHosts) == true
     }
 
     private let sessionColumns = Array(repeating: GridItem(.flexible(), spacing: 11), count: 3)
@@ -198,7 +196,7 @@ struct DashboardView: View {
                         commands: preferences.commands,
                         commandHotkeys: preferences.hotkeyBindings.t3Commands,
                         showHotkeys: preferences.globalHotkeys,
-                        disabled: selectedSession == nil || selectedSession?.isStale == true || commandGateSlice.isSending,
+                        disabled: !canUseQuickCommandsOnSelectedSession || commandGateSlice.isSending,
                         onToggleExpanded: {
                             ui.isHostActionDeckExpanded.toggle()
                         },

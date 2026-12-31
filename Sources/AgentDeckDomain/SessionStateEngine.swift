@@ -289,6 +289,7 @@ public struct SessionStateEngine: Sendable {
     public private(set) var state: SessionBoardState = .empty
     public private(set) var harnessCatalog: HarnessCatalog
     public private(set) var lastSnapshot: MonitorSnapshot?
+    private var monitorDisconnected = false
 
     private var watermarks: [String: SessionStateWatermark]
     private struct TransitionBaseline: Sendable {
@@ -387,6 +388,7 @@ public struct SessionStateEngine: Sendable {
         harnessCatalog: HarnessCatalog? = nil,
         autoSort: Bool = true
     ) -> SessionStateUpdate {
+        monitorDisconnected = false
         lastSnapshot = snapshot
         lastHosts = hosts
         if let projects {
@@ -408,6 +410,12 @@ public struct SessionStateEngine: Sendable {
             selectedSessionID: state.selectedSessionID,
             autoSort: autoSort
         )
+    }
+
+    /// Reconnecting the transport alone does not establish liveness for any Session.
+    package mutating func disconnectMonitor() -> SessionStateUpdate {
+        monitorDisconnected = true
+        return reapplyContext()
     }
 
     /// Re-runs projection and board state when preferences, configured projects, favorites,
@@ -653,6 +661,7 @@ public struct SessionStateEngine: Sendable {
     ) -> SessionStateUpdate {
         let persistent = hosts.persistentHostSessionIDs
         let projectIndex = DeckProjectIndex(projects)
+        let previousIndices = Dictionary(uniqueKeysWithValues: state.sessions.indices.map { (state.sessions[$0].id, $0) })
 
         var projected: [DeckSession] = []
         projected.reserveCapacity(snapshot.sessions.count)
@@ -675,8 +684,9 @@ public struct SessionStateEngine: Sendable {
                 ?? aggregate.harness.hostMetadata.processHostPolicy
             let fallbackHostKind = hostPolicy.fallbackHostKind(for: aggregate)
             let host = hosts.hostsBySessionID[id] ?? .statusOnly(kind: fallbackHostKind)
-            let (session, reconciledWatermark) = Self.projectAndReconcile(
+            var (session, reconciledWatermark) = Self.projectAndReconcile(
                 aggregate: aggregate,
+                previous: previousIndices[id].map { state.sessions[$0] },
                 projectIndex: projectIndex,
                 persistedWatermark: watermarks[id],
                 hostVisitedAt: hosts.lastVisitedAtBySessionID[id],
@@ -684,6 +694,7 @@ public struct SessionStateEngine: Sendable {
                 hasPersistentHostEntry: aggregate.hasPersistentHost(in: persistent),
                 externalLink: hosts.externalLinksBySessionID[id]
             )
+            session.monitorDisconnected = monitorDisconnected
             if let existingIndex {
                 projected[existingIndex] = session
             } else {
@@ -871,6 +882,7 @@ public struct SessionStateEngine: Sendable {
 
     static func projectAndReconcile(
         aggregate: MonitorSessionAggregate,
+        previous: DeckSession? = nil,
         projectIndex: DeckProjectIndex,
         persistedWatermark: SessionStateWatermark?,
         hostVisitedAt: Date?,
@@ -878,6 +890,14 @@ public struct SessionStateEngine: Sendable {
         hasPersistentHostEntry: Bool,
         externalLink: String?
     ) -> (session: DeckSession, reconciledWatermark: SessionStateWatermark?) {
+        let evidence = aggregate.turnEvidence(after: previous, host: host)
+        // A new scan can replay a previous turn even after its successor lost monitoring.
+        // Compare event times, never capturedAt, updatedAt or the time of the loss.
+        if let previous, aggregate.isSuperseded(by: previous, evidence: evidence) {
+            var current = previous
+            current.pendingHostQuestions = []
+            return (current, nil)
+        }
         let rootInstance = aggregate.rootInstance
         let state = aggregate.aggregatedState
         let matchingStateInstances = aggregate.instances.filter { $0.primaryState == state }
@@ -919,24 +939,25 @@ public struct SessionStateEngine: Sendable {
             }
         }()
 
-        let stateSince = aggregate.effectiveStateSince
+        let result = evidence?.state == .finished ? evidence : nil
+        let stateSince = result?.stateSince ?? aggregate.effectiveStateSince
         let turnGeneration = rootInstance?.turnGeneration
             ?? matchingStateInstances.map(\.turnGeneration).max()
             ?? 0
         let process = aggregate.activeProcessFingerprint
 
-        let watermark = SessionStateWatermark(
+        let watermark = result ?? SessionStateWatermark(
             state: state,
             stateSince: stateSince,
-            turnGeneration: turnGeneration
+            turnGeneration: turnGeneration,
+            rootInstanceId: aggregate.rootInstanceId
         )
         let matchedPersisted = watermark.matchesAcknowledgement(persistedWatermark)
-        let terminalExit = DeckSession.isTerminalExitReason(reason)
         let hasUnseenError = (state == .error) && !matchedPersisted
 
         let hasUnseenFinished: Bool
         let reconciledWatermark: SessionStateWatermark?
-        if state == .finished && !terminalExit && !matchedPersisted {
+        if result?.state == .finished && !matchedPersisted {
             let rootID = aggregate.rootInstanceId ?? aggregate.sessionId
             let confirmedByRoot = aggregate.instances.contains {
                 $0.instanceId == rootID
@@ -967,7 +988,7 @@ public struct SessionStateEngine: Sendable {
         }
 
         let nativeID = aggregate.nativeSessionID
-        let session = DeckSession(
+        var session = DeckSession(
             projectedSessionId: aggregate.sessionId,
             nativeSessionId: nativeID,
             harness: aggregate.harness,
@@ -998,6 +1019,7 @@ public struct SessionStateEngine: Sendable {
             hasUnseenFinished: hasUnseenFinished,
             externalLink: externalLink ?? host.deepLink
         )
+        session.latestTurnEvidence = evidence
         return (session, reconciledWatermark)
     }
 
@@ -1161,6 +1183,40 @@ public struct SessionStateEngine: Sendable {
         let cmp = DeckSession.compareUpdatedAtDescending(lhs, rhs)
         if cmp != .orderedSame { return cmp == .orderedAscending }
         return lhs.id < rhs.id
+    }
+}
+
+private extension MonitorSessionAggregate {
+    func isSuperseded(by previous: DeckSession, evidence: SessionStateWatermark?) -> Bool {
+        if previous.rootInstanceId != rootInstanceId,
+           previous.state == .working || previous.state == .waitingInput || previous.state == .error,
+           aggregatedState == .stale || !isAlive {
+            return true
+        }
+        guard let latest = previous.latestTurnEvidence, let evidence, evidence.state == .finished else { return false }
+        return DeckSession.compareTimestampsDescending(evidence.stateSince, latest.stateSince) == .orderedDescending
+    }
+
+    func turnEvidence(after previous: DeckSession?, host: DeckHost) -> SessionStateWatermark? {
+        guard let root = instances.first(where: { $0.instanceId == (rootInstanceId ?? sessionId) }),
+              groupId != nil || root.parentInstanceId == nil else { return nil }
+        let observed = SessionStateWatermark(
+            state: aggregatedState, stateSince: root.stateSince, turnGeneration: root.turnGeneration,
+            rootInstanceId: root.instanceId, hostThreadId: host.t3ThreadId, forkedFrom: root.forkedFrom
+        )
+        if aggregatedState == root.primaryState,
+           aggregatedState == .working || aggregatedState == .waitingInput || aggregatedState == .idle
+            || (aggregatedState == .finished && root.reason == "turn_completed") {
+            return observed
+        }
+        guard (aggregatedState == .stale && root.primaryState == .stale)
+                || (aggregatedState == .finished && root.reason == "exited"),
+              let previous, previous.harness == harness,
+              let prior = previous.latestTurnEvidence, observed.matchesSource(prior),
+              prior.turnGeneration == root.turnGeneration else { return nil }
+        if let process = root.process, let original = previous.process,
+           process.pid != original.pid || process.startedAt != original.startedAt { return nil }
+        return prior
     }
 }
 

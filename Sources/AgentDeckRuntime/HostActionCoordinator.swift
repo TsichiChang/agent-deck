@@ -78,9 +78,9 @@ public final class HostActionCoordinator {
         preferences: DeckPreferences,
         isT3Enabled: Bool
     ) -> Bool {
-        guard let session, !session.isStale else { return false }
-        return enabledActionHosts(preferences: preferences, isT3Enabled: isT3Enabled)
-            .contains(session.host.kind) && session.host.supportsSessionHostAction
+        session?.canReceiveCommands(
+            enabledActionHosts: enabledActionHosts(preferences: preferences, isT3Enabled: isT3Enabled)
+        ) == true
     }
 
     public func resolveShortcutTarget(
@@ -214,6 +214,10 @@ public final class HostActionCoordinator {
                 var finished = self.gate
                 finished.finish(confirmed.id)
                 self.commitGate(finished)
+            }
+            guard confirmed.hasAvailableSession(in: contextProvider().sessions) else {
+                onMessage("目标会话已不可用，未发送。")
+                return
             }
             do {
                 let receipt = try await performer.performAction(confirmed)
