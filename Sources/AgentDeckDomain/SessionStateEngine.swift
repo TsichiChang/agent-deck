@@ -952,8 +952,14 @@ public struct SessionStateEngine: Sendable {
         let observedSessions = removedResults.isEmpty ? projected : projected + removedResults
         var resultsChanged = retireSupersededResults(in: observedSessions, subagentIDs: subagentIDs)
         for session in observedSessions {
-            guard let result = session.confirmedResult else { continue }
+            // Workers can temporarily hide the root's terminal event from all surfaces.
+            guard let result = session.confirmedResult ?? session.latestTurnEvidence?.result(for: .stale) else { continue }
             let previous = records[session.id]?.result
+            if let latest = records[session.id]?.latestResult, latest.errorWatermarks == nil,
+               result.matchesSource(latest), result.errorWatermarks == nil,
+               DeckSession.compareTimestampsDescending(result.stateSince, latest.stateSince) == .orderedDescending {
+                continue
+            }
             if previous == nil, records[session.id]?.acknowledgement == result { continue }
             // A later host lookup can supply the real jump target for a previously
             // status-only result. A transient lookup failure must never erase it.
@@ -1280,7 +1286,10 @@ public struct SessionStateEngine: Sendable {
             }
             let merged = mergeOwner(
                 primary: primary.aggregate,
-                supporting: subagents.map(\.aggregate) + secondaryDirect.map(\.aggregate)
+                supporting: subagents.map(\.aggregate) + secondaryDirect.map(\.aggregate),
+                ownerEvent: primary.aggregate.turnEvidence(
+                    after: previous(primary.aggregate.sessionId), host: primary.host
+                )
             )
             return ResolvedAggregateEntry(
                 aggregate: merged,
@@ -1359,20 +1368,16 @@ public struct SessionStateEngine: Sendable {
 
     private static func isUndigestedEndedChildError(
         child: MonitorSessionAggregate,
-        owner: MonitorSessionAggregate
+        owner: SessionStateWatermark?
     ) -> Bool {
-        guard child.aggregatedState == .error else { return false }
-        let ownerDigested = (owner.aggregatedState == .finished && owner.effectiveReason == "turn_completed")
-            || (owner.aggregatedState == .idle && owner.effectiveReason == "user_interrupted")
-        if ownerDigested {
-            return DeckSession.compareTimestampsDescending(child.effectiveStateSince, owner.effectiveStateSince) == .orderedAscending
-        }
-        return true
+        guard let owner, owner.state == .finished || owner.cancellationReason != nil else { return true }
+        return DeckSession.compareTimestampsDescending(child.effectiveStateSince, owner.stateSince) == .orderedAscending
     }
 
     private static func mergeOwner(
         primary: MonitorSessionAggregate,
-        supporting: [MonitorSessionAggregate]
+        supporting: [MonitorSessionAggregate],
+        ownerEvent: SessionStateWatermark?
     ) -> MonitorSessionAggregate {
         var contributing: [MonitorSessionAggregate] = []
         var hasAliveWaiting = false
@@ -1387,7 +1392,7 @@ public struct SessionStateEngine: Sendable {
             case .working where child.isAlive:
                 hasAliveWorking = true
                 contributing.append(child)
-            case .error where child.isAlive || isUndigestedEndedChildError(child: child, owner: primary):
+            case .error where child.isAlive || isUndigestedEndedChildError(child: child, owner: ownerEvent):
                 hasContributingError = true
                 contributing.append(child)
             default:

@@ -98,6 +98,54 @@ final class SessionReminderTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 0)
     }
 
+    func testWorkerActivityHidesButDoesNotDiscardTheFirstOwnerResult() {
+        for owner in [completion, failure] {
+            let hosts = Hosts(hosts: [
+                owner.sessionId: .t3(.init(threadId: "main", environmentId: "local")),
+                "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
+            ])
+            let local = fileStore()
+            let store = makeStore(local, hosts: hosts)
+            let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
+                                               cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T06:58:00Z")
+            report([owner, worker], to: store)
+            XCTAssertEqual(store.runningCount, 1)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            report([], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
+            store.flushPersistence()
+            let restarted = makeStore(local, hosts: hosts)
+            report([], to: restarted)
+            XCTAssertEqual(restarted.attentionQueue.map(\.displayState), [owner.aggregatedState])
+            XCTAssertEqual(restarted.selection?.stateSince, owner.updatedAt)
+        }
+    }
+
+    func testLostOwnerStillSuppressesAnExitedWorkerFailureBeforeItsAcceptedCompletion() {
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "main", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
+        ])
+        let store = makeStore(hosts: hosts)
+        var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+                                           reason: "runtime_error", cwd: "/tmp", title: "worker",
+                                           updatedAt: "2026-12-21T06:59:00Z")
+        worker.attentionInstances = [worker.sessionId]
+        report([completion, worker], to: store)
+        store.acknowledgeSession(completion.sessionId)
+        var alerts = [String]()
+        store.didTransition = { alerts.append($0.id) }
+        clock.now.addTimeInterval(120)
+        let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                         cwd: "/tmp", title: "owner", updatedAt: "2026-12-21T07:02:00Z")
+        report([lost, worker], to: store)
+        XCTAssertEqual(store.selection?.displayState, .finished)
+        XCTAssertEqual(store.errorCount, 0)
+        report([], to: store)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertTrue(alerts.isEmpty)
+    }
+
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)
