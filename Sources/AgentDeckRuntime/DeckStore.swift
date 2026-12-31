@@ -467,11 +467,8 @@ public final class DeckStore: ObservableObject {
             monitorErrors: errors,
             menuBarIconEnabled: preferences.menuBarIconEnabled,
             menuBarStyle: preferences.menuBarStyle,
-            menuBarLightEnabled: preferences.menuBarLightEnabled,
-            menuBarLightHeight: preferences.menuBarLightHeight,
-            menuBarLightHideInFullScreen: preferences.menuBarLightHideInFullScreen,
+            screenLight: preferences.screenLight,
             screenLightTrial: screenLightTrial,
-            menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
             ambientEnabled: preferences.ambientEnabled,
             nativeAmbientEnabled: preferences.nativeAmbient,
             ambientHardwareActive: ambientHardwareActive ?? isAmbientHardwareActive,
@@ -1431,10 +1428,7 @@ public final class DeckStore: ObservableObject {
             || previous.nativeAmbient != preferences.nativeAmbient
             || previous.menuBarIconEnabled != preferences.menuBarIconEnabled
             || previous.menuBarStyle != preferences.menuBarStyle
-            || previous.menuBarLightEnabled != preferences.menuBarLightEnabled
-            || previous.menuBarLightHeight != preferences.menuBarLightHeight
-            || previous.menuBarLightHideInFullScreen != preferences.menuBarLightHideInFullScreen
-            || previous.menuBarLightDisplayTarget != preferences.menuBarLightDisplayTarget
+            || previous.screenLight != preferences.screenLight
             || previous.lighting != preferences.lighting
             || previous.menuBarLighting != preferences.menuBarLighting
             || previous.colors != preferences.colors {

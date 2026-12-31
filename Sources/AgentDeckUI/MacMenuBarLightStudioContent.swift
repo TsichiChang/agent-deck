@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: - Mac Menu Bar Light Strip Studio Content
 
-private struct MenuBarLightTrial: Identifiable {
+private struct WindowLightPreview: Identifiable {
     let id = UUID()
     let state: AmbientStateKey
 }
@@ -19,7 +19,8 @@ struct MacMenuBarLightStudioContent: View {
 
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
     @ObservedObject private var screenInventory: ScreenInventoryMonitor
-    @State private var trial: MenuBarLightTrial?
+    @State private var choosingFirstDisplay = false
+    @State private var windowPreview: WindowLightPreview?
     @State private var previewResetTask: Task<Void, Never>?
     @State private var draggingStateKey: AmbientStateKey?
     @State private var dropTargetStateKey: AmbientStateKey?
@@ -27,7 +28,7 @@ struct MacMenuBarLightStudioContent: View {
     @MainActor
     init(
         store: DeckStore,
-        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
+        screenInventory: ScreenInventoryMonitor,
         cardSpacing: CGFloat = 13,
         highlightedEntryID: String? = nil
     ) {
@@ -59,7 +60,7 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private var displayTarget: ScreenLightDisplayTarget {
-        preferences.menuBarLightDisplayTarget
+        screenInventory.selectionWithObservedIdentities(preferences.menuBarLightDisplayTarget)
     }
 
     private var orderedActiveStates: [AmbientStateKey] {
@@ -75,7 +76,7 @@ struct MacMenuBarLightStudioContent: View {
                 reduceTransparency: screenInventory.environment.reduceTransparency,
                 menuBarLighting: menuBarLighting,
                 isEnabled: isEnabled,
-                trial: trial
+                windowPreview: windowPreview
             )
             .padding(.horizontal, 20)
             .padding(.vertical, 7)
@@ -109,7 +110,7 @@ struct MacMenuBarLightStudioContent: View {
         .onDisappear {
             lightingDraft.flush()
             previewResetTask?.cancel()
-            trial = nil
+            windowPreview = nil
         }
     }
 
@@ -144,7 +145,7 @@ struct MacMenuBarLightStudioContent: View {
 
                 StudioToggleRow(
                     title: "全屏时隐藏灯带",
-                    subtitle: "仅隐藏全屏应用所在屏幕的灯带和试灯，退出全屏后接续当前灯效。",
+                    subtitle: "全屏所在屏幕会隐藏灯带和试灯。后台应用、自定义全屏和部分分屏可能识别不准，演示前请核对下方状态。",
                     isOn: Binding(
                         get: { preferences.menuBarLightHideInFullScreen },
                         set: { _ = store.edit(.menuBarLightHideInFullScreen($0)) }
@@ -242,7 +243,7 @@ struct MacMenuBarLightStudioContent: View {
     private var displayTargetCard: some View {
         let displays = screenInventory.displays
         let offlineSavedIDs = displayTarget.mode == .specific
-            ? displayTarget.displayIDs.filter { id in !displays.contains { $0.matches(id) } }
+            ? displayTarget.displayIDs.filter { id in !displays.contains { displayTarget.matches(id, display: $0) } }
             : []
 
         return StudioSectionCard(
@@ -280,6 +281,13 @@ struct MacMenuBarLightStudioContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                if choosingFirstDisplay {
+                    inlineNoticeRow(
+                        icon: "info.circle.fill",
+                        color: DeckPalette.signalAmber,
+                        text: "请勾选要展示灯带的屏幕。选定前仍使用「\(displayTarget.mode.title)」。"
+                    )
+                }
                 if displayTarget.mode == .specific && displays.isEmpty {
                     inlineNoticeRow(
                         icon: "info.circle.fill",
@@ -317,7 +325,11 @@ struct MacMenuBarLightStudioContent: View {
             verticalPadding: 8.5,
             showShadow: false
         ) {
-            selectDisplayMode(mode)
+            if let target = displayTarget.switching(to: mode, displays: screenInventory.displays) {
+                saveDisplayTarget(target)
+            } else {
+                choosingFirstDisplay = true
+            }
         } content: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
@@ -392,23 +404,30 @@ struct MacMenuBarLightStudioContent: View {
                     Text("无法识别设备")
                         .font(.system(size: DeckTypography.minimumMetadataSize))
                         .foregroundStyle(DeckPalette.signalAmber)
-                } else if displayTarget.mode != .specific {
+                } else if displayTarget.mode != .specific && !choosingFirstDisplay {
                     if totalCount > 1 {
                         Button("仅此屏幕") {
-                            focusSingleDisplay(display)
+                            saveDisplayTarget(.only(display))
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                     }
                 } else {
+                    let blocked = !displayTarget.isChecked(display) && displayTarget.availableID(for: display) == nil
+                    if blocked {
+                        Text("标识重复，请先移除旧记录")
+                            .font(.system(size: DeckTypography.minimumMetadataSize))
+                            .foregroundStyle(DeckPalette.signalAmber)
+                    }
                     StudioSwitch(
                         label: "在「\(display.displayLabel)」展示顶部灯带",
                         help: "控制是否在「\(display.displayLabel)」显示 Mac 顶部灯带",
                         isOn: Binding(
-                            get: { displayTarget.displayIDs.contains(where: display.matches) },
-                            set: { checked in toggleDisplay(display, selected: checked) }
+                            get: { displayTarget.isChecked(display) },
+                            set: { checked in saveDisplayTarget(displayTarget.setting(display, selected: checked)) }
                         ),
                         mini: true
                     )
+                    .disabled(blocked)
                 }
             }
         }
@@ -427,7 +446,7 @@ struct MacMenuBarLightStudioContent: View {
     private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus, display: ConnectedDisplayInfo) -> some View {
         let color: Color = switch status {
         case .active: DeckPalette.signalGreen
-        case .systemHidden, .fullScreenHidden: DeckPalette.signalAmber
+        case .systemHidden, .fullScreenHidden, .unavailable: DeckPalette.signalAmber
         case .disabled, .standby, .unselected: DeckPalette.textSecondary
         }
         return Text(status.badgeTitle)
@@ -470,7 +489,7 @@ struct MacMenuBarLightStudioContent: View {
             Spacer(minLength: 8)
 
             Button("移除") {
-                removeOfflineDisplay(id: id)
+                saveDisplayTarget(displayTarget.removing(id))
             }
             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
             .accessibilityLabel("移除「\(name)」")
@@ -481,45 +500,10 @@ struct MacMenuBarLightStudioContent: View {
         .overlay(RoundedRectangle(cornerRadius: 9.5, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 0.75))
     }
 
-    private func selectDisplayMode(_ mode: ScreenLightDisplayTarget.Mode) {
-        if mode == .specific, displayTarget.displayIDs.isEmpty,
-           let primary = screenInventory.displays.first(where: { $0.isPrimary && $0.canSelect }) {
-            focusSingleDisplay(primary)
-            return
+    private func saveDisplayTarget(_ target: ScreenLightDisplayTarget) {
+        if store.edit(.menuBarLightDisplayTarget(target.observing(screenInventory.displays))) {
+            choosingFirstDisplay = false
         }
-        var next = displayTarget
-        next.mode = mode
-        _ = store.edit(.menuBarLightDisplayTarget(next))
-    }
-
-    private func focusSingleDisplay(_ display: ConnectedDisplayInfo) {
-        let next = ScreenLightDisplayTarget(
-            mode: .specific,
-            displayIDs: [display.id],
-            displayNames: [display.id: display.displayLabel]
-        )
-        _ = store.edit(.menuBarLightDisplayTarget(next))
-    }
-
-    private func toggleDisplay(_ display: ConnectedDisplayInfo, selected: Bool) {
-        var next = displayTarget
-        next.mode = .specific
-        if selected {
-            if !next.displayIDs.contains(where: display.matches) {
-                next.displayIDs.append(display.id)
-            }
-            next.displayNames[display.id] = display.displayLabel
-        } else {
-            next.displayIDs.removeAll(where: display.matches)
-        }
-        _ = store.edit(.menuBarLightDisplayTarget(next))
-    }
-
-    private func removeOfflineDisplay(id: String) {
-        var next = displayTarget
-        next.displayIDs.removeAll { $0 == id }
-        next.displayNames.removeValue(forKey: id)
-        _ = store.edit(.menuBarLightDisplayTarget(next))
     }
 
     private func inlineNoticeRow(icon: String, color: Color, text: String) -> some View {
@@ -665,12 +649,12 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private func triggerPreview(for key: AmbientStateKey) {
-        trial = MenuBarLightTrial(state: key)
+        windowPreview = WindowLightPreview(state: key)
         previewResetTask?.cancel()
         previewResetTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3.0))
             guard !Task.isCancelled else { return }
-            trial = nil
+            windowPreview = nil
         }
     }
 }
@@ -682,15 +666,15 @@ private struct SettingsTopLightPreview: View {
     let reduceTransparency: Bool
     let menuBarLighting: AmbientLightingConfig
     let isEnabled: Bool
-    let trial: MenuBarLightTrial?
+    let windowPreview: WindowLightPreview?
 
     private func caption(for state: AmbientStateKey, light: MenuBarLight?) -> String {
         if reduceTransparency { return "已开启「降低透明度」，系统已隐藏灯带" }
-        if !isEnabled && trial == nil {
+        if !isEnabled && windowPreview == nil {
             return "Mac 顶部灯带未开启，可在下方预览各状态的灯效"
         }
         guard state != .idle else {
-            return surface.snapshot.menuBarLightPreview == nil ? "当前无活跃状态，灯带熄灭" : "当前无活跃状态"
+            return surface.snapshot.screenLightTrial == nil ? "当前无活跃状态，灯带熄灭" : "当前无活跃状态"
         }
         guard let light else { return "当前预览：\(state.title)已关闭，灯带熄灭" }
         let style = reduceMotion ? "静态" : light.rule.style.title
@@ -699,14 +683,14 @@ private struct SettingsTopLightPreview: View {
 
     var body: some View {
         let indicator = MenuBarStatusSignature(snapshot: surface.snapshot).indicator
-        let state = trial?.state ?? indicator.tone.ambientStateKey ?? .idle
-        let light = isEnabled || trial != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
+        let state = windowPreview?.state ?? indicator.tone.ambientStateKey ?? .idle
+        let light = isEnabled || windowPreview != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
 
         VStack(alignment: .leading, spacing: 4) {
             ZStack(alignment: .top) {
                 DeckPalette.surfaceRecessed
                 if !reduceTransparency, let light {
-                    MenuBarLightPreviewBand(reduceMotion: reduceMotion, light: light, trialID: trial?.id)
+                    MenuBarLightPreviewBand(reduceMotion: reduceMotion, light: light, previewID: windowPreview?.id)
                         .frame(height: height)
                         .allowsHitTesting(false)
                 }
@@ -726,7 +710,7 @@ private struct SettingsTopLightPreview: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
-                if !reduceTransparency, surface.snapshot.menuBarLightPreview != nil {
+                if !reduceTransparency, surface.snapshot.screenLightTrial != nil {
                     Text("屏幕试灯中")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
@@ -742,13 +726,13 @@ private struct SettingsTopLightPreview: View {
 private struct MenuBarLightPreviewBand: NSViewRepresentable {
     let reduceMotion: Bool
     let light: MenuBarLight
-    let trialID: UUID?
+    let previewID: UUID?
 
     func makeNSView(context: Context) -> MenuBarLightBandView {
         MenuBarLightBandView(frame: .zero, overlaysMenuBar: false)
     }
 
     func updateNSView(_ view: MenuBarLightBandView, context: Context) {
-        view.display(light, reduceMotion: reduceMotion, trialID: trialID)
+        view.display(light, reduceMotion: reduceMotion, previewID: previewID)
     }
 }

@@ -6,11 +6,14 @@ import XCTest
 
 extension MacLightDisplayFixture {
     // Quartz uses the primary display's top left as its origin. B extends 100 pt above A.
-    static let windowA = window(CGRect(x: 0, y: 0, width: 900, height: 700))
-    static let windowB = window(CGRect(x: 900, y: -100, width: 1200, height: 800))
+    static let windowA = window(CGRect(x: 0, y: 0, width: 900, height: 700), number: 1)
+    static let windowB = window(CGRect(x: 900, y: -100, width: 1200, height: 800), number: 2)
 
-    static func window(_ bounds: CGRect, layer: Int = 0, alpha: Double = 1, onScreen: Bool = true) -> NSDictionary {
+    static func window(_ bounds: CGRect, layer: Int = 0, alpha: Double = 1, onScreen: Bool = true,
+                       owner: pid_t = 42, number: CGWindowID = 3) -> NSDictionary {
         [
+            kCGWindowOwnerPID as String: owner,
+            kCGWindowNumber as String: number,
             kCGWindowBounds as String: bounds.dictionaryRepresentation,
             kCGWindowLayer as String: layer,
             kCGWindowAlpha as String: alpha,
@@ -21,6 +24,82 @@ extension MacLightDisplayFixture {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
+    func testMacLightFullScreenNeedsPresentationAndWindowEvidenceOnTheSameScreen() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        let screens = fixture.screens
+        screens.environment.displays.append(MacLightDisplayFixture.external)
+        fixture.startWork()
+        let host = fixture.host()
+        defer { host.teardown() }
+        try host.press("所有屏幕")
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("全屏时隐藏灯带")
+        let a = MacLightDisplayFixture.builtInBar
+        let b = MacLightDisplayFixture.externalBar
+        let ordinary = MacLightDisplayFixture.window(CGRect(x: 0, y: 0, width: 900, height: 700), owner: 43)
+        screens.windows = [ordinary, MacLightDisplayFixture.windowB]
+        screens.fullScreen = false
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a, b], "无边框窗口铺满桌面不代表进入全屏")
+        screens.fullScreen = true
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        screens.frontmostPID = 43
+        screens.fullScreen = false
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a], "切到另一个应用后，B 仍是同一扇全屏窗口")
+        screens.windows = [ordinary, MacLightDisplayFixture.window(
+            CGRect(x: 900, y: -100, width: 1200, height: 800), number: 4
+        )]
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a, b], "替换窗口不能继承全屏判断")
+        screens.frontmostPID = 42
+        screens.fullScreen = true
+        screens.windows = [MacLightDisplayFixture.windowB, MacLightDisplayFixture.windowA]
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a], "同一应用还有一扇铺满 A 的普通窗口")
+        screens.fullScreen = false
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a, b])
+    }
+
+    func testMacLightFullScreenRecognizesCameraInsetAndSplitViewWithoutHidingTiledDesktops() throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        preferences.menuBarLightHideInFullScreen = true
+        preferences.menuBarLightDisplayTarget = .all
+        let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
+        defer { fixture.shutdown() }
+        let screens = fixture.screens
+        screens.environment.displays[0].safeAreaTop = 32
+        screens.environment.displays.append(MacLightDisplayFixture.external)
+        fixture.startWork()
+        let a = MacLightDisplayFixture.builtInBar
+        let b = MacLightDisplayFixture.externalBar
+        func check(_ windows: [NSDictionary], _ expected: [NSRect], line: UInt = #line) {
+            screens.windows = windows
+            fixture.inventory.refresh()
+            XCTAssertEqual(fixture.visibleFrames, expected, line: line)
+        }
+        let inset = MacLightDisplayFixture.window(CGRect(x: 0, y: 32, width: 900, height: 668))
+        let left = MacLightDisplayFixture.window(CGRect(x: 0, y: 32, width: 396, height: 668), number: 4)
+        let right = MacLightDisplayFixture.window(CGRect(x: 404, y: 32, width: 496, height: 668), owner: 43, number: 5)
+        let outer = MacLightDisplayFixture.window(CGRect(x: 900, y: -100, width: 600, height: 800), number: 6)
+        let inner = MacLightDisplayFixture.window(CGRect(x: 1500, y: -100, width: 600, height: 800), owner: 43, number: 7)
+        check([inset], [b])
+        check([left, right], [b])
+        check([right, left], [b])
+        check([left], [a, b])
+        check([outer, inner], [a])
+        screens.fullScreen = false
+        check([outer, inner], [a, b])
+        check([inset], [a, b])
+        screens.fullScreen = true
+        check([MacLightDisplayFixture.window(CGRect(x: 0, y: 24, width: 900, height: 676))], [a, b])
+        check([MacLightDisplayFixture.window(CGRect(x: 900, y: -68, width: 1200, height: 768))], [a, b])
+    }
+
     func testMacLightFullScreenSettingAlsoAppliesDuringThreeSecondTrial() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
@@ -127,13 +206,12 @@ extension SettingsConsolidationAndFocusTests {
         let left = ConnectedDisplayInfo(
             id: "B", displayID: 2, name: "外接屏幕",
             frame: NSRect(x: -15800, y: -14300, width: 800, height: 600),
-            visibleFrame: NSRect(x: -15800, y: -14300, width: 800, height: 600),
             isPrimary: false, isBuiltIn: false, positionLabel: nil
         )
         let leftBar = NSRect(x: -15800, y: -13724, width: 800, height: 24)
         let primaryBar = MacLightDisplayFixture.builtInBar
         fixture.screens.environment = ScreenEnvironment(
-            displays: [left, MacLightDisplayFixture.builtIn], screensHaveSeparateSpaces: false, menuBarVisible: false
+            displays: [left, MacLightDisplayFixture.builtIn]
         )
         fixture.startWork()
         func check(_ windows: [NSDictionary]?, _ expected: [NSRect], line: UInt = #line) {
@@ -146,7 +224,7 @@ extension SettingsConsolidationAndFocusTests {
         let primary = MacLightDisplayFixture.windowA
         check([], [leftBar, primaryBar])
         check([leftWindow], [primaryBar])
-        check([leftWindow, primary], [])
+        check([primary, leftWindow], [])
         check([primary], [leftBar])
         // A half-point rounding difference can occur on Retina displays.
         check([MacLightDisplayFixture.window(full.insetBy(dx: 0.5, dy: 0.5))], [primaryBar])
@@ -166,8 +244,6 @@ extension SettingsConsolidationAndFocusTests {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
         fixture.screens.environment.displays.append(MacLightDisplayFixture.external)
-        fixture.screens.environment.menuBarVisible = false
-        fixture.screens.environment.screensHaveSeparateSpaces = false
         fixture.screens.windows = [MacLightDisplayFixture.windowB]
         fixture.startWork()
         let host = fixture.host()

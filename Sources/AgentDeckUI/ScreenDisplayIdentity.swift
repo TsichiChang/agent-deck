@@ -1,3 +1,4 @@
+import AgentDeckDomain
 import AppKit
 import ColorSync
 import CoreGraphics
@@ -8,21 +9,21 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
     let displayID: UInt32
     let name: String
     let frame: NSRect
-    let visibleFrame: NSRect
     let isPrimary: Bool
     let isBuiltIn: Bool
     let positionLabel: String?
+    var safeAreaTop: CGFloat = 0
     var canSelect = true
-    var uniqueUUID: String?
+    var hardwareID: String?
+    var uuid: String?
+    var hardwareConflict = false
+    var uuidConflict = false
     var mirrorSource: CGDirectDisplayID?
     var desktopID: CGDirectDisplayID { mirrorSource ?? displayID }
 
-    func matches(_ savedID: String) -> Bool {
-        guard canSelect else { return false }
-        if savedID == id || savedID == uniqueUUID { return true }
-        // Old cg-vendor-model-serial-displayID records contain a temporary last component.
-        guard id.hasPrefix("cg-"), savedID.hasPrefix(id + "-") else { return false }
-        return UInt32(savedID.dropFirst(id.count + 1)) != nil
+    func matchesHardware(_ savedID: String) -> Bool {
+        guard let hardwareID else { return false }
+        return ScreenLightDisplayTarget.matchesHardware(savedID, hardwareID: hardwareID)
     }
 
     var resolutionText: String {
@@ -50,7 +51,7 @@ enum ScreenDisplayIdentity {
         var isBuiltIn = false
         var name: String
         var frame: NSRect
-        var visibleFrame: NSRect
+        var safeAreaTop: CGFloat = 0
         var mirrorSource: CGDirectDisplayID?
         var desktopID: CGDirectDisplayID { mirrorSource ?? displayID }
 
@@ -83,7 +84,8 @@ enum ScreenDisplayIdentity {
                 uuid: uuid.flatMap { UUID(uuidString: CFUUIDCreateString(nil, $0) as String) },
                 isBuiltIn: CGDisplayIsBuiltin(id) != 0,
                 name: screen?.localizedName.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-                frame: screen?.frame ?? .zero, visibleFrame: screen?.visibleFrame ?? .zero,
+                frame: screen?.frame ?? .zero,
+                safeAreaTop: screen?.safeAreaInsets.top ?? 0,
                 mirrorSource: source == kCGNullDirectDisplay ? nil : source
             )
         }
@@ -108,8 +110,9 @@ enum ScreenDisplayIdentity {
         return online.enumerated().map { index, device in
             let name = device.isBuiltIn ? "内置显示器" : "显示器 \(index + 1)"
             let hardwareID = byHardware[device.hardwareID]?.count == 1 ? device.hardwareID : nil
-            let uuid = device.uuid != nilUUID && byUUID[device.uuid]?.count == 1 ? device.uuid?.uuidString : nil
-            let selectionID = hardwareID ?? uuid
+            let uuid = device.uuid != nilUUID ? device.uuid?.uuidString : nil
+            let uuidConflict = uuid != nil && byUUID[device.uuid]?.count != 1
+            let selectionID = hardwareID ?? (uuidConflict ? nil : uuid)
             let members = groups[device.desktopID] ?? []
             let desktop = members.first { $0.displayID == device.desktopID && !$0.frame.isEmpty }
                 ?? members.first { !$0.frame.isEmpty } ?? device
@@ -125,12 +128,13 @@ enum ScreenDisplayIdentity {
                 displayID: device.displayID,
                 name: device.name.isEmpty ? name : device.name,
                 frame: desktop.frame,
-                visibleFrame: desktop.visibleFrame,
                 isPrimary: device.displayID == primary,
                 isBuiltIn: device.isBuiltIn,
                 positionLabel: label,
+                safeAreaTop: desktop.safeAreaTop,
                 canSelect: selectionID != nil,
-                uniqueUUID: uuid,
+                hardwareID: device.hardwareID, uuid: uuid,
+                hardwareConflict: device.hardwareID != nil && hardwareID == nil, uuidConflict: uuidConflict,
                 mirrorSource: device.mirrorSource
             )
         }

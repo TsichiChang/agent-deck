@@ -226,7 +226,8 @@ extension SettingsConsolidationAndFocusTests {
         let store = fixture.store
         let settings = SettingsWindowController(
             store: store, permissions: fixture.permissions, hotkeyCenter: fixture.hotkeys,
-            harnessOnboarding: fixture.onboarding, updater: fixture.updater, loginManager: fixture.login
+            harnessOnboarding: fixture.onboarding, updater: fixture.updater,
+            screenInventory: ScreenInventoryMonitor(), loginManager: fixture.login
         )
         defer { settings.close() }
         let interaction = PopoverInteractionModel()

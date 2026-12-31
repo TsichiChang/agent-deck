@@ -272,7 +272,8 @@ final class SettingsInteractionTests: XCTestCase {
         let fixture = MacMenuBarSettingsFixture(persistence: InMemoryPreferenceStore(initial: prefs), backend: backend)
         let controller = SettingsWindowController(
             store: fixture.store, permissions: fixture.permissions, hotkeyCenter: fixture.hotkeys,
-            harnessOnboarding: fixture.onboarding, updater: fixture.updater, navigation: fixture.navigation,
+            harnessOnboarding: fixture.onboarding, updater: fixture.updater,
+            screenInventory: ScreenInventoryMonitor(), navigation: fixture.navigation,
             loginManager: fixture.login)
         var dispatches = 0
         fixture.hotkeys.onSummonQuickSwitcher = { dispatches += 1 }

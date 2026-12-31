@@ -194,21 +194,28 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
     // MARK: - Slice 2: Mac Top Light Off-State Display Row Status
 
-    func testScreenLightDisplayRowStatusNeverShowsActiveGreenWhenMasterSwitchIsOff() {
+    func testScreenLightRowsShowDisabledWhenMasterIsOffAndNoScreenTrialIsRunning() {
         for isTargeted in [true, false] {
             let status = ScreenLightDisplayRowStatus.resolve(isLightEnabled: false, isTargeted: isTargeted)
             XCTAssertEqual(status, .disabled)
             XCTAssertEqual(status.badgeTitle, "未开启")
             XCTAssertFalse(status.isActiveGreen)
         }
+    }
+
+    func testScreenLightRowsShowActiveOnlyOnVisibleTargetScreens() {
         let active = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true, isVisible: true)
         XCTAssertEqual(active.badgeTitle, "展示中")
         XCTAssertTrue(active.isActiveGreen)
+    }
 
+    func testScreenLightRowsShowStandbyOnIdleTargetScreens() {
         let standby = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true)
         XCTAssertEqual(standby.badgeTitle, "待机")
         XCTAssertFalse(standby.isActiveGreen)
+    }
 
+    func testScreenLightRowsDistinguishUnselectedScreensFromIdleTargets() {
         let unselected = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: false)
         XCTAssertEqual(unselected, .unselected)
         XCTAssertFalse(unselected.isActiveGreen)
@@ -237,7 +244,8 @@ final class LightingStudioSignalTruthTests: XCTestCase {
                 navigation: navigation, loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
                 harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
                 updater: AppUpdater.live(onTerminateForInstall: {}),
-                visibility: DeckWindowVisibility(isVisible: true)
+                visibility: DeckWindowVisibility(isVisible: true),
+                screenInventory: ScreenInventoryMonitor()
             ),
             size: NSSize(width: 920, height: 720),
             appearance: .aqua
@@ -983,7 +991,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         )
         // Mac Top Light exposes >= 24x24 pt arrows and persists reorder.
         let host = OffscreenViewHost(
-            rootView: MacMenuBarLightStudioContent(store: store),
+            rootView: MacMenuBarLightStudioContent(store: store, screenInventory: ScreenInventoryMonitor()),
             size: NSSize(width: 920, height: 1200),
             appearance: .aqua
         )

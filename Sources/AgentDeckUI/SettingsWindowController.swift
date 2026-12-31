@@ -367,7 +367,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         hotkeyCenter: HotkeyCenter,
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
-        screenInventory: ScreenInventoryMonitor? = nil,
+        screenInventory: ScreenInventoryMonitor,
         onOpenQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.init(
@@ -376,7 +376,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: harnessOnboarding,
             updater: updater,
-            screenInventory: screenInventory ?? ScreenInventoryMonitor(),
+            screenInventory: screenInventory,
             navigation: SettingsNavigationState(),
             loginManager: LaunchAtLoginManager(),
             notificationCenter: .default,
@@ -390,7 +390,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         hotkeyCenter: HotkeyCenter,
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
-        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
+        screenInventory: ScreenInventoryMonitor,
         navigation: SettingsNavigationState = SettingsNavigationState(),
         loginManager: LaunchAtLoginManager,
         notificationCenter: NotificationCenter = .default,

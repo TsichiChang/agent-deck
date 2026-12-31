@@ -77,10 +77,11 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
     /// Transient override for the screen strip only. Never changes the menu badge or Session counts.
     public var menuBarLightPreview: AmbientStateKey? { screenLightTrial?.state }
     package let screenLightTrial: ScreenLightTrial?
-    public let menuBarLightEnabled: Bool
-    public let menuBarLightHeight: Int
-    public let menuBarLightHideInFullScreen: Bool
-    public let menuBarLightDisplayTarget: ScreenLightDisplayTarget
+    package let screenLight: ScreenLightSettings
+    public var menuBarLightEnabled: Bool { screenLight.enabled }
+    public var menuBarLightHeight: Int { screenLight.height }
+    public var menuBarLightHideInFullScreen: Bool { screenLight.hideInFullScreen }
+    public var menuBarLightDisplayTarget: ScreenLightDisplayTarget { screenLight.target }
     public let ambientEnabled: Bool
     public let nativeAmbientEnabled: Bool
     public let ambientHardwareActive: Bool
@@ -146,14 +147,13 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             monitorErrors: monitorErrors,
             menuBarIconEnabled: menuBarIconEnabled,
             menuBarStyle: menuBarStyle,
-            menuBarLightEnabled: menuBarLightEnabled,
-            menuBarLightHeight: menuBarLightHeight,
-            menuBarLightHideInFullScreen: menuBarLightHideInFullScreen,
+            screenLight: ScreenLightSettings(enabled: menuBarLightEnabled, height: menuBarLightHeight,
+                                             hideInFullScreen: menuBarLightHideInFullScreen,
+                                             target: menuBarLightDisplayTarget),
             screenLightTrial: menuBarLightPreview.map {
                 ScreenLightTrial(state: $0, lighting: menuBarLighting ?? lighting, enabled: menuBarLightEnabled,
                                  activity: AmbientActivity(sessions))
             },
-            menuBarLightDisplayTarget: menuBarLightDisplayTarget,
             ambientEnabled: ambientEnabled,
             nativeAmbientEnabled: nativeAmbientEnabled,
             ambientHardwareActive: ambientHardwareActive,
@@ -180,11 +180,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         monitorErrors: [String] = [],
         menuBarIconEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
-        menuBarLightEnabled: Bool = false,
-        menuBarLightHeight: Int = ScreenLightHeight.standard,
-        menuBarLightHideInFullScreen: Bool = false,
+        screenLight: ScreenLightSettings,
         screenLightTrial: ScreenLightTrial? = nil,
-        menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
@@ -275,11 +272,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         self.monitorErrors = monitorErrors
         self.menuBarIconEnabled = menuBarIconEnabled
         self.menuBarStyle = menuBarStyle
-        self.menuBarLightEnabled = menuBarLightEnabled
-        self.menuBarLightHeight = ScreenLightHeight.normalized(menuBarLightHeight)
-        self.menuBarLightHideInFullScreen = menuBarLightHideInFullScreen
+        self.screenLight = screenLight
         self.screenLightTrial = screenLightTrial
-        self.menuBarLightDisplayTarget = menuBarLightDisplayTarget.normalized()
         self.ambientEnabled = ambientEnabled
         self.nativeAmbientEnabled = nativeAmbientEnabled
         self.ambientHardwareActive = ambientHardwareActive
@@ -309,11 +303,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
               lhs.isMonitorConnected == rhs.isMonitorConnected,
               lhs.menuBarIconEnabled == rhs.menuBarIconEnabled,
               lhs.menuBarStyle == rhs.menuBarStyle,
-              lhs.menuBarLightEnabled == rhs.menuBarLightEnabled,
-              lhs.menuBarLightHeight == rhs.menuBarLightHeight,
-              lhs.menuBarLightHideInFullScreen == rhs.menuBarLightHideInFullScreen,
+              lhs.screenLight == rhs.screenLight,
               lhs.screenLightTrial == rhs.screenLightTrial,
-              lhs.menuBarLightDisplayTarget == rhs.menuBarLightDisplayTarget,
               lhs.ambientEnabled == rhs.ambientEnabled,
               lhs.nativeAmbientEnabled == rhs.nativeAmbientEnabled,
               lhs.ambientHardwareActive == rhs.ambientHardwareActive,

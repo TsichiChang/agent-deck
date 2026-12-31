@@ -4,6 +4,7 @@ import Foundation
 /// immutable value across the snapshot, hardware and local preview timelines.
 package final class AmbientActivity: Equatable, Sendable {
     private enum Occurrence: Hashable, Sendable {
+        case aggregate
         case monitor(sessionID: String, watermark: SessionStateWatermark)
         case hostQuestion(sessionID: String, requestID: String)
     }
@@ -11,6 +12,33 @@ package final class AmbientActivity: Equatable, Sendable {
     package static let empty = AmbientActivity([])
 
     private let groups: [AmbientStateKey: Set<Occurrence>]
+
+    /// A higher priority signal can cover a still-pending question. Keep each
+    /// occurrence's own start until it is resolved, including sibling questions.
+    package struct OccurrenceTimes {
+        private var starts: [AmbientStateKey: [Occurrence: TimeInterval]] = [:]
+
+        package init() {}
+
+        package mutating func observe(
+            _ activity: AmbientActivity, at now: TimeInterval, count: (AmbientStateKey) -> Int
+        ) {
+            var next: [AmbientStateKey: [Occurrence: TimeInterval]] = [:]
+            for state in AmbientStateKey.allCases where count(state) > 0 {
+                // Public snapshots can supply just counts. In that case a continuous
+                // nonzero count is the only occurrence we can reliably identify.
+                let occurrences = activity.groups[state] ?? [.aggregate]
+                for occurrence in occurrences {
+                    next[state, default: [:]][occurrence] = starts[state]?[occurrence] ?? now
+                }
+            }
+            starts = next
+        }
+
+        package func latestStart(for state: AmbientStateKey) -> TimeInterval? {
+            starts[state]?.values.max()
+        }
+    }
 
     package init(_ sessions: [DeckSession]) {
         var groups: [AmbientStateKey: Set<Occurrence>] = [:]

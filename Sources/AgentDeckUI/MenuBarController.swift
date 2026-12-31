@@ -12,24 +12,24 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     public let hasSyncError: Bool
     public let iconEnabled: Bool
     public let style: MenuBarDisplayStyle
-    public let lightBarEnabled: Bool
-    private(set) var lightBarHeight = ScreenLightHeight.standard
-    private(set) var lightBarHideInFullScreen = false
-    public let lightBarDisplayTarget: ScreenLightDisplayTarget
+    let screenLight: ScreenLightSettings
+    public var lightBarEnabled: Bool { screenLight.enabled }
+    public var lightBarDisplayTarget: ScreenLightDisplayTarget { screenLight.target }
     public let ambientActive: Bool
     public let priorityOrder: [AmbientStateKey]
     private let resolvedIndicatorState: AmbientStateKey?
     private(set) var sessionLight: MenuBarLight?
     private(set) var trialLight: MenuBarLight?
     var lightBar: MenuBarLight? { trialLight ?? sessionLight }
-    private var waitingFlash: AmbientActivity?
+    private(set) var activity = AmbientActivity.empty
 
     func shouldReplayWaitingFlash(after previous: Self?) -> Bool {
-        guard let waitingFlash, let prior = previous?.waitingFlash else { return false }
-        return waitingFlash.hasNewOccurrence(of: .waitingInput, since: prior)
+        guard sessionLight?.state == .waitingInput, sessionLight?.rule.style == .flash,
+              let previous else { return false }
+        return activity.hasNewOccurrence(of: .waitingInput, since: previous.activity)
     }
 
-    private func count(for key: AmbientStateKey) -> Int {
+    func count(for key: AmbientStateKey) -> Int {
         switch key {
         case .error: errors
         case .waitingInput: pending
@@ -62,6 +62,17 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         lighting: AmbientLightingConfig? = .standard,
         priorityOrder: [AmbientStateKey]? = nil
     ) {
+        self.init(running: running, pending: pending, errors: errors, finished: finished, unknown: unknown,
+                  hasSyncError: hasSyncError, iconEnabled: iconEnabled, style: style,
+                  screenLight: ScreenLightSettings(enabled: lightBarEnabled, target: lightBarDisplayTarget),
+                  ambientActive: ambientActive, lighting: lighting, priorityOrder: priorityOrder)
+    }
+
+    private init(
+        running: Int, pending: Int, errors: Int, finished: Int, unknown: Int, hasSyncError: Bool,
+        iconEnabled: Bool, style: MenuBarDisplayStyle, screenLight: ScreenLightSettings,
+        ambientActive: Bool, lighting: AmbientLightingConfig?, priorityOrder: [AmbientStateKey]?
+    ) {
         self.running = running
         self.pending = pending
         self.errors = errors
@@ -70,8 +81,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         self.hasSyncError = hasSyncError
         self.iconEnabled = iconEnabled
         self.style = style
-        self.lightBarEnabled = lightBarEnabled
-        self.lightBarDisplayTarget = lightBarDisplayTarget.normalized()
+        self.screenLight = screenLight
         self.ambientActive = ambientActive
 
         var effectiveConfig = (lighting ?? .standard).normalized()
@@ -111,7 +121,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         )
         self.resolvedIndicatorState = enabledState ?? fallbackState
 
-        if lightBarEnabled, lighting != nil, let enabledState {
+        if screenLight.enabled, lighting != nil, let enabledState {
             sessionLight = MenuBarLight(state: enabledState, lighting: effectiveConfig)
         }
     }
@@ -126,20 +136,13 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             hasSyncError: snapshot.hasMonitorError,
             iconEnabled: snapshot.menuBarIconEnabled,
             style: snapshot.menuBarStyle,
-            lightBarEnabled: snapshot.menuBarLightEnabled,
-            lightBarDisplayTarget: snapshot.menuBarLightDisplayTarget,
+            screenLight: snapshot.screenLight,
             ambientActive: snapshot.ambientHardwareActive,
             lighting: snapshot.menuBarLighting,
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
-        lightBarHeight = snapshot.menuBarLightHeight
-        // With the master off, sample windows only for the duration of a real screen trial.
-        lightBarHideInFullScreen = snapshot.menuBarLightHideInFullScreen
-            && (snapshot.menuBarLightEnabled || snapshot.screenLightTrial != nil)
         // A different question can arrive without changing the count or strip color.
-        if resolvedIndicatorState == .waitingInput, sessionLight?.rule.style == .flash {
-            waitingFlash = snapshot.ambientActivity
-        }
+        activity = snapshot.ambientActivity
         // A brief trial overrides only the strip, even if regular lighting is off.
         if let trial = snapshot.screenLightTrial {
             // A working session may already be showing the trial color. Try the
@@ -360,6 +363,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         lightBar.visibilityChanged = { [weak self] in self?.updateStatusItem(force: true) }
+        screenInventory.trackSelection(in: store)
         store.registerSurface(interaction)
         store.registerSurface(self)
         updateStatusItem(force: true)

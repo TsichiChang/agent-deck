@@ -33,7 +33,7 @@ struct SettingsWindowView: View {
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
         visibility: DeckWindowVisibility,
-        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
+        screenInventory: ScreenInventoryMonitor,
         openQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store

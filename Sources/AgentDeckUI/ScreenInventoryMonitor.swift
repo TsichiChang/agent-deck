@@ -1,44 +1,25 @@
 import AgentDeckDomain
+import AgentDeckRuntime
 import AppKit
 import Combine
 
 struct ScreenEnvironment: Equatable, Sendable {
     var displays: [ConnectedDisplayInfo]
-    var screensHaveSeparateSpaces = true
-    var menuBarVisible = true
     var reduceTransparency = false
     var reduceMotion = false
-    private(set) var fullScreenFrames: [NSRect] = []
+    var fullScreenWindows: [CGDirectDisplayID: Set<ScreenFullScreenWindow.ID>] = [:]
+    var primary: ConnectedDisplayInfo? { displays.first(where: \.isPrimary) }
 
-    mutating func updateFullScreenFrames(from windows: [NSDictionary]) {
-        guard let primary = displays.first(where: \.isPrimary) ?? displays.first, !primary.frame.isEmpty else { return }
-        // Ignore the desktop, overlays (including our panels), and invisible windows.
-        let bounds = windows.compactMap { info -> CGRect? in
-            guard info[kCGWindowIsOnscreen] as? Bool == true,
-                  info[kCGWindowLayer] as? Int == 0,
-                  let alpha = info[kCGWindowAlpha] as? Double, alpha > 0,
-                  let rect = info[kCGWindowBounds] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: rect)
-        }
-        // Quartz measures from the primary screen's top left. Both APIs use points.
-        // Allow pixel rounding, but exclude maximized windows and windows spanning displays.
-        fullScreenFrames = displays.map(\.frame).filter { frame in
-            guard !frame.isEmpty else { return false }
-            let screen = CGRect(x: frame.minX - primary.frame.minX, y: primary.frame.maxY - frame.maxY,
-                                width: frame.width, height: frame.height)
-            return bounds.contains { window in
-                abs(window.minX - screen.minX) <= 0.5 && abs(window.maxX - screen.maxX) <= 0.5 &&
-                abs(window.minY - screen.minY) <= 0.5 && abs(window.maxY - screen.maxY) <= 0.5
-            }
-        }
+    static func sample(_ read: () -> Self) -> Self {
+        let first = read()
+        // CGMainDisplayID and the online list can straddle a display change.
+        return first.primary == nil && !first.displays.isEmpty ? read() : first
     }
 
     @MainActor
     static func current() -> Self {
         ScreenEnvironment(
             displays: ScreenDisplayIdentity.connectedDisplays(),
-            screensHaveSeparateSpaces: NSScreen.screensHaveSeparateSpaces,
-            menuBarVisible: NSMenu.menuBarVisible(),
             reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         )
@@ -60,27 +41,20 @@ struct ScreenLightLayout {
     private(set) var frames: [NSRect] = []
 
     init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget, height: Int = ScreenLightHeight.standard) {
-        let saved = selection.normalized()
+        let saved = selection.normalized().observing(environment.displays)
         self.selection = saved
         self.height = height
-        let screens = environment.displays
-        let primaryIndex = screens.firstIndex(where: \.isPrimary) ?? 0
-        var selected = screens.indices.filter { index in
-            switch saved.mode {
-            case .primary: index == primaryIndex
-            case .all: true
-            case .specific: saved.displayIDs.contains(where: screens[index].matches)
-            }
+        var selected = environment.displays.filter { screen in
+            saved.includes(isPrimary: screen.isPrimary) { saved.matches($0, display: screen) }
         }
         // Only disconnection changes the target. A hidden or idle display is still connected.
-        isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && screens.indices.contains(primaryIndex)
-        if isUsingPrimaryFallback { selected.append(primaryIndex) }
+        isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && environment.primary != nil
+        if isUsingPrimaryFallback, let primary = environment.primary { selected.append(primary) }
         // Checkboxes follow devices, while all members of a mirror set share one desktop.
         var desktops = Set<CGDirectDisplayID>()
-        for index in selected {
-            let screen = screens[index]
+        for screen in selected {
             guard desktops.insert(screen.desktopID).inserted else { continue }
-            let fullScreen = environment.fullScreenFrames.contains(screen.frame)
+            let fullScreen = environment.fullScreenWindows[screen.desktopID] != nil
             let frame = environment.reduceTransparency || fullScreen ? nil
                 : MenuBarLightController.frame(screen: screen.frame, height: height)
             targets.append(Target(id: screen.desktopID, frame: frame, hiddenInFullScreen: fullScreen))
@@ -94,24 +68,35 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private(set) var environment: ScreenEnvironment
     private(set) var hideInFullScreen = false
     @Published private(set) var layout: ScreenLightLayout
-    // nil means no effect. An empty array means a session light or screen trial is currently hidden.
-    @Published private var visibleFrames: [NSRect]?
+    struct Playback: Equatable {
+        enum Source { case idle, session, trial }
+        let source: Source
+        var visibleFrames: [NSRect] = []
+    }
+    @Published private var playback = Playback(source: .idle)
     var environmentChanged: (() -> Void)?
     private let readEnvironment: @MainActor () -> ScreenEnvironment
+    private let readPresentation: @MainActor () -> (pid_t?, Bool)
     private let readWindows: @MainActor () -> [NSDictionary]?
     private var cancellables: Set<AnyCancellable> = []
+    private weak var store: DeckStore?
 
     var displays: [ConnectedDisplayInfo] { environment.displays }
 
     init(
         readEnvironment: @escaping @MainActor () -> ScreenEnvironment = ScreenEnvironment.current,
+        readPresentation: @escaping @MainActor () -> (pid_t?, Bool) = {
+            (NSWorkspace.shared.frontmostApplication?.processIdentifier,
+             NSApplication.shared.currentSystemPresentationOptions.contains(.fullScreen))
+        },
         readWindows: @escaping @MainActor () -> [NSDictionary]? = {
             CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary]
         }
     ) {
+        self.readPresentation = readPresentation
         self.readWindows = readWindows
         self.readEnvironment = readEnvironment
-        let environment = readEnvironment()
+        let environment = ScreenEnvironment.sample(readEnvironment)
         self.environment = environment
         layout = ScreenLightLayout(environment: environment, selection: .primary)
         observe(NSApplication.didChangeScreenParametersNotification, in: .default)
@@ -120,7 +105,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
             observe(name, in: NSWorkspace.shared.notificationCenter)
         }
         // Space changes can precede the end of a transition. Recheck once after
-        // the burst, using the active app only as a signal to sample all screens.
+        // the burst, when the frontmost app and window bounds have settled.
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .merge(with: workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
@@ -142,11 +127,39 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     private func currentEnvironment() -> ScreenEnvironment {
-        var next = readEnvironment()
+        var next = ScreenEnvironment.sample(readEnvironment)
         if hideInFullScreen, !next.reduceTransparency, !next.displays.isEmpty {
-            next.updateFullScreenFrames(from: readWindows() ?? [])
+            let (pid, fullScreen) = readPresentation()
+            next.updateFullScreenWindows(readWindows() ?? [], frontmostPID: pid, fullScreen: fullScreen,
+                                         previous: environment)
         }
         return next
+    }
+
+    func trackSelection(in store: DeckStore) {
+        self.store = store
+        let target = store.preferences.menuBarLightDisplayTarget
+        let updated = target.observing(displays)
+        if updated != target { store.edit(.menuBarLightDisplayTarget(updated)) }
+    }
+
+    func selectionWithObservedIdentities(_ target: ScreenLightDisplayTarget) -> ScreenLightDisplayTarget {
+        var current = target
+        for id in target.displayIDs {
+            if let observed = layout.selection.identities[id] {
+                current.identities[id] = observed
+            }
+        }
+        return current
+    }
+
+    private func saveObservedIdentities() {
+        guard let store else { return }
+        // Only supplement the current keys. A late screen event must never restore
+        // a different mode, an old name, or a device the user has already removed.
+        let target = store.preferences.menuBarLightDisplayTarget
+        let updated = selectionWithObservedIdentities(target)
+        if target != updated { store.edit(.menuBarLightDisplayTarget(updated)) }
     }
 
     func refresh() {
@@ -154,33 +167,47 @@ package final class ScreenInventoryMonitor: ObservableObject {
         if next != environment {
             environment = next
             layout = ScreenLightLayout(environment: next, selection: layout.selection, height: layout.height)
+            saveObservedIdentities()
         }
         environmentChanged?()
     }
 
-    func recordVisibleFrames(_ frames: [NSRect]?) {
-        if visibleFrames != frames { visibleFrames = frames }
+    func recordPlayback(_ next: Playback) {
+        if playback != next { playback = next }
     }
 
-    func setSelection(_ selection: ScreenLightDisplayTarget, height: Int, hideInFullScreen: Bool, startingTrial: Bool) {
+    func apply(_ settings: ScreenLightSettings, trialActive: Bool, trialChanged: Bool) -> Bool {
+        // With the master off, only a real trial needs the window information.
+        let hideInFullScreen = settings.hideInFullScreen && (settings.enabled || trialActive)
+        let selection = settings.target
+        let height = settings.height
         // A three-second trial can start while a Space change is still settling.
-        if self.hideInFullScreen != hideInFullScreen || (startingTrial && hideInFullScreen) {
+        if self.hideInFullScreen != hideInFullScreen || (trialChanged && trialActive && hideInFullScreen) {
             self.hideInFullScreen = hideInFullScreen
             environment = currentEnvironment()
         } else if layout.selection == selection && layout.height == height {
-            return
+            return false
         }
-        layout = ScreenLightLayout(environment: environment, selection: selection, height: height)
+        layout = ScreenLightLayout(environment: environment, selection: selectionWithObservedIdentities(selection),
+                                   height: height)
+        if layout.selection != selection {
+            // A trial may be the first observation of a collision. Finish delivering
+            // the current DeckStore snapshot before publishing the additional evidence.
+            Task { @MainActor [weak self] in self?.saveObservedIdentities() }
+        }
+        return true
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
         let target = layout.targets.first { $0.id == display.desktopID }
-        return .resolve(
-            isLightEnabled: isLightEnabled || visibleFrames != nil,
+        let status = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: isLightEnabled || playback.source == .trial,
             isTargeted: target != nil,
             reduceTransparency: environment.reduceTransparency,
             hiddenInFullScreen: target?.hiddenInFullScreen == true,
-            isVisible: target?.frame.map { visibleFrames?.contains($0) == true } ?? false
+            isVisible: target?.frame.map(playback.visibleFrames.contains) ?? false
         )
+        if status == .standby, target?.frame == nil || playback.source != .idle { return .unavailable }
+        return status
     }
 }

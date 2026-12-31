@@ -37,6 +37,7 @@ struct MenuBarLight: Equatable, Sendable {
 struct MenuBarLightTiming {
     let startedAt: CFTimeInterval
     let fromColors: [CGColor]?
+    var flashStartedAt: CFTimeInterval?
 }
 
 @MainActor
@@ -48,6 +49,7 @@ final class MenuBarLightController: NSObject {
 
     private var session: Playback?
     private var trial: Playback?
+    private var occurrences = AmbientActivity.OccurrenceTimes()
     private var panels: [MenuBarLightPanel] = []
     let screenInventory: ScreenInventoryMonitor
     private var reduceMotion = false
@@ -63,40 +65,49 @@ final class MenuBarLightController: NSObject {
     func update(
         _ signature: MenuBarStatusSignature, replay: Bool = false, at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
-        update(signature.sessionLight, displayTarget: signature.lightBarDisplayTarget,
-               height: signature.lightBarHeight, hideInFullScreen: signature.lightBarHideInFullScreen,
-               trial: signature.trialLight, replay: replay, at: mediaTime)
+        occurrences.observe(signature.activity, at: mediaTime, count: signature.count)
+        let start = signature.sessionLight.flatMap { light in
+            light.rule.style == .flash ? occurrences.latestStart(for: light.state) : nil
+        }
+        apply(signature.sessionLight, settings: signature.screenLight, trial: signature.trialLight,
+              replay: replay, flashStartedAt: start, at: mediaTime)
     }
 
     func update(
         _ next: MenuBarLight?,
-        displayTarget nextTarget: ScreenLightDisplayTarget = .primary,
+        displayTarget: ScreenLightDisplayTarget = .primary,
         height: Int = ScreenLightHeight.standard,
         hideInFullScreen: Bool = false,
-        trial nextTrial: MenuBarLight? = nil,
+        trial: MenuBarLight? = nil,
         replay: Bool = false,
         at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
-        let normalizedTarget = nextTarget.normalized()
+        let settings = ScreenLightSettings(enabled: next != nil, height: height,
+                                           hideInFullScreen: hideInFullScreen, target: displayTarget)
+        apply(next, settings: settings, trial: trial, replay: replay, flashStartedAt: nil, at: mediaTime)
+    }
+
+    private func apply(
+        _ next: MenuBarLight?, settings: ScreenLightSettings, trial nextTrial: MenuBarLight?,
+        replay: Bool, flashStartedAt: CFTimeInterval?, at mediaTime: CFTimeInterval
+    ) {
         // A trial covers the strip only. Live occurrences keep their own start
         // times, including a new waiting flash that arrives under the trial.
-        let sessionChanged = replay || next != session?.light
+        let sessionChanged = replay || next != session?.light || flashStartedAt != session?.timing.flashStartedAt
         let trialChanged = nextTrial != trial?.light
         if sessionChanged {
             session = next.map { light in
                 let colors = trial == nil ? panels.first?.currentColors : nil
-                return Playback(light: light, timing: .init(startedAt: mediaTime, fromColors: colors))
+                return Playback(light: light, timing: .init(startedAt: mediaTime, fromColors: colors,
+                                                            flashStartedAt: flashStartedAt))
             }
         }
         if trialChanged {
             trial = nextTrial.map { Playback(light: $0, timing: .init(startedAt: mediaTime, fromColors: nil)) }
         }
         let lightChanged = trialChanged || (trial == nil && sessionChanged)
-        let layout = screenInventory.layout
-        guard lightChanged || normalizedTarget != layout.selection || height != layout.height
-                || hideInFullScreen != screenInventory.hideInFullScreen else { return }
-        screenInventory.setSelection(normalizedTarget, height: height, hideInFullScreen: hideInFullScreen,
-                                     startingTrial: trialChanged && nextTrial != nil)
+        let layoutChanged = screenInventory.apply(settings, trialActive: nextTrial != nil, trialChanged: trialChanged)
+        guard lightChanged || layoutChanged else { return }
         refresh(lightChanged: lightChanged)
     }
 
@@ -147,13 +158,14 @@ final class MenuBarLightController: NSObject {
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
-        screenInventory.recordVisibleFrames(panels.filter(\.isVisible).map(\.frame))
+        screenInventory.recordPlayback(.init(source: trial == nil ? .session : .trial,
+                                             visibleFrames: panels.filter(\.isVisible).map(\.frame)))
     }
 
     private func removePanels() {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
-        screenInventory.recordVisibleFrames(nil)
+        screenInventory.recordPlayback(.init(source: .idle))
     }
 }
 
@@ -173,6 +185,7 @@ final class MenuBarLightPanel: NSPanel {
         let overlaysMenuBar = macOSMajorVersion < 26
         strip = MenuBarLightBandView(frame: NSRect(origin: .zero, size: frame.size), overlaysMenuBar: overlaysMenuBar)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        animationBehavior = .none
         level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllApplications]
         isOpaque = false
@@ -201,7 +214,7 @@ final class MenuBarLightBandView: NSView {
     private let gradientAlphas: [CGFloat]
     private var currentLight: MenuBarLight?
     private var timing: MenuBarLightTiming?
-    private var currentTrialID: UUID?
+    private var currentPreviewID: UUID?
     private var reduceMotion = false
 
     init(frame: NSRect, overlaysMenuBar: Bool) {
@@ -228,10 +241,10 @@ final class MenuBarLightBandView: NSView {
         (band.presentation()?.colors ?? band.colors) as? [CGColor]
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil, timing: MenuBarLightTiming? = nil) {
-        let newTrial = trialID != nil && trialID != currentTrialID
-        currentTrialID = trialID
-        guard timing != nil || newTrial || currentLight != light ||
+    func display(_ light: MenuBarLight, reduceMotion: Bool, previewID: UUID? = nil, timing: MenuBarLightTiming? = nil) {
+        let newPreview = previewID != nil && previewID != currentPreviewID
+        currentPreviewID = previewID
+        guard timing != nil || newPreview || currentLight != light ||
                 self.reduceMotion != reduceMotion || band.frame != bounds else { return }
         self.timing = timing ?? MenuBarLightTiming(startedAt: CACurrentMediaTime(), fromColors: currentColors)
         currentLight = light
@@ -291,7 +304,7 @@ final class MenuBarLightBandView: NSView {
             let flash = rule.style == .flash
             let minPulseRatio: Float = (!flash && OpticalLightBarBreathFloor.isWarmAmber(hex: rule.color)) ? 0.50 : 0.36
             let pulse = CABasicAnimation(keyPath: "opacity")
-            pulse.beginTime = band.convertTime(timing.startedAt, from: nil)
+            pulse.beginTime = band.convertTime(timing.flashStartedAt ?? timing.startedAt, from: nil)
             pulse.fromValue = peak
             pulse.toValue = peak * max(floor, minPulseRatio)
             pulse.duration = max(1.5, flash ? rule.flashCycleSeconds : rule.periodSeconds) / 2
