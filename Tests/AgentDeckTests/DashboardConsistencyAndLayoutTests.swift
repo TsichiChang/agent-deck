@@ -329,6 +329,42 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
 
     // MARK: - Slice 3: Single-Click Preview vs Double-Click Jump & Explicit Acknowledge
 
+    func testInspectorAcceptsOnlyTheCompletionShownOnItsButton() throws {
+        let store = makeStore()
+        let id = "codex:readonly"
+        func ingest(_ state: DeckState, at time: String, turn: Int) {
+            let row = TestSupport.aggregate(
+                id: id, harness: .codex, state: state, reason: state == .stale ? "process_lost" : "turn_completed",
+                cwd: "/tmp/repo", title: "部署", updatedAt: time, turnGeneration: turn
+            )
+            store.ingestSnapshot(.init(capturedAt: time, sessions: [row]))
+        }
+        ingest(.finished, at: baseTimestamp, turn: 1)
+        ingest(.stale, at: "2026-12-21T07:01:00Z", turn: 1)
+        let displayed = try XCTUnwrap(store.dashboardSurface.items.first)
+        XCTAssertEqual(displayed.state, .finished)
+        XCTAssertFalse(displayed.session.host.supportsJump)
+        let host = OffscreenViewHost(
+            rootView: SessionInspectorPanel(
+                ui: DeckViewState(), selectedItem: displayed, hasVisibleItems: true,
+                projectFilter: nil, allProjects: [], canCreateNewT3Session: false,
+                canUseQuickCommandsOnSelectedSession: false, isSending: false,
+                onToggleFavorite: { _ in }, onOpenSelection: {},
+                onAcknowledge: { store.acknowledgeSession($0) },
+                onOpenNewSessionInHost: { _ in }, onPrepareNew: { _, _ in }, onPrepareSend: { _, _ in }
+            ),
+            size: NSSize(width: 332, height: 520), appearance: .aqua
+        )
+        defer { host.teardown() }
+        let accept = try XCTUnwrap(host.findControl(exactLabel: "标为已验收", role: .button))
+
+        // The monitor can deliver a new result before SwiftUI redraws the inspector.
+        ingest(.finished, at: "2026-12-21T07:02:00Z", turn: 2)
+        XCTAssertTrue(accept.accessibilityPerformPress())
+        XCTAssertEqual(store.attentionQueue.map(\.turnGeneration), [2])
+        XCTAssertEqual(store.finishedCount, 1)
+    }
+
     func testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent() async throws {
         for state in [DeckState.error, .finished] {
             let router = RecordingHostRouter()
