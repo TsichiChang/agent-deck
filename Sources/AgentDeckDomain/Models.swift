@@ -131,6 +131,31 @@ public enum DeckState: String, Codable, CaseIterable, Identifiable, Hashable, Se
 }
 
 public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
+    struct InstanceError: Codable, Hashable, Sendable {
+        let stateSince: String
+        let turnGeneration: Int
+
+        func matches(_ read: Self?) -> Bool {
+            guard let read else { return false }
+            return stateSince == read.stateSince && (turnGeneration == read.turnGeneration || turnGeneration == 0)
+        }
+    }
+
+    enum ErrorHost: Codable, Hashable, Sendable {
+        case t3(environment: String?, parent: String?)
+        case codexDesktop(nativeID: String)
+        case other(DeckHostKind)
+
+        init?(_ host: DeckHost) {
+            switch host {
+            case .t3(let thread): self = .t3(environment: thread.environmentId, parent: thread.forkedFromThreadId)
+            case .codexDesktop(let id, _): self = .codexDesktop(nativeID: id)
+            case .statusOnly: return nil
+            default: self = .other(host.kind)
+            }
+        }
+    }
+
     public let state: DeckState
     public let stateSince: String
     public let turnGeneration: Int
@@ -138,6 +163,9 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     public let hostThreadId: String?
     public let forkedFrom: String?
     public let cancellationReason: String?
+    var errorHost: ErrorHost?
+    /// Only needed when workers contribute. The owner alone is identified by the fields above.
+    var errorWatermarks: [String: InstanceError]?
 
     public init(
         state: DeckState, stateSince: String, turnGeneration: Int,
@@ -159,22 +187,33 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     /// Legacy acknowledgements predate root IDs. A temporarily unavailable Host can
     /// omit its mapping, but a positive mapping to another branch is a different result.
     func matchesSource(_ other: Self) -> Bool {
+        if let errorHost, let otherHost = other.errorHost, errorHost != otherHost { return false }
         if let rootInstanceId, let otherRoot = other.rootInstanceId, rootInstanceId != otherRoot { return false }
         if let hostThreadId, let otherThread = other.hostThreadId, hostThreadId != otherThread { return false }
         return forkedFrom == other.forkedFrom
     }
 
     func matchesAcknowledgement(_ saved: Self?) -> Bool {
-        guard let saved, matchesSource(saved), state == saved.state, stateSince == saved.stateSince else { return false }
+        guard let saved, matchesSource(saved) else { return false }
         // A fresh monitor replays disk snapshots before it has observed any turn.started events.
-        return turnGeneration == saved.turnGeneration || turnGeneration == 0
+        guard turnGeneration == saved.turnGeneration || turnGeneration == 0 else { return false }
+        if state == .error, let read = saved.errorWatermarks {
+            // Workers may disappear while the owner's already-read error is still visible.
+            if let errorWatermarks {
+                return errorWatermarks.allSatisfy { id, error in error.matches(read[id]) }
+            }
+            guard let rootInstanceId else { return false }
+            return InstanceError(stateSince: stateSince, turnGeneration: turnGeneration).matches(read[rootInstanceId])
+        }
+        return state == saved.state && errorWatermarks == nil && stateSince == saved.stateSince
     }
 
-    /// Working, blocked or failed children take precedence over the owner's completion.
+    /// Active children take precedence over the owner's result.
     func result(for aggregateState: DeckState) -> Self? {
         if cancellationReason != nil {
             return aggregateState == .idle || aggregateState == .finished || aggregateState == .stale ? self : nil
         }
+        if state == .error && aggregateState == .error { return self }
         guard aggregateState == .finished || aggregateState == .stale else { return nil }
         return state == .finished || state == .error ? self : nil
     }
@@ -240,7 +279,10 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var externalLink: String?
     /// The last observed turn activity survives observation loss, never list removal.
     package internal(set) var latestTurnEvidence: SessionStateWatermark?
+    /// The visible error can come from a worker, independently of the owner's turn.
+    var projectedError: SessionStateWatermark?
     public var confirmedResult: SessionStateWatermark? {
+        if let projectedError { return projectedError }
         if let latestTurnEvidence {
             return latestTurnEvidence.result(for: Self.resultState(state, disconnected: monitorDisconnected, instances: instances))
         }

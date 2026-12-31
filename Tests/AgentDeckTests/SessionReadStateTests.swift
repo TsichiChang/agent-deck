@@ -182,6 +182,158 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(store.attentionQueue.map(\.host.t3ThreadId), ["fork"])
     }
 
+    func testErrorRetainsOriginalTimeAndReadStateAcrossLossExitAndRecovery() throws {
+        struct Resolver: SessionHostResolving {
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                ResolvedSnapshotHosts(
+                    hostsBySessionID: ["codex:failed": .codexDesktop(nativeSessionId: "failed", workspacePath: nil)],
+                    persistentHostSessionIDs: ["codex:failed"],
+                    lastVisitedAtBySessionID: ["codex:failed": Date(timeIntervalSince1970: 1_900_000_000)]
+                )
+            }
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: Resolver())
+        var alerts: [DeckState] = []
+        store.didTransition = { alerts.append($0.displayState) }
+        let id = "codex:failed"
+        func row(_ state: DeckState, _ reason: String, _ time: String) -> MonitorSessionAggregate {
+            TestSupport.aggregate(id: id, harness: .codex, state: state,
+                                  lifecycle: reason == "exited" ? .ended : .alive, reason: reason,
+                                  cwd: "/tmp/alpha", title: "部署", updatedAt: time)
+        }
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
+        }
+        var failure = row(.error, "runtime_error", finishedAt)
+        failure.instances[0].metadata.completionRead = true
+        let lost = row(.stale, "process_lost", "2026-12-21T07:02:00Z")
+        let exit = row(.finished, "exited", "2026-12-21T07:03:00Z")
+        ingest(row(.working, "running", "2026-12-21T06:59:00Z"))
+        ingest(failure)
+        store.selectSession(id, acknowledge: false)
+        let originalLighting = store.surfaceSnapshot.ambientActivity
+        for unread in [true, false] {
+            for event in [lost, lost, exit, failure, failure] {
+                ingest(event)
+                XCTAssertEqual(store.dashboardSurface.items.map(\.state), [.error])
+                XCTAssertEqual(store.surfaceSnapshot.projectedItems.map(\.state), [.error])
+                XCTAssertEqual(store.selection?.stateSince, finishedAt)
+                XCTAssertEqual(store.selection?.hasUnseenError, unread)
+                XCTAssertEqual(store.attentionQueue.map(\.id), unread ? [id] : [])
+                XCTAssertEqual(store.errorCount, unread ? 1 : 0)
+                XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).errors, unread ? 1 : 0)
+                XCTAssertEqual(store.surfaceSnapshot.macroState, unread ? .error : .idle)
+                XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.menuBarLighting),
+                               unread ? .error : .idle)
+                if unread { XCTAssertEqual(store.surfaceSnapshot.ambientActivity, originalLighting) }
+                XCTAssertEqual(alerts, [.error])
+            }
+            let displayed = try XCTUnwrap(store.selection)
+            ingest(lost)
+            store.acknowledgeSession(displayed)
+            XCTAssertEqual(store.selection?.displayState, .error)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
+        }
+        var archived = exit
+        archived.archived = true
+        ingest(archived)
+        XCTAssertTrue(store.sessions.isEmpty)
+        ingest(failure)
+        XCTAssertEqual(store.errorCount, 0)
+    }
+
+    func testColdReplayOfAnErrorDoesNotRestartItsFlashOrLoseAcknowledgementWhenTheCounterReturns() throws {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        let failure = session("codex:failed", .codex, state: .error)
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
+        }
+        ingest(failure)
+        let original = store.surfaceSnapshot.ambientActivity
+        var replay = failure
+        replay.instances[0].turnGeneration = 0
+        replay.updatedAt = "2026-12-21T07:01:00Z"
+        ingest(replay)
+        XCTAssertEqual(store.surfaceSnapshot.ambientActivity, original)
+        let lost = TestSupport.aggregate(id: failure.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+                                         cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:02:00Z",
+                                         turnGeneration: 0)
+        ingest(lost)
+        XCTAssertEqual(store.surfaceSnapshot.ambientActivity, original)
+        store.acknowledgeSession(failure.sessionId)
+        for row in [failure, replay, lost, failure] {
+            ingest(row)
+            XCTAssertEqual(store.selection?.displayState, .error)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+        var retry = failure
+        retry.instances[0].turnGeneration += 1
+        ingest(retry)
+        XCTAssertEqual(store.errorCount, 1)
+    }
+
+    func testHostRefreshDuringAsyncErrorIngestionCannotEraseTheResultBeforeLoss() async {
+        final class RefreshingResolver: SessionHostResolving, @unchecked Sendable {
+            private let lock = NSLock()
+            private var refresh: (@Sendable () -> Void)?
+
+            func setWorkspaceProbeUpdatedHandler(_ handler: (@Sendable () -> Void)?) {
+                lock.withLock { refresh = handler }
+            }
+
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                if snapshot.sessions.first?.aggregatedState == .error {
+                    let update = lock.withLock { refresh }
+                    update?()
+                }
+                return .init()
+            }
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: RefreshingResolver())
+        let id = "codex:failed"
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [session(id, .codex, state: .working)]))
+        let failure = TestSupport.aggregate(id: id, harness: .codex, state: .error, reason: "api_error",
+                                            cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:01:00Z")
+        await store.ingestSnapshotAsync(.init(capturedAt: failure.updatedAt, sessions: [failure]))
+        let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                         cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:02:00Z")
+        await store.ingestSnapshotAsync(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+        XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+        XCTAssertEqual(store.selection?.displayState, .error)
+        XCTAssertEqual(store.selection?.stateSince, failure.updatedAt)
+    }
+
+    func testRescannedErrorCannotReplaceANewerTurnEvenAfterObservationLoss() {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        let id = "codex:original"
+        var fork = session("codex:fork", .codex, state: .error)
+        fork.instances[0].forkedFrom = id
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row, fork]))
+        }
+        var first = session(id, .codex, state: .error)
+        ingest(first)
+        store.acknowledgeSession(fork.sessionId)
+        first.instances[0].turnGeneration = 0
+        first.updatedAt = "2026-12-21T07:09:00Z"
+        for (state, time) in [(DeckState.working, "07:04"), (.waitingInput, "07:05"), (.stale, "07:06")] {
+            let next = TestSupport.aggregate(id: id, harness: .codex, state: state,
+                                             reason: state == .stale ? "process_lost" : "running",
+                                             cwd: "/tmp/alpha", title: "部署",
+                                             updatedAt: "2026-12-21T\(time):00Z", turnGeneration: 0)
+            ingest(next)
+            ingest(first)
+            XCTAssertEqual(store.sessions.first { $0.id == id }?.displayState, state)
+            XCTAssertEqual(store.errorCount, 0)
+            XCTAssertEqual(store.attentionQueue.map(\.id), state == .waitingInput ? [id] : [])
+        }
+        first.instances[0].stateSince = "2026-12-21T07:07:00Z"
+        ingest(first)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+        XCTAssertEqual(store.errorCount, 1)
+    }
+
     func testLocalAcknowledgementsSurviveEmptyStartupAndMonitorRestartButNotAnotherTurn() throws {
         let root = try fixture()
         let preferences = PreferenceStore(url: root.appendingPathComponent("preferences.json"))
