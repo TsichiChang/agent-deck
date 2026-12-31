@@ -228,7 +228,13 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     /// The last observed turn activity survives observation loss, never list removal.
     package internal(set) var latestTurnEvidence: SessionStateWatermark?
     public var confirmedResult: SessionStateWatermark? {
-        latestTurnEvidence?.result(for: state)
+        latestTurnEvidence?.result(for: Self.resultState(state, disconnected: monitorDisconnected, instances: instances))
+    }
+
+    /// The transport can close while its last raw snapshot still says working.
+    /// Never let a lost root hide other participating instances.
+    static func resultState(_ state: DeckState, disconnected: Bool, instances: [MonitorInstanceState]) -> DeckState {
+        disconnected && state == .working && instances.count == 1 ? .stale : state
     }
 
     public var watermark: SessionStateWatermark {

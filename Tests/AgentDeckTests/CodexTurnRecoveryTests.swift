@@ -1,0 +1,332 @@
+import AgentDeckDomain
+@testable import AgentDeckRuntime
+import Foundation
+import SQLite3
+import XCTest
+
+@MainActor
+final class CodexTurnRecoveryTests: XCTestCase {
+    private let start = "2026-12-21T07:00:00.000Z"
+    private let finish = "2026-12-21T07:00:20.000Z"
+    private let loss = "2026-12-21T07:00:30.000Z"
+
+    // Same fields as the bundled Codex disk scanner after MonitorCore reduction.
+    private func working(_ thread: String = "original") -> MonitorSessionAggregate {
+        var row = TestSupport.aggregate(id: "codex:" + thread, harness: .codex, state: .working,
+                                        reason: "unknown", cwd: "/tmp/project", title: "Task",
+                                        updatedAt: start, turnGeneration: 0)
+        row.instances[0].lastSeenAt = "2026-12-21T07:00:10.400Z"
+        row.instances[0].confidence = "inferred"
+        row.instances[0].blindSpots = ["background_tasks", "approval_state", "user_question", "transient_retry"]
+        return row
+    }
+
+    private func lost(_ row: MonitorSessionAggregate) -> MonitorSessionAggregate {
+        var result = row
+        result.aggregatedState = .stale
+        result.rootState = .stale
+        result.rootReason = "process_lost"
+        result.updatedAt = loss
+        result.instances[0].primaryState = .stale
+        result.instances[0].reason = "process_lost"
+        result.instances[0].stateSince = loss
+        return result
+    }
+
+    private func execute(_ sql: String, at path: URL) throws {
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path.path, &handle), SQLITE_OK)
+        let db = try XCTUnwrap(handle)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(db)))
+    }
+
+    private func codexHome() throws -> URL {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: home) }
+        try execute("""
+            CREATE TABLE threads(id TEXT PRIMARY KEY, originator TEXT, history_mode TEXT);
+            INSERT INTO threads VALUES('original', 'Codex Desktop', 'paginated');
+            """, at: home.appendingPathComponent("state_5.sqlite"))
+        // No items, error_json, rollout files or other content.
+        try execute("""
+            CREATE TABLE thread_turns(thread_id TEXT, turn_id TEXT, rollout_ordinal INTEGER,
+                                      status TEXT, started_at INTEGER, completed_at INTEGER);
+            INSERT INTO thread_turns VALUES('original', 'turn-7', 42, 'completed', 1797836400, 1797836420);
+            """, at: home.appendingPathComponent("thread_history_1.sqlite"))
+        return home
+    }
+
+    func testCodexHistoryRecoversLostCompletionWithOriginalTimeWithoutVisitingOrResuming() async throws {
+        let home = try codexHome()
+        let resolver = HostResolver(codexOriginatorReader: .init(codexHome: home))
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
+        let row = working()
+        await store.ingestSnapshotAsync(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
+        XCTAssertEqual(store.runningCount, 1)
+        await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: [lost(row)]))
+        await TestSupport.waitUntil { store.finishedCount == 1 }
+
+        let result = try XCTUnwrap(store.sessions.first)
+        XCTAssertEqual(result.state, .stale)
+        XCTAssertEqual(result.displayState, .finished)
+        XCTAssertEqual(result.stateSince, finish)
+        XCTAssertFalse(result.isMonitoringAvailable)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [row.sessionId])
+        XCTAssertEqual(store.surfaceSnapshot.projectedItems.map(\.state), [.finished])
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .finished)
+    }
+
+    private final class Reader: SessionHostResolving, CodexTurnMetadataReading, @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls: [String] = []
+        var queriedThreads: [String] { lock.withLock { calls } }
+        let read: @Sendable (String) async throws -> CodexTurnMetadata?
+
+        let hosts: ResolvedSnapshotHosts
+
+        init(hosts: ResolvedSnapshotHosts = .init(),
+             _ read: @escaping @Sendable (String) async throws -> CodexTurnMetadata?) {
+            self.hosts = hosts
+            self.read = read
+        }
+
+        func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+            hosts
+        }
+
+        func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
+            lock.withLock { calls.append(threadID) }
+            return try await read(threadID)
+        }
+    }
+
+    func testUnrelatedOrIncompleteTurnCannotSupplyAResult() async {
+        let reader = Reader { thread in
+            if thread == "failure" { throw CocoaError(.fileReadNoPermission) }
+            if thread == "unavailable" { return nil }
+            return .init(threadID: thread == "wrongThread" ? "source" : thread,
+                         turnID: thread == "unidentified" ? "" : "turn",
+                         status: thread == "running" ? "inProgress" : "completed",
+                         startedAt: thread == "previous" ? 1797836300 : (thread == "next" ? 1797836415 : 1797836400),
+                         completedAt: thread == "early" ? 1797836405 : (thread == "missingTime" ? 0 : 1797836420))
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let ids = ["previous", "next", "wrongThread", "unidentified", "running", "early", "missingTime", "failure", "unavailable"]
+        let rows = ids.map(working)
+        let disconnected = MonitorSnapshot(capturedAt: loss, sessions: rows.map(lost))
+        store.ingestSnapshot(.init(capturedAt: rows[0].instances[0].lastSeenAt, sessions: rows))
+        for _ in 0..<3 { await store.ingestSnapshotAsync(disconnected) }
+        await TestSupport.waitUntil { reader.queriedThreads.count == ids.count }
+        XCTAssertEqual(reader.queriedThreads.sorted(), ids.sorted())
+        XCTAssertTrue(store.sessions.allSatisfy { $0.displayState == .stale })
+        XCTAssertEqual(store.attentionQueue.map(\.id), [])
+        XCTAssertEqual(store.finishedCount, 0)
+    }
+
+    func testHistoryRequiresUniqueStartAndLatestTurnInSupportedSchema() async throws {
+        let home = try codexHome()
+        let history = home.appendingPathComponent("thread_history_1.sqlite")
+        let index = home.appendingPathComponent("state_5.sqlite")
+        let row = working()
+        func checkUnknown(_ reason: String) async {
+            let resolver = HostResolver(codexOriginatorReader: .init(codexHome: home))
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
+            store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
+            await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: [lost(row)]))
+            XCTAssertEqual(store.selection?.displayState, .stale, reason)
+            XCTAssertTrue(store.attentionQueue.isEmpty, reason)
+        }
+        try execute("INSERT INTO thread_turns VALUES('original', 'other', 40, 'completed', 1797836400, 1797836400)", at: history)
+        await checkUnknown("Two turns began in the same second")
+        try execute("UPDATE thread_turns SET started_at=1797836430, rollout_ordinal=60, status='inProgress' WHERE turn_id='other'", at: history)
+        await checkUnknown("A newer running turn must not be skipped")
+        try execute("DELETE FROM thread_turns WHERE turn_id='other'; UPDATE thread_turns SET completed_at=NULL", at: history)
+        await checkUnknown("No completion time")
+        try execute("UPDATE thread_turns SET completed_at=1797836420", at: history)
+        try execute("UPDATE threads SET history_mode='legacy'", at: index)
+        await checkUnknown("Legacy index")
+        try execute("UPDATE threads SET history_mode='paginated', id='fork'", at: index)
+        await checkUnknown("History without matching thread")
+        try execute("ALTER TABLE threads DROP COLUMN history_mode", at: index)
+        await checkUnknown("Unsupported schema")
+    }
+
+    func testOnlyUniquelyIdentifiableLostCodexRootIsQueriedEvenAfterFailedLookupAndReplay() async {
+        let reader = Reader { _ in throw CocoaError(.fileReadNoPermission) }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        var generic = working("generic")
+        generic.instances[0].blindSpots = []
+        var retry = working("retry")
+        retry.instances[0].reason = "retrying"
+        var degraded = working("degraded")
+        degraded.instances[0].blindSpots.append("turn_boundary")
+        var instant = working("scan-time")
+        instant.instances[0].lastSeenAt = start
+        var complete = TestSupport.aggregate(id: "codex:done", harness: .codex, state: .finished,
+                                             cwd: "/tmp/project", title: "Done", updatedAt: finish)
+        complete.instances[0].metadata.completionRead = true
+        var child = working("child")
+        child.instances[0].parentInstanceId = "codex:original"
+        let claude = TestSupport.aggregate(id: "claude:other", harness: .claude, state: .working,
+                                           cwd: "/tmp/project", title: "Other")
+        let rows = [working(), generic, retry, degraded, instant, complete, child, claude]
+        let live = MonitorSnapshot(capturedAt: finish, sessions: rows)
+        let disconnected = MonitorSnapshot(capturedAt: loss, sessions: rows.map(lost))
+        await store.ingestSnapshotAsync(live)
+        XCTAssertEqual(reader.queriedThreads, [])
+        for _ in 0..<2 {
+            await store.ingestSnapshotAsync(live)
+            await store.ingestSnapshotAsync(disconnected)
+            await store.ingestSnapshotAsync(disconnected)
+        }
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+        XCTAssertEqual(store.sessions.first { $0.id == "codex:done" }?.displayState, .finished)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    func testDirectRemovalChecksTheMissingRootOnceAndKeepsConfirmedResultSeparateFromLiveInstances() async throws {
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let row = working()
+        let empty = MonitorSnapshot(capturedAt: loss, sessions: [])
+        store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
+        await store.ingestSnapshotAsync(empty)
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+        let recovered = try XCTUnwrap(store.attentionQueue.first)
+        XCTAssertEqual(recovered.id, row.sessionId)
+        XCTAssertEqual(recovered.stateSince, finish)
+        XCTAssertEqual(recovered.displayState, .finished)
+        XCTAssertFalse(recovered.isAlive)
+        XCTAssertFalse(recovered.isMonitoringAvailable)
+        XCTAssertTrue(recovered.instances.isEmpty)
+        XCTAssertEqual(store.runningCount, 0)
+        store.acknowledgeSession(recovered.id)
+        await store.ingestSnapshotAsync(empty)
+        XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+    }
+
+    func testLateReplyCannotResurrectReplacedTurnEvenIfItsSuccessorHasAlsoDisappeared() async throws {
+        for change in ["newTurn", "fork", "confirmed", "acknowledged", "duplicate"] {
+            let gate = AsyncStream<Void>.makeStream()
+            let reader = Reader { thread in
+                for await _ in gate.stream { break }
+                return .init(threadID: thread, turnID: "t", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+            }
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+            let row = working()
+            let missing = MonitorSnapshot(capturedAt: loss, sessions: [lost(row)])
+            store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
+            let query = Task { await store.ingestSnapshotAsync(missing) }
+            await TestSupport.waitUntil { reader.queriedThreads == ["original"] }
+            XCTAssertEqual(reader.queriedThreads, ["original"], change)
+            store.ingestSnapshot(missing)
+            switch change {
+            case "newTurn", "fork":
+                var next = row
+                next.instances[0].stateSince = "2026-12-21T07:00:40.000Z"
+                if change == "fork" { next.instances[0].forkedFrom = "codex:source" }
+                store.ingestSnapshot(.init(capturedAt: next.instances[0].stateSince, sessions: [next]))
+                if change == "newTurn" { store.ingestSnapshot(.init(capturedAt: loss, sessions: [])) }
+            case "confirmed", "acknowledged":
+                let done = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+                                                 cwd: "/tmp/project", title: "Task", updatedAt: loss, turnGeneration: 0)
+                store.ingestSnapshot(.init(capturedAt: loss, sessions: [done]))
+                if change == "acknowledged" {
+                    store.acknowledgeSession(row.sessionId)
+                    store.ingestSnapshot(.init(capturedAt: loss, sessions: []))
+                }
+            default: break
+            }
+            gate.continuation.finish()
+            await query.value
+            switch change {
+            case "duplicate": XCTAssertEqual(store.attentionQueue.first?.stateSince, finish)
+            case "confirmed": XCTAssertEqual(store.attentionQueue.first?.stateSince, loss)
+            case "fork": XCTAssertEqual(store.selection?.displayState, .working)
+            default: XCTAssertTrue(store.sessions.isEmpty, change)
+            }
+            XCTAssertEqual(reader.queriedThreads, ["original"], change)
+        }
+    }
+
+    func testDisconnectedStreamConfirmsResultWithoutRestoringMonitoringOrSendingCommands() async throws {
+        struct Stream: AgentMonitorStreaming {
+            let channel = AsyncStream<AgentMonitorStreamEvent>.makeStream()
+            func events() -> AsyncStream<AgentMonitorStreamEvent> { channel.stream }
+            func stop() { channel.continuation.finish() }
+            func stopSynchronously(timeoutMilliseconds: Int) { stop() }
+        }
+        let stream = Stream()
+        let row = working()
+        let reader = Reader(hosts: .init(hostsBySessionID: [row.sessionId: .t3(.init(threadId: "visible"))])) { thread in
+            .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let router = RecordingSilentHostRouter()
+        let store = DeckStore(monitor: stream, t3Host: .noop(availability: .available()),
+                              persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: reader, hostRouter: router)
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        stream.channel.continuation.yield(.snapshot(.init(capturedAt: finish, sessions: [row])))
+        await TestSupport.waitUntil { store.canUseQuickCommandsOnSelection }
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        stream.channel.continuation.yield(.disconnected(reason: "offline"))
+        await TestSupport.waitUntil { store.finishedCount == 1 }
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+        XCTAssertEqual(store.attentionQueue.first?.stateSince, finish)
+        XCTAssertEqual(store.selection?.state, .working)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        store.input(.command(0))
+        XCTAssertNil(store.intent)
+        XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
+        XCTAssertTrue(router.jumpedT3ThreadIDs.isEmpty)
+        XCTAssertTrue(router.openedWorkspaces.isEmpty)
+    }
+
+    func testExitAndLossKeepTheCorrectForkAndPendingQuestionAboveConfirmedResults() async {
+        let fork = working("fork")
+        let original = working()
+        let hosts = ResolvedSnapshotHosts(
+            hostsBySessionID: [
+                original.sessionId: .t3(.init(threadId: "owner", environmentId: "env")),
+                fork.sessionId: .t3(.init(threadId: "branch", forkedFromThreadId: "owner", environmentId: "env"))
+            ],
+            persistentHostSessionIDs: [original.sessionId, fork.sessionId],
+            pendingQuestionsBySessionID: [original.sessionId: [.init(blockerId: "q1", kind: "user_question")]]
+        )
+        let reader = Reader(hosts: hosts) { thread in
+            .init(threadID: thread, turnID: "t", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        var exited = lost(fork)
+        exited.aggregatedState = .finished
+        exited.rootState = .finished
+        exited.rootReason = "exited"
+        exited.instances[0].lifecycle = .ended
+        exited.instances[0].primaryState = .finished
+        exited.instances[0].reason = "exited"
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        var transitions: [String] = []
+        store.didTransition = { transitions.append($0.id) }
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [original, fork]))
+        let missing = MonitorSnapshot(capturedAt: loss, sessions: [lost(original), exited])
+        for _ in 0..<2 { await store.ingestSnapshotAsync(missing) }
+        XCTAssertEqual(reader.queriedThreads.sorted(), ["fork", "original"])
+        XCTAssertEqual(store.pendingCount, 1)
+        XCTAssertEqual(store.finishedCount, 1)
+        XCTAssertEqual(store.attentionQueue.map(\.displayState), [.waitingInput, .finished])
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [finish, finish])
+        XCTAssertEqual(store.attentionQueue.map(\.host.t3ThreadId), ["owner", "branch"])
+        XCTAssertTrue(transitions.isEmpty)
+        store.acknowledgeSession(fork.sessionId)
+        store.ingestSnapshot(missing)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
+        XCTAssertEqual(store.pendingCount, 1)
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertTrue(transitions.isEmpty)
+    }
+}

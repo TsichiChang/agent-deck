@@ -31,7 +31,7 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
     private static let editorClassificationOrder: [DeckHostKind] = [.cursor, .vscode, .zed]
 
     private let t3Host: T3HostAdapter
-    private let codexOriginatorReader: CodexSQLiteOriginatorReader
+    let codexOriginatorReader: CodexSQLiteOriginatorReader
     private let codexReadStateProvider: CodexDesktopReadStateProvider
     private let readStateProviders: [any HostReadStateProvider]
     private let processInspector: any ProcessInspecting
