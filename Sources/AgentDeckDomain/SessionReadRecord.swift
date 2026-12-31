@@ -53,7 +53,8 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         // The acknowledged event already contains its owner and terminal time.
         // A worker failure may also carry a separate notification for the owner.
         if result?.watermark == acknowledgement, result?.hiddenCompletion == nil, result?.replaySince == nil,
-           result?.compactingSince == nil { return }
+           result?.compactingSince == nil, result?.t3Run == nil, result?.consumedThrough == nil,
+           result?.previousT3RunID == nil, result?.retired != true { return }
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encodeIfPresent(result, forKey: .result)
     }
@@ -72,6 +73,7 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     package var t3Run: HostCompletionEvidence.T3Run?
     // T3 can still point to the preceding run when the monitor reports a new result.
     var previousT3RunID: String?
+    var consumedThrough: Date?
     package let watermark: SessionStateWatermark
     package var harness: DeckHarness { owner.harness }
     package var groupId: String? { owner.groupId }
@@ -89,6 +91,15 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
         self.watermark = watermark
         self.owner = owner
         fallbackKind = watermark.resultHost == nil ? session.host.kind : nil
+        if let previous, watermark.matchesSource(previous.watermark), watermark.resultHost == previous.watermark.resultHost {
+            consumedThrough = previous.consumedThrough
+            if previous.hasObserved(watermark) {
+                t3Run = previous.t3Run
+                previousT3RunID = previous.previousT3RunID
+            } else {
+                previousT3RunID = previous.t3Run?.id ?? previous.previousT3RunID
+            }
+        }
         if watermark.state == .error, watermark.errorWatermarks != nil,
            let previous, previous.watermark.matchesSource(watermark) {
             hiddenCompletion = previous.watermark.state == .finished
@@ -107,11 +118,15 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
             .matches(hiddenCompletion)
     }
 
-    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion, retired, replaySince, compactingSince, t3Run, previousT3RunID }
+    private enum CodingKeys: CodingKey {
+        case watermark, fallbackKind, hiddenCompletion, retired, replaySince, compactingSince
+        case t3Run, previousT3RunID, consumedThrough
+    }
 
     package init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
+        consumedThrough = try fields.decodeIfPresent(Date.self, forKey: .consumedThrough)
         previousT3RunID = try fields.decodeIfPresent(String.self, forKey: .previousT3RunID)
         t3Run = try fields.decodeIfPresent(HostCompletionEvidence.T3Run.self, forKey: .t3Run)
         compactingSince = try fields.decodeIfPresent(String.self, forKey: .compactingSince)

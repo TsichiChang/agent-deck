@@ -1019,11 +1019,7 @@ public struct SessionStateEngine: Sendable {
             guard var saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
             if case let .t3(native, run?, _) = hosts.completionEvidenceBySessionID[session.id],
                session.host == hosts.hostsBySessionID[session.id], native == session.nativeSessionId {
-                if result.state == .error || nextHostReadStates[session.id]?.t3RunID == run.id {
-                    saved.t3Run = run
-                } else if previous?.t3Run == run {
-                    saved.previousT3RunID = run.id
-                }
+                if result.state == .error { saved.t3Run = run }
             }
             records[session.id, default: SessionReadRecord()].result = saved
             resultsChanged = true
@@ -1047,13 +1043,15 @@ public struct SessionStateEngine: Sendable {
             if observation.confirmsRead(of: event, nativeID: reminder.nativeSessionId, host: reminder.host,
                                         evidence: visit, saved: saved) {
                 newlyReconciledWatermarks[id] = event
-            } else {
-                nextHostReadStates[id] = observation
-                if case let .t3(_, run?, _) = visit, observation.t3RunID == run.id, saved.t3Run == nil {
-                    records[id]?.result?.t3Run = run
-                    records[id]?.result?.previousT3RunID = nil
-                    resultsChanged = true
-                }
+            }
+            nextHostReadStates[id] = observation
+        }
+        for (id, observation) in nextHostReadStates {
+            guard var saved = records[id]?.result else { continue }
+            observation.saveEvidence(in: &saved)
+            if saved != records[id]?.result {
+                records[id]?.result = saved
+                resultsChanged = true
             }
         }
         let dirtyWatermarks = mergeAndPruneWatermarks(newlyReconciledWatermarks, activeSessions: projected)

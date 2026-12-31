@@ -42,7 +42,7 @@ struct HostCompletionReadState: Sendable {
     }
 
     private var target: Target?
-    private(set) var t3RunID: String?
+    private(set) var t3Run: HostCompletionEvidence.T3Run?
     private var previousRunID: String?
     private var completion: SessionStateWatermark?
     private var observedUnread: Set<HostCompletionEvidence.LocalIdentity> = []
@@ -64,17 +64,32 @@ struct HostCompletionReadState: Sendable {
         return true
     }
 
+    func saveEvidence(in result: inout SavedSessionResult) {
+        guard completion == result.watermark else { return }
+        result.consumedThrough = consumedThrough
+        if let t3Run {
+            result.t3Run = t3Run
+            result.previousT3RunID = nil
+        }
+    }
+
     mutating func confirmsRead(
         of result: SessionStateWatermark, nativeID: String, host: DeckHost, evidence: HostCompletionEvidence,
         saved: SavedSessionResult?
     ) -> Bool {
         guard result.state == .finished, let completed = DeckSession.parseISO8601(result.stateSince) else { return false }
         if completion != result {
-            previousRunID = t3RunID ?? previousRunID
-            t3RunID = nil
-            if let saved, saved.watermark == result {
-                t3RunID = saved.t3Run?.id
-                previousRunID = saved.previousT3RunID ?? previousRunID
+            t3Run = nil
+            previousRunID = nil
+            consumedThrough = nil
+            if let saved, saved.watermark.matchesSource(result), saved.watermark.resultHost == result.resultHost {
+                consumedThrough = saved.consumedThrough
+                if saved.hasObserved(result) {
+                    t3Run = saved.t3Run
+                    previousRunID = saved.previousT3RunID
+                } else {
+                    previousRunID = saved.t3Run?.id ?? saved.previousT3RunID
+                }
             }
             target = nil
             observedUnread.removeAll()
@@ -91,8 +106,8 @@ struct HostCompletionReadState: Sendable {
             guard target == current else { return false }
             // The monitor can deliver the next completion before T3 updates last_run_ordinal.
             if let previousRunID, runID == nil || runID == previousRunID { return false }
-            if t3RunID == nil { t3RunID = runID }
-            guard t3RunID == runID else { return false }
+            if t3Run == nil { t3Run = run }
+            guard t3Run == run else { return false }
             return consume(visitedAt, after: completed)
         case let (.codexDesktop(threadID, _), .codexReceipt(source)):
             return threadID == nativeID && source == nativeID && result.hostThreadId == nil

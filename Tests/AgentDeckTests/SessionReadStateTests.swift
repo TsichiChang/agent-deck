@@ -978,6 +978,55 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }
 
+    func testConsumedT3AndCodexVisitsCannotAcceptASecondRoundedCompletionAfterRestart() throws {
+        let root = try fixture()
+        let t3 = try t3Fixture(root)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(60)
+        let codex = try createCodexDesktopFixture(in: root, originators: [("app", "Codex Desktop")],
+                                                  inboxItems: [("i", "app", 1797836400300)])
+        try execute("""
+            CREATE TABLE orchestration_v2_projection_runs (
+              run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT);
+            INSERT INTO orchestration_v2_projection_runs VALUES
+              ('one','t3-codex-persisted','pt-4',1,'2026-12-21T07:00:00.200Z');
+            UPDATE orchestration_v2_projection_threads SET payload_json='{"lastVisitedAt":"2026-12-21T07:00:00.300Z"}'
+              WHERE thread_id='t3-codex-persisted';
+            """, at: t3)
+        let first = hostReadStore(in: root, withT3: true, clock: clock)
+        var rows = [session("codex:native-codex-ended-active", .codex), session("codex:app", .codex)]
+        let empty = MonitorSnapshot(capturedAt: finishedAt, sessions: [])
+        first.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
+        XCTAssertEqual(first.finishedCount, 0)
+        first.ingestSnapshot(empty)
+        first.flushPersistence()
+        for i in rows.indices { rows[i].instances[0].turnGeneration += 1 }
+        let next = MonitorSnapshot(capturedAt: finishedAt, sessions: rows)
+        let restarted = hostReadStore(in: root, withT3: true, clock: clock)
+        restarted.ingestSnapshot(next)
+        XCTAssertEqual(restarted.finishedCount, 2)
+        try execute("""
+            UPDATE orchestration_v2_projection_threads SET payload_json='{"lastVisitedAt":"2026-12-21T07:00:00.500Z"}'
+              WHERE thread_id='t3-codex-persisted';
+            """, at: t3)
+        restarted.ingestSnapshot(empty)
+        XCTAssertEqual(restarted.finishedCount, 2)
+        restarted.flushPersistence()
+        let again = hostReadStore(in: root, withT3: true, clock: clock)
+        again.ingestSnapshot(empty)
+        XCTAssertEqual(again.finishedCount, 2)
+        try execute("UPDATE inbox_items SET read_at=1797836400900", at: codex.desktopDBPath)
+        try execute("""
+            UPDATE orchestration_v2_projection_provider_threads SET last_run_ordinal=2 WHERE provider_thread_id='pt-4';
+            INSERT INTO orchestration_v2_projection_runs VALUES
+              ('two','t3-codex-persisted','pt-4',2,'2026-12-21T07:00:00.700Z');
+            UPDATE orchestration_v2_projection_threads SET payload_json='{"lastVisitedAt":"2026-12-21T07:00:00.900Z"}'
+              WHERE thread_id='t3-codex-persisted';
+            """, at: t3)
+        again.ingestSnapshot(empty)
+        XCTAssertTrue(again.attentionQueue.isEmpty)
+    }
+
     func testT3PriorRunCannotConsumeNewTurnWhileItsProjectionIsCatchingUp() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
