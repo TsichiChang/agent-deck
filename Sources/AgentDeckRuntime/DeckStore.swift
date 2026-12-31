@@ -105,6 +105,8 @@ public final class DeckStore: ObservableObject {
     private var attentionNavigator = AttentionQueueNavigator()
     private var engine: SessionStateEngine
     private var monitorTask: Task<Void, Never>?
+    private var checkedTurns: Set<CodexTurnLookup.Key> = []
+    private var turnLookups: [CodexTurnLookup.Key: (request: CodexTurnLookup, task: Task<Void, Never>)] = [:]
     private var hostResolutionTask: Task<Void, Never>?
     private var contextReapplyTask: Task<Bool, Never>?
     private var hostVisitTask: Task<Void, Never>?
@@ -113,6 +115,7 @@ public final class DeckStore: ObservableObject {
     private var made90DetectionTask: Task<Void, Never>?
     private var monitorTaskGeneration: UInt64 = 0
     private var hostResolutionGeneration: UInt64 = 0
+    private var disconnectedSnapshotGeneration: UInt64?
     private var discoveredProjectsGeneration: UInt64 = 0
     private var t3AvailabilityGeneration: UInt64 = 0
     private var made90DetectionGeneration: UInt64 = 0
@@ -782,6 +785,7 @@ public final class DeckStore: ObservableObject {
         hostResolutionTask = nil
         contextReapplyTask?.cancel()
         contextReapplyTask = nil
+        for pending in turnLookups.values { pending.task.cancel() }
         monitorTaskGeneration &+= 1
         monitorTask?.cancel()
         monitorTask = nil
@@ -794,7 +798,7 @@ public final class DeckStore: ObservableObject {
         if isMonitorConnected {
             isMonitorConnected = false
             syncMonitorStatusSlice()
-            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false)
+            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false, recoverResults: false)
             publishBoardUpdate()
         } else {
             syncMonitorStatusSlice()
@@ -864,8 +868,13 @@ public final class DeckStore: ObservableObject {
             scheduleAsyncSnapshotIngestion(snapshot)
         case .disconnected(let reason):
             isMonitorConnected = false
-            hostResolutionTask?.cancel()
-            hostResolutionGeneration &+= 1
+            // The last snapshot may be the only record of a failure. Keep resolving it,
+            // but a reconnect alone cannot make its instances live again.
+            if hostResolutionTask != nil {
+                disconnectedSnapshotGeneration = hostResolutionGeneration
+            } else {
+                hostResolutionGeneration &+= 1
+            }
             applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false)
             if let reason, !reason.isEmpty {
                 let next = [reason]
@@ -896,11 +905,14 @@ public final class DeckStore: ObservableObject {
         // must not supersede the only snapshot containing the result before writer loss.
         scheduleAsyncSnapshotIngestion(snapshot)
         guard let task = hostResolutionTask else { return }
+        let generation = hostResolutionGeneration
         await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
+        guard !Task.isCancelled, hostResolutionGeneration == generation else { return }
+        for pending in turnLookups.values where !pending.task.isCancelled { await pending.task.value }
     }
 
     private func scheduleAsyncSnapshotIngestion(_ snapshot: MonitorSnapshot) {
@@ -918,18 +930,19 @@ public final class DeckStore: ObservableObject {
             guard let self, self.hostResolutionGeneration == generation else { return }
             self.hostResolutionTask = nil
             guard !Task.isCancelled, let hosts else { return }
-            self.commitResolvedSnapshot(snapshot, hosts: hosts)
+            self.commitResolvedSnapshot(snapshot, hosts: hosts, disconnected: self.disconnectedSnapshotGeneration == generation)
         }
     }
 
-    private func commitResolvedSnapshot(_ snapshot: MonitorSnapshot, hosts: ResolvedSnapshotHosts) {
+    private func commitResolvedSnapshot(_ snapshot: MonitorSnapshot, hosts: ResolvedSnapshotHosts, disconnected: Bool = false) {
         let isFirstSnapshot = !engine.hasIngestedSnapshot
         let update = engine.ingest(
             snapshot: snapshot,
             hosts: hosts,
             projects: configuredProjects,
             favorites: preferences.favorites,
-            autoSort: true
+            autoSort: true,
+            disconnected: disconnected
         )
         handleIngestionUpdate(update, isFirstSnapshot: isFirstSnapshot)
         harnessOnboarding?.observeHeartbeats(in: snapshot)
@@ -1010,11 +1023,15 @@ public final class DeckStore: ObservableObject {
     private func applyEngineReadErrorAndTransitions(
         _ update: SessionStateUpdate,
         updateLastRefresh: Bool,
-        forceRefreshTimestamp: Bool = false
+        forceRefreshTimestamp: Bool = false,
+        recoverResults: Bool = true
     ) {
         scheduleWatermarkPersistenceIfNeeded(update)
-        if update.boardChanged {
-            boardState = update.state
+        let previous = boardState
+        if update.boardChanged { boardState = update.state }
+        // A terminal result may be filtered out before it can change the board.
+        if recoverResults && (update.boardChanged || !turnLookups.isEmpty) {
+            recoverLostTurns(after: previous)
         }
         if updateLastRefresh && (update.boardChanged || forceRefreshTimestamp || lastRefresh == nil) {
             lastRefresh = Date()
@@ -1023,6 +1040,49 @@ public final class DeckStore: ObservableObject {
         for transitioned in update.transitionedSessions {
             didTransition?(transitioned)
         }
+    }
+
+    private func recoverLostTurns(after previous: SessionBoardState) {
+        guard let reader = hostResolver as? any CodexTurnMetadataReading else { return }
+        let current = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        // Invalidate on the first conflicting observation. A later empty board
+        // must not make a superseded reply eligible again.
+        for (key, pending) in turnLookups where !canRecover(pending.request, current: current[key.sessionID]) {
+            pending.task.cancel()
+        }
+        for session in previous.sessions {
+            guard current[session.id]?.isMonitoringAvailable != true,
+                  let lookup = CodexTurnLookup(session),
+                  !checkedTurns.contains(lookup.key), canRecover(lookup, current: current[session.id]) else { continue }
+            if checkedTurns.count >= SessionStateEngine.watermarkRetentionLimit { checkedTurns.removeFirst() }
+            checkedTurns.insert(lookup.key)
+            let task = Task { [weak self] in
+                defer { self?.turnLookups.removeValue(forKey: lookup.key) }
+                guard !Task.isCancelled, let metadata = try? await reader.latestCodexTurn(threadID: lookup.threadID),
+                      !Task.isCancelled, let result = lookup.result(from: metadata), let self,
+                      self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
+                      let update = self.engine.recoverTurn(
+                          sessionID: lookup.key.sessionID, harness: lookup.harness, host: lookup.host,
+                          hasPersistentHost: lookup.hasPersistentHost, result: result
+                      )
+                else { return }
+                self.handleIngestionUpdate(update, isFirstSnapshot: false)
+            }
+            turnLookups[lookup.key] = (lookup, task)
+        }
+    }
+
+    private func canRecover(_ lookup: CodexTurnLookup, current: DeckSession?) -> Bool {
+        if let current { return lookup.matches(current) }
+        guard let snapshot = engine.lastSnapshot else { return false }
+        for row in snapshot.sessions where row.sessionId == lookup.key.sessionID
+            || row.instances.contains(where: { $0.instanceId == lookup.key.evidence.rootInstanceId }) {
+            guard lookup.matchesExit(row) else { return false }
+        }
+        if let owner = lookup.host.ownerThreadGroupKey, sessions.contains(where: { $0.host.ownerThreadGroupKey == owner }) {
+            return false
+        }
+        return true
     }
 
     private func handleIngestionUpdate(_ update: SessionStateUpdate, isFirstSnapshot: Bool) {
