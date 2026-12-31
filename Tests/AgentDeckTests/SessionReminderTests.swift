@@ -282,6 +282,26 @@ final class SessionReminderTests: XCTestCase {
         }
     }
 
+    func testQuickSwitcherReadOnlyRowsAnnounceBothThePendingResultAndLostMonitoring() throws {
+        let store = makeStore()
+        report([completion, failure], to: store)
+        report([], to: store)
+        let switcher = QuickSwitcherModel(store: store)
+        let panel = OffscreenViewHost(
+            rootView: QuickSwitcherView(model: switcher, visibility: DeckWindowVisibility(isVisible: true),
+                                        onActivateItem: { _ in }, onClose: {}),
+            size: NSSize(width: QuickSwitcherModel.panelWidth, height: switcher.preferredPanelHeight)
+        )
+        defer { panel.teardown() }
+        for (id, status) in [(completion.sessionId, "待验收 · 失去监控"), (failure.sessionId, "异常 · 失去监控")] {
+            let session = try XCTUnwrap(store.sessions.first { $0.id == id })
+            let row = try XCTUnwrap(panel.findAccessibilityElements(role: .button, labelContains: session.title).first)
+            let label = try XCTUnwrap(row.accessibilityLabel())
+            XCTAssertTrue(label.contains("仅查看"), label)
+            XCTAssertTrue(label.contains(status), label)
+        }
+    }
+
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)

@@ -879,7 +879,7 @@ struct QuickSwitcherView: View {
                         .padding(.vertical, 2)
                         .background(DeckPalette.surfaceRecessed, in: Capsule())
                 }
-                if session.host.supportsJump || session.isCancelled || session.displayState == .stale {
+                if session.host.supportsJump || session.isRetainedReminder || session.isCancelled || session.displayState == .stale {
                     QuietStatusLabel(
                         title: signal.compactLabel,
                         dotColor: signal.dotColor,
