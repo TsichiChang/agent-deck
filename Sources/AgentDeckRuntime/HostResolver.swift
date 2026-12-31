@@ -148,7 +148,11 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             if let match = t3Match, match.isActive {
                 let host = DeckHost.t3(match.identity)
                 hostsBySessionID[aggregate.sessionId] = host
-                persistentIDs.insert(aggregate.sessionId)
+                // Per ADR-0007, subagents never enter persistent retention on their own;
+                // only direct visible top-level / fork T3 threads persist after process exit.
+                if !match.identity.isSubagent && !aggregate.isOrphanSubagent {
+                    persistentIDs.insert(aggregate.sessionId)
+                }
                 visits[aggregate.sessionId] = match.lastVisitedAt
                 if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
@@ -156,6 +160,18 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 if let link = match.identity.deepLink {
                     externalLinks[aggregate.sessionId] = link
                 }
+                continue
+            }
+            // Preserve archived/deleted T3 subagent lineage so SessionStateEngine suppresses it
+            // rather than falling back to generic T3 process ancestry (ADR-0007).
+            if let match = t3Match, !match.isActive, match.identity.isSubagent {
+                hostsBySessionID[aggregate.sessionId] = .t3(
+                    T3ThreadIdentity(
+                        threadId: nil,
+                        sourceThreadId: match.identity.sourceThreadId,
+                        isSubagentSource: true
+                    )
+                )
                 continue
             }
             let hasInactiveT3Match = (t3Match != nil && t3Match?.isActive == false)

@@ -336,6 +336,21 @@ public struct MonitorSessionAggregate: Codable, Equatable, Hashable, Sendable {
         ids.contains(sessionId) || ids.contains(nativeSessionID)
     }
 
+    private static let subagentRoles: Set<String> = ["subagent", "worker", "child"]
+
+    /// True iff `agent-monitor` promoted an orphan subagent into its own top-level aggregate
+    /// (no collaboration `groupId`, and the root instance explicitly declares a parent instance
+    /// or a subagent/child role per ADR-0007). Explicit forks (`forkedFrom != nil` / `role == "fork"`)
+    /// and multi-agent collaboration groups (`groupId != nil`) remain top-level Sessions.
+    package var isOrphanSubagent: Bool {
+        guard groupId?.nonEmptyTrimmed == nil, let root = rootInstance else { return false }
+        if root.parentInstanceId?.nonEmptyTrimmed != nil { return true }
+        if let role = root.role?.nonEmptyTrimmed?.lowercased(), Self.subagentRoles.contains(role) {
+            return true
+        }
+        return false
+    }
+
     public var isAlive: Bool {
         instances.contains { $0.lifecycle == .alive }
     }
@@ -739,8 +754,9 @@ public enum MonitorSessionProjector {
         }
     }
 
-    /// Filters active sessions from a `MonitorSnapshot`:
+    /// Filters active top-level sessions from a `MonitorSnapshot` (ADR-0004 & ADR-0007):
     /// - Excludes `archived == true`
+    /// - Excludes orphan subagent aggregates promoted without a live parent (`isOrphanSubagent`)
     /// - Derives liveness strictly from `instances.contains(where: { $0.lifecycle == .alive })`
     ///   (because `archived` remains `false` for 15 minutes after exit!)
     /// - Excludes ended pure-terminal sessions (`!isAlive && !hasPersistentHostEntry`), while
@@ -750,7 +766,7 @@ public enum MonitorSessionProjector {
         persistentHostSessionIDs: Set<String> = []
     ) -> [MonitorSessionAggregate] {
         snapshot.sessions.filter {
-            !$0.archived && ($0.isAlive || $0.hasPersistentHost(in: persistentHostSessionIDs))
+            !$0.archived && !$0.isOrphanSubagent && ($0.isAlive || $0.hasPersistentHost(in: persistentHostSessionIDs))
         }
     }
 }

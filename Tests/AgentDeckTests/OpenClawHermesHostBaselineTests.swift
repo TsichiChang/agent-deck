@@ -822,7 +822,12 @@ final class OpenClawHermesHostBaselineTests: XCTestCase {
         XCTAssertEqual(byID["codex:native-codex-ended-active"]?.host.t3ThreadId, "t3-codex-persisted")
         XCTAssertEqual(byID["codex:native-codex-ended-active"]?.hasPersistentHostEntry, true)
         XCTAssertEqual(byID["agy:standalone-1"]?.host, .cursor(workspacePath: "/tmp/agy-standalone"))
-        XCTAssertEqual(byID["agy:native-agy-child"]?.host.t3ThreadId, "t3-root-agy")
+        // Per ADR-0007, an active T3 subagent with no direct parent surfaces once under its owning T3 thread ID.
+        XCTAssertNil(byID["agy:native-agy-child"], "T3 subagent must not surface under its native child ID")
+        let agyOwner = try XCTUnwrap(byID["t3:t3-root-agy"])
+        XCTAssertEqual(agyOwner.host.t3ThreadId, "t3-root-agy")
+        XCTAssertEqual(agyOwner.host.lineageMetadata?.isSubagent, false)
+        XCTAssertNil(agyOwner.branchLabel)
         XCTAssertEqual(byID["pi:3003:sess-pi"]?.host, .kitty(windowId: "88", listenOn: "unix:/tmp/kitty-pi.sock"))
         XCTAssertEqual(byID["dsh:native-claude-top"]?.host, .statusOnly(kind: .observer))
         XCTAssertEqual(byID["dsh-desktop:native-claude-top"]?.host, .statusOnly(kind: .observer))
