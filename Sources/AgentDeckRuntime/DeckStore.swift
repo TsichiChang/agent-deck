@@ -127,6 +127,12 @@ public final class DeckStore: ObservableObject {
     private var monitorTask: Task<Void, Never>?
     private var checkedTurns: Set<CodexTurnLookup.Key> = []
     private var turnLookups: [CodexTurnLookup.Key: (request: CodexTurnLookup, task: Task<Void, Never>)] = [:]
+    private struct PendingScan {
+        let snapshot: MonitorSnapshot
+        let resolution: Task<ResolvedSnapshotHosts?, Never>
+        let generation: UInt64
+    }
+    private var pendingScans: [PendingScan] = []
     private var hostResolutionTask: Task<Void, Never>?
     private var contextReapplyTask: Task<Bool, Never>?
     private var hostVisitTask: Task<Void, Never>?
@@ -668,8 +674,7 @@ public final class DeckStore: ObservableObject {
             hostActionCoordinator.cancel()
         }
         if resolvedHosts != nil {
-            hostResolutionTask?.cancel()
-            hostResolutionTask = nil
+            cancelPendingScans()
             contextReapplyTask?.cancel()
             contextReapplyTask = nil
             hostResolutionGeneration &+= 1
@@ -814,8 +819,7 @@ public final class DeckStore: ObservableObject {
         made90DetectionTask?.cancel()
         made90DetectionTask = nil
         hostResolutionGeneration &+= 1
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
+        cancelPendingScans()
         contextReapplyTask?.cancel()
         contextReapplyTask = nil
         for pending in turnLookups.values { pending.task.cancel() }
@@ -944,8 +948,7 @@ public final class DeckStore: ObservableObject {
     /// Synchronous snapshot ingestion preserved for direct unit tests and `ProjectionPerformanceTests`.
     /// Cancels any older in-flight async host resolution via generation bump so out-of-order commits cannot occur.
     public func ingestSnapshot(_ snapshot: MonitorSnapshot) {
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
+        cancelPendingScans()
         contextReapplyTask?.cancel()
         contextReapplyTask = nil
         hostResolutionGeneration &+= 1
@@ -967,8 +970,19 @@ public final class DeckStore: ObservableObject {
         } onCancel: {
             task.cancel()
         }
-        guard !Task.isCancelled, hostResolutionGeneration == generation else { return }
+        guard hostResolutionGeneration == generation else { return }
+        guard !Task.isCancelled else {
+            cancelPendingScans()
+            return
+        }
         for pending in turnLookups.values where !pending.task.isCancelled { await pending.task.value }
+    }
+
+    private func cancelPendingScans() {
+        hostResolutionTask?.cancel()
+        hostResolutionTask = nil
+        for scan in pendingScans { scan.resolution.cancel() }
+        pendingScans.removeAll()
     }
 
     private func scheduleAsyncSnapshotIngestion(_ snapshot: MonitorSnapshot) {
@@ -977,14 +991,32 @@ public final class DeckStore: ObservableObject {
         contextReapplyTask = nil
         hostResolutionGeneration &+= 1
         let generation = hostResolutionGeneration
-        let t3Enabled = isT3Enabled
-        let resolve = hostResolution(for: snapshot, t3Enabled: t3Enabled)
+        let resolve = hostResolution(for: snapshot, t3Enabled: isT3Enabled)
+        // An unrelated initial progress scan has no result or turn boundary to preserve.
+        if pendingScans.count == 1, let prior = pendingScans.first, engine.records.isEmpty,
+           prior.snapshot.sessions.allSatisfy({ $0.aggregatedState == .working && $0.rootInstance?.primaryState == .working }),
+           Set(prior.snapshot.sessions.map(\.sessionId)).isDisjoint(with: snapshot.sessions.map(\.sessionId)) {
+            prior.resolution.cancel()
+            pendingScans.removeAll()
+        }
+        let resolution = Task { await HostBackgroundExecutor.run(resolve) }
+        pendingScans.append(PendingScan(snapshot: snapshot, resolution: resolution, generation: generation))
         hostResolutionTask = Task { [weak self] in
-            let hosts = await HostBackgroundExecutor.run(resolve)
-            guard let self, self.hostResolutionGeneration == generation else { return }
+            // Resolve concurrently, then consume the batch without yielding between
+            // snapshots. Late resolvers cannot restore an older board or enable sends.
+            var resolved: [(PendingScan, ResolvedSnapshotHosts)] = []
+            for scan in self?.pendingScans ?? [] {
+                let hosts = await scan.resolution.value
+                guard self?.hostResolutionGeneration == generation, !Task.isCancelled else { return }
+                if let hosts { resolved.append((scan, hosts)) }
+            }
+            guard let self else { return }
+            self.pendingScans.removeAll()
             self.hostResolutionTask = nil
-            guard !Task.isCancelled, let hosts else { return }
-            self.commitResolvedSnapshot(snapshot, hosts: hosts, disconnected: self.disconnectedSnapshotGeneration == generation)
+            for (scan, hosts) in resolved {
+                self.commitResolvedSnapshot(scan.snapshot, hosts: hosts,
+                    disconnected: self.disconnectedSnapshotGeneration == scan.generation)
+            }
         }
     }
 
@@ -1005,8 +1037,7 @@ public final class DeckStore: ObservableObject {
     private func reapplyEngineContext(reResolveHosts: Bool) {
         guard engine.hasIngestedSnapshot else { return }
         if reResolveHosts {
-            hostResolutionTask?.cancel()
-            hostResolutionTask = nil
+            cancelPendingScans()
             contextReapplyTask?.cancel()
             contextReapplyTask = nil
             hostResolutionGeneration &+= 1
@@ -1321,8 +1352,7 @@ public final class DeckStore: ObservableObject {
             || previousT3Enabled != currentT3Enabled
         if needsContextReapply {
             if previousT3Enabled != currentT3Enabled {
-                hostResolutionTask?.cancel()
-                hostResolutionTask = nil
+                cancelPendingScans()
                 contextReapplyTask?.cancel()
                 contextReapplyTask = nil
                 hostResolutionGeneration &+= 1
