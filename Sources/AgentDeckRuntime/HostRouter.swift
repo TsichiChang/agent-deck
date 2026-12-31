@@ -14,7 +14,15 @@ public struct HostCommandResult: Equatable, Sendable {
 }
 
 public enum HostJumpOutcome: Equatable, Sendable {
-    case jumped(host: DeckHostKind, detail: String, warning: String? = nil)
+    public enum Destination: Equatable, Sendable {
+        case session(DeckHost)
+        case workspace
+        case newSession
+        case application(warning: String? = nil)
+        case unconfirmed
+    }
+
+    case jumped(host: DeckHostKind, detail: String, destination: Destination = .unconfirmed)
     case statusOnly(hostName: String, message: String)
     case failed(host: DeckHostKind, message: String)
 
@@ -23,10 +31,33 @@ public enum HostJumpOutcome: Equatable, Sendable {
         return false
     }
 
+    /// A workspace or app can open successfully without showing the requested conversation.
+    public func openedSession(_ session: DeckSession) -> Bool {
+        guard case .jumped(let kind, _, .session(let target)) = self, kind == session.host.kind else { return false }
+        switch (target, session.host) {
+        case (.t3(let opened), .t3(let expected)):
+            return opened.deepLink != nil
+                && opened.environmentId == expected.environmentId
+                && opened.threadId == expected.threadId
+                && opened.sourceThreadId == expected.sourceThreadId
+                && opened.forkedFromThreadId == expected.forkedFromThreadId
+        case (.codexDesktop(let opened, _), .codexDesktop(let expected, _)):
+            return target.deepLink != nil && opened == expected && opened == session.nativeSessionId
+        case (.cmux(let workspace, let pane, _), _):
+            return workspace.nonEmptyTrimmed != nil && pane?.nonEmptyTrimmed != nil && target == session.host
+        case (.tmux(let id, _, _), _), (.wezterm(let id, _), _), (.kitty(let id, _), _):
+            return id.nonEmptyTrimmed != nil && target == session.host
+        default:
+            return false
+        }
+    }
+
     public var userMessage: String? {
         switch self {
-        case .jumped(_, _, let warning):
+        case .jumped(_, _, .application(let warning)):
             return warning
+        case .jumped:
+            return nil
         case .statusOnly(_, let message), .failed(_, let message):
             return message
         }
@@ -150,10 +181,16 @@ public struct HostRouter: HostRouting, Sendable {
             return await jumpToT3(identity: identity, fallbackWorkspace: session.workspacePath, t3Enabled: t3Enabled)
 
         case .codexDesktop(let nativeId, let workspacePath):
-            return await jumpToCodexDesktop(
-                nativeSessionId: nativeId,
-                fallbackWorkspace: workspacePath ?? session.workspacePath
-            )
+            if nativeId == session.nativeSessionId,
+               let deepLink = session.host.deepLink,
+               let url = URL(string: deepLink),
+               await backend.openURL(url, applicationBundleIdentifier: DeckHostKind.codexDesktop.bundleIdentifier) {
+                return .jumped(host: .codexDesktop, detail: url.absoluteString, destination: .session(session.host))
+            }
+            if let workspace = (workspacePath ?? session.workspacePath)?.nonEmptyTrimmed {
+                return await openNewSessionInHost(workspacePath: workspace, preferredHost: .codexDesktop, t3Enabled: false)
+            }
+            return .failed(host: .codexDesktop, message: "未能跳转到 Codex Desktop 会话。")
 
         case .tmux(let paneId, let socketPath, let outerBundleId):
             return await jumpToTmux(
@@ -241,7 +278,7 @@ public struct HostRouter: HostRouting, Sendable {
                 if let bundleId = DeckHostKind.t3.bundleIdentifier {
                     _ = await backend.activateApplication(bundleIdentifier: bundleId)
                 }
-                return .jumped(host: .t3, detail: "t3 app \(normalized)")
+                return .jumped(host: .t3, detail: "t3 app \(normalized)", destination: .workspace)
             } catch {
                 return .failed(host: .t3, message: "t3 app 执行失败：\(error.localizedDescription)")
             }
@@ -260,7 +297,7 @@ public struct HostRouter: HostRouting, Sendable {
                         if let codexBundleId {
                             _ = await backend.activateApplication(bundleIdentifier: codexBundleId)
                         }
-                        return .jumped(host: .codexDesktop, detail: "codex app \(normalized)")
+                        return .jumped(host: .codexDesktop, detail: "codex app \(normalized)", destination: .workspace)
                     }
                 } catch {
                     // Fall through to official `codex://threads/new?path=...` deep link below.
@@ -273,7 +310,7 @@ public struct HostRouter: HostRouting, Sendable {
             components.queryItems = [URLQueryItem(name: "path", value: normalized)]
             if let url = components.url,
                await backend.openURL(url, applicationBundleIdentifier: codexBundleId) {
-                return .jumped(host: .codexDesktop, detail: url.absoluteString)
+                return .jumped(host: .codexDesktop, detail: url.absoluteString, destination: .newSession)
             }
             return .failed(host: .codexDesktop, message: "未能打开 Codex Desktop 工作区。")
 
@@ -311,32 +348,15 @@ public struct HostRouter: HostRouting, Sendable {
         if let deepLink = identity.deepLink,
            let url = URL(string: deepLink),
            await backend.openURL(url, applicationBundleIdentifier: t3BundleId) {
-            return .jumped(host: .t3, detail: deepLink)
+            return .jumped(host: .t3, detail: deepLink, destination: .session(.t3(identity)))
         }
         if let workspace = identity.preferredWorkspacePath ?? fallbackWorkspace?.nonEmptyTrimmed {
             return await openNewSessionInHost(workspacePath: workspace, preferredHost: .t3, t3Enabled: true)
         }
         if let t3BundleId, await backend.activateApplication(bundleIdentifier: t3BundleId) {
-            return .jumped(host: .t3, detail: "activate \(t3BundleId)")
+            return .jumped(host: .t3, detail: "activate \(t3BundleId)", destination: .application())
         }
         return .failed(host: .t3, message: "未能打开 T3 Code，请确认应用正在运行。")
-    }
-
-    @MainActor
-    private func jumpToCodexDesktop(
-        nativeSessionId: String,
-        fallbackWorkspace: String?
-    ) async -> HostJumpOutcome {
-        if let id = nativeSessionId.nonEmptyTrimmed,
-           let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-           let url = URL(string: "codex://threads/\(encoded)"),
-           await backend.openURL(url, applicationBundleIdentifier: DeckHostKind.codexDesktop.bundleIdentifier) {
-            return .jumped(host: .codexDesktop, detail: url.absoluteString)
-        }
-        if let workspace = fallbackWorkspace?.nonEmptyTrimmed {
-            return await openNewSessionInHost(workspacePath: workspace, preferredHost: .codexDesktop, t3Enabled: false)
-        }
-        return .failed(host: .codexDesktop, message: "未能跳转到 Codex Desktop 会话。")
     }
 
     /// Chooses a single attached tmux client to focus/switch instead of switching every attached client.
@@ -478,7 +498,13 @@ public struct HostRouter: HostRouting, Sendable {
                 _ = await backend.activateApplication(pid: clientPID)
             }
 
-            return .jumped(host: .tmux, detail: "tmux select-pane -t \(paneId)")
+            let target = DeckHost.tmux(paneId: paneId, socketPath: socketPath, outerAppBundleId: outerAppBundleId)
+            // A detached session also accepts select-pane, but no client displays the result.
+            let focused = selected != nil && targetSessionName != nil
+            return .jumped(
+                host: .tmux, detail: "tmux select-pane -t \(paneId)",
+                destination: focused ? .session(target) : .unconfirmed
+            )
         } catch {
             return .failed(host: .tmux, message: "tmux 跳转执行失败：\(error.localizedDescription)")
         }
@@ -508,21 +534,48 @@ public struct HostRouter: HostRouting, Sendable {
                 let err = wsRes.stderr.nonEmptyTrimmed ?? "退出码 \(wsRes.exitCode)"
                 return .failed(host: .cmux, message: "cmux 切换工作区失败：\(err)")
             }
+            var destination = HostJumpOutcome.Destination.workspace
             if let pane = paneId?.nonEmptyTrimmed {
-                _ = try? await backend.runCLI(
+                let focus = try? await backend.runCLI(
                     executable: exe,
                     arguments: ["focus-pane", "--pane", pane, "--workspace", workspaceId],
                     environmentOverrides: env,
                     timeout: 5
                 )
+                if focus?.exitCode == 0 {
+                    destination = .session(.cmux(workspaceId: workspaceId, paneId: pane, socketPath: socketPath))
+                }
             }
             if let bundleId = DeckHostKind.cmux.bundleIdentifier {
                 _ = await backend.activateApplication(bundleIdentifier: bundleId)
             }
-            return .jumped(host: .cmux, detail: "cmux select-workspace --workspace \(workspaceId)")
+            return .jumped(host: .cmux, detail: "cmux select-workspace --workspace \(workspaceId)", destination: destination)
         } catch {
             return .failed(host: .cmux, message: "cmux 跳转失败：\(error.localizedDescription)")
         }
+    }
+
+    @MainActor
+    private func finishCLIJump(
+        _ result: HostCommandResult,
+        host: DeckHostKind,
+        detail: String,
+        destination: HostJumpOutcome.Destination,
+        failure: String
+    ) async -> HostJumpOutcome {
+        let activated: Bool
+        if let bundleID = host.bundleIdentifier {
+            activated = await backend.activateApplication(bundleIdentifier: bundleID)
+        } else {
+            activated = false
+        }
+        guard result.exitCode == 0 else {
+            let reason = result.stderr.nonEmptyTrimmed ?? "退出码 \(result.exitCode)"
+            let message = "\(failure)：\(reason)"
+            guard activated else { return .failed(host: host, message: message) }
+            return .jumped(host: host, detail: detail, destination: .application(warning: message))
+        }
+        return .jumped(host: host, detail: detail, destination: destination)
     }
 
     @MainActor
@@ -544,14 +597,11 @@ public struct HostRouter: HostRouting, Sendable {
                 environmentOverrides: env,
                 timeout: 5
             )
-            if let bundleId = DeckHostKind.wezterm.bundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            guard res.exitCode == 0 else {
-                let err = res.stderr.nonEmptyTrimmed ?? "退出码 \(res.exitCode)"
-                return .failed(host: .wezterm, message: "WezTerm 切换窗格失败：\(err)")
-            }
-            return .jumped(host: .wezterm, detail: "wezterm cli activate-pane --pane-id \(paneId)")
+            return await finishCLIJump(
+                res, host: .wezterm, detail: "wezterm cli activate-pane --pane-id \(paneId)",
+                destination: .session(.wezterm(paneId: paneId, unixSocket: unixSocket)),
+                failure: "WezTerm 切换窗格失败"
+            )
         } catch {
             return .failed(host: .wezterm, message: "WezTerm 跳转失败：\(error.localizedDescription)")
         }
@@ -578,17 +628,11 @@ public struct HostRouter: HostRouting, Sendable {
                 environmentOverrides: [:],
                 timeout: 5
             )
-            if let bundleId = DeckHostKind.kitty.bundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            if res.exitCode != 0 {
-                return .jumped(
-                    host: .kitty,
-                    detail: "kitten \(args.joined(separator: " "))",
-                    warning: "已激活 kitty，但窗口聚焦未生效（请确认 kitty.conf 已开启 allow_remote_control）。"
-                )
-            }
-            return .jumped(host: .kitty, detail: "kitten \(args.joined(separator: " "))")
+            return await finishCLIJump(
+                res, host: .kitty, detail: "kitten \(args.joined(separator: " "))",
+                destination: .session(.kitty(windowId: windowId, listenOn: listenOn)),
+                failure: "kitty 窗口聚焦失败，请确认 kitty.conf 已开启 allow_remote_control"
+            )
         } catch {
             return .failed(host: .kitty, message: "kitty 跳转失败：\(error.localizedDescription)")
         }
@@ -603,7 +647,7 @@ public struct HostRouter: HostRouting, Sendable {
         guard let rawPath = workspacePath?.nonEmptyTrimmed else {
             if let bundleId = descriptor.primaryBundleIdentifier,
                await backend.activateApplication(bundleIdentifier: bundleId) {
-                return .jumped(host: kind, detail: "activate \(bundleId)")
+                return .jumped(host: kind, detail: "activate \(bundleId)", destination: .application())
             }
             return .failed(host: kind, message: "缺少工作区路径，无法定位 \(descriptor.displayName) 窗口。")
         }
@@ -612,7 +656,7 @@ public struct HostRouter: HostRouting, Sendable {
               let exe = resolveCLI(for: kind) else {
             if let bundleId = descriptor.primaryBundleIdentifier,
                await backend.openURL(URL(fileURLWithPath: normalized), applicationBundleIdentifier: bundleId) {
-                return .jumped(host: kind, detail: "open \(normalized) in \(bundleId)")
+                return .jumped(host: kind, detail: "open \(normalized) in \(bundleId)", destination: .workspace)
             }
             let missingName = descriptor.cli?.binaryName ?? descriptor.displayName
             return .failed(host: kind, message: "未找到 \(missingName) 公开 CLI。")
@@ -631,14 +675,10 @@ public struct HostRouter: HostRouting, Sendable {
                 environmentOverrides: [:],
                 timeout: 8
             )
-            if let bundleId = descriptor.primaryBundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            guard res.exitCode == 0 else {
-                let err = res.stderr.nonEmptyTrimmed ?? "退出码 \(res.exitCode)"
-                return .failed(host: kind, message: "\(descriptor.displayName) CLI 聚焦失败：\(err)")
-            }
-            return .jumped(host: kind, detail: "\(cli.binaryName) \(args.joined(separator: " "))")
+            return await finishCLIJump(
+                res, host: kind, detail: "\(cli.binaryName) \(args.joined(separator: " "))",
+                destination: .workspace, failure: "\(descriptor.displayName) CLI 聚焦失败"
+            )
         } catch {
             return .failed(host: kind, message: "\(descriptor.displayName) 跳转失败：\(error.localizedDescription)")
         }

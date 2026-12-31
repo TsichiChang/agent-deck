@@ -1374,7 +1374,7 @@ private final class FakeProcessInspector: ProcessInspecting, @unchecked Sendable
     }
 }
 
-private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Sendable {
+final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Sendable {
     struct CLICall: Equatable, Sendable {
         let executable: String
         let arguments: [String]
@@ -1404,6 +1404,8 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
     private(set) var openedURLs: [URLOpenCall] = []
     private(set) var activatedBundles: [String] = []
     private(set) var activatedPIDs: [Int] = []
+    @MainActor var acceptsURL: @Sendable (URL) -> Bool = { _ in true }
+    @MainActor var activationSucceeds = true
 
     func stubCLIOutput(executableSuffix: String, matchingArg: String, result: HostCommandResult) {
         lock.withLock {
@@ -1448,7 +1450,7 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
         lock.withLock {
             openedURLs.append(URLOpenCall(url: url, bundleIdentifier: applicationBundleIdentifier))
         }
-        return true
+        return acceptsURL(url)
     }
 
     @MainActor
@@ -1456,7 +1458,7 @@ private final class RecordingHostExecutionBackend: HostExecutionBackend, @unchec
         lock.withLock {
             activatedBundles.append(bundleIdentifier)
         }
-        return true
+        return activationSucceeds
     }
 
     @MainActor
