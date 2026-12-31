@@ -78,6 +78,8 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [])
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "内置屏幕，主屏幕临时接替"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "暂时没有可用画面"))
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "显示器 2，屏幕状态：画面暂不可用"))
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "显示器 2，屏幕状态：待机"))
         member.mirrorSource = Desk.c.displayID
         fixture.connect([Desk.a, member, Desk.c])
         host.pumpLayout()

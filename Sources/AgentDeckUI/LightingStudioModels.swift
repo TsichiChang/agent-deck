@@ -12,6 +12,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     case active
     case systemHidden
     case fullScreenHidden
+    case unavailable
     case unselected
 
     public var badgeTitle: String {
@@ -21,6 +22,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         case .active: "展示中"
         case .systemHidden: "系统已隐藏"
         case .fullScreenHidden: "全屏已隐藏"
+        case .unavailable: "画面暂不可用"
         case .unselected: "未选中"
         }
     }

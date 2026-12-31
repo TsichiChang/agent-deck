@@ -443,6 +443,7 @@ final class MenuBarLightTests: XCTestCase {
         ]
         for (version, level, alphas) in cases {
             let panel = MenuBarLightPanel(frame: frame, macOSMajorVersion: version)
+            XCTAssertEqual(panel.animationBehavior, .none, "窗口应从第一帧起占满屏宽，动画仅作用于灯效图层")
             panel.display(light, reduceMotion: false)
             XCTAssertEqual(panel.level, level, "macOS \(version)")
             XCTAssertTrue(panel.ignoresMouseEvents)

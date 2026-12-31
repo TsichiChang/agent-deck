@@ -9,9 +9,17 @@ struct ScreenEnvironment: Equatable, Sendable {
     var reduceTransparency = false
     var reduceMotion = false
     private(set) var fullScreenFrames: [NSRect] = []
+    var primary: ConnectedDisplayInfo? { displays.first(where: \.isPrimary) }
+
+    static func sample(_ read: () -> Self) -> Self {
+        let first = read()
+        // CGMainDisplayID and the online list can straddle a display change.
+        return first.primary == nil && !first.displays.isEmpty ? read() : first
+    }
 
     mutating func updateFullScreenFrames(from windows: [NSDictionary]) {
-        guard let primary = displays.first(where: \.isPrimary) ?? displays.first, !primary.frame.isEmpty else { return }
+        fullScreenFrames = []
+        guard let primary, !primary.frame.isEmpty else { return }
         // Ignore the desktop, overlays (including our panels), and invisible windows.
         let bounds = windows.compactMap { info -> CGRect? in
             guard info[kCGWindowIsOnscreen] as? Bool == true,
@@ -64,21 +72,19 @@ struct ScreenLightLayout {
         self.selection = saved
         self.height = height
         let screens = environment.displays
-        let primaryIndex = screens.firstIndex(where: \.isPrimary) ?? 0
-        var selected = screens.indices.filter { index in
+        var selected = screens.filter { screen in
             switch saved.mode {
-            case .primary: index == primaryIndex
+            case .primary: screen.isPrimary
             case .all: true
-            case .specific: saved.displayIDs.contains(where: screens[index].matches)
+            case .specific: saved.displayIDs.contains(where: screen.matches)
             }
         }
         // Only disconnection changes the target. A hidden or idle display is still connected.
-        isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && screens.indices.contains(primaryIndex)
-        if isUsingPrimaryFallback { selected.append(primaryIndex) }
+        isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && environment.primary != nil
+        if isUsingPrimaryFallback, let primary = environment.primary { selected.append(primary) }
         // Checkboxes follow devices, while all members of a mirror set share one desktop.
         var desktops = Set<CGDirectDisplayID>()
-        for index in selected {
-            let screen = screens[index]
+        for screen in selected {
             guard desktops.insert(screen.desktopID).inserted else { continue }
             let fullScreen = environment.fullScreenFrames.contains(screen.frame)
             let frame = environment.reduceTransparency || fullScreen ? nil
@@ -94,8 +100,12 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private(set) var environment: ScreenEnvironment
     private(set) var hideInFullScreen = false
     @Published private(set) var layout: ScreenLightLayout
-    // nil means no effect. An empty array means a session light or screen trial is currently hidden.
-    @Published private var visibleFrames: [NSRect]?
+    struct Playback: Equatable {
+        enum Source { case idle, session, trial }
+        let source: Source
+        var visibleFrames: [NSRect] = []
+    }
+    @Published private var playback = Playback(source: .idle)
     var environmentChanged: (() -> Void)?
     private let readEnvironment: @MainActor () -> ScreenEnvironment
     private let readWindows: @MainActor () -> [NSDictionary]?
@@ -111,7 +121,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     ) {
         self.readWindows = readWindows
         self.readEnvironment = readEnvironment
-        let environment = readEnvironment()
+        let environment = ScreenEnvironment.sample(readEnvironment)
         self.environment = environment
         layout = ScreenLightLayout(environment: environment, selection: .primary)
         observe(NSApplication.didChangeScreenParametersNotification, in: .default)
@@ -142,7 +152,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     private func currentEnvironment() -> ScreenEnvironment {
-        var next = readEnvironment()
+        var next = ScreenEnvironment.sample(readEnvironment)
         if hideInFullScreen, !next.reduceTransparency, !next.displays.isEmpty {
             next.updateFullScreenFrames(from: readWindows() ?? [])
         }
@@ -158,8 +168,8 @@ package final class ScreenInventoryMonitor: ObservableObject {
         environmentChanged?()
     }
 
-    func recordVisibleFrames(_ frames: [NSRect]?) {
-        if visibleFrames != frames { visibleFrames = frames }
+    func recordPlayback(_ next: Playback) {
+        if playback != next { playback = next }
     }
 
     func setSelection(_ selection: ScreenLightDisplayTarget, height: Int, hideInFullScreen: Bool, startingTrial: Bool) {
@@ -175,12 +185,14 @@ package final class ScreenInventoryMonitor: ObservableObject {
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
         let target = layout.targets.first { $0.id == display.desktopID }
-        return .resolve(
-            isLightEnabled: isLightEnabled || visibleFrames != nil,
+        let status = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: isLightEnabled || playback.source == .trial,
             isTargeted: target != nil,
             reduceTransparency: environment.reduceTransparency,
             hiddenInFullScreen: target?.hiddenInFullScreen == true,
-            isVisible: target?.frame.map { visibleFrames?.contains($0) == true } ?? false
+            isVisible: target?.frame.map(playback.visibleFrames.contains) ?? false
         )
+        if status == .standby, target?.frame == nil || playback.source != .idle { return .unavailable }
+        return status
     }
 }

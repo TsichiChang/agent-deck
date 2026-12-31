@@ -427,7 +427,7 @@ struct MacMenuBarLightStudioContent: View {
     private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus, display: ConnectedDisplayInfo) -> some View {
         let color: Color = switch status {
         case .active: DeckPalette.signalGreen
-        case .systemHidden, .fullScreenHidden: DeckPalette.signalAmber
+        case .systemHidden, .fullScreenHidden, .unavailable: DeckPalette.signalAmber
         case .disabled, .standby, .unselected: DeckPalette.textSecondary
         }
         return Text(status.badgeTitle)

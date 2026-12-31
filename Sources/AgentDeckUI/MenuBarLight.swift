@@ -147,13 +147,14 @@ final class MenuBarLightController: NSObject {
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
-        screenInventory.recordVisibleFrames(panels.filter(\.isVisible).map(\.frame))
+        screenInventory.recordPlayback(.init(source: trial == nil ? .session : .trial,
+                                             visibleFrames: panels.filter(\.isVisible).map(\.frame)))
     }
 
     private func removePanels() {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
-        screenInventory.recordVisibleFrames(nil)
+        screenInventory.recordPlayback(.init(source: .idle))
     }
 }
 
@@ -173,6 +174,7 @@ final class MenuBarLightPanel: NSPanel {
         let overlaysMenuBar = macOSMajorVersion < 26
         strip = MenuBarLightBandView(frame: NSRect(origin: .zero, size: frame.size), overlaysMenuBar: overlaysMenuBar)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        animationBehavior = .none
         level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllApplications]
         isOpaque = false
