@@ -63,16 +63,30 @@ public struct AnchorCoordinator: Sendable {
         return anchors.filter { matcher.matches($0, session) }
     }
 
+    private func matchedSessions(
+        for anchor: DeckAnchor,
+        in sessions: [DeckSession],
+        matcher: DeckAnchorMatcher
+    ) -> [DeckSession] {
+        if case .session(let targetID, _) = anchor.target {
+            let exact = sessions.filter { $0.id == targetID }
+            if !exact.isEmpty {
+                return exact
+            }
+        }
+        return sessions.filter { matcher.matches(anchor, $0) }
+    }
+
     public func matchingSessions(for anchor: DeckAnchor, in sessions: [DeckSession]) -> [DeckSession] {
         let matcher = DeckAnchorMatcher()
-        return Self.sortForPriority(sessions.filter { $0.displayState != .stale && matcher.matches(anchor, $0) })
+        let active = sessions.filter { $0.displayState != .stale }
+        return Self.sortForPriority(matchedSessions(for: anchor, in: active, matcher: matcher))
     }
 
     public func primarySession(for anchor: DeckAnchor, in sessions: [DeckSession]) -> DeckSession? {
         let matcher = DeckAnchorMatcher()
-        return sessions.lazy
-            .filter { $0.displayState != .stale && matcher.matches(anchor, $0) }
-            .min(by: Self.isEarlier)
+        let active = sessions.filter { $0.displayState != .stale }
+        return matchedSessions(for: anchor, in: active, matcher: matcher).min(by: Self.isEarlier)
     }
 
     public func activationPlan(for anchor: DeckAnchor, in sessions: [DeckSession]) -> AnchorActivationPlan {
@@ -115,8 +129,7 @@ public struct AnchorCoordinator: Sendable {
             for anchor in anchors {
                 let physicalKey = anchor.resolvedKeyCode
                 var bestForAnchor: DeckSession?
-                for session in sessions {
-                    guard matcher.matches(anchor, session) else { continue }
+                for session in matchedSessions(for: anchor, in: sessions, matcher: matcher) {
                     labelsBySessionID[session.id, default: []].append(anchor.label)
                     if physicalKey != nil, session.displayState != .stale {
                         if let existingBest = bestForAnchor {

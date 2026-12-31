@@ -207,7 +207,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
                 harnessCatalog: harnessCatalog,
                 showsHostNames: computedShowsHostNames,
                 anchorLabels: anchorLabelsBySessionID[session.id] ?? [],
-                isFavorite: favoriteSessionIDs.contains(session.id)
+                isFavorite: session.isFavorite(in: favoriteSessionIDs)
             )
             builtItems.append(item)
             builtItemsByID[session.id] = item
@@ -227,7 +227,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
                     harnessCatalog: harnessCatalog,
                     showsHostNames: computedShowsHostNames,
                     anchorLabels: anchorLabelsBySessionID[session.id] ?? [],
-                    isFavorite: favoriteSessionIDs.contains(session.id)
+                    isFavorite: session.isFavorite(in: favoriteSessionIDs)
                 ))
             }
         }
@@ -340,7 +340,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             harnessCatalog: harnessCatalog,
             showsHostNames: showsHostNames,
             anchorLabels: anchorLabelsBySessionID[session.id] ?? [],
-            isFavorite: favoriteSessionIDs.contains(session.id)
+            isFavorite: session.isFavorite(in: favoriteSessionIDs)
         )
     }
 

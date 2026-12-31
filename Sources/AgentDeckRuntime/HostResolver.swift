@@ -138,6 +138,7 @@ public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
         var persistentIDs: Set<String> = []
         var externalLinks: [String: String] = [:]
         var questions: [String: [MonitorPendingBlocker]] = [:]
+        var associatedOwnerKeys: [String: Set<String>] = [:]
         var activeCacheKeys = Set<ProcessCacheKey>()
 
         var loadedCodexOriginators: [String: String]?
@@ -172,6 +173,14 @@ public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
                 }
                 if let link = match.identity.deepLink {
                     externalLinks[aggregate.sessionId] = link
+                }
+                if let ownerKey = host.ownerThreadGroupKey,
+                   let threadId = match.identity.threadId,
+                   associatedOwnerKeys[ownerKey] == nil {
+                    let keys = t3Catalog.ownerSessionKeys(forThreadID: threadId)
+                    if !keys.isEmpty {
+                        associatedOwnerKeys[ownerKey] = keys
+                    }
                 }
                 continue
             }
@@ -268,6 +277,7 @@ public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
             pendingQuestionsBySessionID: questions
         )
         hosts.completionEvidenceBySessionID = completionEvidence
+        hosts.associatedSessionIDsByOwnerKey = associatedOwnerKeys
         codexReadStateProvider.resolveReminders(reminders, at: now, session: &codexReadStateSession, hosts: &hosts)
         t3Catalog.resolveReminders(reminders, at: now, hosts: &hosts)
         codexReadStateProvider.finishResolutionSession(codexReadStateSession)

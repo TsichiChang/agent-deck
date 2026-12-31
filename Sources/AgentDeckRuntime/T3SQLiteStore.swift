@@ -50,6 +50,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
     var threadChanges: [String: ThreadChange] = [:]
     private let byDriverAndNativeId: [String: T3IdentityMatch]
     private let byNativeId: [String: T3IdentityMatch]
+    private let ownerKeysByThreadId: [String: Set<String>]
 
     public static let empty = T3IdentityCatalog(environmentId: nil, matches: [])
 
@@ -57,6 +58,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
         self.environmentId = environmentId?.nonEmptyTrimmed
         var driverMap: [String: T3IdentityMatch] = [:]
         var plainMap: [String: T3IdentityMatch] = [:]
+        var ownerKeys: [String: Set<String>] = [:]
         // Prefer active (`!isArchived && !isDeleted`) matches over archived/deleted rows, preserving newest-first order within each tier.
         for match in matches {
             if let existingPlain = plainMap[match.nativeId] {
@@ -76,9 +78,20 @@ public struct T3IdentityCatalog: Equatable, Sendable {
                     driverMap[composite] = match
                 }
             }
+            if match.isActive, !match.identity.isSubagent, let threadId = match.identity.threadId {
+                ownerKeys[threadId, default: []].insert(match.nativeId)
+                if let harness = DeckHarness.fromT3Driver(match.identity.driver) {
+                    ownerKeys[threadId, default: []].insert("\(harness.rawValue):\(match.nativeId)")
+                }
+            }
         }
         self.byDriverAndNativeId = driverMap
         self.byNativeId = plainMap
+        self.ownerKeysByThreadId = ownerKeys
+    }
+
+    package func ownerSessionKeys(forThreadID threadId: String) -> Set<String> {
+        ownerKeysByThreadId[threadId] ?? []
     }
 
     public func match(harness: DeckHarness, nativeSessionIDs: [String]) -> T3IdentityMatch? {

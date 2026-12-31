@@ -875,6 +875,10 @@ public struct ResolvedSnapshotHosts: Equatable, Sendable {
     }
 
     package var completionEvidenceBySessionID: [String: HostCompletionEvidence] = [:]
+    /// Associated legacy native/prefixed owner session keys keyed by canonical `ownerThreadGroupKey`
+    /// (`t3:<threadId>`), populated from read-only Host correlation so Anchors and favorites survive
+    /// provider rotation and parent-unloaded temporary proxies.
+    package var associatedSessionIDsByOwnerKey: [String: Set<String>] = [:]
     public var hostsBySessionID: [String: DeckHost]
     public var persistentHostSessionIDs: Set<String>
     public var externalLinksBySessionID: [String: String]

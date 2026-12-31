@@ -938,9 +938,7 @@ public final class DeckStore: ObservableObject {
             // A persistent Host can keep an exited row listed until monitor archival.
             let listed = Set(snapshot.sessions.lazy.filter { !$0.archived }.map(\.sessionId))
             let reminders = records.compactMap { id, record -> SavedSessionResult? in
-                guard let result = record.resultForHostLookup(at: now, listed: listed.contains(id)),
-                      result.watermark.rootInstanceId == id else { return nil }
-                return result
+                record.resultForHostLookup(at: now, recordKey: id, listedSessionIDs: listed)
             }
             return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: reminders)
         }
@@ -1323,7 +1321,10 @@ public final class DeckStore: ObservableObject {
         return next
     }
 
-    public func toggleFavorite(_ session: DeckSession) { edit(.toggleFavorite(session.id)) }
+    public func toggleFavorite(_ session: DeckSession) {
+        let canonicalID = session.host.ownerThreadGroupKey ?? session.id
+        edit(.toggleFavoriteKeys(canonicalID: canonicalID, matchingKeys: session.identityMatchKeys))
+    }
     @discardableResult
     public func addProject(_ path: String) -> Bool { edit(.addProject(path)) }
     public func removeProject(_ id: UUID) { edit(.removeProject(id)) }
