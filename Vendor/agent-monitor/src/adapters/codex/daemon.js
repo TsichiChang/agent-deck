@@ -156,7 +156,11 @@ export function createDaemonObserver({ complete = true, onCoverageLost } = {}) {
     saveThread(entry, updatedAt)
     if (!isThreadStart) return [buildSnapshot(entry)]
 
-    const startPayload = { ...entry.details, blind_spots: [...baseBlindSpots] }
+    const startBlindSpots = [...baseBlindSpots]
+    if (entry.details?.topology?.participation && !entry.details.topology.parent_instance_id) {
+      startBlindSpots.push('subagent_topology')
+    }
+    const startPayload = { ...entry.details, blind_spots: startBlindSpots }
     const messages = [{
       type: 'instance.started',
       instance_id: entry.instance_id,

@@ -14,8 +14,9 @@ export function hook(input) {
     })
   }
   const event = input.hook_event_name
+  const isSubagentSource = input.thread_source === 'subagent'
   const child = event === 'SubagentStart' || event === 'SubagentStop' ||
-    input.agent_type != null || input.agent_id != null
+    input.agent_type != null || input.agent_id != null || isSubagentSource
   const id = input.thread_id ?? input.agent_id ?? (child ? null : input.session_id)
   const instance_id = instance(id)
   if (!instance_id) return []
@@ -27,7 +28,9 @@ export function hook(input) {
       if (input.source === 'compact') return []
       const payload = { ...metadata(input), blind_spots: [...HOOK_BLIND_SPOTS] }
       if (child) {
-        payload.topology = childTopology(id, input.parent_thread_id, input.session_id, input.agent_type)
+        const role = text(input.agent_type, 64)
+          ?? ((isSubagentSource || event === 'SubagentStart') ? 'subagent' : undefined)
+        payload.topology = childTopology(id, input.parent_thread_id, input.session_id, role)
         if (!payload.topology.parent_instance_id) payload.blind_spots.push('subagent_topology')
       }
       const messages = emit('instance.started', payload)
