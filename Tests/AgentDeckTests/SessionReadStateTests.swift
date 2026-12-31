@@ -836,6 +836,9 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: preferences.url), settings)
         let records = try JSONDecoder().decode([String: SessionStateWatermark].self, from: Data(contentsOf: readFile))
         XCTAssertEqual(records, [row.sessionId: try XCTUnwrap(store.sessions.first).watermark])
+        let contents = try String(contentsOf: readFile, encoding: .utf8)
+        XCTAssertEqual(contents.components(separatedBy: finishedAt).count - 1, 1,
+                       "An accepted result and its read marker share a single event")
     }
 
     func testT3LostForkAcceptsDelayedVisitOnlyFromItsOriginalEnvironmentWithoutSnapshot() async throws {

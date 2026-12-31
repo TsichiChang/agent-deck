@@ -9,7 +9,7 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     /// Eligibility for independent reminders only. A live Session and its read state
     /// are still reconciled against the original result after this window.
     package func pendingResult(at now: Date) -> SavedSessionResult? {
-        guard let result, result.watermark.state == .finished || result.watermark.state == .error,
+        guard let result, result.isValid, result.watermark.state == .finished || result.watermark.state == .error,
               let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
               now >= occurred, now < occurred.addingTimeInterval(24 * 60 * 60),
               !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
@@ -17,6 +17,12 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     }
 
     var stateSince: String { result?.watermark.stateSince ?? acknowledgement?.stateSince ?? "" }
+
+    /// Older read markers have no owner. They can match a live result but cannot
+    /// independently provide evidence of a turn.
+    var latestResult: SessionStateWatermark? {
+        result?.watermark ?? (acknowledgement?.owner != nil ? acknowledgement : nil)
+    }
 
     init(acknowledgement: SessionStateWatermark? = nil) {
         self.acknowledgement = acknowledgement
@@ -41,6 +47,9 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         try acknowledgement?.encode(to: encoder)
+        // The acknowledged event already contains its owner and terminal time.
+        // A worker failure may also carry a separate notification for the owner.
+        if result?.watermark == acknowledgement, result?.hiddenCompletion == nil { return }
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encodeIfPresent(result, forKey: .result)
     }
@@ -55,7 +64,7 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     package var isFork: Bool { owner.isFork }
     private let owner: SessionStateWatermark.Owner
     private let fallbackKind: DeckHostKind?
-    private let hiddenCompletion: SessionStateWatermark.InstanceEvent?
+    fileprivate let hiddenCompletion: SessionStateWatermark.InstanceEvent?
 
     init?(_ session: DeckSession, watermark: SessionStateWatermark, previous: Self?) {
         guard let owner = watermark.owner else { return nil }

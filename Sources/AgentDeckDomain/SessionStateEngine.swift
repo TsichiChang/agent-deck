@@ -837,7 +837,7 @@ public struct SessionStateEngine: Sendable {
                 previous: previousIndices[id].map { state.sessions[$0] },
                 projectIndex: projectIndex,
                 persistedWatermark: records[id]?.acknowledgement,
-                persistedResult: records[id]?.result?.watermark,
+                persistedResult: records[id]?.latestResult,
                 hostVisitedAt: entry.hostVisitedAt,
                 host: entry.host,
                 hasPersistentHostEntry: entry.hasPersistentHost,
@@ -848,7 +848,7 @@ public struct SessionStateEngine: Sendable {
             )
             // A cold scan may replay an earlier owner turn before reaching the latest
             // one. A worker error has its own clock and must not suppress the owner.
-            if let latest = records[id]?.result?.watermark, let event = projectedSession.confirmedResult,
+            if let latest = records[id]?.latestResult, let event = projectedSession.confirmedResult,
                latest.errorWatermarks == nil, event.errorWatermarks == nil, event.matchesSource(latest),
                DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending,
                hosts.pendingQuestionsBySessionID[id]?.isEmpty != false {
@@ -929,6 +929,7 @@ public struct SessionStateEngine: Sendable {
         for session in observedSessions {
             guard let result = session.confirmedResult else { continue }
             let previous = records[session.id]?.result
+            if previous == nil, records[session.id]?.acknowledgement == result { continue }
             // A later host lookup can supply the real jump target for a previously
             // status-only result. A transient lookup failure must never erase it.
             if result.matchesAcknowledgement(previous?.watermark),
