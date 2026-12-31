@@ -167,7 +167,7 @@ struct PopoverSessionRow: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(statusTextColor)
-                        .accessibilityLabel(session.isTerminalExitReason ? statusText : "已完成（已读）")
+                        .accessibilityLabel("已完成（已读）")
                         .fixedSize()
                 } else {
                     QuietStatusLabel(title: statusText, dotColor: signalDotColor, textColor: statusTextColor)

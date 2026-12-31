@@ -971,9 +971,11 @@ public struct SessionStateEngine: Sendable {
         if directCandidates.count > 1, let latest = directCandidates.compactMap({ entry in
             entry.aggregate.turnEvidence(after: previous(entry.aggregate.sessionId), host: entry.host)
         }).map(\.stateSince).min(by: { DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending }) {
-            directCandidates.removeAll {
-                ($0.aggregate.aggregatedState == .finished || $0.aggregate.aggregatedState == .error)
-                    && DeckSession.compareTimestampsDescending($0.aggregate.effectiveStateSince, latest) == .orderedDescending
+            directCandidates.removeAll { entry in
+                let aggregate = entry.aggregate
+                let interrupted = aggregate.aggregatedState == .idle && DeckSession.isCancellationReason(aggregate.effectiveReason)
+                return (aggregate.aggregatedState == .finished || aggregate.aggregatedState == .error || interrupted)
+                    && DeckSession.compareTimestampsDescending(aggregate.effectiveStateSince, latest) == .orderedDescending
             }
         }
         if !directCandidates.isEmpty {
@@ -1373,7 +1375,7 @@ public struct SessionStateEngine: Sendable {
             externalLink: externalLink ?? host.deepLink
         )
         session.latestTurnEvidence = evidence
-        session.confirmedResult = result
+        if result?.state == .error { session.projectedError = result }
         return (session, reconciledWatermark)
     }
 
@@ -1569,9 +1571,9 @@ private extension MonitorSessionAggregate {
            aggregatedState == .stale || !isAlive {
             return true
         }
-        guard aggregatedState == .finished || aggregatedState == .error,
-              let latest = previous.latestTurnEvidence, let evidence, evidence.state == aggregatedState else { return false }
-        return DeckSession.compareTimestampsDescending(evidence.stateSince, latest.stateSince) == .orderedDescending
+        guard let latest = previous.latestTurnEvidence,
+              let result = evidence?.result(for: aggregatedState) else { return false }
+        return DeckSession.compareTimestampsDescending(result.stateSince, latest.stateSince) == .orderedDescending
     }
 
     func turnEvidence(after previous: DeckSession?, host: DeckHost) -> SessionStateWatermark? {
@@ -1579,12 +1581,14 @@ private extension MonitorSessionAggregate {
               groupId != nil || root.parentInstanceId == nil else { return nil }
         var observed = SessionStateWatermark(
             state: root.primaryState, stateSince: root.stateSince, turnGeneration: root.turnGeneration,
-            rootInstanceId: root.instanceId, hostThreadId: host.t3ThreadId, forkedFrom: root.forkedFrom
+            rootInstanceId: root.instanceId, hostThreadId: host.t3ThreadId, forkedFrom: root.forkedFrom,
+            reason: root.reason
         )
         if root.primaryState == .error || root.primaryState == .stale || root.reason == "exited" {
             observed.errorHost = .init(host)
         }
-        if root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
+        if observed.cancellationReason != nil
+            || root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
             || root.primaryState == .error
             || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
             return observed
@@ -1639,7 +1643,7 @@ extension DeckSession {
     /// Use the same eligibility for observing T3 and presenting its pending requests.
     package var canReceiveHostQuestions: Bool {
         guard host.kind == .t3, harness.supportsT3AsyncQuestions,
-              !isTerminalExitReason, state.canHaveHostQuestions,
+              !isCancelled, !isTerminalExitReason, state.canHaveHostQuestions,
               let root = rootInstanceId.flatMap({ id in instances.first { $0.instanceId == id } }) ?? instances.first,
               root.primaryState.canHaveHostQuestions, !Self.isTerminalExitReason(root.reason)
         else { return false }

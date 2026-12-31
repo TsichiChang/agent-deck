@@ -108,8 +108,8 @@ struct DeckSessionSignal {
         case .idle:
             dotColor = DeckPalette.statusIdleDot
             textColor = mutedTextColor
-            compactLabel = displayState.title
-            detailLabel = displayState.title
+            compactLabel = session.displayStateTitle
+            detailLabel = compactLabel
             hasActiveSignal = false
         }
     }

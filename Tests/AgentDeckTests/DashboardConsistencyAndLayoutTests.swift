@@ -71,6 +71,46 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
 
     // MARK: - Slice 1: Unified Status Terminology & Count Parity
 
+    func testDashboardAndQuickSwitcherDistinguishCancellationFromUnknownAfterLosingMonitoring() throws {
+        let store = makeStore()
+        func row(_ id: String, _ title: String, _ state: DeckState, _ reason: String) -> MonitorSessionAggregate {
+            TestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason, cwd: "/tmp/app", title: title)
+        }
+        store.ingestSnapshot(.init(capturedAt: baseTimestamp, sessions: [
+            row("codex:build", "编译", .idle, "user_interrupted"),
+            row("codex:ship", "发布", .working, "running")
+        ]))
+        store.ingestSnapshot(.init(capturedAt: "2026-12-21T07:01:00Z", sessions: [
+            row("codex:build", "编译", .stale, "process_lost"),
+            row("codex:ship", "发布", .stale, "process_lost")
+        ]))
+        let switcher = QuickSwitcherModel(store: store)
+        let panel = OffscreenViewHost(
+            rootView: QuickSwitcherView(model: switcher, visibility: DeckWindowVisibility(isVisible: true),
+                                        onActivateItem: { _ in }, onClose: {}),
+            size: NSSize(width: QuickSwitcherModel.panelWidth, height: switcher.preferredPanelHeight)
+        )
+        defer { panel.teardown() }
+        for (title, expected) in [("编译", "已取消"), ("发布", "状态未知")] {
+            let item = try XCTUnwrap(store.dashboardSurface.items.first { $0.session.title == title })
+            let card = OffscreenViewHost(
+                rootView: SessionDeckCard(item: item, selected: false, onSelect: {}, onOpenHost: {}),
+                size: NSSize(width: 320, height: 160)
+            )
+            defer { card.teardown() }
+            let cardLabel = try XCTUnwrap(card.findControls(role: .button, labelContains: title).first?.accessibilityLabel())
+            XCTAssertTrue(cardLabel.contains(expected), cardLabel)
+            XCTAssertNil(SessionInspectorPanel.explicitAcknowledgeTitle(for: item.session))
+            let rowLabel = try XCTUnwrap(panel.findAccessibilityElements(role: .button, labelContains: title).first?.accessibilityLabel())
+            XCTAssertTrue(rowLabel.contains(expected), rowLabel)
+            XCTAssertTrue(rowLabel.contains("仅查看"), rowLabel)
+        }
+        switcher.query = "已取消"
+        XCTAssertEqual(switcher.results.map(\.id), ["codex:build"])
+        switcher.query = "空闲"
+        XCTAssertTrue(switcher.results.isEmpty)
+    }
+
     func testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue() throws {
         let project = DeckProject(path: "/Users/dev/agent-deck")
         let store = makeStore(
