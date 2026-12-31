@@ -69,22 +69,28 @@ final class MenuBarLightController: NSObject {
         let start = signature.sessionLight.flatMap { light in
             light.rule.style == .flash ? occurrences.latestStart(for: light.state) : nil
         }
-        update(signature.sessionLight, displayTarget: signature.lightBarDisplayTarget,
-               height: signature.lightBarHeight, hideInFullScreen: signature.lightBarHideInFullScreen,
-               trial: signature.trialLight, replay: replay, flashStartedAt: start, at: mediaTime)
+        apply(signature.sessionLight, settings: signature.screenLight, trial: signature.trialLight,
+              replay: replay, flashStartedAt: start, at: mediaTime)
     }
 
     func update(
         _ next: MenuBarLight?,
-        displayTarget nextTarget: ScreenLightDisplayTarget = .primary,
+        displayTarget: ScreenLightDisplayTarget = .primary,
         height: Int = ScreenLightHeight.standard,
         hideInFullScreen: Bool = false,
-        trial nextTrial: MenuBarLight? = nil,
+        trial: MenuBarLight? = nil,
         replay: Bool = false,
-        flashStartedAt: CFTimeInterval? = nil,
         at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
-        let normalizedTarget = nextTarget.normalized()
+        let settings = ScreenLightSettings(enabled: next != nil, height: height,
+                                           hideInFullScreen: hideInFullScreen, target: displayTarget)
+        apply(next, settings: settings, trial: trial, replay: replay, flashStartedAt: nil, at: mediaTime)
+    }
+
+    private func apply(
+        _ next: MenuBarLight?, settings: ScreenLightSettings, trial nextTrial: MenuBarLight?,
+        replay: Bool, flashStartedAt: CFTimeInterval?, at mediaTime: CFTimeInterval
+    ) {
         // A trial covers the strip only. Live occurrences keep their own start
         // times, including a new waiting flash that arrives under the trial.
         let sessionChanged = replay || next != session?.light || flashStartedAt != session?.timing.flashStartedAt
@@ -100,11 +106,8 @@ final class MenuBarLightController: NSObject {
             trial = nextTrial.map { Playback(light: $0, timing: .init(startedAt: mediaTime, fromColors: nil)) }
         }
         let lightChanged = trialChanged || (trial == nil && sessionChanged)
-        let layout = screenInventory.layout
-        guard lightChanged || normalizedTarget != layout.selection || height != layout.height
-                || hideInFullScreen != screenInventory.hideInFullScreen else { return }
-        screenInventory.setSelection(normalizedTarget, height: height, hideInFullScreen: hideInFullScreen,
-                                     startingTrial: trialChanged && nextTrial != nil)
+        let layoutChanged = screenInventory.apply(settings, trialActive: nextTrial != nil, trialChanged: trialChanged)
+        guard lightChanged || layoutChanged else { return }
         refresh(lightChanged: lightChanged)
     }
 

@@ -180,13 +180,17 @@ package final class ScreenInventoryMonitor: ObservableObject {
         if playback != next { playback = next }
     }
 
-    func setSelection(_ selection: ScreenLightDisplayTarget, height: Int, hideInFullScreen: Bool, startingTrial: Bool) {
+    func apply(_ settings: ScreenLightSettings, trialActive: Bool, trialChanged: Bool) -> Bool {
+        // With the master off, only a real trial needs the window information.
+        let hideInFullScreen = settings.hideInFullScreen && (settings.enabled || trialActive)
+        let selection = settings.target
+        let height = settings.height
         // A three-second trial can start while a Space change is still settling.
-        if self.hideInFullScreen != hideInFullScreen || (startingTrial && hideInFullScreen) {
+        if self.hideInFullScreen != hideInFullScreen || (trialChanged && trialActive && hideInFullScreen) {
             self.hideInFullScreen = hideInFullScreen
             environment = currentEnvironment()
         } else if layout.selection == selection && layout.height == height {
-            return
+            return false
         }
         layout = ScreenLightLayout(environment: environment, selection: selectionWithObservedIdentities(selection),
                                    height: height)
@@ -195,6 +199,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
             // the current DeckStore snapshot before publishing the additional evidence.
             Task { @MainActor [weak self] in self?.saveObservedIdentities() }
         }
+        return true
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {

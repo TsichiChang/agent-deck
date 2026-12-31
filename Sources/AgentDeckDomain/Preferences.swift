@@ -146,6 +146,29 @@ public enum ScreenLightHeight {
     }
 }
 
+/// Saved placement settings travel together. The temporary trial has its own lifetime.
+package struct ScreenLightSettings: Equatable, Sendable {
+    package let enabled: Bool
+    package let height: Int
+    package let hideInFullScreen: Bool
+    package let target: ScreenLightDisplayTarget
+
+    package init(enabled: Bool, height: Int = ScreenLightHeight.standard,
+                 hideInFullScreen: Bool = false, target: ScreenLightDisplayTarget = .primary) {
+        self.enabled = enabled
+        self.height = ScreenLightHeight.normalized(height)
+        self.hideInFullScreen = hideInFullScreen
+        self.target = target.normalized()
+    }
+}
+
+extension DeckPreferences {
+    package var screenLight: ScreenLightSettings {
+        ScreenLightSettings(enabled: menuBarLightEnabled, height: menuBarLightHeight,
+                            hideInFullScreen: menuBarLightHideInFullScreen, target: menuBarLightDisplayTarget)
+    }
+}
+
 public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
         case primary
