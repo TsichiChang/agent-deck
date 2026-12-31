@@ -50,8 +50,10 @@ package struct ScreenLightTrial: Equatable, Sendable {
     package init(state: AmbientStateKey, lighting: AmbientLightingConfig, enabled: Bool, activity: AmbientActivity) {
         self.state = state
         self.lighting = lighting.normalized()
-        let active = enabled ? activity.highestPriority(in: self.lighting) : nil
-        excludedColor = active.flatMap { $0 == .idle ? nil : lighting.rule(for: $0).color }
+        let active = AmbientActivity.highestPriority(
+            in: self.lighting, includeIdle: false, isActive: activity.contains
+        )
+        excludedColor = enabled ? active.map { lighting.rule(for: $0).color } : nil
     }
 }
 

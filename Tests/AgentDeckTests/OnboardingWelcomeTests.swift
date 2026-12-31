@@ -174,6 +174,8 @@ extension OnboardingWelcomeTests {
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "MADE90").isEmpty)
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "设置 → 灯光 → Mac 顶部灯带").isEmpty)
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "屏幕顶边").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "窗口内预览").isEmpty)
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "选中屏幕").isEmpty)
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "菜单栏会亮起").isEmpty)
         let previous = store.preferences
         let frame = MacLightDisplayFixture.builtInBar
