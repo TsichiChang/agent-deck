@@ -179,6 +179,9 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var countsByState: MonitorStateCounts
     public var attentionInstances: [String]
     public var pendingBlockers: [MonitorPendingBlocker]
+    /// Host questions can outlive the turn. Keep the monitor's blockers and watermark intact.
+    public internal(set) var pendingHostQuestions: [MonitorPendingBlocker] = []
+    public var pendingRequestCount: Int { pendingBlockers.count + pendingHostQuestions.count }
     public var process: MonitorProcessFingerprint?
     public var instances: [MonitorInstanceState]
     public var host: DeckHost
@@ -191,10 +194,15 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         SessionStateWatermark(state: state, stateSince: stateSince, turnGeneration: turnGeneration)
     }
 
+    /// Display acknowledged results even when they no longer need attention.
+    public var displayState: DeckState {
+        pendingHostQuestions.isEmpty ? state : .waitingInput
+    }
+
     /// Canonical attention-aware state accounting for acknowledgement watermarks (`hasUnseenError` / `hasUnseenFinished`).
     public var effectiveAttentionState: DeckState {
         if isStale { return .stale }
-        switch state {
+        switch displayState {
         case .waitingInput:
             return .waitingInput
         case .error:

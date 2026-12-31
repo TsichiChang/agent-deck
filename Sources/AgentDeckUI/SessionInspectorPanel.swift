@@ -217,9 +217,9 @@ struct SessionInspectorPanel: View {
     private func selectedSessionDetails(_ item: DeckSurfaceSessionItem) -> some View {
         let session = item.session
         let isFav = item.isFavorite
-        let pending = session.pendingBlockers.count
-        let isWaiting = session.state == .waitingInput
-        let isFailed = session.hasUnseenError || session.state == .error
+        let pending = session.pendingRequestCount
+        let isWaiting = session.displayState == .waitingInput
+        let isFailed = session.hasUnseenError || session.displayState == .error
         let signal = DeckSessionSignal(session: session)
         let sourceMeta = SessionInspectorSourceMetadata(item: item)
 

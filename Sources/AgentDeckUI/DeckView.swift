@@ -186,12 +186,12 @@ package struct DeckView: View {
                     }
                 },
                 onSelectPending: {
-                    if store.selectNextSession(matching: { $0.state == .waitingInput }) != nil {
+                    if store.selectNextSession(matching: { $0.displayState == .waitingInput }) != nil {
                         ui.newMode = false
                     }
                 },
                 onSelectRunning: {
-                    if store.selectNextSession(matching: { $0.state == .working }) != nil {
+                    if store.selectNextSession(matching: { $0.displayState == .working }) != nil {
                         ui.newMode = false
                     }
                 }

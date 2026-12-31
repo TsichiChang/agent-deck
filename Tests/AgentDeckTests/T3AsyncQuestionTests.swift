@@ -1,5 +1,6 @@
 import AgentDeckDomain
 @testable import AgentDeckRuntime
+@testable import AgentDeckUI
 import Foundation
 import SQLite3
 import XCTest
@@ -31,14 +32,15 @@ final class T3AsyncQuestionTests: XCTestCase {
         execute("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE orchestration_v2_projection_runs (
-                run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT
+                run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT,
+                status TEXT NOT NULL
             );
             CREATE TABLE orchestration_v2_projection_nodes (node_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT);
             CREATE TABLE orchestration_v2_projection_runtime_requests (
                 runtime_request_id TEXT PRIMARY KEY, thread_id TEXT, node_id TEXT, kind TEXT, status TEXT,
                 created_at TEXT, resolved_at TEXT, payload_json TEXT
             );
-            INSERT INTO orchestration_v2_projection_runs VALUES ('r1','t3-codex-persisted','pt-4',1,NULL);
+            INSERT INTO orchestration_v2_projection_runs VALUES ('r1','t3-codex-persisted','pt-4',1,NULL,'running');
             INSERT INTO orchestration_v2_projection_nodes VALUES ('n1','t3-codex-persisted','r1');
             """)
         let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
@@ -70,19 +72,26 @@ final class T3AsyncQuestionTests: XCTestCase {
     func testAsyncQuestionFollowsHostChangesWhileMonitorContinuesWorking() async throws {
         try await withStore { store, stream, execute in
             var transitions: [DeckState] = []
-            store.didTransition = { transitions.append($0.state) }
+            store.didTransition = { transitions.append($0.effectiveAttentionState) }
             stream.channel.continuation.yield(.snapshot(working))
             await TestSupport.waitUntil { store.runningCount == 1 }
             XCTAssertEqual(store.runningCount, 1)
 
+            let original = try XCTUnwrap(store.sessions.first)
             // T3 projects the async agentMessage as a pending request without pausing Codex.
             execute(ask("q1"))
             await TestSupport.waitUntil { store.pendingCount == 1 }
             XCTAssertEqual(store.attentionQueue.map(\.id), [id])
-            XCTAssertEqual(store.sessions.first?.state, .waitingInput)
+            XCTAssertEqual(store.sessions.first?.state, .working)
+            XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .waitingInput)
+            XCTAssertEqual(store.sessions.first?.watermark, original.watermark)
+            XCTAssertEqual(store.sessions.first?.reason, original.reason)
+            XCTAssertEqual(store.sessions.first?.attentionInstances, original.attentionInstances)
+            XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .waitingInput)
             XCTAssertEqual(store.sessions.first?.instances, working.sessions[0].instances)
             XCTAssertEqual(store.sessions.first?.countsByState, MonitorStateCounts(working: 1))
-            XCTAssertEqual(store.sessions.first?.pendingBlockers.map(\.kind), ["user_question"])
+            XCTAssertEqual(store.sessions.first?.pendingHostQuestions.map(\.kind), ["user_question"])
+            XCTAssertEqual(store.sessions.first?.pendingBlockers, [])
             XCTAssertEqual(store.surfaceSnapshot.waitingInputCount, 1)
             XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .waitingInput)
             XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.menuBarLighting), .waitingInput)
@@ -101,15 +110,139 @@ final class T3AsyncQuestionTests: XCTestCase {
         }
     }
 
+    private func finished(lifecycle: MonitorLifecycle = .alive) -> MonitorSnapshot {
+        let row = TestSupport.aggregate(
+            id: id, harness: .codex, state: .finished, lifecycle: lifecycle, reason: "turn_completed",
+            cwd: "/tmp/alpha", title: "Task", updatedAt: "2026-12-21T07:00:04Z"
+        )
+        return MonitorSnapshot(capturedAt: row.updatedAt, sessions: [row])
+    }
+
+    private let completeRun = """
+        UPDATE orchestration_v2_projection_runs SET status='completed', completed_at='2026-12-21T07:00:04Z';
+        """
+    private let answer = """
+        UPDATE orchestration_v2_projection_runtime_requests SET status='resolved', resolved_at='2026-12-21T07:00:08Z';
+        """
+
+    func testQuestionSurvivesCompletionAndRestoresUnseenResultWhenAnswered() async throws {
+        try await withStore { store, _, execute in
+            var transitions: [DeckState] = []
+            store.didTransition = { transitions.append($0.effectiveAttentionState) }
+            store.ingestSnapshot(working)
+            execute(ask("q1"))
+            store.ingestSnapshot(working)
+            let asking = store.surfaceSnapshot.ambientActivity
+            execute(completeRun)
+            store.ingestSnapshot(working) // SQLite may record completion before the monitor.
+            XCTAssertEqual(store.pendingCount, 1)
+            store.ingestSnapshot(finished())
+            let session = try XCTUnwrap(store.sessions.first)
+            XCTAssertEqual(session.state, .finished)
+            XCTAssertTrue(session.hasUnseenFinished)
+            XCTAssertEqual(DeckSessionSignal(session: session).compactLabel, "等待回复 1")
+            XCTAssertEqual(session.pendingHostQuestions.map(\.blockerId), ["t3:q1"])
+            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .waitingInput)
+            XCTAssertEqual(store.pendingCount, 1)
+            XCTAssertEqual(store.finishedCount, 0)
+            XCTAssertFalse(store.surfaceSnapshot.ambientActivity.hasNewOccurrence(of: .waitingInput, since: asking))
+            XCTAssertEqual(transitions, [.waitingInput])
+
+            execute(answer)
+            await TestSupport.waitUntil { store.pendingCount == 0 }
+            XCTAssertEqual(store.pendingCount, 0)
+            XCTAssertEqual(store.finishedCount, 1)
+            XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .finished)
+            XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .finished)
+            XCTAssertEqual(transitions, [.waitingInput])
+        }
+    }
+
+    func testVisitAcknowledgesOnlyCompletionAndAnswerClearsWithoutMonitorRefresh() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1") + completeRun)
+            store.ingestSnapshot(finished())
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("""
+                UPDATE orchestration_v2_projection_threads
+                SET payload_json='{"lastVisitedAt":"2026-12-21T07:00:06Z"}' WHERE thread_id='t3-codex-persisted';
+                """)
+            await TestSupport.waitUntil { store.sessions.first?.hasUnseenFinished == false }
+            XCTAssertEqual(store.sessions.first?.hasUnseenFinished, false)
+            XCTAssertEqual(store.pendingCount, 1)
+            XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .waitingInput)
+            execute(answer)
+            await TestSupport.waitUntil { store.pendingCount == 0 }
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .idle)
+            XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .finished)
+        }
+    }
+
+    func testPersistedCompletedThreadKeepsQuestionOnlyUntilNextRun() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1") + completeRun)
+            execute("UPDATE orchestration_v2_projection_threads SET active_provider_thread_id=NULL")
+            store.ingestSnapshot(finished(lifecycle: .ended))
+            XCTAssertEqual(store.pendingCount, 1)
+            store.acknowledgeSession(id)
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("""
+                INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-new',2,NULL,'running');
+                """)
+            await TestSupport.waitUntil { store.pendingCount == 0 }
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+    }
+
+    func testPendingRequestSurvivesCompletionWithoutRunStatusColumn() async throws {
+        try await withStore { store, _, execute in
+            execute("ALTER TABLE orchestration_v2_projection_runs DROP COLUMN status")
+            execute(ask("q1"))
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("UPDATE orchestration_v2_projection_runs SET completed_at='2026-12-21T07:00:04Z'")
+            store.ingestSnapshot(finished())
+            XCTAssertEqual(store.pendingCount, 1)
+        }
+    }
+
+    func testQuestionOutranksAnUnseenErrorAndCompletion() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1") + completeRun)
+            var snapshot = finished()
+            snapshot.sessions.append(TestSupport.aggregate(
+                id: "codex:failed", harness: .codex, state: .error, cwd: "/tmp/alpha", title: "Failed"
+            ))
+            snapshot.sessions.append(TestSupport.aggregate(
+                id: "codex:done", harness: .codex, state: .finished, cwd: "/tmp/alpha", title: "Done"
+            ))
+            store.ingestSnapshot(snapshot)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [id, "codex:failed", "codex:done"])
+            XCTAssertEqual(store.attentionQueue.map(\.state), [.finished, .error, .finished])
+            XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .waitingInput)
+        }
+    }
+
+    func testCancelledRunCannotKeepAPendingQuestion() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1") + completeRun)
+            execute("UPDATE orchestration_v2_projection_runs SET status='cancelled'")
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 0)
+        }
+    }
+
     func testQuestionsAndApprovalResolveIndependentlyWithoutDuplicateTransitions() async throws {
         try await withStore { store, _, execute in
             var transitions: [DeckState] = []
-            store.didTransition = { transitions.append($0.state) }
+            store.didTransition = { transitions.append($0.effectiveAttentionState) }
             store.ingestSnapshot(working)
             execute(ask("q1") + ask("q2"))
             store.ingestSnapshot(working)
             XCTAssertEqual(store.pendingCount, 1)
-            XCTAssertEqual(store.sessions.first?.pendingBlockers.count, 2)
+            XCTAssertEqual(store.sessions.first?.pendingRequestCount, 2)
 
             let approval = TestSupport.aggregate(
                 id: id, harness: .codex, state: .waitingInput, reason: "permission_approval",
@@ -118,10 +251,12 @@ final class T3AsyncQuestionTests: XCTestCase {
             let waiting = MonitorSnapshot(capturedAt: approval.updatedAt, sessions: [approval])
             execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved' WHERE runtime_request_id='q1'")
             store.ingestSnapshot(waiting)
-            XCTAssertEqual(store.sessions.first?.pendingBlockers.map(\.kind), ["permission_approval", "user_question"])
+            XCTAssertEqual(store.sessions.first?.pendingBlockers.map(\.kind), ["permission_approval"])
+            XCTAssertEqual(store.sessions.first?.pendingHostQuestions.map(\.kind), ["user_question"])
+            XCTAssertEqual(store.sessions.first?.pendingRequestCount, 2)
             XCTAssertEqual(store.sessions.first?.reason, "permission_approval")
             store.ingestSnapshot(working)
-            XCTAssertEqual(store.sessions.first?.pendingBlockers.count, 1)
+            XCTAssertEqual(store.sessions.first?.pendingRequestCount, 1)
             XCTAssertEqual(store.pendingCount, 1)
 
             execute("UPDATE orchestration_v2_projection_runtime_requests SET status='cancelled' WHERE runtime_request_id='q2'")
@@ -158,7 +293,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             execute("""
                 UPDATE orchestration_v2_projection_threads SET active_provider_thread_id='pt-new'
                 WHERE thread_id='t3-codex-persisted';
-                INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-new',2,NULL);
+                INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-new',2,NULL,'running');
                 """)
             store.ingestSnapshot(both)
             XCTAssertTrue(store.attentionQueue.isEmpty)
@@ -180,7 +315,7 @@ final class T3AsyncQuestionTests: XCTestCase {
 
             execute("""
                 UPDATE orchestration_v2_projection_provider_threads SET last_run_ordinal=2 WHERE provider_thread_id='pt-4';
-                INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-4',2,NULL);
+                INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-4',2,NULL,'running');
                 """)
             var next = working
             next.sessions[0].instances[0].turnGeneration += 1
@@ -236,7 +371,8 @@ final class T3AsyncQuestionTests: XCTestCase {
             store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
             XCTAssertEqual(store.pendingCount, 1)
             store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
-            XCTAssertEqual(store.sessions.first?.state, .waitingInput)
+            XCTAssertEqual(store.sessions.first?.state, .working)
+            XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .waitingInput)
             XCTAssertEqual(store.sessions.first?.instances.first?.primaryState, .working)
 
             // A synchronous request already has its own monitor blocker.

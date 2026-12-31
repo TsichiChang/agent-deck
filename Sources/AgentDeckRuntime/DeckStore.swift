@@ -1068,8 +1068,10 @@ public final class DeckStore: ObservableObject {
             )
         }
         let shouldMonitorQuestions = monitoredKinds.contains(.t3) && boardState.sessions.contains {
-            $0.host.kind == .t3 && $0.harness.supportsT3AsyncQuestions && $0.isAlive
-                && ($0.state == .working || $0.state == .waitingInput)
+            !$0.pendingHostQuestions.isEmpty || (
+                $0.host.kind == .t3 && $0.harness.supportsT3AsyncQuestions && $0.isAlive
+                    && ($0.state == .working || $0.state == .waitingInput)
+            )
         }
         guard monitoringRequested, shouldMonitorVisits || shouldMonitorQuestions else {
             hostVisitTask?.cancel()

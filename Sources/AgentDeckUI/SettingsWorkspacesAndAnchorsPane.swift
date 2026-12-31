@@ -606,11 +606,11 @@ private struct SettingsAnchorLiveSummary: View {
 
     var body: some View {
         let primary = resolvePrimary()
-        let dotHex = primary.map { surface.snapshot.colorHex(for: $0.state) } ?? DeckColorHex.emptyStateColor
+        let dotHex = primary.map { surface.snapshot.colorHex(for: $0.displayState) } ?? DeckColorHex.emptyStateColor
 
         HStack(spacing: 9) {
             Circle()
-                .fill(DeckPalette.resolvedStatusDot(hex: dotHex, state: primary?.state))
+                .fill(DeckPalette.resolvedStatusDot(hex: dotHex, state: primary?.displayState))
                 .frame(width: 7.5, height: 7.5)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -620,7 +620,7 @@ private struct SettingsAnchorLiveSummary: View {
                         .foregroundStyle(DeckPalette.textPrimary)
 
                     if let primary {
-                        Text("\(primary.title) · \(primary.state.title)")
+                        Text("\(primary.title) · \(primary.displayState.title)")
                             .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                             .foregroundStyle(DeckPalette.textSecondary)
                             .lineLimit(1)

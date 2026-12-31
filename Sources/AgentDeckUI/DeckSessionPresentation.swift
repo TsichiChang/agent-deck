@@ -56,11 +56,12 @@ struct DeckSessionSignal {
 
     init(session: DeckSession, mutedTextColor: Color = DeckPalette.textSecondary) {
         let attentionState = session.effectiveAttentionState
-        switch session.state {
+        let displayState = session.displayState
+        switch displayState {
         case .stale:
             dotColor = DeckPalette.statusIdleDot
             textColor = DeckPalette.textTertiary
-            compactLabel = session.state.title
+            compactLabel = displayState.title
             detailLabel = compactLabel
             hasActiveSignal = false
         case .error:
@@ -73,15 +74,15 @@ struct DeckSessionSignal {
         case .waitingInput:
             dotColor = DeckPalette.signalAmber
             textColor = DeckPalette.signalAmber
-            let pending = session.pendingBlockers.count
-            compactLabel = pending > 0 ? "等待回复 \(pending)" : session.state.title
-            detailLabel = pending > 0 ? "等待回复 · \(pending)" : session.state.title
+            let pending = session.pendingRequestCount
+            compactLabel = pending > 0 ? "等待回复 \(pending)" : displayState.title
+            detailLabel = pending > 0 ? "等待回复 · \(pending)" : displayState.title
             hasActiveSignal = true
         case .working:
             dotColor = DeckPalette.signalBlue
             textColor = DeckPalette.textPrimary
-            compactLabel = session.state.title
-            detailLabel = session.state.title
+            compactLabel = displayState.title
+            detailLabel = displayState.title
             hasActiveSignal = true
         case .finished:
             if attentionState == .finished {
@@ -93,15 +94,15 @@ struct DeckSessionSignal {
             } else {
                 dotColor = DeckPalette.statusIdleDot
                 textColor = mutedTextColor
-                compactLabel = session.state.title
-                detailLabel = session.state.title
+                compactLabel = displayState.title
+                detailLabel = displayState.title
                 hasActiveSignal = false
             }
         case .idle:
             dotColor = DeckPalette.statusIdleDot
             textColor = mutedTextColor
-            compactLabel = session.state.title
-            detailLabel = session.state.title
+            compactLabel = displayState.title
+            detailLabel = displayState.title
             hasActiveSignal = false
         }
     }

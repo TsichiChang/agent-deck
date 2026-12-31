@@ -47,8 +47,8 @@ public struct AnchorCoordinator: Sendable {
         let rTier = urgencyTier(for: rhs)
         if lTier != rTier { return lTier < rTier }
         if lhs.host.supportsJump != rhs.host.supportsJump { return lhs.host.supportsJump }
-        if lhs.pendingBlockers.count != rhs.pendingBlockers.count {
-            return lhs.pendingBlockers.count > rhs.pendingBlockers.count
+        if lhs.pendingRequestCount != rhs.pendingRequestCount {
+            return lhs.pendingRequestCount > rhs.pendingRequestCount
         }
         let cmp = DeckSession.compareUpdatedAtDescending(lhs, rhs)
         return cmp == .orderedSame ? lhs.id < rhs.id : cmp == .orderedAscending

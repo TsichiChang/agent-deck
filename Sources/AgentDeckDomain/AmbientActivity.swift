@@ -5,7 +5,8 @@ import Foundation
 package final class AmbientActivity: Equatable, Sendable {
     private struct Occurrence: Hashable, Sendable {
         let id: String
-        let watermark: SessionStateWatermark
+        // A change in execution state does not restart a pending question's flash.
+        let watermark: SessionStateWatermark?
     }
 
     package static let empty = AmbientActivity([])
@@ -17,7 +18,10 @@ package final class AmbientActivity: Equatable, Sendable {
         for session in sessions {
             let state = session.effectiveAttentionState
             guard state != .idle, let key = AmbientStateKey(rawValue: state.rawValue) else { continue }
-            groups[key, default: []].insert(Occurrence(id: session.id, watermark: session.watermark))
+            groups[key, default: []].insert(Occurrence(
+                id: session.id,
+                watermark: session.pendingHostQuestions.isEmpty ? session.watermark : nil
+            ))
         }
         self.groups = groups
     }

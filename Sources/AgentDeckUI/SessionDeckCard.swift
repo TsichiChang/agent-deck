@@ -111,7 +111,7 @@ struct SessionDeckCard: View {
                 if let rank = item.attentionRank {
                     Text("#\(rank)")
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                        .foregroundStyle(session.state == .error ? DeckPalette.signalRed : DeckPalette.signalAmber)
+                        .foregroundStyle(session.displayState == .error ? DeckPalette.signalRed : DeckPalette.signalAmber)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
                         .background(DeckPalette.surfaceRecessed, in: Capsule())
@@ -157,9 +157,9 @@ struct SessionDeckCard: View {
                     Text(blocking)
                         .font(.system(size: DeckTypography.minimumMetadataSize))
                         .foregroundStyle(
-                            session.state == .error
+                            session.displayState == .error
                                 ? DeckPalette.signalRed
-                                : (session.state == .waitingInput ? DeckPalette.signalAmber : DeckPalette.textTertiary)
+                                : (session.displayState == .waitingInput ? DeckPalette.signalAmber : DeckPalette.textTertiary)
                         )
                         .lineLimit(1)
                 }

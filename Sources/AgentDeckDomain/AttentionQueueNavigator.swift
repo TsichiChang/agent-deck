@@ -13,9 +13,9 @@ public struct AttentionQueueNavigator: Equatable, Sendable {
     /// for `waiting_input`, newest `updatedAt`, and deterministic session ID tie-break.
     /// Sidebar filters and favorites never reorder the Attention Queue.
     public static func isEarlier(_ lhs: DeckSession, _ rhs: DeckSession) -> Bool {
-        if lhs.state != rhs.state { return lhs.state.priority < rhs.state.priority }
-        if lhs.state == .waitingInput && lhs.pendingBlockers.count != rhs.pendingBlockers.count {
-            return lhs.pendingBlockers.count > rhs.pendingBlockers.count
+        if lhs.displayState != rhs.displayState { return lhs.displayState.priority < rhs.displayState.priority }
+        if lhs.displayState == .waitingInput && lhs.pendingRequestCount != rhs.pendingRequestCount {
+            return lhs.pendingRequestCount > rhs.pendingRequestCount
         }
         let order = DeckSession.compareUpdatedAtDescending(lhs, rhs)
         return order == .orderedSame ? lhs.id < rhs.id : order == .orderedAscending

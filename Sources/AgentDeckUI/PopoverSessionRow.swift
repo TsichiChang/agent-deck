@@ -163,7 +163,7 @@ struct PopoverSessionRow: View {
                         .fixedSize()
                 }
                 Spacer(minLength: 0)
-                if session.state == .finished && !signal.hasActiveSignal {
+                if session.displayState == .finished && !signal.hasActiveSignal {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(statusTextColor)
@@ -193,10 +193,10 @@ struct PopoverSessionRow: View {
             .foregroundStyle(DeckPalette.textSecondary)
             .lineLimit(1)
 
-            if session.state == .waitingInput || session.state == .error, let blocking = item.blockingSummary {
+            if session.displayState == .waitingInput || session.displayState == .error, let blocking = item.blockingSummary {
                 Text(blocking)
                     .font(.system(size: DeckTypography.minimumMetadataSize))
-                    .foregroundStyle(session.state == .error ? DeckPalette.signalRed : DeckPalette.signalAmber)
+                    .foregroundStyle(session.displayState == .error ? DeckPalette.signalRed : DeckPalette.signalAmber)
                     .lineLimit(1)
             }
         }

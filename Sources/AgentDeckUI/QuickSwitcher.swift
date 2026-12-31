@@ -29,7 +29,7 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
     }
 
     static func statusDotToken(for item: Item) -> DeckAdaptiveColor {
-        DeckPalette.resolvedStatusDotToken(hex: item.projected.stateColorHex, state: item.session.state)
+        DeckPalette.resolvedStatusDotToken(hex: item.projected.stateColorHex, state: item.session.displayState)
     }
 
     public enum Scope: String, CaseIterable, Identifiable, Sendable {
@@ -315,8 +315,8 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
             (session.host.displayName.lowercased(), 85),
             (session.host.shortLabel.lowercased(), 85),
             (session.host.kind.rawValue.lowercased(), 85),
-            (session.state.title.lowercased(), 75),
-            (session.state.rawValue.lowercased(), 75),
+            (session.displayState.title.lowercased(), 75),
+            (session.displayState.rawValue.lowercased(), 75),
             ((projected.blockingSummary ?? session.summary ?? "").lowercased(), 70),
             (projected.workspacePath.lowercased(), 60)
         ]

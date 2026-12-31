@@ -423,6 +423,15 @@ public final class T3SQLiteStore: @unchecked Sendable {
     // Start with the indexed pending requests. Older T3 databases can lack these
     // projections, so keep the optional query independent of identity resolution.
     private static func pendingQuestionsBySession(db: OpaquePointer) -> [SessionKey: [MonitorPendingBlocker]] {
+        // Older projections lack run status. Keep their explicit pending requests until
+        // resolution or supersession. The monitor still excludes cancelled/exited sessions.
+        let hasStatus = sqlite3_table_column_metadata(
+            db, nil, "orchestration_v2_projection_runs", "status", nil, nil, nil, nil, nil
+        ) == SQLITE_OK
+        let completed = hasStatus ? "r.status = 'completed'" : "r.completed_at IS NOT NULL"
+        let eligibleRun = hasStatus
+            ? "r.status IN ('preparing', 'starting', 'running', 'waiting', 'completed')"
+            : "1"
         let sql = """
         SELECT q.thread_id, \(nativeIDSQL), q.runtime_request_id, q.created_at
         FROM orchestration_v2_projection_runtime_requests q
@@ -431,11 +440,19 @@ public final class T3SQLiteStore: @unchecked Sendable {
         JOIN orchestration_v2_projection_provider_threads pt
           ON pt.provider_thread_id = r.provider_thread_id AND pt.thread_id = q.thread_id
         JOIN orchestration_v2_projection_threads t
-          ON t.thread_id = q.thread_id AND t.active_provider_thread_id = pt.provider_thread_id
+          ON t.thread_id = q.thread_id
+         AND (t.active_provider_thread_id = pt.provider_thread_id
+              OR (t.active_provider_thread_id IS NULL AND \(completed)))
         WHERE q.status = 'pending' AND q.kind = 'user_input' AND q.resolved_at IS NULL
           AND CASE WHEN json_valid(q.payload_json)
                    THEN json_extract(q.payload_json, '$.responseCapability.type') END = 'message'
-          AND r.completed_at IS NULL AND r.ordinal = pt.last_run_ordinal
+          AND \(eligibleRun)
+          AND r.ordinal = pt.last_run_ordinal
+          -- Provider rotation can leave the previous provider's last ordinal unchanged.
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs newer
+            WHERE newer.thread_id = r.thread_id AND newer.ordinal > r.ordinal
+          )
         ORDER BY q.created_at, q.runtime_request_id
         """
         var stmt: OpaquePointer?

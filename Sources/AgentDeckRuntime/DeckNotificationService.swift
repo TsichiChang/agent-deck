@@ -102,6 +102,6 @@ package final class DeckNotificationService {
 
     package func notify(_ session: DeckSession) {
         guard isEnabled, isAllowed else { return }
-        bridge.deliver("AgentDeck · \(session.state.title)", "打开 AgentDeck 查看会话。")
+        bridge.deliver("AgentDeck · \(session.displayState.title)", "打开 AgentDeck 查看会话。")
     }
 }

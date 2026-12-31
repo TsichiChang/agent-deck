@@ -18,6 +18,7 @@ public enum DeckKeyIndicator: Equatable, Hashable, Sendable {
 
 extension DeckSession {
     package var displaySummary: String? {
+        if !pendingHostQuestions.isEmpty && pendingBlockers.isEmpty { return "请在原会话中回答提问。" }
         if let text = summary?.nonEmptyTrimmed, text != title { return text }
         for blocker in pendingBlockers {
             if let text = blocker.summary?.nonEmptyTrimmed, text != title { return text }
@@ -321,8 +322,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             harnessLabel: harnessCatalog.shortLabel(for: session.harness),
             workspaceName: session.project.name,
             workspacePath: session.workspacePath ?? session.project.path,
-            state: session.state,
-            stateColorHex: stateColors[session.state.rawValue] ?? session.state.hex,
+            state: session.displayState,
+            stateColorHex: stateColors[session.displayState.rawValue] ?? session.displayState.hex,
             blockingSummary: session.displaySummary,
             attentionRank: attentionRank,
             showHost: showsHostNames,

@@ -291,7 +291,11 @@ public struct SessionStateEngine: Sendable {
     public private(set) var lastSnapshot: MonitorSnapshot?
 
     private var watermarks: [String: SessionStateWatermark]
-    private var knownStates: [String: DeckState] = [:]
+    private struct TransitionBaseline: Sendable {
+        let execution: DeckState
+        let display: DeckState
+    }
+    private var knownStates: [String: TransitionBaseline] = [:]
     private var lastHosts: ResolvedSnapshotHosts = .init()
     private var configuredProjects: [DeckProject] = []
 
@@ -824,12 +828,12 @@ public struct SessionStateEngine: Sendable {
     }
 
     private mutating func detectTransitions(in sessions: [DeckSession]) -> [DeckSession] {
-        var nextKnown: [String: DeckState] = [:]
+        var nextKnown: [String: TransitionBaseline] = [:]
         nextKnown.reserveCapacity(sessions.count)
         var changes: [DeckSession] = []
 
         for session in sessions {
-            let current = session.state
+            let current = session.displayState
             if current == .stale {
                 // Keep previous non-stale baseline intact so waiting_input -> stale -> waiting_input never spams.
                 if let previous = knownStates[session.id] {
@@ -838,8 +842,8 @@ public struct SessionStateEngine: Sendable {
                 continue
             }
             let previous = knownStates[session.id]
-            nextKnown[session.id] = current
-            guard let previous, previous != current else {
+            nextKnown[session.id] = TransitionBaseline(execution: session.state, display: current)
+            guard let previous, previous.display != current else {
                 continue
             }
             switch current {
@@ -847,7 +851,9 @@ public struct SessionStateEngine: Sendable {
                 changes.append(session)
             case .error where session.hasUnseenError:
                 changes.append(session)
-            case .finished where session.isAlive && !session.isTerminalExitReason && session.hasUnseenFinished:
+            // Answering a question may uncover an existing result. Only notify a new completion.
+            case .finished where previous.execution != .finished && session.isAlive
+                && !session.isTerminalExitReason && session.hasUnseenFinished:
                 changes.append(session)
             default:
                 break
@@ -1144,8 +1150,8 @@ public struct SessionStateEngine: Sendable {
         let r = favorites.contains(rhs.id)
         if l != r { return l }
         if lhs.isStale != rhs.isStale { return !lhs.isStale }
-        let lActive = lhs.state == .waitingInput ? 0 : (lhs.state == .working ? 1 : 2)
-        let rActive = rhs.state == .waitingInput ? 0 : (rhs.state == .working ? 1 : 2)
+        let lActive = lhs.displayState == .waitingInput ? 0 : (lhs.displayState == .working ? 1 : 2)
+        let rActive = rhs.displayState == .waitingInput ? 0 : (rhs.displayState == .working ? 1 : 2)
         if lActive != rActive { return lActive < rActive }
         let cmp = DeckSession.compareUpdatedAtDescending(lhs, rhs)
         if cmp != .orderedSame { return cmp == .orderedAscending }
@@ -1157,7 +1163,7 @@ public struct SessionStateEngine: Sendable {
         let r = favorites.contains(rhs.id)
         if l != r { return l }
         if lhs.isStale != rhs.isStale { return !lhs.isStale }
-        if lhs.state.priority != rhs.state.priority { return lhs.state.priority < rhs.state.priority }
+        if lhs.displayState.priority != rhs.displayState.priority { return lhs.displayState.priority < rhs.displayState.priority }
         let cmp = DeckSession.compareUpdatedAtDescending(lhs, rhs)
         if cmp != .orderedSame { return cmp == .orderedAscending }
         return lhs.id < rhs.id
@@ -1187,15 +1193,17 @@ extension DeckSession {
 
 private extension DeckSession {
     mutating func includeHostQuestions(_ questions: [MonitorPendingBlocker]) {
-        guard let first = questions.first, isAlive, state == .working || state == .waitingInput,
+        guard !isTerminalExitReason, state.canHaveHostQuestions,
               let root = rootInstanceId.flatMap({ id in instances.first { $0.instanceId == id } }) ?? instances.first,
-              root.lifecycle == .alive, root.primaryState == .working || root.primaryState == .waitingInput else { return }
+              root.primaryState.canHaveHostQuestions, !Self.isTerminalExitReason(root.reason),
+              root.lifecycle == .alive || (root.primaryState == .finished && hasPersistentHostEntry)
+        else { return }
+        pendingHostQuestions = questions
+    }
+}
 
-        pendingBlockers += questions
-        if !attentionInstances.contains(root.instanceId) { attentionInstances.append(root.instanceId) }
-        guard state == .working else { return } // Preserve any existing approval reason.
-        state = .waitingInput
-        reason = "user_question"
-        stateSince = first.requestedAt ?? stateSince
+private extension DeckState {
+    var canHaveHostQuestions: Bool {
+        self == .working || self == .waitingInput || self == .finished
     }
 }
