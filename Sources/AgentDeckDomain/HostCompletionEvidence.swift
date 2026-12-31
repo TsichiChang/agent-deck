@@ -18,18 +18,25 @@ package enum HostCompletionEvidence: Equatable, Sendable {
 
 /// Keep the unread observation with the committed result, never with an in-flight SQLite query.
 struct HostCompletionReadState: Sendable {
-    private struct T3Target: Equatable {
-        let environmentID: String?
-        let threadID: String
-        let forkedFrom: String?
+    private enum Target: Equatable {
+        case t3(environmentID: String?, threadID: String, forkedFrom: String?)
+        case codex(nativeID: String)
     }
 
-    private var t3Target: T3Target?
+    private var target: Target?
     private var t3RunID: String?
     private var previousRunID: String?
     private var completion: SessionStateWatermark?
     private var observedUnread: Set<HostCompletionEvidence.LocalIdentity> = []
     private var consumedThrough: Date?
+
+    var hostKind: DeckHostKind? {
+        switch target {
+        case .codex: .codexDesktop
+        case .t3: .t3
+        case nil: nil
+        }
+    }
 
     /// Two different turns can finish within the same timestamp precision.
     /// A visit already used for the first one cannot confirm the second.
@@ -46,7 +53,7 @@ struct HostCompletionReadState: Sendable {
         if completion != result {
             previousRunID = t3RunID ?? previousRunID
             t3RunID = nil
-            t3Target = nil
+            target = nil
             observedUnread.removeAll()
             completion = result
         }
@@ -54,10 +61,10 @@ struct HostCompletionReadState: Sendable {
         case let (.t3(identity), .t3(source, runID, visitedAt)):
             guard source == nativeID, !identity.isSubagent, let threadID = identity.threadId,
                   result.hostThreadId == nil || result.hostThreadId == threadID else { return false }
-            let target = T3Target(environmentID: identity.environmentId, threadID: threadID,
-                                  forkedFrom: identity.forkedFromThreadId)
-            if t3Target == nil { t3Target = target }
-            guard t3Target == target else { return false }
+            let current = Target.t3(environmentID: identity.environmentId, threadID: threadID,
+                                    forkedFrom: identity.forkedFromThreadId)
+            if target == nil { target = current }
+            guard target == current else { return false }
             // The monitor can deliver the next completion before T3 updates last_run_ordinal.
             if let previousRunID, runID == nil || runID == previousRunID { return false }
             if t3RunID == nil { t3RunID = runID }
@@ -65,6 +72,8 @@ struct HostCompletionReadState: Sendable {
             return consume(visitedAt, after: completed)
         case let (.codexDesktop(threadID, _), .codex(source, readAt, unread)):
             guard threadID == nativeID, source == nativeID, result.hostThreadId == nil else { return false }
+            if target == nil { target = .codex(nativeID: threadID) }
+            guard target == .codex(nativeID: threadID) else { return false }
             if consume(readAt, after: completed) { return true }
             let nowUnread = unread.filter(\.value).keys
             if !nowUnread.isEmpty {

@@ -154,9 +154,10 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 if !match.identity.isSubagent && !aggregate.isOrphanSubagent {
                     persistentIDs.insert(aggregate.sessionId)
                 }
-                visits[aggregate.sessionId] = match.lastVisitedAt
+                let visit = match.lastVisitedAt.flatMap { $0 <= now ? $0 : nil }
+                visits[aggregate.sessionId] = visit
                 completionEvidence[aggregate.sessionId] = .t3(
-                    nativeID: match.nativeId, runID: match.runID, visitedAt: match.lastVisitedAt
+                    nativeID: match.nativeId, runID: match.runID, visitedAt: visit
                 )
                 if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
@@ -193,8 +194,9 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             if desktopHost == .codexDesktop {
                 let originators = loadedCodexOriginators ?? {
                     let loaded = reader.originatorsSnapshot()
-                    loadedCodexOriginators = loaded
-                    return loaded
+                    codexReadStateSession.originatorGeneration = loaded.generation
+                    loadedCodexOriginators = loaded.value
+                    return loaded.value
                 }()
                 codexOriginator = candidateNativeIDs.lazy.compactMap { id in
                     id.nonEmptyTrimmed.flatMap { originators[$0] }

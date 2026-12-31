@@ -372,6 +372,11 @@ public struct SessionStateEngine: Sendable {
     public var errorCount: Int { state.errorCount }
     public var acknowledgedWatermarks: [String: SessionStateWatermark] { watermarks }
 
+    /// A temporary gap in the host index must not stop watching the original host.
+    package func completionHostKind(for sessionID: String) -> DeckHostKind? {
+        hostReadStates[sessionID]?.hostKind
+    }
+
     // MARK: - Explicit Actions
 
     /// Single-pass atomic ingestion:

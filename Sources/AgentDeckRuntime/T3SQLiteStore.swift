@@ -260,6 +260,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
         }
         let hasRuns = ["thread_id", "ordinal", "completed_at"].allSatisfy(hasRunColumn)
         let hasRunID = hasRuns && hasRunColumn("run_id")
+        let checkProvider = hasRuns && hasRunColumn("provider_thread_id")
         let runJoin = hasRuns ? """
         LEFT JOIN orchestration_v2_projection_runs r
           ON r.thread_id = pt.thread_id AND r.ordinal = pt.last_run_ordinal
@@ -332,7 +333,8 @@ public final class T3SQLiteStore: @unchecked Sendable {
             AND json_extract(t.payload_json, '$.lineage.relationshipToParent') = 'subagent'
             THEN 1 ELSE 0
           END AS is_subagent,
-          \(hasRunID ? "r.run_id" : "NULL")
+          \(hasRunID ? "r.run_id" : "NULL"),
+          \(checkProvider ? "r.provider_thread_id <> pt.provider_thread_id" : "0") AS different_provider
         FROM orchestration_v2_projection_provider_threads pt
         JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
         \(runJoin)
@@ -411,11 +413,14 @@ public final class T3SQLiteStore: @unchecked Sendable {
             var match = T3IdentityMatch(
                 nativeId: nativeId,
                 identity: identity,
-                lastVisitedAt: resultVisit(),
                 isArchived: isArchived,
                 isDeleted: isDeleted
             )
-            match.runID = columnText(17)
+            // A provider rotation can leave two native threads pointing to the same ordinal.
+            if sqlite3_column_int(stmt, 18) == 0 {
+                match.runID = columnText(17)
+                match.lastVisitedAt = resultVisit()
+            }
             if !questions.isEmpty, let source = identity.sourceThreadId,
                let pending = questions[SessionKey(threadID: source, nativeID: nativeId)] {
                 match.pendingQuestions = pending

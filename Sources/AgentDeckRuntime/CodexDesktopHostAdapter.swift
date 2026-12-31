@@ -84,20 +84,25 @@ public final class CodexSQLiteOriginatorReader: @unchecked Sendable {
         return CodexSQLiteOriginatorReader(codexHome: URL(fileURLWithPath: codexHome))
     }
 
-    func originatorsSnapshot() -> [String: String] {
+    func originatorsSnapshot() -> (value: [String: String], generation: UInt64) {
         guard let dbPath = databasePath else {
-            return [:]
+            return ([:], 0)
         }
-        return cache.value(watchedPaths: [dbPath, dbPath + "-wal"]) {
+        return cache.valueWithGeneration(watchedPaths: [dbPath, dbPath + "-wal"]) {
             self.readOriginators(databasePath: dbPath)
         }
+    }
+
+    func hasOriginatorChanges(since generation: UInt64) -> Bool {
+        guard let path = databasePath else { return false }
+        return cache.generation != generation || cache.needsRefresh(watchedPaths: [path, path + "-wal"])
     }
 
     public func originator(forNativeSessionId nativeId: String) -> String? {
         guard let key = nativeId.nonEmptyTrimmed else {
             return nil
         }
-        return originatorsSnapshot()[key]
+        return originatorsSnapshot().value[key]
     }
 
     func hasReadStateChanges(since generation: ReadStateGeneration) -> Bool {
@@ -292,6 +297,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     public static let defaultReadStateGraceInterval: TimeInterval = 3.0
 
     struct ResolutionSession {
+        var originatorGeneration: UInt64?
         var loadedReadState: (
             desktop: CodexSQLiteOriginatorReader.DesktopDatabaseReadState,
             global: CodexSQLiteOriginatorReader.GlobalReadState,
@@ -302,22 +308,26 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     public let hostKind: DeckHostKind = .codexDesktop
 
     private let reader: CodexSQLiteOriginatorReader
+    private let nowProvider: @Sendable () -> Date
     private let lock = NSLock()
     private var hasActiveSessions = false
+    private var lastOriginatorGeneration: UInt64?
     private var lastConsumedGeneration = CodexSQLiteOriginatorReader.ReadStateGeneration()
 
     public init(
         reader: CodexSQLiteOriginatorReader,
-        nowProvider _: @escaping @Sendable () -> Date = Date.init,
+        nowProvider: @escaping @Sendable () -> Date = Date.init,
         graceInterval _: TimeInterval = CodexDesktopReadStateProvider.defaultReadStateGraceInterval
     ) {
         self.reader = reader
+        self.nowProvider = nowProvider
     }
 
     public var hasVisitChanges: Bool {
-        let (active, seenGen) = lock.withLock {
-            (hasActiveSessions, lastConsumedGeneration)
+        let (active, seenGen, originators) = lock.withLock {
+            (hasActiveSessions, lastConsumedGeneration, lastOriginatorGeneration)
         }
+        if let originators, reader.hasOriginatorChanges(since: originators) { return true }
         return active && reader.hasReadStateChanges(since: seenGen)
     }
 
@@ -337,11 +347,13 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
         let desktop = readState.desktop
         let unread = desktop.unreadAutomationThreadIDs.contains(threadID)
             ? [:] : readState.global.localUnread.mapValues { $0.contains(threadID) }
-        return .codex(nativeID: threadID, readAt: desktop.readAtByThreadID[threadID], unreadByIdentity: unread)
+        let readAt = desktop.readAtByThreadID[threadID].flatMap { $0 <= nowProvider() ? $0 : nil }
+        return .codex(nativeID: threadID, readAt: readAt, unreadByIdentity: unread)
     }
 
     func finishResolutionSession(_ session: ResolutionSession) {
         lock.withLock {
+            lastOriginatorGeneration = session.originatorGeneration
             hasActiveSessions = session.loadedReadState != nil
             if let loaded = session.loadedReadState {
                 lastConsumedGeneration = loaded.generation
