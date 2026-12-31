@@ -50,7 +50,7 @@ public final class DeckPreferencesSlice: ObservableObject {
             source = .hotkey(target)
         case .sessionColor, .syncKeyColors, .resetColors:
             source = .editor(.sessionColors)
-        case .menuBarLightEnabled, .menuBarLightHeight, .menuBarLightDisplayTarget, .updateMenuBarLighting,
+        case .menuBarLightEnabled, .menuBarLightHeight, .menuBarLightHideInFullScreen, .menuBarLightDisplayTarget, .updateMenuBarLighting,
              .applyMenuBarLightingPreset, .resetMenuBarLighting:
             source = .editor(.macMenuBar)
         case .nativeAmbient, .ambientEnabled, .keyMatrixEnabled, .keyMatrixBackgroundColor,

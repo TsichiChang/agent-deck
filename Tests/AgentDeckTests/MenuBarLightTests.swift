@@ -477,6 +477,8 @@ final class MenuBarLightTests: XCTestCase {
             XCTAssertEqual(panel.level, .statusBar)
         }
         XCTAssertTrue(panel.collectionBehavior.contains(.ignoresCycle))
+        XCTAssertTrue(panel.collectionBehavior.contains([.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]))
+        XCTAssertFalse(panel.collectionBehavior.contains(.fullScreenNone))
         let light = try XCTUnwrap(MenuBarLight(tone: .running, lighting: .standard))
         panel.display(light, reduceMotion: false)
         let band = try XCTUnwrap(panel.contentView?.layer?.sublayers?.first as? CAGradientLayer)

@@ -25,6 +25,7 @@ struct MacLightDisplayFixture {
     @MainActor
     final class Screens {
         var environment = ScreenEnvironment(displays: [MacLightDisplayFixture.builtIn])
+        var windows: [NSDictionary]? = []
     }
 
     private static let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
@@ -41,7 +42,7 @@ struct MacLightDisplayFixture {
         let screens = Screens()
         self.screens = screens
         settings = MacMenuBarSettingsFixture(persistence: persistence)
-        inventory = ScreenInventoryMonitor { screens.environment }
+        inventory = ScreenInventoryMonitor(readEnvironment: { screens.environment }, readWindows: { screens.windows })
         controller = MenuBarLightController(screenInventory: inventory)
         subscription = settings.store.$surfaceSnapshot.sink { [controller] snapshot in
             controller.update(MenuBarStatusSignature(snapshot: snapshot))

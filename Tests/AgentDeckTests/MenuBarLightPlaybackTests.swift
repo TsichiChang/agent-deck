@@ -17,7 +17,9 @@ final class MenuBarLightPlaybackTests: XCTestCase {
     )
     private lazy var screens = MacLightDisplayFixture.Screens()
     private lazy var controller = MenuBarLightController(
-        screenInventory: ScreenInventoryMonitor { [screens] in screens.environment }
+        screenInventory: ScreenInventoryMonitor(
+            readEnvironment: { [screens] in screens.environment }, readWindows: { [screens] in screens.windows }
+        )
     )
     // Start ahead of the real clock so animations cannot expire before we sample them.
     private lazy var now = CACurrentMediaTime() + 60
@@ -179,6 +181,38 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         show("second", errors: 1)
         now += 0.75
         try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+    }
+
+    func testMacLightFullScreenTransitionSettlesWithoutReplayingAFinishedFlash() async throws {
+        var config = AmbientLightingConfig.standard
+        var flash = config.rule(for: .waitingInput)
+        flash.style = .flash
+        flash.flashCount = 2
+        config.setRule(flash, for: .waitingInput)
+        let light = try XCTUnwrap(MenuBarLight(state: .waitingInput, lighting: config))
+        connect(a, b)
+        controller.update(light, displayTarget: .all, hideInFullScreen: true, at: now)
+        now += 0.75
+        screens.windows = [MacLightDisplayFixture.windowB]
+        controller.screenInventory.refresh()
+        try checkBands(a) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+
+        // The Space notification can arrive while both windows still cover the displays.
+        screens.windows = [MacLightDisplayFixture.windowA, MacLightDisplayFixture.windowB]
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        await TestSupport.waitUntil { !self.controller.isVisible }
+        try checkBands()
+        now += 3
+        screens.windows = []
+        await TestSupport.waitUntil { self.controller.isVisible }
+        try checkBands(a, b) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+
+        screens.windows = [MacLightDisplayFixture.windowB]
+        controller.screenInventory.refresh()
+        try checkBands(a)
+        controller.update(light, displayTarget: .all, hideInFullScreen: false, at: now)
+        now += 0.75
+        try checkBands(a, b) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
     }
 
     func testNewScreenJoinsTheTransitionToTheHighestEnabledState() throws {

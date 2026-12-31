@@ -188,6 +188,7 @@ extension SettingsConsolidationAndFocusTests {
             defer { host.teardown() }
             for (query, id, label) in [
                 ("灯带高度", "menubar-light-height", "灯带高度"),
+                ("全屏", "menubar-light-full-screen", "全屏时隐藏灯带"),
                 ("临时接替", "menubar-light-displays", "跟随主屏幕"),
                 ("多屏", "menubar-light-displays", "指定屏幕"),
                 ("颜色过渡", "menubar-light-transition", "极柔"),

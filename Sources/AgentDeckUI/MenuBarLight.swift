@@ -175,21 +175,23 @@ final class MenuBarLightController: NSObject {
 
     func update(_ signature: MenuBarStatusSignature, replay: Bool = false) {
         update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget,
-               height: signature.lightBarHeight, replay: replay)
+               height: signature.lightBarHeight, hideInFullScreen: signature.lightBarHideInFullScreen, replay: replay)
     }
 
     func update(
         _ next: MenuBarLight?,
         displayTarget nextTarget: ScreenLightDisplayTarget = .primary,
         height: Int = ScreenLightHeight.standard,
+        hideInFullScreen: Bool = false,
         replay: Bool = false,
         at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
         let normalizedTarget = nextTarget.normalized()
         let lightChanged = next != light
         let layout = screenInventory.layout
-        guard replay || lightChanged || normalizedTarget != layout.selection || height != layout.height else { return }
-        screenInventory.setSelection(normalizedTarget, height: height)
+        guard replay || lightChanged || normalizedTarget != layout.selection || height != layout.height
+                || hideInFullScreen != screenInventory.hideInFullScreen else { return }
+        screenInventory.setSelection(normalizedTarget, height: height, hideInFullScreen: hideInFullScreen)
         guard let next else {
             light = nil
             timing = nil
@@ -275,7 +277,7 @@ final class MenuBarLightPanel: NSPanel {
         strip = MenuBarLightBandView(frame: NSRect(origin: .zero, size: frame.size), overlaysMenuBar: overlaysMenuBar)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllApplications]
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false

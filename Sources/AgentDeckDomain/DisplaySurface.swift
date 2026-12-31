@@ -61,6 +61,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
     public let menuBarLightPreview: AmbientStateKey?
     public let menuBarLightEnabled: Bool
     public let menuBarLightHeight: Int
+    public let menuBarLightHideInFullScreen: Bool
     public let menuBarLightDisplayTarget: ScreenLightDisplayTarget
     public let ambientEnabled: Bool
     public let nativeAmbientEnabled: Bool
@@ -101,6 +102,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
         menuBarLightEnabled: Bool = false,
         menuBarLightHeight: Int = ScreenLightHeight.standard,
+        menuBarLightHideInFullScreen: Bool = false,
         menuBarLightPreview: AmbientStateKey? = nil,
         menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientEnabled: Bool = true,
@@ -128,6 +130,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             menuBarStyle: menuBarStyle,
             menuBarLightEnabled: menuBarLightEnabled,
             menuBarLightHeight: menuBarLightHeight,
+            menuBarLightHideInFullScreen: menuBarLightHideInFullScreen,
             menuBarLightPreview: menuBarLightPreview,
             menuBarLightDisplayTarget: menuBarLightDisplayTarget,
             ambientEnabled: ambientEnabled,
@@ -158,6 +161,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
         menuBarLightEnabled: Bool = false,
         menuBarLightHeight: Int = ScreenLightHeight.standard,
+        menuBarLightHideInFullScreen: Bool = false,
         menuBarLightPreview: AmbientStateKey? = nil,
         menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientEnabled: Bool = true,
@@ -252,6 +256,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         self.menuBarStyle = menuBarStyle
         self.menuBarLightEnabled = menuBarLightEnabled
         self.menuBarLightHeight = ScreenLightHeight.normalized(menuBarLightHeight)
+        self.menuBarLightHideInFullScreen = menuBarLightHideInFullScreen
         self.menuBarLightPreview = menuBarLightPreview
         self.menuBarLightDisplayTarget = menuBarLightDisplayTarget.normalized()
         self.ambientEnabled = ambientEnabled
@@ -285,6 +290,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
               lhs.menuBarStyle == rhs.menuBarStyle,
               lhs.menuBarLightEnabled == rhs.menuBarLightEnabled,
               lhs.menuBarLightHeight == rhs.menuBarLightHeight,
+              lhs.menuBarLightHideInFullScreen == rhs.menuBarLightHideInFullScreen,
               lhs.menuBarLightPreview == rhs.menuBarLightPreview,
               lhs.menuBarLightDisplayTarget == rhs.menuBarLightDisplayTarget,
               lhs.ambientEnabled == rhs.ambientEnabled,
