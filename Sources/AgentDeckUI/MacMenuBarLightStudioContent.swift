@@ -239,6 +239,15 @@ struct MacMenuBarLightStudioContent: View {
                     }
                 }
 
+                HStack(spacing: 10) {
+                    Button("在选中屏幕试灯") { store.previewMenuBarLight(.working) }
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                    Text("在实际目标屏幕上同步播放 3 秒，结束后按最新会话状态显示。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DeckPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if !screenInventory.screensHaveSeparateSpaces && displays.count > 1 {
                     inlineNoticeRow(
                         icon: "info.circle.fill",

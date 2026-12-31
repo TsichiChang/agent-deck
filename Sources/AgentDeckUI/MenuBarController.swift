@@ -133,17 +133,16 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             waitingFlash = snapshot.ambientActivity
         }
         // A brief trial overrides only the strip, even if regular lighting is off.
-        if let state = snapshot.menuBarLightPreview {
-            let liveColor = lightBar?.rule.color
+        if let trial = snapshot.screenLightTrial {
             // A working session may already be showing the trial color. Try the
             // user's other state first, even if both custom colors are identical.
             let candidates = [
-                MenuBarLight(state: state, lighting: snapshot.menuBarLighting),
-                MenuBarLight(state: .waitingInput, lighting: snapshot.menuBarLighting),
-                MenuBarLight(state: state, lighting: .standard),
+                MenuBarLight(state: trial.state, lighting: trial.lighting),
+                MenuBarLight(state: .waitingInput, lighting: trial.lighting),
+                MenuBarLight(state: trial.state, lighting: .standard),
                 MenuBarLight(state: .waitingInput, lighting: .standard)
             ]
-            lightBar = candidates.compactMap { $0 }.first { $0.rule.color != liveColor && $0.brightness > 0 }
+            lightBar = candidates.compactMap { $0 }.first { $0.rule.color != trial.excludedColor && $0.brightness > 0 }
         }
     }
 }
