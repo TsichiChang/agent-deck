@@ -51,12 +51,16 @@ struct MacLightDisplayFixture {
         persistence: any PreferenceStoring = InMemoryPreferenceStore(),
         mediaTime: @escaping () -> CFTimeInterval = CACurrentMediaTime
     ) throws {
+        try self.init(settings: MacMenuBarSettingsFixture(persistence: persistence), mediaTime: mediaTime)
+    }
+
+    init(settings: MacMenuBarSettingsFixture, mediaTime: @escaping () -> CFTimeInterval) throws {
         guard !NSScreen.screens.contains(where: { $0.frame.intersects(MacLightPanelSamples.area) }) else {
             throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
         }
         let screens = Screens()
         self.screens = screens
-        settings = MacMenuBarSettingsFixture(persistence: persistence)
+        self.settings = settings
         inventory = screens.makeInventory()
         controller = MenuBarLightController(screenInventory: inventory)
         inventory.trackSelection(in: settings.store)
