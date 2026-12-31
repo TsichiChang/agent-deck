@@ -620,7 +620,7 @@ private struct SettingsAnchorLiveSummary: View {
                         .foregroundStyle(DeckPalette.textPrimary)
 
                     if let primary {
-                        Text("\(primary.title) · \(primary.displayState.title)")
+                        Text("\(primary.title) · \(primary.displayStateTitle)")
                             .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
                             .foregroundStyle(DeckPalette.textSecondary)
                             .lineLimit(1)

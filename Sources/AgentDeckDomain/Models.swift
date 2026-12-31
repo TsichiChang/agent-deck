@@ -137,12 +137,18 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     public let rootInstanceId: String?
     public let hostThreadId: String?
     public let forkedFrom: String?
+    public let cancellationReason: String?
 
     public init(
         state: DeckState, stateSince: String, turnGeneration: Int,
-        rootInstanceId: String? = nil, hostThreadId: String? = nil, forkedFrom: String? = nil
+        rootInstanceId: String? = nil, hostThreadId: String? = nil, forkedFrom: String? = nil,
+        reason: String? = nil
     ) {
-        self.state = state
+        // An interrupted turn has no completion to acknowledge. Keep its explicit
+        // reason separate from ordinary idle activity and the raw monitor state.
+        let cancelled = (state == .idle || state == .finished) && DeckSession.isCancellationReason(reason)
+        self.cancellationReason = cancelled ? reason : nil
+        self.state = cancelled ? .idle : state
         self.stateSince = stateSince
         self.turnGeneration = turnGeneration
         self.rootInstanceId = rootInstanceId
@@ -166,6 +172,9 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
 
     /// Working, blocked or failed children take precedence over the owner's completion.
     func result(for aggregateState: DeckState) -> Self? {
+        if cancellationReason != nil {
+            return aggregateState == .idle || aggregateState == .finished || aggregateState == .stale ? self : nil
+        }
         guard aggregateState == .finished || aggregateState == .stale else { return nil }
         return state == .finished || state == .error ? self : nil
     }
@@ -193,8 +202,12 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         isMonitoringAvailable && enabledActionHosts.contains(host.kind) && host.supportsSessionHostAction
     }
 
+    static func isCancellationReason(_ reason: String?) -> Bool {
+        reason == "cancelled" || reason == "user_interrupted"
+    }
+
     public static func isTerminalExitReason(_ reason: String) -> Bool {
-        reason == "exited" || reason == "cancelled"
+        reason == "exited" || isCancellationReason(reason)
     }
     public var isTerminalExitReason: Bool { Self.isTerminalExitReason(reason) }
     public var reason: String
@@ -228,7 +241,15 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     /// The last observed turn activity survives observation loss, never list removal.
     package internal(set) var latestTurnEvidence: SessionStateWatermark?
     public var confirmedResult: SessionStateWatermark? {
-        latestTurnEvidence?.result(for: Self.resultState(state, disconnected: monitorDisconnected, instances: instances))
+        if let latestTurnEvidence {
+            return latestTurnEvidence.result(for: Self.resultState(state, disconnected: monitorDisconnected, instances: instances))
+        }
+        // Directly constructed sessions have no monitor instances to project.
+        guard instances.isEmpty, Self.isCancellationReason(reason) else { return nil }
+        return SessionStateWatermark(
+            state: state, stateSince: stateSince, turnGeneration: turnGeneration, rootInstanceId: rootInstanceId,
+            reason: reason
+        ).result(for: state)
     }
 
     /// The transport can close while its last raw snapshot still says working.
@@ -248,8 +269,16 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         if !pendingHostQuestions.isEmpty { return .waitingInput }
         if let confirmedResult { return confirmedResult.state }
         if monitorDisconnected && state != .error { return .stale }
-        if state == .finished, !instances.isEmpty { return .stale }
+        if state == .finished, reason == "exited" || !instances.isEmpty { return .stale }
         return state
+    }
+
+    public var isCancelled: Bool {
+        pendingHostQuestions.isEmpty && confirmedResult?.cancellationReason != nil
+    }
+
+    public var displayStateTitle: String {
+        isCancelled ? "已取消" : displayState.title
     }
 
     /// Canonical attention-aware state accounting for acknowledgement watermarks (`hasUnseenError` / `hasUnseenFinished`).
