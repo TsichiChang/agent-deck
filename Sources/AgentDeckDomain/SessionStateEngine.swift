@@ -787,6 +787,19 @@ public struct SessionStateEngine: Sendable {
         var ownerGroups: [String: [ResolvedAggregateEntry]] = [:]
         var subagentIDs = Set<String>()
 
+        // A scan may contain only the previous provider. Compare its root event with
+        // the latest observation for this exact environment, thread and fork.
+        var latestByThread: [T3ThreadIdentity: SessionStateWatermark] = [:]
+        func remember(_ event: SessionStateWatermark?) {
+            guard let event, let thread = event.resultThread, event.errorWatermarks == nil else { return }
+            if let prior = latestByThread[thread],
+               DeckSession.compareTimestampsDescending(event.stateSince, prior.stateSince) != .orderedAscending { return }
+            latestByThread[thread] = event
+        }
+        if hosts.hostsBySessionID.values.contains(where: { $0.kind == .t3 }) {
+            for record in records.values { remember(record.latestResult) }
+            for session in state.sessions where session.id == session.rootInstanceId { remember(session.latestTurnEvidence) }
+        }
         for aggregate in deduped {
             let id = aggregate.sessionId
             let hostPolicy = harnessCatalog[aggregate.harness]?.processHostPolicy
@@ -800,6 +813,14 @@ public struct SessionStateEngine: Sendable {
             if isSubagent { subagentIDs.insert(id) }
             for child in aggregate.instances where child.parentInstanceId != nil && child.instanceId != aggregate.rootInstanceId {
                 subagentIDs.insert(child.instanceId)
+            }
+            if !isSubagent, !latestByThread.isEmpty,
+               let event = aggregate.turnEvidence(after: nil, host: host),
+               event.result(for: aggregate.aggregatedState) != nil,
+               let thread = event.resultThread, let latest = latestByThread[thread],
+               latest.rootInstanceId != event.rootInstanceId,
+               DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending {
+                continue
             }
             let entry = ResolvedAggregateEntry(
                 aggregate: aggregate,
