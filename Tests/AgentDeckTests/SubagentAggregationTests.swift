@@ -374,6 +374,58 @@ final class SubagentAggregationTests: XCTestCase {
         XCTAssertEqual(store.sessions.first?.state, .working)
     }
 
+    @MainActor
+    func testRescannedT3ProviderCannotRestoreOldSuccessWhenCurrentProviderLosesMonitoring() throws {
+        let root = try makeSandbox()
+        try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
+        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
+                               cliSearchPaths: [], system: NoopT3SystemBackend())
+        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: HostResolver(t3Host: t3))
+        var old = makeAggregate(sessionId: "codex:cx-main-old", harness: .codex, state: .finished,
+                                reason: "turn_completed", stateSince: "2026-12-30T11:50:00Z")
+        store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: [old]))
+        store.acknowledgeSession(old.sessionId)
+        let current = makeAggregate(sessionId: "codex:cx-main-new", harness: .codex, state: .working)
+        store.ingestSnapshot(.init(capturedAt: current.updatedAt, sessions: [current]))
+        old.updatedAt = "2026-12-30T12:05:00Z"
+        let lost = makeAggregate(sessionId: current.sessionId, harness: .codex, state: .stale,
+                                 reason: "process_lost", stateSince: "2026-12-30T12:04:00Z")
+        for rows in [[old, current], [lost, old], [old, lost]] {
+            store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
+            XCTAssertEqual(store.sessions.map(\.id), [current.sessionId])
+            XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testAcceptedOwnerResultDoesNotHideDelegatedWorkWhenOwnerLosesMonitoring() throws {
+        let root = try makeSandbox()
+        try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
+        let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
+                               cliSearchPaths: [], system: NoopT3SystemBackend())
+        let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: HostResolver(t3Host: t3))
+        let done = makeAggregate(sessionId: "codex:cx-main-new", harness: .codex, state: .finished, reason: "turn_completed")
+        store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
+        store.acknowledgeSession(done.sessionId)
+        let lost = makeAggregate(sessionId: done.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+                                 stateSince: "2026-12-30T12:04:00Z")
+        for state in [DeckState.working, .waitingInput, .error, .finished] {
+            let child = makeAggregate(sessionId: "agy:agy-sub-2", harness: .agy, state: state,
+                                      reason: state == .finished ? "turn_completed" : state.rawValue,
+                                      stateSince: "2026-12-30T12:05:00Z")
+            store.ingestSnapshot(.init(capturedAt: child.updatedAt, sessions: [lost, child]))
+            XCTAssertEqual(store.sessions.map(\.id), [done.sessionId])
+            XCTAssertEqual(store.selection?.displayState, state)
+            XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+            XCTAssertEqual(store.finishedCount, 0)
+        }
+        XCTAssertEqual(store.selection?.stateSince, done.updatedAt)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
     // MARK: - 4. Archived, cyclic, parentless T3 subagents & non-T3 orphan subagents are suppressed
 
     @MainActor

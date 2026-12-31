@@ -794,7 +794,8 @@ public final class DeckStore: ObservableObject {
         if isMonitorConnected {
             isMonitorConnected = false
             syncMonitorStatusSlice()
-            refreshSurfaceSnapshot(broadcast: true)
+            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false)
+            publishBoardUpdate()
         } else {
             syncMonitorStatusSlice()
         }
@@ -863,6 +864,9 @@ public final class DeckStore: ObservableObject {
             scheduleAsyncSnapshotIngestion(snapshot)
         case .disconnected(let reason):
             isMonitorConnected = false
+            hostResolutionTask?.cancel()
+            hostResolutionGeneration &+= 1
+            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false)
             if let reason, !reason.isEmpty {
                 let next = [reason]
                 if errors != next { errors = next }

@@ -375,9 +375,16 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(transitions, [.waitingInput])
             execute(answer)
             await TestSupport.waitUntil { store.pendingCount == 0 }
+            // Resolving the host question reveals the completed turn from the preceding scan.
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:" + native])
+            XCTAssertEqual(store.finishedCount, 1)
+            XCTAssertEqual(store.sessions.first?.stateSince, "2026-12-21T07:00:04.000Z")
+            XCTAssertEqual(transitions, [.waitingInput])
+            store.acknowledgeSession(lost.id)
             XCTAssertTrue(store.attentionQueue.isEmpty)
-            XCTAssertEqual(store.sessions.first?.displayState, .stale)
-            XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
+            XCTAssertEqual(store.sessions.first?.displayState, .finished)
+            XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 0)
+            XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         }
     }
 

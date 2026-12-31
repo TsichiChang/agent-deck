@@ -25,7 +25,7 @@ enum TestSupport {
         harness: DeckHarness,
         state: DeckState,
         lifecycle: MonitorLifecycle = .alive,
-        reason: String = "running",
+        reason: String? = nil,
         cwd: String,
         workspaceRoot: String? = nil,
         title: String,
@@ -34,6 +34,7 @@ enum TestSupport {
         blockerSummary: String? = nil,
         errorMessage: String? = nil
     ) -> MonitorSessionAggregate {
+        let reason = reason ?? (state == .finished ? "turn_completed" : "running")
         let blockers: [MonitorPendingBlocker] = blockerSummary.map {
             [MonitorPendingBlocker(blockerId: "blk-\(id)", kind: "permission_approval", summary: $0, toolName: "Bash")]
         } ?? []

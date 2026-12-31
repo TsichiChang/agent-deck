@@ -23,6 +23,165 @@ final class SessionReadStateTests: XCTestCase {
         )
     }
 
+    func testAcceptedCompletionSurvivesObservationLossAndRecoveryWithoutAnotherAlert() throws {
+        let root = try fixture()
+        let store = DeckStore(persistence: PreferenceStore(url: root.appendingPathComponent("preferences.json")), defaultProject: nil)
+        var alerts: [String] = []
+        store.didTransition = { alerts.append($0.id) }
+        let codex = session("codex:original", .codex)
+        var claude = session("claude:branch", .claude)
+        claude.instances[0].metadata.completionRead = true
+        let completed = MonitorSnapshot(capturedAt: finishedAt, sessions: [codex, claude])
+        store.ingestSnapshot(completed)
+        store.acknowledgeSession(codex.sessionId)
+
+        let lostAt = "2026-12-21T07:02:00.000Z"
+        for reason in ["process_lost", "heartbeat_timeout", "adapter_disconnected"] {
+            let lost = MonitorSnapshot(capturedAt: lostAt, sessions: completed.sessions.map {
+                TestSupport.aggregate(id: $0.sessionId, harness: $0.harness, state: .stale, reason: reason,
+                                      cwd: "/tmp/alpha", title: "Renamed", updatedAt: lostAt)
+            })
+            for snapshot in [lost, lost, completed] {
+                store.ingestSnapshot(snapshot)
+                XCTAssertEqual(store.dashboardSurface.items.map(\.state), [.finished, .finished])
+                XCTAssertEqual(store.surfaceSnapshot.projectedItems.map(\.state), [.finished, .finished])
+                XCTAssertEqual(store.sessions.map(\.stateSince), [finishedAt, finishedAt])
+                XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 0)
+                XCTAssertTrue(store.attentionQueue.isEmpty)
+                XCTAssertEqual(store.finishedCount, 0)
+                XCTAssertNotEqual(store.surfaceSnapshot.macroState, .finished)
+                XCTAssertTrue(alerts.isEmpty)
+            }
+        }
+    }
+
+    func testLateCompletionCannotOverwriteNewProgressOrBeReusedWhenThatTurnGoesMissing() throws {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        let id = "codex:original"
+        let first = session(id, .codex)
+        var fork = session("codex:fork", .codex)
+        fork.instances[0].forkedFrom = id
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row, fork]))
+        }
+        ingest(first)
+        store.acknowledgeSession(id)
+        let next = TestSupport.aggregate(id: id, harness: .codex, state: .working,
+                                         cwd: "/tmp/alpha", title: "Private task",
+                                         updatedAt: "2026-12-21T07:05:00Z", turnGeneration: 0)
+        ingest(next)
+        var replay = first
+        replay.updatedAt = "2026-12-21T07:06:00Z"
+        replay.instances[0].turnGeneration = 0
+        replay.instances[0].lastSeenAt = replay.updatedAt
+        ingest(replay)
+        XCTAssertEqual(store.runningCount, 1)
+        XCTAssertEqual(store.sessions.first { $0.id == id }?.displayState, .working)
+        let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                         cwd: "/tmp/alpha", title: "Private task",
+                                         updatedAt: "2026-12-21T07:07:00Z", turnGeneration: 0)
+        ingest(lost)
+        ingest(replay)
+        ingest(lost)
+        XCTAssertEqual(store.sessions.first { $0.id == id }?.displayState, .stale)
+        XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [fork.sessionId])
+        var second = replay
+        second.instances[0].stateSince = "2026-12-21T07:06:30Z"
+        ingest(second)
+        XCTAssertEqual(store.finishedCount, 2)
+        XCTAssertEqual(store.sessions.first { $0.id == id }?.stateSince, "2026-12-21T07:06:30Z")
+    }
+
+    func testMissingRootEvidenceCannotCreateACompletionOrBeAcceptedByAVisit() throws {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        var alerts: [DeckState] = []
+        store.didTransition = { alerts.append($0.displayState) }
+        var rows = ["working", "waiting", "idle", "ambiguous", "child"].map { session("codex:" + $0, .codex, state: .working) }
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
+        rows[1] = session("codex:waiting", .codex, state: .waitingInput)
+        rows[2] = session("codex:idle", .codex, state: .idle)
+        rows[3] = TestSupport.aggregate(id: "codex:ambiguous", harness: .codex, state: .finished,
+                                        reason: "unknown", cwd: "/tmp/alpha", title: "Private task")
+        rows[3].instances[0].metadata.completionRead = true
+        rows[4] = session("codex:child", .codex)
+        rows[4].rootInstanceId = "codex:missing"
+        rows[4].instances[0].parentInstanceId = "codex:missing"
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertFalse(store.sessions.contains { $0.displayState == .finished })
+        XCTAssertEqual(alerts, [.waitingInput])
+        let lostAt = "2026-12-21T07:03:00Z"
+        store.ingestSnapshot(.init(capturedAt: lostAt, sessions: rows.map {
+            TestSupport.aggregate(id: $0.sessionId, harness: .codex, state: .stale, reason: "heartbeat_timeout",
+                                  cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt)
+        }))
+        XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 5)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    func testReplacingTheNativeRootDoesNotInheritAcceptanceOrLetItsLateExitHideNewActivity() throws {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        let id = "codex:thread"
+        func row(_ root: String, _ state: DeckState, _ reason: String, _ time: String) -> MonitorSessionAggregate {
+            var item = TestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason,
+                                             cwd: "/tmp/alpha", title: "Private task", updatedAt: time, turnGeneration: 0)
+            item.rootInstanceId = root
+            item.instances[0].instanceId = root
+            return item
+        }
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
+        }
+        ingest(row("codex:old", .finished, "turn_completed", finishedAt))
+        store.acknowledgeSession(id)
+        ingest(row("codex:new", .finished, "turn_completed", finishedAt))
+        XCTAssertEqual(store.attentionQueue.map(\.nativeSessionId), ["new"])
+        ingest(row("codex:new", .working, "running", "2026-12-21T07:04:00Z"))
+        ingest(row("codex:old", .stale, "process_lost", "2026-12-21T07:05:00Z"))
+        XCTAssertEqual(store.selection?.nativeSessionId, "new")
+        XCTAssertEqual(store.runningCount, 1)
+        ingest(row("codex:new", .stale, "process_lost", "2026-12-21T07:06:00Z"))
+        XCTAssertEqual(store.selection?.displayState, .stale)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    func testLossCannotTransferAcceptedResultAcrossHostBranchesOrProcessReplacements() throws {
+        struct Resolver: SessionHostResolving {
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                var hosts: [String: DeckHost] = [:]
+                for row in snapshot.sessions {
+                    let parent = row.rootInstance?.forkedFrom
+                    hosts[row.sessionId] = .t3(.init(threadId: parent == nil ? "original" : "fork", forkedFromThreadId: parent))
+                }
+                return ResolvedSnapshotHosts(hostsBySessionID: hosts)
+            }
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: Resolver())
+        let id = "codex:reused"
+        var completed = session(id, .codex)
+        completed.instances[0].process = .init(pid: 300, startedAt: "2026-12-21T06:59:00Z")
+        let lostAt = "2026-12-21T07:05:00Z"
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
+        }
+        var lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                         cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt)
+        ingest(completed)
+        store.acknowledgeSession(id)
+        lost.instances[0].process = .init(pid: 300, startedAt: "2026-12-21T07:02:00Z")
+        ingest(lost)
+        XCTAssertEqual(store.selection?.displayState, .stale)
+        ingest(completed)
+        lost.instances[0].process = completed.instances[0].process
+        lost.instances[0].forkedFrom = "original"
+        ingest(lost)
+        XCTAssertEqual(store.selection?.displayState, .stale)
+        completed.instances[0].forkedFrom = "original"
+        ingest(completed)
+        XCTAssertEqual(store.attentionQueue.map(\.host.t3ThreadId), ["fork"])
+    }
+
     func testLocalAcknowledgementsSurviveEmptyStartupAndMonitorRestartButNotAnotherTurn() throws {
         let root = try fixture()
         let preferences = PreferenceStore(url: root.appendingPathComponent("preferences.json"))

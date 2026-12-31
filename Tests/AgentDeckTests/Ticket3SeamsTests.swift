@@ -242,6 +242,43 @@ final class Ticket3SeamsTests: XCTestCase {
     // MARK: - Seam 2: Canonical 6-State DeckStore Stream, Ordered Attention Queue & Seen-State Clearing
 
     @MainActor
+    func testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending() async throws {
+        let stream = ControlledMonitorStream()
+        let id = "codex:result"
+        let store = DeckStore(
+            monitor: stream, t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [id: .t3(.init(threadId: "thread"))])
+        )
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        let done = TestSupport.aggregate(id: id, harness: .codex, state: .finished, reason: "turn_completed",
+                                         cwd: "/tmp/repo", title: "Task")
+        let work = TestSupport.aggregate(id: "claude:busy", harness: .claude, state: .working,
+                                         cwd: "/tmp/repo", title: "Busy")
+        let snapshot = MonitorSnapshot(capturedAt: done.updatedAt, sessions: [done, work])
+        stream.emit(.snapshot(snapshot))
+        await TestSupport.waitUntil { store.sessions.count == 2 }
+        store.selectSession(id, acknowledge: true)
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        stream.emit(.disconnected(reason: "offline"))
+        await TestSupport.waitUntil { !store.isMonitorConnected }
+        XCTAssertEqual(store.selection?.displayState, .finished)
+        XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        stream.emit(.connected)
+        await TestSupport.waitUntil { store.isMonitorConnected }
+        store.input(.command(0))
+        XCTAssertNil(store.intent)
+        stream.emit(.snapshot(snapshot))
+        await TestSupport.waitUntil { store.runningCount == 1 && store.canUseQuickCommandsOnSelection }
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.runningCount, 1)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    @MainActor
     func testDeckStoreConsumesMonitorStreamOrdersAttentionQueueClearsSeenWatermarksAndRecoversFromDisconnect() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-t3-seam2-\(UUID().uuidString)", isDirectory: true)

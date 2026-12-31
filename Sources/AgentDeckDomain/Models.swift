@@ -134,17 +134,40 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     public let state: DeckState
     public let stateSince: String
     public let turnGeneration: Int
+    public let rootInstanceId: String?
+    public let hostThreadId: String?
+    public let forkedFrom: String?
 
-    public init(state: DeckState, stateSince: String, turnGeneration: Int) {
+    public init(
+        state: DeckState, stateSince: String, turnGeneration: Int,
+        rootInstanceId: String? = nil, hostThreadId: String? = nil, forkedFrom: String? = nil
+    ) {
         self.state = state
         self.stateSince = stateSince
         self.turnGeneration = turnGeneration
+        self.rootInstanceId = rootInstanceId
+        self.hostThreadId = hostThreadId
+        self.forkedFrom = forkedFrom
+    }
+
+    /// Legacy acknowledgements predate root IDs. A temporarily unavailable Host can
+    /// omit its mapping, but a positive mapping to another branch is a different result.
+    func matchesSource(_ other: Self) -> Bool {
+        if let rootInstanceId, let otherRoot = other.rootInstanceId, rootInstanceId != otherRoot { return false }
+        if let hostThreadId, let otherThread = other.hostThreadId, hostThreadId != otherThread { return false }
+        return forkedFrom == other.forkedFrom
     }
 
     func matchesAcknowledgement(_ saved: Self?) -> Bool {
-        guard let saved, state == saved.state, stateSince == saved.stateSince else { return false }
+        guard let saved, matchesSource(saved), state == saved.state, stateSince == saved.stateSince else { return false }
         // A fresh monitor replays disk snapshots before it has observed any turn.started events.
         return turnGeneration == saved.turnGeneration || turnGeneration == 0
+    }
+
+    /// Working, blocked or failed children take precedence over the owner's completion.
+    func result(for aggregateState: DeckState) -> Self? {
+        guard aggregateState == .finished || aggregateState == .stale else { return nil }
+        return state == .finished ? self : nil
     }
 }
 
@@ -157,6 +180,19 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var lifecycle: MonitorLifecycle
     public var isAlive: Bool { lifecycle == .alive }
     public var isStale: Bool { state == .stale }
+    var monitorDisconnected = false
+    /// A persistent Host can still open a result after the monitored process exits.
+    public var isMonitoringAvailable: Bool {
+        guard !monitorDisconnected, isAlive, !isStale, reason != "exited" else { return false }
+        guard let rootInstanceId, !instances.isEmpty else { return true }
+        guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
+        return root.lifecycle == .alive && root.primaryState != .stale
+    }
+
+    package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {
+        isMonitoringAvailable && enabledActionHosts.contains(host.kind) && host.supportsSessionHostAction
+    }
+
     public static func isTerminalExitReason(_ reason: String) -> Bool {
         reason == "exited" || reason == "cancelled"
     }
@@ -189,14 +225,25 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var hasUnseenError: Bool
     public var hasUnseenFinished: Bool
     public var externalLink: String?
+    /// The last observed turn activity survives observation loss, never list removal.
+    package internal(set) var latestTurnEvidence: SessionStateWatermark?
+    public var confirmedResult: SessionStateWatermark? {
+        latestTurnEvidence?.result(for: state)
+    }
 
     public var watermark: SessionStateWatermark {
-        SessionStateWatermark(state: state, stateSince: stateSince, turnGeneration: turnGeneration)
+        confirmedResult ?? SessionStateWatermark(
+            state: state, stateSince: stateSince, turnGeneration: turnGeneration, rootInstanceId: rootInstanceId
+        )
     }
 
     /// Display acknowledged results even when they no longer need attention.
     public var displayState: DeckState {
-        pendingHostQuestions.isEmpty ? state : .waitingInput
+        if !pendingHostQuestions.isEmpty { return .waitingInput }
+        if let confirmedResult { return confirmedResult.state }
+        if monitorDisconnected && state != .error { return .stale }
+        if state == .finished, !instances.isEmpty { return .stale }
+        return state
     }
 
     /// Canonical attention-aware state accounting for acknowledgement watermarks (`hasUnseenError` / `hasUnseenFinished`).

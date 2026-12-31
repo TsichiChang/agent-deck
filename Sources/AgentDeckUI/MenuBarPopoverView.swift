@@ -213,9 +213,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func canSendHostAction(to session: DeckSession) -> Bool {
-        !session.isStale
-            && commandGateSlice.enabledActionHosts.contains(session.host.kind)
-            && session.host.supportsSessionHostAction
+        session.canReceiveCommands(enabledActionHosts: commandGateSlice.enabledActionHosts)
     }
 
     var body: some View {
@@ -726,7 +724,7 @@ struct MenuBarPopoverView: View {
                     session: session,
                     commands: { preferences.commands },
                     promptText: $interaction.quickPromptText,
-                    disabled: session.isStale || commandGateSlice.isSending,
+                    disabled: !canSendHostAction(to: session) || commandGateSlice.isSending,
                     onSelectCommand: { prompt in
                         interaction.quickCommandSessionID = nil
                         interaction.quickPromptText = ""
