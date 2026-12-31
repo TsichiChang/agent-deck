@@ -17,9 +17,7 @@ final class MenuBarLightPlaybackTests: XCTestCase {
     )
     private lazy var screens = MacLightDisplayFixture.Screens()
     private lazy var controller = MenuBarLightController(
-        screenInventory: ScreenInventoryMonitor(
-            readEnvironment: { [screens] in screens.environment }, readWindows: { [screens] in screens.windows }
-        )
+        screenInventory: screens.makeInventory()
     )
     // Start ahead of the real clock so animations cannot expire before we sample them.
     private lazy var now = CACurrentMediaTime() + 60

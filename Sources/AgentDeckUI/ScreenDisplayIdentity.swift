@@ -13,6 +13,7 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
     let isPrimary: Bool
     let isBuiltIn: Bool
     let positionLabel: String?
+    var safeAreaTop: CGFloat = 0
     var canSelect = true
     var hardwareID: String?
     var uuid: String?
@@ -110,6 +111,7 @@ enum ScreenDisplayIdentity {
         var name: String
         var frame: NSRect
         var visibleFrame: NSRect
+        var safeAreaTop: CGFloat = 0
         var mirrorSource: CGDirectDisplayID?
         var desktopID: CGDirectDisplayID { mirrorSource ?? displayID }
 
@@ -143,6 +145,7 @@ enum ScreenDisplayIdentity {
                 isBuiltIn: CGDisplayIsBuiltin(id) != 0,
                 name: screen?.localizedName.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
                 frame: screen?.frame ?? .zero, visibleFrame: screen?.visibleFrame ?? .zero,
+                safeAreaTop: screen?.safeAreaInsets.top ?? 0,
                 mirrorSource: source == kCGNullDirectDisplay ? nil : source
             )
         }
@@ -189,6 +192,7 @@ enum ScreenDisplayIdentity {
                 isPrimary: device.displayID == primary,
                 isBuiltIn: device.isBuiltIn,
                 positionLabel: label,
+                safeAreaTop: desktop.safeAreaTop,
                 canSelect: selectionID != nil,
                 hardwareID: device.hardwareID, uuid: uuid,
                 hardwareConflict: device.hardwareID != nil && hardwareID == nil, uuidConflict: uuidConflict,

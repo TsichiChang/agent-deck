@@ -27,6 +27,16 @@ struct MacLightDisplayFixture {
     final class Screens {
         var environment = ScreenEnvironment(displays: [MacLightDisplayFixture.builtIn])
         var windows: [NSDictionary]? = []
+        var frontmostPID: pid_t? = 42
+        var fullScreen = true
+
+        func makeInventory() -> ScreenInventoryMonitor {
+            ScreenInventoryMonitor(
+                readEnvironment: { self.environment },
+                readPresentation: { (self.frontmostPID, self.fullScreen) },
+                readWindows: { self.windows }
+            )
+        }
     }
 
     private static let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
@@ -46,7 +56,7 @@ struct MacLightDisplayFixture {
         let screens = Screens()
         self.screens = screens
         settings = MacMenuBarSettingsFixture(persistence: persistence)
-        inventory = ScreenInventoryMonitor(readEnvironment: { screens.environment }, readWindows: { screens.windows })
+        inventory = screens.makeInventory()
         controller = MenuBarLightController(screenInventory: inventory)
         inventory.trackSelection(in: settings.store)
         var previous: MenuBarStatusSignature?

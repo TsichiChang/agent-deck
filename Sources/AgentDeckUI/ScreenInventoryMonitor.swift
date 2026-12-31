@@ -9,37 +9,13 @@ struct ScreenEnvironment: Equatable, Sendable {
     var menuBarVisible = true
     var reduceTransparency = false
     var reduceMotion = false
-    private(set) var fullScreenFrames: [NSRect] = []
+    var fullScreenWindows: [CGDirectDisplayID: Set<ScreenFullScreenWindow.ID>] = [:]
     var primary: ConnectedDisplayInfo? { displays.first(where: \.isPrimary) }
 
     static func sample(_ read: () -> Self) -> Self {
         let first = read()
         // CGMainDisplayID and the online list can straddle a display change.
         return first.primary == nil && !first.displays.isEmpty ? read() : first
-    }
-
-    mutating func updateFullScreenFrames(from windows: [NSDictionary]) {
-        fullScreenFrames = []
-        guard let primary, !primary.frame.isEmpty else { return }
-        // Ignore the desktop, overlays (including our panels), and invisible windows.
-        let bounds = windows.compactMap { info -> CGRect? in
-            guard info[kCGWindowIsOnscreen] as? Bool == true,
-                  info[kCGWindowLayer] as? Int == 0,
-                  let alpha = info[kCGWindowAlpha] as? Double, alpha > 0,
-                  let rect = info[kCGWindowBounds] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: rect)
-        }
-        // Quartz measures from the primary screen's top left. Both APIs use points.
-        // Allow pixel rounding, but exclude maximized windows and windows spanning displays.
-        fullScreenFrames = displays.map(\.frame).filter { frame in
-            guard !frame.isEmpty else { return false }
-            let screen = CGRect(x: frame.minX - primary.frame.minX, y: primary.frame.maxY - frame.maxY,
-                                width: frame.width, height: frame.height)
-            return bounds.contains { window in
-                abs(window.minX - screen.minX) <= 0.5 && abs(window.maxX - screen.maxX) <= 0.5 &&
-                abs(window.minY - screen.minY) <= 0.5 && abs(window.maxY - screen.maxY) <= 0.5
-            }
-        }
     }
 
     @MainActor
@@ -87,7 +63,7 @@ struct ScreenLightLayout {
         var desktops = Set<CGDirectDisplayID>()
         for screen in selected {
             guard desktops.insert(screen.desktopID).inserted else { continue }
-            let fullScreen = environment.fullScreenFrames.contains(screen.frame)
+            let fullScreen = environment.fullScreenWindows[screen.desktopID] != nil
             let frame = environment.reduceTransparency || fullScreen ? nil
                 : MenuBarLightController.frame(screen: screen.frame, height: height)
             targets.append(Target(id: screen.desktopID, frame: frame, hiddenInFullScreen: fullScreen))
@@ -109,6 +85,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     @Published private var playback = Playback(source: .idle)
     var environmentChanged: (() -> Void)?
     private let readEnvironment: @MainActor () -> ScreenEnvironment
+    private let readPresentation: @MainActor () -> (pid_t?, Bool)
     private let readWindows: @MainActor () -> [NSDictionary]?
     private var cancellables: Set<AnyCancellable> = []
     private weak var store: DeckStore?
@@ -117,10 +94,15 @@ package final class ScreenInventoryMonitor: ObservableObject {
 
     init(
         readEnvironment: @escaping @MainActor () -> ScreenEnvironment = ScreenEnvironment.current,
+        readPresentation: @escaping @MainActor () -> (pid_t?, Bool) = {
+            (NSWorkspace.shared.frontmostApplication?.processIdentifier,
+             NSApplication.shared.currentSystemPresentationOptions.contains(.fullScreen))
+        },
         readWindows: @escaping @MainActor () -> [NSDictionary]? = {
             CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary]
         }
     ) {
+        self.readPresentation = readPresentation
         self.readWindows = readWindows
         self.readEnvironment = readEnvironment
         let environment = ScreenEnvironment.sample(readEnvironment)
@@ -132,7 +114,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
             observe(name, in: NSWorkspace.shared.notificationCenter)
         }
         // Space changes can precede the end of a transition. Recheck once after
-        // the burst, using the active app only as a signal to sample all screens.
+        // the burst, when the frontmost app and window bounds have settled.
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .merge(with: workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
@@ -156,7 +138,9 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private func currentEnvironment() -> ScreenEnvironment {
         var next = ScreenEnvironment.sample(readEnvironment)
         if hideInFullScreen, !next.reduceTransparency, !next.displays.isEmpty {
-            next.updateFullScreenFrames(from: readWindows() ?? [])
+            let (pid, fullScreen) = readPresentation()
+            next.updateFullScreenWindows(readWindows() ?? [], frontmostPID: pid, fullScreen: fullScreen,
+                                         previous: environment)
         }
         return next
     }

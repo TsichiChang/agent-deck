@@ -144,7 +144,7 @@ struct MacMenuBarLightStudioContent: View {
 
                 StudioToggleRow(
                     title: "全屏时隐藏灯带",
-                    subtitle: "仅隐藏全屏应用所在屏幕的灯带和试灯，退出全屏后接续当前灯效。",
+                    subtitle: "全屏所在屏幕会隐藏灯带和试灯。后台应用、自定义全屏和部分分屏可能识别不准，演示前请核对下方状态。",
                     isOn: Binding(
                         get: { preferences.menuBarLightHideInFullScreen },
                         set: { _ = store.edit(.menuBarLightHideInFullScreen($0)) }
