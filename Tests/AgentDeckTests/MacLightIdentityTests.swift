@@ -124,6 +124,28 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, pair)
     }
 
+    func testMacLightWaitsForFirstSpecificChoiceWhenThePrimaryCannotBeIdentified() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        var primary = Desk.a
+        primary.serial = 0
+        fixture.connect([primary, Desk.b])
+        fixture.startWork()
+        let host = fixture.host()
+        defer { host.teardown() }
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("所有屏幕")
+        try host.press("指定屏幕")
+        XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, .all)
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, Desk.leftBar])
+        try host.press("在「工位屏」展示顶部灯带")
+        XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
+        XCTAssertEqual(try host.isChecked("工位屏"), true)
+        try host.press("在「工位屏」展示顶部灯带")
+        XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, .primary)
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+    }
+
     func testMacLightTracksUniqueUUIDWhenHardwareDetailsAreMissingAndRejectsUnidentifiedScreens() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
@@ -182,6 +204,10 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try host.isChecked("工位屏（右侧）"), true)
         XCTAssertEqual(try host.isChecked("内置屏幕"), false)
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "原右屏，屏幕状态：未连接"))
+        let selection = fixture.settings.store.preferences.menuBarLightDisplayTarget
+        XCTAssertTrue(selection.includes(displayID: "cg-3-4-300"))
+        XCTAssertTrue(selection.includes(displayID: "cg-3-4-200"))
+        XCTAssertFalse(selection.includes(displayID: "cg-1-2-100"))
         for name in ["旧编号", "旧位置", "无序列号"] {
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "\(name)，屏幕状态：未连接"))
         }
@@ -285,6 +311,13 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try host.isChecked("工位屏"), false)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "工位屏，屏幕状态：未连接"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，主屏幕临时接替"))
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        // Choosing C explicitly while B is offline must not overwrite B's record.
+        try host.press("在「工位屏」展示顶部灯带")
+        XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+        XCTAssertEqual(try host.isChecked("工位屏"), true)
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "工位屏，屏幕状态：未连接"))
+        try host.press("在「工位屏」展示顶部灯带")
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
         var mirror = Desk.b
         mirror.mirrorSource = other.displayID

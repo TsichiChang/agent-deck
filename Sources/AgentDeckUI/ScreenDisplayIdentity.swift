@@ -24,10 +24,7 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
 
     func matchesHardware(_ savedID: String) -> Bool {
         guard let hardwareID else { return false }
-        if savedID == hardwareID { return true }
-        // Old cg-vendor-model-serial-displayID records contain a temporary last component.
-        guard savedID.hasPrefix(hardwareID + "-") else { return false }
-        return UInt32(savedID.dropFirst(hardwareID.count + 1)) != nil
+        return ScreenLightDisplayTarget.matchesHardware(savedID, hardwareID: hardwareID)
     }
 
     var resolutionText: String {
@@ -40,61 +37,6 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
             return "\(name)（\(positionLabel)）"
         }
         return name
-    }
-}
-
-extension ScreenLightDisplayTarget {
-    /// Remember a collision even if only one participant remains after a disconnect or restart.
-    func observing(_ displays: [ConnectedDisplayInfo]) -> Self {
-        var next = self
-        for id in displayIDs {
-            var record = identities[id] ?? DeviceIdentity()
-            if record.hardwareID == nil {
-                if let hardware = displays.first(where: { $0.matchesHardware(id) }) {
-                    record.hardwareID = hardware.hardwareID
-                } else if let byUUID = displays.first(where: { $0.uuid == id }) {
-                    record.uuid = id
-                    record.uuidConflict = record.uuidConflict || byUUID.uuidConflict
-                    // A duplicate UUID is never evidence for learning a serial, even
-                    // once one of the two devices disappears.
-                    if !record.uuidConflict { record.hardwareID = byUUID.hardwareID }
-                }
-            }
-            if let hardware = record.hardwareID,
-               let device = displays.first(where: { $0.hardwareID == hardware }) {
-                record.hardwareConflict = record.hardwareConflict || device.hardwareConflict
-                // A trustworthy serial follows port changes. Once that serial has
-                // collided we can only use a UUID confirmed *before* the conflict.
-                if !record.hardwareConflict, !device.uuidConflict, let uuid = device.uuid, record.uuid != uuid {
-                    record.uuid = uuid
-                    record.uuidConflict = false
-                }
-            }
-            if let uuid = record.uuid, displays.contains(where: { $0.uuid == uuid && $0.uuidConflict }) {
-                record.uuidConflict = true
-            }
-            if record != DeviceIdentity() { next.identities[id] = record }
-        }
-        return next
-    }
-
-    func matches(_ id: String, display: ConnectedDisplayInfo) -> Bool {
-        guard display.canSelect else { return false }
-        let record = identities[id]
-        if record?.hardwareConflict == true {
-            guard let uuid = record?.uuid, record?.uuidConflict == false, !display.uuidConflict else { return false }
-            return display.uuid == uuid && display.hardwareID == record?.hardwareID
-        }
-        if let hardwareID = record?.hardwareID {
-            return !display.hardwareConflict && display.hardwareID == hardwareID
-        }
-        if record?.uuidConflict == true { return false }
-        return display.id == id || (!display.uuidConflict && display.uuid == id)
-            || (!display.hardwareConflict && display.matchesHardware(id))
-    }
-
-    func isChecked(_ display: ConnectedDisplayInfo) -> Bool {
-        displayIDs.contains { matches($0, display: display) }
     }
 }
 

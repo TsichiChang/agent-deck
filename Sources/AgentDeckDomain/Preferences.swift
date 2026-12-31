@@ -206,14 +206,32 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         identities = try values.decodeIfPresent([String: DeviceIdentity].self, forKey: .identities) ?? [:]
     }
 
+    /// Query saved keys and known hardware aliases. Resolving a connected device
+    /// also requires checking both identifiers against the live inventory.
     public func includes(displayID: String, isPrimary: Bool = false) -> Bool {
+        includes(isPrimary: isPrimary) { id in
+            if id == displayID { return true }
+            guard identities[id]?.hardwareConflict != true else { return false }
+            return identities[id]?.hardwareID == displayID || Self.matchesHardware(id, hardwareID: displayID)
+        }
+    }
+
+    package static func matchesHardware(_ id: String, hardwareID: String) -> Bool {
+        if id == hardwareID { return true }
+        // A legacy cg-vendor-model-serial-displayID has an unstable final number.
+        guard hardwareID.hasPrefix("cg-"), hardwareID.split(separator: "-").count == 4,
+              id.hasPrefix(hardwareID + "-") else { return false }
+        return UInt32(id.dropFirst(hardwareID.count + 1)) != nil
+    }
+
+    package func includes(isPrimary: Bool, matches: (String) -> Bool) -> Bool {
         switch mode {
         case .primary:
             return isPrimary
         case .all:
             return true
         case .specific:
-            return displayIDs.contains(displayID)
+            return displayIDs.contains(where: matches)
         }
     }
 

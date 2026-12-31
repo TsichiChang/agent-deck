@@ -48,13 +48,8 @@ struct ScreenLightLayout {
         let saved = selection.normalized().observing(environment.displays)
         self.selection = saved
         self.height = height
-        let screens = environment.displays
-        var selected = screens.filter { screen in
-            switch saved.mode {
-            case .primary: screen.isPrimary
-            case .all: true
-            case .specific: saved.isChecked(screen)
-            }
+        var selected = environment.displays.filter { screen in
+            saved.includes(isPrimary: screen.isPrimary) { saved.matches($0, display: screen) }
         }
         // Only disconnection changes the target. A hidden or idle display is still connected.
         isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && environment.primary != nil
