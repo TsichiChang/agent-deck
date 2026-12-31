@@ -200,7 +200,7 @@ struct CodexTurnLookup: Sendable {
             if metadata.archived {
                 update = .removed
             } else if status == .completed, metadata.readTurnID == metadata.turnID {
-                update = .observed(.codexReceipt(nativeID: nativeID, turnID: metadata.turnID))
+                update = .observed(.codex(nativeID: nativeID, readAt: nil, unreadByIdentity: [:], readTurnID: metadata.turnID))
             }
         }
         return .init(sessionID: key.sessionID, harness: harness, host: host,

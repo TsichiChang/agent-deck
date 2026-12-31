@@ -1118,7 +1118,9 @@ private struct GatedReceiptResolver: ReminderHostResolving {
         let desktop = DeckHost.codexDesktop(nativeSessionId: "original", workspacePath: nil)
         var hosts = ResolvedSnapshotHosts(hostsBySessionID: snapshot.sessions.isEmpty ? [:] : ["codex:original": desktop])
         for result in reminders where result.host == desktop {
-            hosts.resultUpdates[result.watermark] = .observed(.codexReceipt(nativeID: "original", turnID: "current"))
+            hosts.resultUpdates[result.watermark] = .observed(
+                .codex(nativeID: "original", readAt: nil, unreadByIdentity: [:], readTurnID: "current")
+            )
         }
         return hosts
     }

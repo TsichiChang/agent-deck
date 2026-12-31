@@ -335,6 +335,7 @@ public struct SessionStateEngine: Sendable {
     private var knownStates: [String: TransitionBaseline] = [:]
     private var hostReadStates: [String: HostCompletionReadState] = [:]
     private var lastHosts: ResolvedSnapshotHosts = .init()
+    private var delegates: [String: DelegateBinding] = [:]
     private var configuredProjects: [DeckProject] = []
 
     public init(
@@ -473,11 +474,8 @@ public struct SessionStateEngine: Sendable {
         now: Date = Date()
     ) -> SessionStateUpdate {
         if let hosts {
-            if let lastSnapshot, t3Enabled != false {
-                lastHosts = preservingDelegates(in: hosts, snapshot: lastSnapshot)
-            } else {
-                lastHosts = hosts
-            }
+            if t3Enabled == false { delegates.removeAll() }
+            lastHosts = lastSnapshot.map { preservingDelegates(in: hosts, snapshot: $0) } ?? hosts
         }
         if let projects {
             configuredProjects = projects
@@ -807,24 +805,47 @@ public struct SessionStateEngine: Sendable {
         return update
     }
 
-    /// A missing provider row does not promote a known T3 delegate into a new top-level Session.
-    /// Keep the mapping only while observing the same root without an explicit reassignment.
-    private func preservingDelegates(in hosts: ResolvedSnapshotHosts, snapshot: MonitorSnapshot) -> ResolvedSnapshotHosts {
-        guard let previous = lastSnapshot else { return hosts }
-        let missing = lastHosts.hostsBySessionID.filter { id, host in
-            host.lineageMetadata?.isSubagent == true && hosts.hostsBySessionID[id]?.lineageMetadata == nil
+    private struct DelegateBinding: Sendable {
+        let instanceID: String
+        let harness: DeckHarness
+        let forkedFrom: String?
+        let process: MonitorProcessFingerprint?
+        let host: DeckHost
+
+        func matches(_ root: MonitorInstanceState) -> Bool {
+            instanceID == root.instanceId && harness == root.harness && forkedFrom == root.forkedFrom
+                && (process == nil || root.process == nil || process == root.process)
         }
-        guard !missing.isEmpty else { return hosts }
-        var roots: [String: MonitorInstanceState] = [:]
-        for row in previous.sessions where !row.archived && missing[row.sessionId] != nil {
-            roots[row.sessionId] = row.rootInstance
-        }
+    }
+
+    /// Provider rows and entire snapshots can disappear independently. Keep only
+    /// verified delegate bindings, and yield to a new instance or explicit Host lineage.
+    private mutating func preservingDelegates(
+        in hosts: ResolvedSnapshotHosts, snapshot: MonitorSnapshot
+    ) -> ResolvedSnapshotHosts {
+        guard !delegates.isEmpty || hosts.hostsBySessionID.values.contains(where: {
+            $0.lineageMetadata?.isSubagent == true
+        }) else { return hosts }
         var resolved = hosts
         for row in snapshot.sessions where !row.archived {
-            guard let prior = roots[row.sessionId], let root = row.rootInstance,
-                  prior.instanceId == root.instanceId, prior.harness == root.harness,
-                  prior.forkedFrom == root.forkedFrom, prior.process == root.process else { continue }
-            resolved.hostsBySessionID[row.sessionId] = missing[row.sessionId]
+            guard let root = row.rootInstance else { continue }
+            let id = row.sessionId
+            if let host = hosts.hostsBySessionID[id], let lineage = host.lineageMetadata {
+                delegates[id] = lineage.isSubagent ? DelegateBinding(
+                    instanceID: root.instanceId, harness: root.harness, forkedFrom: root.forkedFrom,
+                    process: root.process, host: host
+                ) : nil
+            } else if let binding = delegates[id] {
+                if binding.matches(root) {
+                    resolved.hostsBySessionID[id] = binding.host
+                } else {
+                    delegates[id] = nil
+                }
+            }
+        }
+        if delegates.count > Self.watermarkRetentionLimit {
+            let listed = Set(snapshot.sessions.map(\.sessionId))
+            delegates = delegates.filter { listed.contains($0.key) }
         }
         return resolved
     }
@@ -1037,11 +1058,14 @@ public struct SessionStateEngine: Sendable {
                 continue
             }
             session.monitorDisconnected = monitorDisconnected
-            if session.hasUnseenFinished || session.hasUnseenError, session.host == entry.host, let result = session.confirmedResult,
+            // Binding a late T3 run is useful even for already handled results.
+            // Only an outstanding completion can produce a new read marker.
+            if session.host == entry.host, let result = session.confirmedResult, result.state != .idle,
                let evidence = hosts.evidence(for: result, sessionID: id) {
                 var observation = hostReadStates[id] ?? .init()
                 if observation.confirmsRead(of: result, nativeID: session.nativeSessionId,
-                                            host: session.host, evidence: evidence, saved: records[id]?.result) {
+                                            host: session.host, evidence: evidence, saved: records[id]?.result),
+                   session.hasUnseenFinished {
                     session.hasUnseenFinished = false
                     board.acknowledgements[id] = result
                 }

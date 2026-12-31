@@ -413,9 +413,15 @@ final class SubagentAggregationTests: XCTestCase {
             let hosts = ResolvedSnapshotHosts(hostsBySessionID: [owner.sessionId: ownerHost, childID: host])
             engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [owner, child]), hosts: hosts)
             XCTAssertEqual(engine.state.sessions.map(\.id), [owner.sessionId])
+            engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: []))
+            XCTAssertTrue(engine.state.sessions.isEmpty)
         }
-        engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: []))
-        XCTAssertTrue(engine.state.sessions.isEmpty)
+        let reassigned = makeAggregate(sessionId: childID, harness: .codex, state: .working)
+        let hosts = ResolvedSnapshotHosts(hostsBySessionID: [
+            childID: .t3(.init(threadId: "new-owner", environmentId: "local"))
+        ])
+        engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [reassigned]), hosts: hosts)
+        XCTAssertEqual(engine.state.sessions.map(\.id), [childID])
     }
 
     @MainActor

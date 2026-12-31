@@ -217,7 +217,7 @@ public struct HostRouter: HostRouting, Sendable {
             // this exact foreground target during delivery confirms the jump.
             guard case .jumped(.t3, let detail, .unconfirmed) = outcome, let before,
                   let after = await t3Target(session), before.run == after.run,
-                  session.boundT3Run == nil || after.run == session.boundT3Run,
+                  session.confirmedResult == nil || after.run == session.boundT3Run,
                   let opened = after.openedAt,
                   before.openedAt.map({ opened > $0 }) ?? true,
                   opened.timeIntervalSince(requestedAt) > -0.001, opened <= Date(),

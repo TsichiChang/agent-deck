@@ -23,13 +23,11 @@ package enum HostCompletionEvidence: Equatable, Sendable {
     }
 
     case t3(nativeID: String, run: T3Run?, visitedAt: Date?, completedAt: Date? = nil)
-    case codexReceipt(nativeID: String, turnID: String)
-    case codex(nativeID: String, readAt: Date?, unreadByIdentity: [LocalIdentity: Bool])
+    case codex(nativeID: String, readAt: Date?, unreadByIdentity: [LocalIdentity: Bool], readTurnID: String? = nil)
 
     package var visitTimestamp: Date? {
         switch self {
-        case .codexReceipt: nil
-        case .t3(_, _, let date, _), .codex(_, let date, _): date
+        case .t3(_, _, let date, _), .codex(_, let date, _, _): date
         }
     }
 }
@@ -164,17 +162,19 @@ struct HostCompletionReadState: Sendable {
             guard history?.matchesRun(run, completedAt: runCompletedAt, occurred: completed) == true,
                   result.state == .finished else { return false }
             return consume(visitedAt, after: completed)
-        case let (.codexDesktop(threadID, _), .codexReceipt(source, turnID)):
-            guard result.state == .finished, threadID == nativeID, source == nativeID, result.hostThreadId == nil,
-                  history?.codexReceipt != .ambiguousSecond,
-                  history?.codexReceipt != .consumed(turnID: turnID) else { return false }
-            history?.codexReceipt = .consumed(turnID: turnID)
-            return true
-        case let (.codexDesktop(threadID, _), .codex(source, readAt, unread)):
+        case let (.codexDesktop(threadID, _), .codex(source, readAt, unread, readTurnID)):
             guard result.state == .finished, threadID == nativeID, source == nativeID, result.hostThreadId == nil else { return false }
             if target == nil { target = .codex(nativeID: threadID) }
             guard target == .codex(nativeID: threadID) else { return false }
-            if consume(readAt, after: completed) { return true }
+            // One view can update both stores. Consume both pieces of evidence
+            // together so neither can acknowledge the next turn on its own.
+            let visited = consume(readAt, after: completed)
+            if let turnID = readTurnID, history?.codexReceipt != .ambiguousSecond,
+               history?.codexReceipt != .consumed(turnID: turnID) {
+                history?.codexReceipt = .consumed(turnID: turnID)
+                return true
+            }
+            if visited { return true }
             let nowUnread = unread.filter(\.value).keys
             if !nowUnread.isEmpty {
                 observedUnread.formUnion(nowUnread)

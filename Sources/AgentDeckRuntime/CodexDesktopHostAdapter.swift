@@ -342,7 +342,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     }
 
     func completionEvidence(
-        nativeThreadID threadID: String, session: inout ResolutionSession
+        nativeThreadID threadID: String, session: inout ResolutionSession, readTurnID: String? = nil
     ) -> HostCompletionEvidence {
         let readState = session.loadedReadState ?? {
             let loaded = reader.readDesktopReadStateWithGeneration()
@@ -354,7 +354,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
         let unread = desktop.unreadAutomationThreadIDs.contains(threadID)
             ? [:] : readState.global.localUnread.mapValues { $0.contains(threadID) }
         let readAt = desktop.readAtByThreadID[threadID].flatMap { $0 <= nowProvider() ? $0 : nil }
-        return .codex(nativeID: threadID, readAt: readAt, unreadByIdentity: unread)
+        return .codex(nativeID: threadID, readAt: readAt, unreadByIdentity: unread, readTurnID: readTurnID)
     }
 
     func resolveReminders(
@@ -385,9 +385,9 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
             } else if metadata.resultState == event.state, let started = metadata.newerStart, started <= now {
                 hosts.resultUpdates[event] = .superseded(startedAt: started)
             } else if event.state == .finished {
-                let evidence = metadata.confirmedReadTurnID.map { HostCompletionEvidence.codexReceipt(nativeID: id, turnID: $0) }
-                    ?? completionEvidence(nativeThreadID: id, session: &session)
-                hosts.resultUpdates[event] = .observed(evidence)
+                hosts.resultUpdates[event] = .observed(completionEvidence(
+                    nativeThreadID: id, session: &session, readTurnID: metadata.confirmedReadTurnID
+                ))
             }
         }
     }
