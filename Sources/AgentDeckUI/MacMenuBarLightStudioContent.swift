@@ -12,15 +12,13 @@ private struct MenuBarLightTrial: Identifiable {
 
 /// The preview stays fixed while the settings window scrolls to a matching control.
 struct MacMenuBarLightStudioContent: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: DeckStore
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     let cardSpacing: CGFloat
     let highlightedEntryID: String?
 
     @StateObject private var lightingDraft: DebouncedPreferenceDraft<AmbientLightingConfig>
-    @StateObject private var screenInventory = ScreenInventoryMonitor()
+    @ObservedObject private var screenInventory: ScreenInventoryMonitor
     @State private var trial: MenuBarLightTrial?
     @State private var previewResetTask: Task<Void, Never>?
     @State private var draggingStateKey: AmbientStateKey?
@@ -29,10 +27,12 @@ struct MacMenuBarLightStudioContent: View {
     @MainActor
     init(
         store: DeckStore,
+        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
         cardSpacing: CGFloat = 13,
         highlightedEntryID: String? = nil
     ) {
         self.store = store
+        self.screenInventory = screenInventory
         self.preferencesSlice = store.preferencesSlice
         self.cardSpacing = cardSpacing
         self.highlightedEntryID = highlightedEntryID
@@ -253,15 +253,15 @@ struct MacMenuBarLightStudioContent: View {
                     )
                 } else if displayTarget.mode == .specific
                             && !displayTarget.displayIDs.isEmpty
-                            && !displays.contains(where: { displayTarget.includes(displayID: $0.id) }) {
+                            && screenInventory.layout.targets.isEmpty {
                     inlineNoticeRow(
                         icon: "info.circle.fill",
                         color: DeckPalette.signalAmber,
-                        text: "已指定的显示器当前未连接，重新接入后将自动恢复展示。"
+                        text: "已指定的显示器当前未连接，选择已保留。"
                     )
                 }
 
-                if !displays.isEmpty {
+                if !displays.isEmpty || !offlineSavedIDs.isEmpty {
                     VStack(spacing: 6) {
                         ForEach(displays) { display in
                             connectedDisplayRow(display, totalCount: displays.count)
@@ -314,17 +314,8 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private func connectedDisplayRow(_ display: ConnectedDisplayInfo, totalCount: Int) -> some View {
-        let isSelected = displayTarget.includes(displayID: display.id)
-        let ineligibleSecondary = !screenInventory.screensHaveSeparateSpaces && !display.isPrimary
-        let rowStatus = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: isEnabled,
-            isTargeted: isSelected,
-            isPrimary: display.isPrimary,
-            hasMenuBar: display.hasMenuBar,
-            screensHaveSeparateSpaces: screenInventory.screensHaveSeparateSpaces,
-            reduceTransparency: reduceTransparency
-        )
-        let highlightActive = isEnabled && !reduceTransparency && isSelected && rowStatus != .ineligible
+        let rowStatus = screenInventory.status(for: display, isLightEnabled: isEnabled)
+        let highlightActive = rowStatus == .active || rowStatus == .standby
 
         return HStack(spacing: 10) {
             ZStack {
@@ -357,11 +348,11 @@ struct MacMenuBarLightStudioContent: View {
                     Text(display.resolutionText)
                         .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                         .foregroundStyle(DeckPalette.textTertiary)
-                    if ineligibleSecondary {
+                    if rowStatus == .ineligible {
                         Text("· 无独立菜单栏")
                             .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.signalAmber)
-                    } else if !display.hasMenuBar {
+                    } else if rowStatus == .menuBarHidden {
                         Text("· 菜单栏当前隐藏")
                             .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.textTertiary)
@@ -372,7 +363,7 @@ struct MacMenuBarLightStudioContent: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
-                displayStatusBadge(rowStatus)
+                displayStatusBadge(rowStatus, display: display)
 
                 if displayTarget.mode == .all {
                     if totalCount > 1 {
@@ -406,16 +397,16 @@ struct MacMenuBarLightStudioContent: View {
         )
     }
 
-    private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus) -> some View {
+    private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus, display: ConnectedDisplayInfo) -> some View {
         let color: Color = switch status {
         case .active: DeckPalette.signalGreen
         case .ineligible, .systemHidden: DeckPalette.signalAmber
-        case .disabled, .menuBarHidden, .unselected: DeckPalette.textSecondary
+        case .disabled, .standby, .menuBarHidden, .unselected: DeckPalette.textSecondary
         }
         return Text(status.badgeTitle)
             .font(.system(size: DeckTypography.minimumMetadataSize, weight: status.isActiveGreen ? .semibold : .medium))
             .foregroundStyle(color)
-            .accessibilityLabel("屏幕状态：\(status.badgeTitle)")
+            .accessibilityLabel("\(display.displayLabel)，屏幕状态：\(status.badgeTitle)")
     }
 
     private func offlineDisplayRow(id: String) -> some View {
@@ -437,13 +428,14 @@ struct MacMenuBarLightStudioContent: View {
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
                     Text("未连接")
+                        .accessibilityLabel("\(name)，屏幕状态：未连接")
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(DeckPalette.textTertiary)
                         .padding(.horizontal, 5.5)
                         .padding(.vertical, 1.5)
                         .background(DeckPalette.surfaceRecessed, in: Capsule())
                 }
-                Text("重新接入该显示器后将自动展示顶部灯带")
+                Text("重新接入后仍会选中这台显示器")
                     .font(.system(size: DeckTypography.minimumMetadataSize))
                     .foregroundStyle(DeckPalette.textTertiary)
             }
@@ -454,6 +446,7 @@ struct MacMenuBarLightStudioContent: View {
                 removeOfflineDisplay(id: id)
             }
             .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+            .accessibilityLabel("移除「\(name)」")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -522,10 +515,10 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private var accessibilityNotice: String? {
-        if reduceTransparency {
+        if screenInventory.environment.reduceTransparency {
             return "系统已开启「降低透明度」，屏幕顶部灯带暂不可用。"
         }
-        if reduceMotion {
+        if screenInventory.environment.reduceMotion {
             return "系统已开启「减少动态效果」，顶部灯带将以静态纯色呈现。"
         }
         return nil

@@ -88,17 +88,6 @@ import SwiftUI
             onErrorMessage: { [weak store] message in store?.message = message }
         )
 
-        let settingsWindow = SettingsWindowController(
-            store: store,
-            permissions: permissions,
-            hotkeyCenter: hotkeyCenter,
-            harnessOnboarding: harnessOnboarding,
-            updater: updater,
-            onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() }
-        )
-
-        settingsWindow.bindLoginManager(to: onboarding)
-
         let menuBar = MenuBarController(
             store: store,
             permissions: permissions,
@@ -126,6 +115,18 @@ import SwiftUI
                 quit: { [weak self] in self?.quit() }
             )
         )
+
+        let settingsWindow = SettingsWindowController(
+            store: store,
+            permissions: permissions,
+            hotkeyCenter: hotkeyCenter,
+            harnessOnboarding: harnessOnboarding,
+            updater: updater,
+            screenInventory: menuBar.screenInventory,
+            onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() }
+        )
+
+        settingsWindow.bindLoginManager(to: onboarding)
 
         let handleAnyVisibilityChange: (Bool) -> Void = { [weak self] visible in
             guard let self, visible else { return }
