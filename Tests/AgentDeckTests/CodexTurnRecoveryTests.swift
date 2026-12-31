@@ -414,6 +414,42 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(reader.queriedThreads, ["original"])
     }
 
+    func testReadRecoveredFailureOnlySuppressesTheSameTurnOnTheSameHostBranch() async {
+        let row = working()
+        let reads = InMemorySessionReadStateStore()
+        let branch = DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "parent", environmentId: "env"))
+        func recover(_ host: DeckHost) async -> DeckStore {
+            let reader = Reader(hosts: .init(hostsBySessionID: [row.sessionId: host])) { thread in
+                .init(threadID: thread, turnID: "t", status: "failed", startedAt: 1797836400, completedAt: 1797836420)
+            }
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                                  hostResolver: reader, readStateStore: reads)
+            store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
+            await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: [lost(row)]))
+            return store
+        }
+
+        let original = await recover(branch)
+        XCTAssertEqual(original.attentionQueue.map(\.id), [row.sessionId])
+        original.acknowledgeSession(row.sessionId)
+        original.flushPersistence()
+
+        let failure = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .error, reason: "runtime_error",
+                                            cwd: "/tmp/project", title: "Task", updatedAt: finish, turnGeneration: 0)
+        for (host, expected) in [
+            (branch, 0),
+            (.t3(.init(threadId: "fork", forkedFromThreadId: "other", environmentId: "env")), 1),
+            (.t3(.init(threadId: "fork", forkedFromThreadId: "parent", environmentId: "other")), 1),
+            (.codexDesktop(nativeSessionId: "original", workspacePath: nil), 1)
+        ] {
+            let restored = await recover(host)
+            XCTAssertEqual(restored.selection?.displayState, .error)
+            XCTAssertEqual(restored.errorCount, expected, "\(host)")
+            restored.ingestSnapshot(.init(capturedAt: loss, sessions: [failure]))
+            XCTAssertEqual(restored.errorCount, expected, "\(host)")
+        }
+    }
+
     func testExplicitInterruptedTurnIsCancelledWithoutAttentionOrCompletionNotification() async {
         let reader = Reader { thread in
             .init(threadID: thread, turnID: "t", status: "interrupted", startedAt: 1797836400, completedAt: 1797836420)

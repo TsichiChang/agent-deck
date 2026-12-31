@@ -660,6 +660,9 @@ public struct SessionStateEngine: Sendable {
         result: SessionStateWatermark
     ) -> SessionStateUpdate? {
         guard let snapshot = lastSnapshot else { return nil }
+        // Use the same host identity for an error read from history and its live replay.
+        var result = result
+        if result.state == .error { result.errorHost = .init(host) }
         return runIngestionPipeline(
             snapshot: snapshot, hosts: lastHosts, projects: configuredProjects, favorites: state.favorites,
             harnessCatalog: harnessCatalog, projectFilter: state.projectFilter, hostFilter: state.hostFilter,
