@@ -163,6 +163,17 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
             default: self = .other(host.kind)
             }
         }
+
+        func matches(_ other: Self, threadId: String?) -> Bool {
+            if self == other { return true }
+            guard case let .t3(env, parent, source) = self,
+                  case let .t3(otherEnv, otherParent, otherSource) = other,
+                  env == otherEnv,
+                  parent == otherParent,
+                  let threadId else { return false }
+            return (source == nil || source == threadId)
+                && (otherSource == nil || otherSource == threadId)
+        }
     }
 
     public let state: DeckState
@@ -199,26 +210,101 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         self.forkedFrom = forkedFrom
     }
 
+    package var canonicalT3RecordKey: String? {
+        guard case .t3 = resultHost, let thread = hostThreadId?.nonEmptyTrimmed else { return nil }
+        return T3ThreadIdentity.canonicalKey(forThreadID: thread)
+    }
+
+    package var environmentScopedT3RecordKey: String? {
+        guard case let .t3(env, _, _) = resultHost,
+              let env = env?.nonEmptyTrimmed,
+              let thread = hostThreadId?.nonEmptyTrimmed else { return nil }
+        return T3ThreadIdentity.environmentScopedKey(environmentId: env, threadId: thread)
+    }
+
+    package var t3EnvironmentId: String? {
+        if case let .t3(env, _, _)? = resultHost { return env }
+        return nil
+    }
+
+    package func hasCompatibleT3Environment(with other: Self) -> Bool {
+        T3ThreadIdentity.areEnvironmentsCompatible(t3EnvironmentId, other.t3EnvironmentId)
+    }
+
+    package func matchesT3Identity(_ identity: T3ThreadIdentity, requireThreadId: Bool) -> Bool {
+        if let currentThread = identity.threadId {
+            if let storedThread = hostThreadId {
+                if storedThread != currentThread { return false }
+            } else if requireThreadId {
+                return false
+            }
+        } else if requireThreadId {
+            return false
+        }
+        if case let .t3(env, parent, _)? = resultHost {
+            if !T3ThreadIdentity.areEnvironmentsCompatible(env, identity.environmentId) {
+                return false
+            }
+            // Only compare fork lineage when the current Host positively resolved a thread;
+            // an unresolved T3 process-ancestry fallback (`threadId == nil`) omits lineage.
+            if identity.threadId != nil, parent != identity.forkedFromThreadId {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// True when `recordKey` is an authorized storage key for this watermark's owner:
+    /// either its native `rootInstanceId` (legacy/non-T3), its canonical `t3:<hostThreadId>` key,
+    /// or its environment-scoped `t3env:<environmentId>:<hostThreadId>` fallback key.
+    package func matchesRecordKey(_ recordKey: String) -> Bool {
+        if let root = rootInstanceId?.nonEmptyTrimmed, recordKey == root {
+            return true
+        }
+        if let canonical = canonicalT3RecordKey, recordKey == canonical {
+            return true
+        }
+        if let scoped = environmentScopedT3RecordKey, recordKey == scoped {
+            return true
+        }
+        return false
+    }
+
     /// Legacy acknowledgements predate root IDs. A temporarily unavailable Host can
     /// omit its mapping, but a positive mapping to another branch is a different result.
     func matchesSource(_ other: Self) -> Bool {
         if let owner, let otherOwner = other.owner, owner != otherOwner { return false }
-        if let resultHost, let otherHost = other.resultHost, resultHost != otherHost { return false }
+        if let resultHost, let otherHost = other.resultHost,
+           !resultHost.matches(otherHost, threadId: hostThreadId ?? other.hostThreadId) { return false }
         if let rootInstanceId, let otherRoot = other.rootInstanceId, rootInstanceId != otherRoot { return false }
         if let hostThreadId, let otherThread = other.hostThreadId, hostThreadId != otherThread { return false }
         return forkedFrom == other.forkedFrom
     }
 
     func matchesAcknowledgement(_ saved: Self?) -> Bool {
-        guard let saved, matchesSource(saved) else { return false }
+        guard let saved else { return false }
+        let sameSource = matchesSource(saved)
+        // A delegated worker error on the exact same resolved T3 thread keeps the same
+        // worker instance errorWatermarks across direct-owner <-> temporary-proxy transitions.
+        let sameT3DelegatedError: Bool = {
+            guard !sameSource, state == .error, let errorWatermarks, !errorWatermarks.isEmpty,
+                  saved.errorWatermarks != nil,
+                  let hostThreadId, hostThreadId == saved.hostThreadId,
+                  case .t3 = resultHost,
+                  let resultHost, let savedHost = saved.resultHost,
+                  resultHost.matches(savedHost, threadId: hostThreadId),
+                  forkedFrom == saved.forkedFrom else { return false }
+            return true
+        }()
+        guard sameSource || sameT3DelegatedError else { return false }
         // A fresh monitor replays disk snapshots before it has observed any turn.started events.
-        guard turnGeneration == saved.turnGeneration || turnGeneration == 0 else { return false }
+        guard sameT3DelegatedError || turnGeneration == saved.turnGeneration || turnGeneration == 0 else { return false }
         if state == .error, let read = saved.errorWatermarks {
             // Workers may disappear while the owner's already-read error is still visible.
             if let errorWatermarks {
                 return errorWatermarks.allSatisfy { id, error in error.matches(read[id]) }
             }
-            guard let rootInstanceId else { return false }
+            guard sameSource, let rootInstanceId else { return false }
             return InstanceEvent(stateSince: stateSince, turnGeneration: turnGeneration).matches(read[rootInstanceId])
         }
         return state == saved.state && errorWatermarks == nil && stateSince == saved.stateSince
@@ -262,13 +348,87 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     }
     var monitorDisconnected = false
     var isEarlierTurnReplay = false
+    /// True only when this Session is a temporary ADR-0007 proxy synthesized for an absent T3 owner
+    /// while its delegated subagents remain active.
+    package internal(set) var isOwnerProxy = false
+    /// Runtime-only fallback identifiers belonging to the same owning Session (e.g. rotated or
+    /// folded T3 provider thread IDs). Never persisted to `read-state.json` (ADR-0008).
+    package internal(set) var associatedSessionIDs: Set<String> = []
     /// A persistent Host can still open a result after the monitored process exits.
     public var isMonitoringAvailable: Bool {
-        guard !monitorDisconnected, isAlive, !isStale, reason != "exited" else { return false }
+        guard !monitorDisconnected, !isOwnerProxy, isAlive, !isStale, reason != "exited" else { return false }
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
         // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
-        return root.sessionId == id && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
+        return (root.sessionId == id || host.ownerThreadGroupKey == id)
+            && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
+    }
+
+    /// Iterates every normalized, non-empty runtime identity key belonging to this Session in
+    /// priority order without intermediate allocation. Stops early when `visitor` returns `true`.
+    @discardableResult
+    private func forEachIdentityKey(_ visitor: (String) -> Bool) -> Bool {
+        if let trimmedID = id.nonEmptyTrimmed, visitor(trimmedID) { return true }
+        if let ownerKey = host.ownerThreadGroupKey?.nonEmptyTrimmed, visitor(ownerKey) { return true }
+        if let root = rootInstanceId?.nonEmptyTrimmed {
+            if visitor(root) { return true }
+            if let bareRoot = MonitorSessionProjector.extractNativeSessionID(
+                from: root,
+                harness: harness
+            ).nonEmptyTrimmed, visitor(bareRoot) {
+                return true
+            }
+        }
+        if let native = nativeSessionId.nonEmptyTrimmed, visitor(native) { return true }
+        for associated in associatedSessionIDs {
+            if let trimmed = associated.nonEmptyTrimmed, visitor(trimmed) { return true }
+        }
+        for instance in instances {
+            if let instanceID = instance.instanceId.nonEmptyTrimmed {
+                if visitor(instanceID) { return true }
+                if let bareInstance = MonitorSessionProjector.extractNativeSessionID(
+                    from: instanceID,
+                    harness: instance.harness
+                ).nonEmptyTrimmed, visitor(bareInstance) {
+                    return true
+                }
+            }
+            if let sessionID = instance.sessionId.nonEmptyTrimmed {
+                if visitor(sessionID) { return true }
+                if let bareSession = MonitorSessionProjector.extractNativeSessionID(
+                    from: sessionID,
+                    harness: instance.harness
+                ).nonEmptyTrimmed, visitor(bareSession) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /// All runtime identity keys identifying this Session across canonical `t3:<threadId>`,
+    /// primary root/native identifiers, merged/contributing instance identifiers (prefixed and
+    /// bare native), and associated owning-thread provider identifiers.
+    package var identityMatchKeys: Set<String> {
+        var keys = Set<String>()
+        forEachIdentityKey { key in
+            keys.insert(key)
+            return false
+        }
+        return keys
+    }
+
+    /// Runtime dual-key match prioritizing `session.id`, then falling back to canonical T3 thread
+    /// key, `rootInstanceId` / `nativeSessionId`, merged/contributing instance identifiers (with
+    /// or without Harness prefix), and associated owning-thread provider identifiers.
+    package func matchesSessionKey(_ key: String) -> Bool {
+        guard let target = key.nonEmptyTrimmed else { return false }
+        return forEachIdentityKey { $0 == target }
+    }
+
+    package func isFavorite(in favorites: Set<String>) -> Bool {
+        guard !favorites.isEmpty else { return false }
+        return forEachIdentityKey { favorites.contains($0) }
     }
 
     package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {
@@ -302,8 +462,12 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var attentionInstances: [String]
     public var pendingBlockers: [MonitorPendingBlocker]
     /// Host questions can outlive the turn. Keep the monitor's blockers and watermark intact.
+    // Raw monitor session ID of the direct owner (distinct from canonical `t3:<threadId>`) for
+    // querying `ResolvedSnapshotHosts.pendingQuestionsBySessionID`.
+    var ownerQuestionSourceID: String?
     // A live delegate may still have an open Host request after its work finished.
     var delegatedQuestionSources: [String] = []
+    var hasDelegatedPendingHostQuestions = false
     package internal(set) var boundT3Run: HostCompletionEvidence.T3Run?
     public internal(set) var pendingHostQuestions: [MonitorPendingBlocker] = []
     public var pendingRequestCount: Int { pendingBlockers.count + pendingHostQuestions.count }

@@ -125,7 +125,7 @@ extension DashboardQuickStartTests {
 
     private func t3SessionFrame(in host: OffscreenViewHost<some View>) throws -> NSRect {
         let session = try XCTUnwrap(host.accessibleControls().first {
-            $0.accessibilityIdentifier() == "session-deck-card-claude:t3"
+            $0.accessibilityIdentifier() == "session-deck-card-t3:t3"
         })
         return host.window.convertFromScreen(session.accessibilityFrame())
     }

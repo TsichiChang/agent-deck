@@ -225,7 +225,9 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         resetSelection: Bool = false
     ) {
         let anchors = overrideAnchors ?? store.preferencesSlice.preferences.anchors
-        let matcher = DeckAnchorMatcher()
+        let anchorsBySessionID = anchors.isEmpty
+            ? [:]
+            : AnchorCoordinator().anchorsBySessionID(anchors: anchors, in: snapshot.sessions)
         let tokens = query
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
@@ -237,7 +239,7 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
 
         for projected in snapshot.projectedItems {
             let session = projected.session
-            let matchingAnchors = anchors.isEmpty ? [] : anchors.filter { matcher.matches($0, session) }
+            let matchingAnchors = anchorsBySessionID[session.id] ?? []
             if scope == .unboundOnly && !matchingAnchors.isEmpty {
                 continue
             }

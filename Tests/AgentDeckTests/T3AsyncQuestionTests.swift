@@ -8,6 +8,7 @@ import XCTest
 @MainActor
 final class T3AsyncQuestionTests: XCTestCase {
     private let id = "codex:native-codex-ended-active"
+    private let canonicalID = "t3:t3-codex-persisted"
 
     private struct Stream: AgentMonitorStreaming {
         let channel = AsyncStream<AgentMonitorStreamEvent>.makeStream()
@@ -81,7 +82,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             // T3 projects the async agentMessage as a pending request without pausing Codex.
             execute(ask("q1"))
             await TestSupport.waitUntil { store.pendingCount == 1 }
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             XCTAssertEqual(store.sessions.first?.state, .working)
             XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .waitingInput)
             XCTAssertEqual(store.sessions.first?.watermark, original.watermark)
@@ -142,7 +143,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertTrue(session.hasUnseenFinished)
             XCTAssertEqual(DeckSessionSignal(session: session).compactLabel, "等待回复 1")
             XCTAssertEqual(session.pendingHostQuestions.map(\.blockerId), ["t3:q1"])
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .waitingInput)
             XCTAssertEqual(store.pendingCount, 1)
             XCTAssertEqual(store.finishedCount, 0)
@@ -186,7 +187,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             execute("UPDATE orchestration_v2_projection_threads SET active_provider_thread_id=NULL")
             store.ingestSnapshot(finished(lifecycle: .ended))
             XCTAssertEqual(store.pendingCount, 1)
-            store.acknowledgeSession(id)
+            store.acknowledgeSession(canonicalID)
             XCTAssertEqual(store.pendingCount, 1)
             execute("""
                 INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-new',2,NULL,'running');
@@ -219,7 +220,7 @@ final class T3AsyncQuestionTests: XCTestCase {
                 id: "codex:done", harness: .codex, state: .finished, cwd: "/tmp/alpha", title: "Done"
             ))
             store.ingestSnapshot(snapshot)
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id, "codex:failed", "codex:done"])
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID, "codex:failed", "codex:done"])
             XCTAssertEqual(store.attentionQueue.map(\.state), [.finished, .error, .finished])
             XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .waitingInput)
         }
@@ -238,7 +239,7 @@ final class T3AsyncQuestionTests: XCTestCase {
         try await withStore { store, _, execute in
             execute(ask("q1"))
             store.ingestSnapshot(working)
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             // The host has not yet marked the pending request resolved.
             for (state, reason) in [(DeckState.idle, "user_interrupted"), (.stale, "process_lost")] {
                 let event = TestSupport.aggregate(
@@ -308,8 +309,8 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(store.runningCount, 2)
             execute(ask("original"))
             store.ingestSnapshot(both)
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id])
-            XCTAssertEqual(store.sessions.first { $0.id == "codex:branch" }?.state, .working)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
+            XCTAssertEqual(store.sessions.first { $0.id == "t3:fork" }?.state, .working)
 
             // A provider switch can leave the old provider's last_run_ordinal unchanged.
             execute("""
@@ -383,7 +384,7 @@ final class T3AsyncQuestionTests: XCTestCase {
                 if scan.sessions.first?.aggregatedState == .finished { execute(completeRun) }
                 await store.ingestSnapshotAsync(scan)
                 XCTAssertEqual(store.pendingCount, 1)
-                XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:" + native])
+                XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
                 XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .waitingInput)
             }
             let lost = try XCTUnwrap(store.sessions.first)
@@ -395,7 +396,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             execute(answer)
             await TestSupport.waitUntil { store.pendingCount == 0 }
             // Resolving the host question reveals the completed turn from the preceding scan.
-            XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:" + native])
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             XCTAssertEqual(store.finishedCount, 1)
             XCTAssertEqual(store.sessions.first?.stateSince, "2026-12-21T07:00:04.000Z")
             XCTAssertEqual(transitions, [.waitingInput])
@@ -542,7 +543,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             store.ingestSnapshot(working)
             execute(completeRun)
             store.ingestSnapshot(finished())
-            store.acknowledgeSession(id)
+            store.acknowledgeSession(canonicalID)
             XCTAssertTrue(store.attentionQueue.isEmpty)
             execute(ask("q1"))
             await TestSupport.waitUntil { store.pendingCount == 1 }

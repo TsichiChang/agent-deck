@@ -35,9 +35,10 @@ final class HostJumpResultTests: XCTestCase {
                 let outcome = await store.jumpSilently(to: target)
                 XCTAssertTrue(outcome.didJump)
                 XCTAssertFalse(outcome.openedSession(target))
+                let expectedID = host.kind == .t3 ? "t3:fork" : id
                 XCTAssertEqual(backend.openedURLs.map(\.url.absoluteString), [host.deepLink])
-                XCTAssertEqual(store.attentionQueue.map(\.id), [id])
-                XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id)
+                XCTAssertEqual(store.attentionQueue.map(\.id), [expectedID])
+                XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, expectedID)
                 XCTAssertEqual(store.surfaceSnapshot.macroState, state == .finished ? .finished : .error)
             }
         }
@@ -80,7 +81,7 @@ final class HostJumpResultTests: XCTestCase {
             cwd: "/tmp/repo", title: "部署"
         ))
         store.ingestSnapshot(board)
-        store.selectSession(id, acknowledge: false)
+        store.selectSession("t3:fork", acknowledge: false)
         XCTAssertEqual(store.errorCount, 2)
         let target = try XCTUnwrap(store.selection)
 
@@ -91,7 +92,7 @@ final class HostJumpResultTests: XCTestCase {
         XCTAssertEqual(store.selection?.displayState, .error)
         XCTAssertEqual(store.selection?.hasUnseenError, false)
         XCTAssertEqual(store.errorCount, 1)
-        XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:other"])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:parent"])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
     }
 
@@ -210,13 +211,19 @@ final class HostJumpResultTests: XCTestCase {
                 hostResolver: RemappedHost(initial: initial, replacement: replacement, firstCapture: failed.capturedAt)
             )
             store.ingestSnapshot(failed)
-            store.acknowledgeSession(id)
+            store.acknowledgeSession("t3:fork")
             let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
                                               cwd: "/tmp/repo", title: "部署", updatedAt: "2026-12-21T07:03:00Z")
             store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
             XCTAssertEqual(store.selection?.displayState, .stale, "\(replacement)")
             store.ingestSnapshot(.init(capturedAt: "2026-12-21T07:04:00Z", sessions: failed.sessions))
-            XCTAssertEqual(store.attentionQueue.map(\.id), [id], "\(replacement)")
+            let expectedID: String = {
+                if case .t3(let identity) = replacement, let tid = identity.threadId {
+                    return "t3:\(tid)"
+                }
+                return id
+            }()
+            XCTAssertEqual(store.attentionQueue.map(\.id), [expectedID], "\(replacement)")
         }
     }
 
@@ -357,11 +364,12 @@ final class HostJumpResultTests: XCTestCase {
                     .jumped(host: host.kind, detail: "unknown"),
                     .jumped(host: host.kind, detail: "parent", destination: .session(other))
                 ]
+                let expectedID = host == t3 ? "t3:fork" : id
                 for outcome in outcomes {
                     router.jumpResult = { _ in outcome }
                     await store.jumpSilently(to: target)
-                    XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id, "\(outcome)")
-                    XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+                    XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, expectedID, "\(outcome)")
+                    XCTAssertEqual(store.attentionQueue.map(\.id), [expectedID])
                     XCTAssertEqual(store.finishedCount + store.errorCount, 1)
                     XCTAssertEqual(store.surfaceSnapshot.macroState, state == .error ? .error : .finished)
                 }
@@ -453,8 +461,8 @@ final class HostJumpResultTests: XCTestCase {
         }
         await store.jumpSilently(to: original)
 
-        XCTAssertEqual(store.sessions.map(\.id), [id])
-        XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:fork"])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:fork"])
         XCTAssertEqual(store.errorCount, 1)
         XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
         router.jumpResult = nil

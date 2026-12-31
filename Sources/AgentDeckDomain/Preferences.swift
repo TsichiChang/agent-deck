@@ -436,6 +436,7 @@ extension DeckPreferences {
 
 public enum PreferenceEdit {
     case addProject(String), removeProject(UUID), toggleFavorite(String)
+    case toggleFavoriteKeys(canonicalID: String, matchingKeys: Set<String>)
     case t3IntegrationEnabled(Bool?)
     case watchAllT3Projects(Bool)
     case commandTitle(UUID, String), commandPrompt(UUID, String), resetCommands
@@ -749,6 +750,14 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             next.projects.removeAll { $0.id == id }
         case .toggleFavorite(let id):
             if next.favorites.contains(id) { next.favorites.remove(id) } else { next.favorites.insert(id) }
+        case .toggleFavoriteKeys(let canonicalID, let matchingKeys):
+            var allKeys = matchingKeys
+            allKeys.insert(canonicalID)
+            if !next.favorites.isDisjoint(with: allKeys) {
+                next.favorites.subtract(allKeys)
+            } else {
+                next.favorites.insert(canonicalID)
+            }
         case .t3IntegrationEnabled(let value):
             next.t3IntegrationEnabled = value
         case .watchAllT3Projects(let value):

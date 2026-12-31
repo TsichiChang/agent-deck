@@ -586,7 +586,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         XCTAssertEqual(settings.currentPane, .commands)
         XCTAssertTrue(settings.navigation.searchQuery.isEmpty)
         XCTAssertNotNil(host.findControl(exactLabel: "收起快捷命令", role: .button))
-        XCTAssertEqual(store.selectedID, id)
+        XCTAssertEqual(store.selectedID, "t3:edit")
         XCTAssertEqual(store.filter, project.id)
         XCTAssertTrue(host.allViews().compactMap { $0 as? NSTextView }.contains { $0.string == "保留草稿" })
         XCTAssertNil(store.commandGateSlice.intent)

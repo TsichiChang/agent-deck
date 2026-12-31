@@ -259,7 +259,7 @@ final class Ticket3SeamsTests: XCTestCase {
         let snapshot = MonitorSnapshot(capturedAt: done.updatedAt, sessions: [done, work])
         stream.emit(.snapshot(snapshot))
         await TestSupport.waitUntil { store.sessions.count == 2 }
-        store.selectSession(id, acknowledge: true)
+        store.selectSession("t3:thread", acknowledge: true)
         XCTAssertTrue(store.canUseQuickCommandsOnSelection)
         stream.emit(.disconnected(reason: "offline"))
         await TestSupport.waitUntil { !store.isMonitorConnected }

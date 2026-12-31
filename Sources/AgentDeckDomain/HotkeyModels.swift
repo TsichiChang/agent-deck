@@ -704,7 +704,7 @@ package final class DeckAnchorMatcher {
             }
             return session.host.workspacePaths.contains(where: contains)
         case .session(let sessionId, _):
-            return session.id == sessionId || session.nativeSessionId == sessionId
+            return session.matchesSessionKey(sessionId)
         }
     }
 }

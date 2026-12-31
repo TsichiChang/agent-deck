@@ -938,9 +938,7 @@ public final class DeckStore: ObservableObject {
             // A persistent Host can keep an exited row listed until monitor archival.
             let listed = Set(snapshot.sessions.lazy.filter { !$0.archived }.map(\.sessionId))
             let reminders = records.compactMap { id, record -> SavedSessionResult? in
-                guard let result = record.resultForHostLookup(at: now, listed: listed.contains(id)),
-                      result.watermark.rootInstanceId == id else { return nil }
-                return result
+                record.resultForHostLookup(at: now, recordKey: id, listedSessionIDs: listed)
             }
             return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: reminders)
         }
@@ -1137,30 +1135,60 @@ public final class DeckStore: ObservableObject {
 
     private func recoverLostTurns(after previous: SessionBoardState) {
         guard let reader = hostResolver as? any CodexTurnMetadataReading else { return }
-        let current = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        let currentByID = Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, $0) })
+        let currentDirectByRoot = Dictionary(
+            sessions.compactMap { session -> (String, DeckSession)? in
+                guard !session.isOwnerProxy, let root = session.rootInstanceId?.nonEmptyTrimmed else { return nil }
+                return (root, session)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        func currentMatch(sessionID: String, rootInstanceID: String?, host: DeckHost) -> DeckSession? {
+            if let byID = currentByID[sessionID], byID.host.hasCompatibleT3Environment(with: host) {
+                return byID
+            }
+            if let root = rootInstanceID?.nonEmptyTrimmed,
+               let byRoot = currentDirectByRoot[root],
+               byRoot.host.hasCompatibleT3Environment(with: host) {
+                return byRoot
+            }
+            return nil
+        }
         // Invalidate on the first conflicting observation. A later empty board
         // must not make a superseded reply eligible again.
-        for (key, pending) in turnLookups where !canRecover(pending.request, current: current[key.sessionID]) {
+        for (key, pending) in turnLookups
+        where !canRecover(
+            pending.request,
+            current: currentMatch(sessionID: key.sessionID, rootInstanceID: key.evidence.rootInstanceId, host: pending.request.host)
+        ) {
             pending.task.cancel()
         }
         for session in previous.sessions {
-            guard current[session.id]?.isMonitoringAvailable != true,
+            let current = currentMatch(sessionID: session.id, rootInstanceID: session.rootInstanceId, host: session.host)
+            guard current?.isMonitoringAvailable != true,
                   let lookup = CodexTurnLookup(session),
-                  !checkedTurns.contains(lookup.key), canRecover(lookup, current: current[session.id]) else { continue }
+                  !checkedTurns.contains(lookup.key), canRecover(lookup, current: current) else { continue }
             if checkedTurns.count >= SessionStateEngine.watermarkRetentionLimit { checkedTurns.removeFirst() }
             checkedTurns.insert(lookup.key)
             let task = Task { [weak self] in
                 defer { self?.turnLookups.removeValue(forKey: lookup.key) }
                 guard !Task.isCancelled, let metadata = try? await reader.latestCodexTurn(threadID: lookup.threadID),
-                      !Task.isCancelled, let turn = lookup.result(from: metadata), let self,
-                      self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
+                      !Task.isCancelled, let turn = lookup.result(from: metadata), let self else { return }
+                let latestMatch = self.sessions.first {
+                    $0.id == lookup.key.sessionID && $0.host.hasCompatibleT3Environment(with: lookup.host)
+                } ?? self.sessions.first {
+                    !$0.isOwnerProxy
+                        && $0.rootInstanceId == lookup.key.evidence.rootInstanceId
+                        && $0.host.hasCompatibleT3Environment(with: lookup.host)
+                }
+                guard self.canRecover(lookup, current: latestMatch),
                       let update = self.engine.recoverTurn(turn, now: self.reminderClock.now)
                 else { return }
                 self.handleIngestionUpdate(update, isFirstSnapshot: false)
                 // A scan without terminal evidence could not yet register this
                 // result for Host changes, even if its stale row remained listed.
                 if self.hostResolver is any ReminderHostResolving,
-                   self.sessions.contains(where: { $0.id == lookup.key.sessionID && $0.confirmedResult == turn.result }) {
+                   self.sessions.contains(where: { turn.matchesRecoveredSession($0) }) {
                     await self.reapplyEngineContextAsync(reResolveHosts: true)
                 }
             }
@@ -1175,7 +1203,10 @@ public final class DeckStore: ObservableObject {
             || row.instances.contains(where: { $0.instanceId == lookup.key.evidence.rootInstanceId }) {
             guard lookup.matchesExit(row) else { return false }
         }
-        if let owner = lookup.host.ownerThreadGroupKey, sessions.contains(where: { $0.host.ownerThreadGroupKey == owner }) {
+        if let owner = lookup.host.ownerThreadGroupKey,
+           sessions.contains(where: {
+               $0.host.ownerThreadGroupKey == owner && $0.host.hasCompatibleT3Environment(with: lookup.host)
+           }) {
             return false
         }
         return true
@@ -1323,7 +1354,10 @@ public final class DeckStore: ObservableObject {
         return next
     }
 
-    public func toggleFavorite(_ session: DeckSession) { edit(.toggleFavorite(session.id)) }
+    public func toggleFavorite(_ session: DeckSession) {
+        let canonicalID = session.host.ownerThreadGroupKey ?? session.id
+        edit(.toggleFavoriteKeys(canonicalID: canonicalID, matchingKeys: session.identityMatchKeys))
+    }
     @discardableResult
     public func addProject(_ path: String) -> Bool { edit(.addProject(path)) }
     public func removeProject(_ id: UUID) { edit(.removeProject(id)) }
@@ -1489,7 +1523,7 @@ public final class DeckStore: ObservableObject {
     // MARK: - Variable 0…N Spatial Anchors & T3 Shortcuts
 
     public func anchors(matching session: DeckSession) -> [DeckAnchor] {
-        anchorCoordinator.anchors(matching: session, in: preferences.anchors)
+        anchorCoordinator.anchors(matching: session, in: preferences.anchors, among: sessions)
     }
 
     public static func anchorUrgencyTier(for session: DeckSession) -> Int {

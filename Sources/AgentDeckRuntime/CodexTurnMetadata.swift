@@ -142,10 +142,11 @@ struct CodexTurnLookup: Sendable {
         // Only scan.js buildDiskSnapshot supplies this inferred, in-progress
         // signature. Retry, ordinary working activity and degraded scans do not
         // establish a turn start. Codex's projected timestamps use whole seconds.
-        guard session.harness.rawValue == "codex", session.isMonitoringAvailable,
+        guard session.harness.rawValue == "codex", session.isMonitoringAvailable, !session.isOwnerProxy,
               let evidence = session.latestTurnEvidence, evidence.state == .working,
               let root = session.instances.first(where: { $0.instanceId == evidence.rootInstanceId }),
-              root.instanceId == "codex:" + session.nativeSessionId, root.sessionId == session.id,
+              root.instanceId == "codex:" + session.nativeSessionId, root.sessionId == root.instanceId,
+              session.id == root.sessionId || session.host.ownerThreadGroupKey == session.id,
               root.harness == session.harness, root.parentInstanceId == nil, session.groupId == nil,
               root.primaryState == .working, root.reason == "unknown", root.confidence == "inferred",
               root.blindSpots.contains("transient_retry"), root.blindSpots.contains("approval_state"),
@@ -174,7 +175,8 @@ struct CodexTurnLookup: Sendable {
     /// The board filters out ended terminals before projection (ADR-0004).
     /// A hidden row is only evidence of loss if the same root actually exited.
     func matchesExit(_ row: MonitorSessionAggregate) -> Bool {
-        guard row.sessionId == key.sessionID, row.harness == harness, !row.isAlive, !row.isOrphanSubagent,
+        guard (row.sessionId == key.sessionID || row.sessionId == key.evidence.rootInstanceId),
+              row.harness == harness, !row.isAlive, !row.isOrphanSubagent,
               row.rootInstanceId == key.evidence.rootInstanceId, let root = row.rootInstance,
               root.instanceId == row.rootInstanceId, root.turnGeneration == key.evidence.turnGeneration,
               root.forkedFrom == key.evidence.forkedFrom, root.primaryState == .finished, root.reason == "exited"

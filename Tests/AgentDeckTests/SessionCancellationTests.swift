@@ -129,7 +129,8 @@ final class SessionCancellationTests: XCTestCase {
         let lost = row(.stale, "process_lost", minute: 2)
         old.updatedAt = "2026-12-21T07:03:00Z"
         store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: [old, lost]))
-        XCTAssertEqual(store.sessions.map(\.id), [working.sessionId])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:owner"])
+        XCTAssertEqual(store.selection?.rootInstanceId, working.sessionId)
         XCTAssertEqual(store.selection?.displayStateTitle, "状态未知")
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }

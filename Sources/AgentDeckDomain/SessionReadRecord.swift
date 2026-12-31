@@ -23,12 +23,47 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         return result
     }
 
+    package func resultForHostLookup(
+        at now: Date,
+        recordKey: String,
+        listedSessionIDs: Set<String>
+    ) -> SavedSessionResult? {
+        guard let result, result.watermark.matchesRecordKey(recordKey) else { return nil }
+        let isListed = listedSessionIDs.contains(recordKey)
+            || (result.watermark.rootInstanceId.map(listedSessionIDs.contains) ?? false)
+        return resultForHostLookup(at: now, listed: isListed)
+    }
+
     var stateSince: String { result?.watermark.stateSince ?? acknowledgement?.stateSince ?? "" }
 
     /// Older read markers have no owner. They can match a live result but cannot
     /// independently provide evidence of a turn.
     var latestResult: SessionStateWatermark? {
         result?.watermark ?? (acknowledgement?.owner != nil ? acknowledgement : nil)
+    }
+
+    package var storedWatermarks: [SessionStateWatermark] {
+        [result?.watermark, acknowledgement].compactMap { $0 }
+    }
+
+    var t3EnvironmentId: String? {
+        result?.watermark.t3EnvironmentId ?? acknowledgement?.t3EnvironmentId
+    }
+
+    func matchesHost(_ host: DeckHost) -> Bool {
+        guard case .t3(let identity) = host else { return true }
+        let watermarks = storedWatermarks
+        guard !watermarks.isEmpty else { return true }
+        return watermarks.allSatisfy { $0.matchesT3Identity(identity, requireThreadId: false) }
+    }
+
+    func matchesRootInstance(_ rootID: String) -> Bool {
+        acknowledgement?.rootInstanceId == rootID || result?.watermark.rootInstanceId == rootID
+    }
+
+    func matchesT3Thread(_ identity: T3ThreadIdentity) -> Bool {
+        guard identity.threadId != nil else { return false }
+        return storedWatermarks.contains { $0.matchesT3Identity(identity, requireThreadId: true) }
     }
 
     func isEarlierTurn(_ event: SessionStateWatermark) -> Bool {
@@ -103,8 +138,10 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     init?(_ session: DeckSession, watermark: SessionStateWatermark, previous: Self?) {
         guard let owner = watermark.owner else { return nil }
         // A temporary T3 proxy contains only other Sessions' instances (ADR-0007).
+        guard !session.isOwnerProxy else { return nil }
         guard session.instances.isEmpty || session.instances.contains(where: {
-            $0.instanceId == watermark.rootInstanceId && $0.sessionId == session.id
+            $0.instanceId == watermark.rootInstanceId
+                && ($0.sessionId == session.id || session.host.ownerThreadGroupKey == session.id)
         }) else { return nil }
         self.watermark = watermark
         self.owner = owner
@@ -178,9 +215,9 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
     }
 
     func reminder(sessionID: String) -> DeckSession? {
-        // agent-monitor uses the root instance ID as the key for a rooted Session.
+        // Accept either the native root instance ID (legacy/non-T3) or canonical `t3:<threadId>` key.
         // Do not recreate a result under another key or contradict its native fork.
-        guard sessionID == watermark.rootInstanceId,
+        guard watermark.matchesRecordKey(sessionID),
               watermark.forkedFrom == nil || (isFork && watermark.forkedFrom?.nonEmptyTrimmed != nil),
               host.kind != .t3 && host.kind != .codexDesktop || host.deepLink != nil else { return nil }
         var session = DeckSession(

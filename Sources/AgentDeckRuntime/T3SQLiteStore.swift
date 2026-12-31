@@ -50,6 +50,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
     var threadChanges: [String: ThreadChange] = [:]
     private let byDriverAndNativeId: [String: T3IdentityMatch]
     private let byNativeId: [String: T3IdentityMatch]
+    private let ownerKeysByThreadId: [String: Set<String>]
 
     public static let empty = T3IdentityCatalog(environmentId: nil, matches: [])
 
@@ -57,6 +58,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
         self.environmentId = environmentId?.nonEmptyTrimmed
         var driverMap: [String: T3IdentityMatch] = [:]
         var plainMap: [String: T3IdentityMatch] = [:]
+        var ownerKeys: [String: Set<String>] = [:]
         // Prefer active (`!isArchived && !isDeleted`) matches over archived/deleted rows, preserving newest-first order within each tier.
         for match in matches {
             if let existingPlain = plainMap[match.nativeId] {
@@ -76,9 +78,20 @@ public struct T3IdentityCatalog: Equatable, Sendable {
                     driverMap[composite] = match
                 }
             }
+            if match.isActive, !match.identity.isSubagent, let threadId = match.identity.threadId {
+                ownerKeys[threadId, default: []].insert(match.nativeId)
+                if let harness = DeckHarness.fromT3Driver(match.identity.driver) {
+                    ownerKeys[threadId, default: []].insert("\(harness.rawValue):\(match.nativeId)")
+                }
+            }
         }
         self.byDriverAndNativeId = driverMap
         self.byNativeId = plainMap
+        self.ownerKeysByThreadId = ownerKeys
+    }
+
+    package func ownerSessionKeys(forThreadID threadId: String) -> Set<String> {
+        ownerKeysByThreadId[threadId] ?? []
     }
 
     public func match(harness: DeckHarness, nativeSessionIDs: [String]) -> T3IdentityMatch? {
@@ -332,24 +345,47 @@ public final class T3SQLiteStore: @unchecked Sendable {
         )
         """
 
+    private static func providerDriverSQL(_ alias: String) -> String {
+        """
+        COALESCE(
+          NULLIF(TRIM(\(alias).driver), ''),
+          CASE WHEN json_valid(\(alias).payload_json)
+            AND json_type(\(alias).payload_json, '$.nativeThreadRef.driver') = 'text'
+            THEN NULLIF(TRIM(json_extract(\(alias).payload_json, '$.nativeThreadRef.driver')), '')
+          END
+        )
+        """
+    }
+
     private static func queryIdentityMatches(db: OpaquePointer, environmentId: String?) -> [T3IdentityMatch] {
         // Some T3 databases only expose the thread projection. Keep identity resolution
         // and the monitor timestamp comparison available without the run projection.
-        func hasRunColumn(_ column: String) -> Bool {
+        func hasColumn(_ table: String, _ column: String) -> Bool {
             sqlite3_table_column_metadata(
-                db, nil, "orchestration_v2_projection_runs", column,
+                db, nil, table, column,
                 nil, nil, nil, nil, nil
             ) == SQLITE_OK
         }
+        func hasRunColumn(_ column: String) -> Bool {
+            hasColumn("orchestration_v2_projection_runs", column)
+        }
         let hasRuns = ["thread_id", "ordinal", "completed_at"].allSatisfy(hasRunColumn)
         let hasRunID = hasRuns && hasRunColumn("run_id")
-        let checkProvider = hasRuns && hasRunColumn("provider_thread_id") && sqlite3_table_column_metadata(
-            db, nil, "orchestration_v2_projection_provider_threads", "provider_thread_id", nil, nil, nil, nil, nil
-        ) == SQLITE_OK
+        let hasProviderThreadID = hasColumn("orchestration_v2_projection_provider_threads", "provider_thread_id")
+        let hasActiveProviderThreadID = hasProviderThreadID
+            && hasColumn("orchestration_v2_projection_threads", "active_provider_thread_id")
+        let checkProvider = hasRuns && hasRunColumn("provider_thread_id") && hasProviderThreadID
         let runJoin = hasRuns ? """
         LEFT JOIN orchestration_v2_projection_runs r
           ON r.thread_id = pt.thread_id AND r.ordinal = pt.last_run_ordinal
         """ : ""
+        let ownerDriverExpr = providerDriverSQL("opt")
+        let activeProviderOrder = hasActiveProviderThreadID
+            ? "CASE WHEN ot.active_provider_thread_id IS NOT NULL AND opt.provider_thread_id = ot.active_provider_thread_id THEN 1 ELSE 0 END DESC,"
+            : ""
+        let activeProviderJoin = hasActiveProviderThreadID
+            ? "LEFT JOIN orchestration_v2_projection_threads ot ON ot.thread_id = opt.thread_id"
+            : ""
         // A fork owns its visits and deep link even when rootThreadId points to
         // the original conversation. Only subagents inherit their parent's
         // visible thread. Materialize `lineage` once so SQLite never flattens it
@@ -379,13 +415,29 @@ public final class T3SQLiteStore: @unchecked Sendable {
           UNION ALL
           SELECT child.thread_id, owner.target_id, owner.fork_source
           FROM owners owner JOIN subagents child ON child.parent_id = owner.thread_id
+        ), owner_drivers(thread_id, driver) AS MATERIALIZED (
+          SELECT thread_id, driver
+          FROM (
+            SELECT
+              opt.thread_id AS thread_id,
+              \(ownerDriverExpr) AS driver,
+              ROW_NUMBER() OVER (
+                PARTITION BY opt.thread_id
+                ORDER BY
+                  \(activeProviderOrder)
+                  opt.updated_at DESC,
+                  COALESCE(opt.last_run_ordinal, 0) DESC
+              ) AS rn
+            FROM orchestration_v2_projection_provider_threads opt
+            JOIN lineage ol ON ol.thread_id = opt.thread_id AND ol.parent_id IS NULL
+            \(activeProviderJoin)
+            WHERE \(ownerDriverExpr) IS NOT NULL
+          )
+          WHERE rn = 1
         )
         SELECT
           \(nativeIDSQL) AS native_id,
-          COALESCE(
-            pt.driver,
-            CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.driver') END
-          ) AS driver,
+          \(providerDriverSQL("pt")) AS driver,
           pt.thread_id AS source_thread_id,
           COALESCE(rt.thread_id, t.thread_id) AS target_thread_id,
           COALESCE(rt.project_id, t.project_id) AS project_id,
@@ -420,12 +472,14 @@ public final class T3SQLiteStore: @unchecked Sendable {
           END AS is_subagent,
           \(hasRunID ? "r.run_id" : "NULL"),
           \(checkProvider ? "r.provider_thread_id <> pt.provider_thread_id" : "0") AS different_provider,
-          \(hasRunID ? "r.ordinal" : "NULL")
+          \(hasRunID ? "r.ordinal" : "NULL"),
+          od.driver AS owner_driver
         FROM orchestration_v2_projection_provider_threads pt
         JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
         \(runJoin)
         LEFT JOIN owners ON owners.thread_id = t.thread_id
         LEFT JOIN orchestration_v2_projection_threads rt ON rt.thread_id = owners.target_id
+        LEFT JOIN owner_drivers od ON od.thread_id = rt.thread_id
         LEFT JOIN orchestration_v2_projection_threads origin
           ON origin.thread_id = owners.fork_source AND origin.deleted_at IS NULL AND origin.archived_at IS NULL
         LEFT JOIN projection_projects p ON p.project_id = COALESCE(rt.project_id, t.project_id)
@@ -492,6 +546,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
                 workspaceRoot: columnText(6).map(T3Paths.normalizePath),
                 worktreePath: columnText(7).map(T3Paths.normalizePath),
                 driver: columnText(1),
+                ownerDriver: columnText(20),
                 environmentId: environmentId
             )
             let isArchived = sqlite3_column_int(stmt, 8) != 0

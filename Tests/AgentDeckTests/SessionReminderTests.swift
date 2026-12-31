@@ -92,7 +92,7 @@ final class SessionReminderTests: XCTestCase {
         }
         report(rows, to: store)
         XCTAssertEqual(store.pendingCount, 2)
-        XCTAssertEqual(store.attentionQueue.first { $0.id == "agy:owner" }?.pendingHostQuestions, [request])
+        XCTAssertEqual(store.attentionQueue.first { $0.id == "t3:main" }?.pendingHostQuestions, [request])
         XCTAssertEqual(store.attentionQueue.first { $0.id == "t3:fork" }?.pendingHostQuestions, [forkRequest])
         report([rows[0]], to: store)
         XCTAssertEqual(store.pendingCount, 0)
@@ -112,7 +112,8 @@ final class SessionReminderTests: XCTestCase {
             XCTAssertEqual(store.runningCount, 1)
             XCTAssertTrue(store.attentionQueue.isEmpty)
             report([], to: store)
-            XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:main"])
+            XCTAssertEqual(store.attentionQueue.first?.rootInstanceId, owner.sessionId)
             store.flushPersistence()
             let restarted = makeStore(local, hosts: hosts)
             report([], to: restarted)
@@ -132,7 +133,7 @@ final class SessionReminderTests: XCTestCase {
                                            updatedAt: "2026-12-21T06:59:00Z")
         worker.attentionInstances = [worker.sessionId]
         report([completion, worker], to: store)
-        store.acknowledgeSession(completion.sessionId)
+        store.acknowledgeSession("t3:main")
         var alerts = [String]()
         store.didTransition = { alerts.append($0.id) }
         clock.now.addTimeInterval(120)
@@ -163,7 +164,7 @@ final class SessionReminderTests: XCTestCase {
             let local = fileStore()
             var store = makeStore(local, hosts: hosts)
             report([completion, old], to: store)
-            store.acknowledgeSession(completion.sessionId)
+            store.acknowledgeSession("t3:main")
             let generation = path == "working" ? 2 : 1
             let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                              reason: "process_lost", cwd: "/tmp", title: "owner",
@@ -404,7 +405,7 @@ final class SessionReminderTests: XCTestCase {
                 let local = fileStore()
                 var store = makeStore(local, hosts: hosts)
                 report([done], to: store)
-                if handled { store.acknowledgeSession(completion.sessionId) }
+                if handled { store.acknowledgeSession("t3:main") }
                 if path.hasSuffix("during") { report([compact], to: store) }
                 if path.hasPrefix("restart") {
                     store.flushPersistence()
@@ -559,15 +560,15 @@ final class SessionReminderTests: XCTestCase {
         restarted.didTransition = { notifications.append($0.id) }
         report([], to: restarted)
         let switcher = QuickSwitcherModel(store: restarted)
-        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId, completion.sessionId])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId, "t3:branch"])
         XCTAssertEqual(restarted.surfaceSnapshot.ambientActivity, initialLights)
-        let done = try XCTUnwrap(restarted.dashboardSurface.items.first { $0.id == completion.sessionId })
+        let done = try XCTUnwrap(restarted.dashboardSurface.items.first { $0.id == "t3:branch" })
         XCTAssertEqual(done.session.host, host)
         XCTAssertEqual(done.session.externalLink, "t3code://threads/local/branch")
         XCTAssertEqual(DeckSessionSignal(session: done.session).detailLabel, "待验收 · 失去监控")
         let error = try XCTUnwrap(switcher.results.first { $0.session.id == failure.sessionId })
         XCTAssertEqual(DeckSessionSignal(session: error.session).compactLabel, "异常 · 失去监控")
-        XCTAssertEqual(notifications, [completion.sessionId])
+        XCTAssertEqual(notifications, ["t3:branch"])
     }
 
     func testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending() async throws {
@@ -596,11 +597,11 @@ final class SessionReminderTests: XCTestCase {
 
         router.jumpResult = { _ in .jumped(host: .t3, detail: "opened", destination: .application()) }
         await store.jumpSilently(to: branch)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [failure.sessionId, completion.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:branch", "t3:parent"])
         router.jumpResult = nil
-        XCTAssertEqual(store.activateNextAttentionSession()?.id, failure.sessionId)
+        XCTAssertEqual(store.activateNextAttentionSession()?.id, "t3:branch")
         await TestSupport.waitUntil { store.errorCount == 0 }
-        XCTAssertEqual(store.sessions.map(\.id), [completion.sessionId])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:parent"])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .finished)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar?.rule,
                        store.preferences.menuBarLighting.rule(for: .finished))
@@ -726,23 +727,23 @@ final class SessionReminderTests: XCTestCase {
             let worker = TestSupport.aggregate(id: "agy:child", harness: .agy, state: state,
                                                cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T07:10:00Z")
             report([worker], to: restarted)
-            XCTAssertEqual(Set(restarted.sessions.map(\.id)), ["t3:owner", failure.sessionId])
+            XCTAssertEqual(Set(restarted.sessions.map(\.id)), ["t3:owner", "t3:fork"])
             XCTAssertEqual(restarted.sessions.first { $0.id == "t3:owner" }?.displayState, state)
             XCTAssertEqual(restarted.finishedCount, 0)
             XCTAssertEqual(restarted.errorCount, state == .error ? 2 : 1)
             report([], to: restarted)
-            XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId, completion.sessionId])
+            XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:fork", "t3:owner"])
         }
         let next = TestSupport.aggregate(id: "codex:next", harness: .codex, state: .working,
                                         cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:20:00Z", turnGeneration: 0)
         report([next], to: restarted)
         XCTAssertEqual(restarted.runningCount, 1)
-        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:fork"])
         report([], to: restarted)
         restarted.flushPersistence()
         let reopened = makeStore(local, hosts: hosts)
         report([], to: reopened)
-        XCTAssertEqual(reopened.sessions.map(\.id), [failure.sessionId])
+        XCTAssertEqual(reopened.sessions.map(\.id), ["t3:fork"])
     }
 
     func testLateChildIdentificationCannotLeaveAStandaloneResultAfterAnotherRestart() {
@@ -822,11 +823,11 @@ final class SessionReminderTests: XCTestCase {
         report([next], to: restarted)
         XCTAssertEqual(restarted.runningCount, 1)
         report([], to: restarted)
-        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:branch"])
         restarted.flushPersistence()
         let reopened = makeStore(local, hosts: hosts)
         report([], to: reopened)
-        XCTAssertEqual(reopened.attentionQueue.map(\.id), [failure.sessionId])
+        XCTAssertEqual(reopened.attentionQueue.map(\.id), ["t3:branch"])
     }
 
     func testTerminalRemovalUsesTheExplicitFinalEventWithoutKeepingTheExitedSessionAlive() {
@@ -890,11 +891,13 @@ final class SessionReminderTests: XCTestCase {
         clock.now.addTimeInterval(3600)
         report([latest], to: store)
         report([completion], to: store)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [latest.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:owner"])
+        XCTAssertEqual(store.attentionQueue.first?.rootInstanceId, latest.sessionId)
         XCTAssertEqual(store.errorCount, 1)
         XCTAssertEqual(store.finishedCount, 0)
         report([], to: store)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [latest.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:owner"])
+        XCTAssertEqual(store.attentionQueue.first?.rootInstanceId, latest.sessionId)
         store.acknowledgeSession(try XCTUnwrap(store.selection))
         store.flushPersistence()
         let restarted = makeStore(local, hosts: hosts)
@@ -933,7 +936,8 @@ final class SessionReminderTests: XCTestCase {
         XCTAssertEqual(store.runningCount, 1)
         XCTAssertEqual(store.attentionQueue.map(\.id), [completion.sessionId])
         report([], to: store)
-        XCTAssertEqual(store.attentionQueue.map(\.id), [completion.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:same"])
+        XCTAssertEqual(store.attentionQueue.first?.rootInstanceId, completion.sessionId)
     }
 
     func testReadingRetainedWorkerFailurePreservesTheOwnersEarlierAcceptance() throws {
@@ -946,13 +950,13 @@ final class SessionReminderTests: XCTestCase {
                                            title: "Worker", updatedAt: "2026-12-21T07:01:00Z")
         let store = makeStore(local, hosts: hosts)
         report([completion], to: store)
-        store.acknowledgeSession(completion.sessionId)
+        store.acknowledgeSession("t3:owner")
         clock.now.addTimeInterval(60)
         report([completion, worker], to: store)
         store.flushPersistence()
         let restarted = makeStore(local, hosts: hosts)
         report([], to: restarted)
-        XCTAssertEqual(restarted.attentionQueue.map(\.id), [completion.sessionId])
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:owner"])
         XCTAssertEqual(restarted.errorCount, 1)
         restarted.acknowledgeSession(try XCTUnwrap(restarted.selection))
         XCTAssertTrue(restarted.sessions.isEmpty)

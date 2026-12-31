@@ -503,7 +503,8 @@ final class CodeReviewFixesTests: XCTestCase {
             ]
         ))
 
-        let activeWinner = try XCTUnwrap(store.sessions.first { $0.id == "claude:native-both" })
+        let activeWinner = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-active-win" })
+        XCTAssertEqual(activeWinner.nativeSessionId, "native-both")
         XCTAssertEqual(activeWinner.host.kind, .t3)
         XCTAssertEqual(activeWinner.host.t3ThreadId, "t3-active-win")
         XCTAssertEqual(activeWinner.externalLink, "t3code://threads/env-cr-1/t3-active-win")

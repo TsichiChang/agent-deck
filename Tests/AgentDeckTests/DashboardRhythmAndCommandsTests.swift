@@ -293,7 +293,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
                 TestSupport.aggregate(id: "pi:901:term-1", harness: .pi, state: .idle, reason: "idle", cwd: project.path, title: "Terminal 只读会话", updatedAt: baseTimestamp)
             ]
         ))
-        store.selectSession("claude:t3-1", acknowledge: false)
+        store.selectSession("t3:t3-thr-1", acknowledge: false)
 
         let ui = DeckViewState()
         let probe = DashboardLayoutMetricsProbe()
@@ -356,7 +356,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         }
 
         // Switch back to T3 session -> stage stays fixed and expand toggle returns.
-        store.selectSession("claude:t3-1", acknowledge: false)
+        store.selectSession("t3:t3-thr-1", acknowledge: false)
         host.pumpLayout()
         XCTAssertEqual(probe.latest.sessionStageFrame.minY, collapsedT3Stage.minY, accuracy: 0.5)
         XCTAssertEqual(probe.latest.sessionStageFrame.height, collapsedT3Stage.height, accuracy: 0.5)
@@ -404,7 +404,7 @@ final class DashboardRhythmAndCommandsTests: XCTestCase {
         )
 
         // Switch back to T3 and collapse cleanly.
-        store.selectSession("claude:t3-1", acknowledge: false)
+        store.selectSession("t3:t3-thr-1", acknowledge: false)
         host.pumpLayout()
         let collapseBtn = try XCTUnwrap(
             host.findControl(exactLabel: HostActionDeckView.collapseToggleLabel, role: .button)

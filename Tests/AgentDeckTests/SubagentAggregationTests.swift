@@ -200,8 +200,9 @@ final class SubagentAggregationTests: XCTestCase {
         XCTAssertFalse(resolved1.persistentHostSessionIDs.contains("agy:agy-sub-2"))
 
         store.ingestSnapshot(snap1)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         let main1 = try XCTUnwrap(store.sessions.first)
+        XCTAssertEqual(main1.nativeSessionId, "cx-main-new")
         XCTAssertEqual(main1.title, "Main Thread")
         XCTAssertEqual(main1.state, .waitingInput)
         XCTAssertEqual(main1.pendingBlockers, [blocker])
@@ -224,7 +225,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap2)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .working)
         XCTAssertFalse(store.sessions.first?.hasDegradedNodes ?? true)
         XCTAssertEqual(store.finishedCount, 0)
@@ -241,7 +242,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap3)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .working)
         XCTAssertFalse(store.sessions.first?.hasDegradedNodes ?? true)
         XCTAssertEqual(store.finishedCount, 0)
@@ -256,7 +257,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap4)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .finished)
         XCTAssertEqual(store.finishedCount, 1)
         XCTAssertEqual(store.errorCount, 0)
@@ -270,7 +271,7 @@ final class SubagentAggregationTests: XCTestCase {
             ]
         )
         store.ingestSnapshot(snap5)
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
         XCTAssertEqual(store.sessions.first?.state, .error)
         XCTAssertEqual(store.sessions.first?.summary, "late child crash")
         XCTAssertEqual(store.errorCount, 1)
@@ -311,6 +312,7 @@ final class SubagentAggregationTests: XCTestCase {
 
         XCTAssertEqual(Set(store.sessions.map(\.id)), ["t3:t3-main", "t3:t3-fork"])
         let mainProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-main" })
+        XCTAssertEqual(mainProxy.harness, .codex, "Minimal-schema parent thread driver overrides newer AGY subagent")
         XCTAssertEqual(mainProxy.title, "Main Thread")
         XCTAssertEqual(mainProxy.state, .working)
         XCTAssertEqual(mainProxy.project.path, "/tmp/main-repo", "Owner proxy must resolve to parent project, not child worktree")
@@ -319,6 +321,7 @@ final class SubagentAggregationTests: XCTestCase {
         XCTAssertEqual(mainProxy.externalLink, "t3code://threads/env-adr0007/t3-main")
 
         let forkProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-fork" })
+        XCTAssertEqual(forkProxy.harness, .codex, "Fork without provider row falls back to active subagent harness")
         XCTAssertEqual(forkProxy.title, "Fork Thread")
         XCTAssertEqual(forkProxy.branchLabel, "分支 · 来自 Main Thread")
         XCTAssertEqual(forkProxy.externalLink, "t3code://threads/env-adr0007/t3-fork")
@@ -370,7 +373,8 @@ final class SubagentAggregationTests: XCTestCase {
         )
         store.ingestSnapshot(snapshot)
 
-        XCTAssertEqual(store.sessions.map(\.id), ["codex:cx-main-new"])
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+        XCTAssertEqual(store.sessions.first?.rootInstanceId, "codex:cx-main-new")
         XCTAssertEqual(store.sessions.first?.state, .working)
     }
 
@@ -385,7 +389,7 @@ final class SubagentAggregationTests: XCTestCase {
         var old = makeAggregate(sessionId: "codex:cx-main-old", harness: .codex, state: .finished,
                                 reason: "turn_completed", stateSince: "2026-12-30T11:50:00Z")
         store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: [old]))
-        store.acknowledgeSession(old.sessionId)
+        store.acknowledgeSession("t3:t3-main")
         let current = makeAggregate(sessionId: "codex:cx-main-new", harness: .codex, state: .working)
         store.ingestSnapshot(.init(capturedAt: current.updatedAt, sessions: [current]))
         old.updatedAt = "2026-12-30T12:05:00Z"
@@ -393,7 +397,8 @@ final class SubagentAggregationTests: XCTestCase {
                                  reason: "process_lost", stateSince: "2026-12-30T12:04:00Z")
         for rows in [[old, current], [lost, old], [old, lost]] {
             store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [current.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
+            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId)
             XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -412,7 +417,7 @@ final class SubagentAggregationTests: XCTestCase {
             let host: DeckHost = state == .working ? childHost : .statusOnly(kind: .unknownTerminal)
             let hosts = ResolvedSnapshotHosts(hostsBySessionID: [owner.sessionId: ownerHost, childID: host])
             engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [owner, child]), hosts: hosts)
-            XCTAssertEqual(engine.state.sessions.map(\.id), [owner.sessionId])
+            XCTAssertEqual(engine.state.sessions.map(\.id), ["t3:owner"])
             engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: []))
             XCTAssertTrue(engine.state.sessions.isEmpty)
         }
@@ -421,7 +426,8 @@ final class SubagentAggregationTests: XCTestCase {
             childID: .t3(.init(threadId: "new-owner", environmentId: "local"))
         ])
         engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [reassigned]), hosts: hosts)
-        XCTAssertEqual(engine.state.sessions.map(\.id), [childID])
+        XCTAssertEqual(engine.state.sessions.map(\.id), ["t3:new-owner"])
+        XCTAssertEqual(engine.state.sessions.first?.rootInstanceId, childID)
     }
 
     @MainActor
@@ -437,7 +443,8 @@ final class SubagentAggregationTests: XCTestCase {
                                  stateSince: "2026-12-30T12:04:00Z")
         for rows in [[old, current], [lost, old], [old, lost]] {
             store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [current.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:main"])
+            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId)
             XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -479,7 +486,7 @@ final class SubagentAggregationTests: XCTestCase {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
         func ingest(_ rows: [MonitorSessionAggregate]) {
             store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [owner.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:fork"])
             XCTAssertEqual(store.selection?.displayState, .error)
         }
         ingest([owner])
@@ -487,7 +494,7 @@ final class SubagentAggregationTests: XCTestCase {
         ingest([lost])
         XCTAssertTrue(store.attentionQueue.isEmpty)
         ingest([lost, worker])
-        XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:fork"])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
         store.acknowledgeSession(try XCTUnwrap(store.selection))
         for rows in [[owner, worker], [lost, worker], [owner], [lost], [worker, owner]] {
@@ -524,7 +531,7 @@ final class SubagentAggregationTests: XCTestCase {
             let visible = state == .finished || state == .stale ? DeckState.error : state
             XCTAssertEqual(store.sessions.map(\.displayState), [visible])
             XCTAssertEqual(store.errorCount, visible == .error ? 1 : 0)
-            XCTAssertEqual(store.attentionQueue.map(\.id), visible == .working ? [] : [owner.sessionId])
+            XCTAssertEqual(store.attentionQueue.map(\.id), visible == .working ? [] : ["t3:main"])
         }
         store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [owner]))
         XCTAssertEqual(notifications, [.error, .waitingInput])
@@ -543,13 +550,13 @@ final class SubagentAggregationTests: XCTestCase {
         ])
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
         store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
-        store.acknowledgeSession(done.sessionId)
+        store.acknowledgeSession("t3:main")
         store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [lost, worker]))
         XCTAssertEqual(store.errorCount, 1)
-        store.acknowledgeSession(done.sessionId)
+        store.acknowledgeSession("t3:main")
         for rows in [[lost], [done], [done, worker], [lost, worker], [lost]] {
             store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), [done.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:main"])
             XCTAssertEqual(store.selection?.displayState, rows.contains(worker) ? .error : .finished)
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
@@ -565,7 +572,7 @@ final class SubagentAggregationTests: XCTestCase {
                               hostResolver: HostResolver(t3Host: t3))
         let done = makeAggregate(sessionId: "codex:cx-main-new", harness: .codex, state: .finished, reason: "turn_completed")
         store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
-        store.acknowledgeSession(done.sessionId)
+        store.acknowledgeSession("t3:t3-main")
         let lost = makeAggregate(sessionId: done.sessionId, harness: .codex, state: .stale, reason: "process_lost",
                                  stateSince: "2026-12-30T12:04:00Z")
         for state in [DeckState.working, .waitingInput, .error, .finished] {
@@ -573,7 +580,7 @@ final class SubagentAggregationTests: XCTestCase {
                                       reason: state == .finished ? "turn_completed" : state.rawValue,
                                       stateSince: "2026-12-30T12:05:00Z")
             store.ingestSnapshot(.init(capturedAt: child.updatedAt, sessions: [lost, child]))
-            XCTAssertEqual(store.sessions.map(\.id), [done.sessionId])
+            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
             XCTAssertEqual(store.selection?.displayState, state)
             XCTAssertFalse(store.canUseQuickCommandsOnSelection)
             XCTAssertEqual(store.finishedCount, 0)
@@ -646,6 +653,514 @@ final class SubagentAggregationTests: XCTestCase {
         XCTAssertFalse(filtered.contains { $0.sessionId == "claude:sid-1:agent-9" })
         XCTAssertTrue(filtered.contains { $0.sessionId == "dsh:fork-1" })
         XCTAssertTrue(filtered.contains { $0.sessionId == "group:claude:team:lead-1" })
+    }
+
+    // MARK: - 5. Cross-harness temporary owner proxy inherits parent thread's Harness (#58)
+
+    private func createFullSchemaT3ProxyFixture(at path: String, envRoot: URL, sqlBody: String) throws {
+        try "env-proxy-harness".write(to: envRoot.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let schema = """
+        PRAGMA journal_mode=WAL;
+        CREATE TABLE projection_projects (
+            project_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            workspace_root TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT,
+            archived_at TEXT
+        );
+        CREATE TABLE orchestration_v2_projection_threads (
+            thread_id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            default_provider TEXT,
+            active_provider_thread_id TEXT,
+            updated_at TEXT NOT NULL,
+            archived_at TEXT,
+            deleted_at TEXT,
+            payload_json TEXT NOT NULL
+        );
+        CREATE TABLE orchestration_v2_projection_provider_threads (
+            provider_thread_id TEXT PRIMARY KEY,
+            thread_id TEXT NOT NULL,
+            provider_session_id TEXT,
+            driver TEXT,
+            last_run_ordinal INTEGER,
+            updated_at TEXT NOT NULL,
+            payload_json TEXT NOT NULL
+        );
+        \(sqlBody)
+        """
+        var errMsg: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(db, schema, nil, nil, &errMsg) != SQLITE_OK {
+            let msg = errMsg.map { String(cString: $0) } ?? "unknown sqlite error"
+            sqlite3_free(errMsg)
+            XCTFail("SQLite fixture error: \(msg)")
+        }
+    }
+
+    @MainActor
+    func testCrossHarnessTemporaryProxyInheritsOwningT3ParentHarnessForBadgeAndFilter() throws {
+        let root = try makeSandbox()
+        let dbPath = root.appendingPathComponent("statev2.sqlite").path
+        try createFullSchemaT3ProxyFixture(at: dbPath, envRoot: root, sqlBody: """
+        INSERT INTO projection_projects VALUES
+            ('proj-main', 'Main Repo', '/tmp/agy-parent-repo', '2026-12-30T12:00:00Z', NULL, NULL);
+        INSERT INTO orchestration_v2_projection_threads VALUES
+            ('t3-agy-parent', 'proj-main', 'AGY Parent', 'codex', 'pt-parent-active-agy', '2026-12-30T12:00:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":null,"relationshipToParent":null,"rootThreadId":"t3-agy-parent"},"worktreePath":"/tmp/agy-parent-wt"}'),
+            ('thread:delegated-task:agy-child', 'proj-main', 'Codex Worker', 'codex', 'pt-child-codex', '2026-12-30T12:02:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-agy-parent","relationshipToParent":"subagent","rootThreadId":"t3-agy-parent"},"worktreePath":"/tmp/wt-sub-1"}'),
+            ('t3-claude-fork', 'proj-main', 'Claude Fork', 'codex', NULL, '2026-12-30T12:01:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-agy-parent","relationshipToParent":"fork","rootThreadId":"t3-agy-parent"}}'),
+            ('thread:delegated-task:fork-child', 'proj-main', 'Fork Codex Worker', 'codex', 'pt-fork-child-codex', '2026-12-30T12:03:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-claude-fork","relationshipToParent":"subagent","rootThreadId":"t3-agy-parent"},"worktreePath":"/tmp/wt-fork-sub"}');
+        INSERT INTO orchestration_v2_projection_provider_threads VALUES
+            ('pt-parent-newer-inactive', 't3-agy-parent', 'cl-parent-newer', 'claudeAgent', 3, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"claudeAgent","nativeId":"cl-parent-newer"}}'),
+            ('pt-parent-active-agy', 't3-agy-parent', 'agy-parent-1', 'antigravity', 2, '2026-12-30T12:00:00Z',
+             '{"nativeThreadRef":{"driver":"antigravity","nativeId":"agy-parent-1"}}'),
+            ('pt-child-codex', 'thread:delegated-task:agy-child', 'cx-sub-1', 'codex', 1, '2026-12-30T12:02:00Z',
+             '{"nativeThreadRef":{"driver":"codex","nativeId":"cx-sub-1"}}'),
+            ('pt-fork-claude-old', 't3-claude-fork', 'pi-fork-old', 'pi', 1, '2026-12-30T11:55:00Z',
+             '{"nativeThreadRef":{"driver":"pi","nativeId":"pi-fork-old"}}'),
+            ('pt-fork-claude-latest', 't3-claude-fork', 'cl-fork-new', NULL, 2, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"claudeAgent","nativeId":"cl-fork-new"}}'),
+            ('pt-fork-child-codex', 'thread:delegated-task:fork-child', 'cx-fork-sub', 'codex', 1, '2026-12-30T12:03:00Z',
+             '{"nativeThreadRef":{"driver":"codex","nativeId":"cx-fork-sub"}}');
+        """)
+
+        let t3Host = T3HostAdapter(
+            userdataDirectoryPath: root.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let store = DeckStore(
+            t3Host: t3Host,
+            persistence: InMemoryPreferenceStore(),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: t3Host)
+        )
+
+        let blocker = MonitorPendingBlocker(
+            blockerId: "b-fork-sub",
+            kind: "permission_approval",
+            summary: "Approve fork subtask"
+        )
+        let snapshot = MonitorSnapshot(
+            capturedAt: "2026-12-30T12:03:00Z",
+            sessions: [
+                makeAggregate(sessionId: "codex:cx-sub-1", harness: .codex, state: .working, reason: "running", stateSince: "2026-12-30T12:02:00Z", cwd: "/tmp/wt-sub-1"),
+                makeAggregate(sessionId: "codex:cx-fork-sub", harness: .codex, state: .waitingInput, reason: "permission_approval", stateSince: "2026-12-30T12:03:00Z", cwd: "/tmp/wt-fork-sub", blockers: [blocker]),
+                makeAggregate(sessionId: "codex:standalone-cx", harness: .codex, state: .working, reason: "running", stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/standalone")
+            ]
+        )
+        store.ingestSnapshot(snapshot)
+
+        XCTAssertEqual(Set(store.sessions.map(\.id)), ["t3:t3-agy-parent", "t3:t3-claude-fork", "codex:standalone-cx"])
+
+        // Top-level parent proxy inherits parent's active_provider_thread driver (`antigravity` -> `.agy`)
+        let parentProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-agy-parent" })
+        XCTAssertEqual(parentProxy.harness, .agy)
+        XCTAssertEqual(parentProxy.title, "AGY Parent")
+        XCTAssertNil(parentProxy.branchLabel)
+        XCTAssertEqual(parentProxy.project.path, "/tmp/agy-parent-wt")
+        XCTAssertEqual(parentProxy.externalLink, "t3code://threads/env-proxy-harness/t3-agy-parent")
+        XCTAssertFalse(parentProxy.hasPersistentHostEntry)
+
+        let parentItem = try XCTUnwrap(store.dashboardSurface.items.first { $0.id == "t3:t3-agy-parent" })
+        XCTAssertEqual(parentItem.harness, .agy)
+        XCTAssertEqual(parentItem.harnessLabel, "AGY")
+
+        // Fork parent proxy inherits fork's own most-recently-active driver (`claudeAgent` -> `.claude`),
+        // keeping fork title, branch origin label, parent workspace, and fork deep link.
+        let forkProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-claude-fork" })
+        XCTAssertEqual(forkProxy.harness, .claude)
+        XCTAssertEqual(forkProxy.title, "Claude Fork")
+        XCTAssertEqual(forkProxy.branchLabel, "分支 · 来自 AGY Parent")
+        XCTAssertEqual(forkProxy.project.path, "/tmp/agy-parent-repo")
+        XCTAssertEqual(forkProxy.externalLink, "t3code://threads/env-proxy-harness/t3-claude-fork")
+        XCTAssertEqual(forkProxy.state, .waitingInput)
+
+        let forkItem = try XCTUnwrap(store.dashboardSurface.items.first { $0.id == "t3:t3-claude-fork" })
+        XCTAssertEqual(forkItem.harness, .claude)
+        XCTAssertEqual(forkItem.harnessLabel, "Claude")
+
+        // Harness counts and Harness filter attribute proxies to their parent threads' Harnesses
+        XCTAssertEqual(store.harnessCounts, [.agy: 1, .claude: 1, .codex: 1])
+        XCTAssertEqual(Set(store.activeHarnesses), [.agy, .claude, .codex])
+
+        store.setHarnessFilter(.agy)
+        XCTAssertEqual(store.visible.map(\.id), ["t3:t3-agy-parent"])
+
+        store.setHarnessFilter(.claude)
+        XCTAssertEqual(store.visible.map(\.id), ["t3:t3-claude-fork"])
+
+        store.setHarnessFilter(.codex)
+        XCTAssertEqual(store.visible.map(\.id), ["codex:standalone-cx"])
+    }
+
+    @MainActor
+    func testTemporaryProxyFallsBackToPrimaryActiveSubagentHarnessWhenParentDriverMissingOrUnknown() throws {
+        let root = try makeSandbox()
+        let dbPath = root.appendingPathComponent("statev2.sqlite").path
+        try createFullSchemaT3ProxyFixture(at: dbPath, envRoot: root, sqlBody: """
+        INSERT INTO projection_projects VALUES
+            ('proj-fb', 'Fallback Repo', '/tmp/fallback-repo', '2026-12-30T12:00:00Z', NULL, NULL);
+        INSERT INTO orchestration_v2_projection_threads VALUES
+            ('t3-no-provider', 'proj-fb', 'No Provider Parent', 'codex', NULL, '2026-12-30T12:00:00Z', NULL, NULL, '{}'),
+            ('thread:sub:no-prov-1', 'proj-fb', 'Sub 1', 'codex', 'pt-np-1', '2026-12-30T12:01:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-no-provider","relationshipToParent":"subagent","rootThreadId":"t3-no-provider"}}'),
+            ('thread:sub:no-prov-2', 'proj-fb', 'Sub 2', 'antigravity', 'pt-np-2', '2026-12-30T12:02:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-no-provider","relationshipToParent":"subagent","rootThreadId":"t3-no-provider"}}'),
+            ('t3-null-driver', 'proj-fb', 'Null Driver Parent', 'codex', 'pt-null-parent', '2026-12-30T12:00:00Z', NULL, NULL, '{}'),
+            ('thread:sub:null-drv', 'proj-fb', 'Sub Null', 'claude', 'pt-null-sub', '2026-12-30T12:01:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-null-driver","relationshipToParent":"subagent","rootThreadId":"t3-null-driver"}}'),
+            ('t3-unknown-driver', 'proj-fb', 'Unknown Driver Parent', 'codex', 'pt-unk-active', '2026-12-30T12:00:00Z', NULL, NULL, '{}'),
+            ('thread:sub:unk-drv', 'proj-fb', 'Sub Unk', 'claude', 'pt-unk-sub', '2026-12-30T12:01:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-unknown-driver","relationshipToParent":"subagent","rootThreadId":"t3-unknown-driver"}}'),
+            ('t3-non-t3-driver', 'proj-fb', 'Non-T3 Driver Parent', 'codex', 'pt-nont3-active', '2026-12-30T12:00:00Z', NULL, NULL, '{}'),
+            ('thread:sub:nont3-drv', 'proj-fb', 'Sub Pi', 'pi', 'pt-nont3-sub', '2026-12-30T12:01:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-non-t3-driver","relationshipToParent":"subagent","rootThreadId":"t3-non-t3-driver"}}');
+        INSERT INTO orchestration_v2_projection_provider_threads VALUES
+            ('pt-np-1', 'thread:sub:no-prov-1', 'cx-np-1', 'codex', 1, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"codex","nativeId":"cx-np-1"}}'),
+            ('pt-np-2', 'thread:sub:no-prov-2', 'agy-np-2', 'antigravity', 1, '2026-12-30T12:02:00Z',
+             '{"nativeThreadRef":{"driver":"antigravity","nativeId":"agy-np-2"}}'),
+            ('pt-null-parent', 't3-null-driver', 'parent-null-1', NULL, 1, '2026-12-30T12:00:00Z', '{}'),
+            ('pt-null-sub', 'thread:sub:null-drv', 'cl-null-sub', 'claudeAgent', 1, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"claudeAgent","nativeId":"cl-null-sub"}}'),
+            ('pt-unk-old', 't3-unknown-driver', 'cx-unk-old', 'codex', 1, '2026-12-30T11:50:00Z',
+             '{"nativeThreadRef":{"driver":"codex","nativeId":"cx-unk-old"}}'),
+            ('pt-unk-active', 't3-unknown-driver', 'future-1', 'future-unknown-agent', 2, '2026-12-30T12:00:00Z',
+             '{"nativeThreadRef":{"driver":"future-unknown-agent","nativeId":"future-1"}}'),
+            ('pt-unk-sub', 'thread:sub:unk-drv', 'cl-unk-sub', 'claudeAgent', 1, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"claudeAgent","nativeId":"cl-unk-sub"}}'),
+            ('pt-nont3-active', 't3-non-t3-driver', 'oc-1', 'openclaw', 1, '2026-12-30T12:00:00Z',
+             '{"nativeThreadRef":{"driver":"openclaw","nativeId":"oc-1"}}'),
+            ('pt-nont3-sub', 'thread:sub:nont3-drv', 'pi-sub-1', 'pi', 1, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"pi","nativeId":"pi-sub-1"}}');
+        """)
+
+        let t3Host = T3HostAdapter(
+            userdataDirectoryPath: root.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let store = DeckStore(
+            t3Host: t3Host,
+            persistence: InMemoryPreferenceStore(),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: t3Host)
+        )
+
+        let blocker = MonitorPendingBlocker(blockerId: "b-np-2", kind: "permission_approval", summary: "Need approval")
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:02:00Z",
+            sessions: [
+                makeAggregate(sessionId: "codex:cx-np-1", harness: .codex, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-1"),
+                makeAggregate(sessionId: "agy:agy-np-2", harness: .agy, state: .waitingInput, reason: "permission_approval", stateSince: "2026-12-30T12:02:00Z", cwd: "/tmp/wt-2", blockers: [blocker]),
+                makeAggregate(sessionId: "claude:cl-null-sub", harness: .claude, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-3"),
+                makeAggregate(sessionId: "claude:cl-unk-sub", harness: .claude, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-4"),
+                makeAggregate(sessionId: "pi:900:pi-sub-1", harness: .pi, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-5")
+            ]
+        ))
+
+        let noProviderProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-no-provider" })
+        XCTAssertEqual(noProviderProxy.harness, .agy, "Missing parent provider falls back to primary active subagent (waiting_input > working)")
+        XCTAssertEqual(store.dashboardSurface.items.first { $0.id == "t3:t3-no-provider" }?.harnessLabel, "AGY")
+
+        let nullDriverProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-null-driver" })
+        XCTAssertEqual(nullDriverProxy.harness, .claude)
+
+        let unknownDriverProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-unknown-driver" })
+        XCTAssertEqual(unknownDriverProxy.harness, .claude, "Unknown active parent driver falls back to active subagent rather than stale historical driver")
+
+        let nonT3DriverProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-non-t3-driver" })
+        XCTAssertEqual(nonT3DriverProxy.harness, .pi)
+        XCTAssertEqual(store.harnessCounts, [.agy: 1, .claude: 2, .pi: 1])
+
+        // When the waiting_input AGY subagent settles, fallback smoothly follows the remaining active Codex subagent.
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:03:00Z",
+            sessions: [
+                makeAggregate(sessionId: "codex:cx-np-1", harness: .codex, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-1"),
+                makeAggregate(sessionId: "agy:agy-np-2", harness: .agy, state: .finished, reason: "turn_completed", stateSince: "2026-12-30T12:03:00Z", cwd: "/tmp/wt-2")
+            ]
+        ))
+        let updatedProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-no-provider" })
+        XCTAssertEqual(updatedProxy.harness, .codex)
+        XCTAssertEqual(store.dashboardSurface.items.first { $0.id == "t3:t3-no-provider" }?.harnessLabel, "Codex")
+        XCTAssertEqual(store.harnessCounts, [.codex: 1])
+    }
+
+    @MainActor
+    func testReturningParentKeepsLiveHarnessAndSettledSubagentsRemoveProxyWithoutCompletionReminder() throws {
+        let root = try makeSandbox()
+        let dbPath = root.appendingPathComponent("statev2.sqlite").path
+        try createFullSchemaT3ProxyFixture(at: dbPath, envRoot: root, sqlBody: """
+        CREATE TABLE orchestration_v2_projection_runs (
+            run_id TEXT PRIMARY KEY,
+            thread_id TEXT,
+            provider_thread_id TEXT,
+            ordinal INTEGER,
+            completed_at TEXT,
+            status TEXT NOT NULL
+        );
+        CREATE TABLE orchestration_v2_projection_nodes (
+            node_id TEXT PRIMARY KEY,
+            thread_id TEXT,
+            run_id TEXT
+        );
+        CREATE TABLE orchestration_v2_projection_runtime_requests (
+            runtime_request_id TEXT PRIMARY KEY,
+            thread_id TEXT,
+            node_id TEXT,
+            kind TEXT,
+            status TEXT,
+            created_at TEXT,
+            resolved_at TEXT,
+            payload_json TEXT
+        );
+        INSERT INTO projection_projects VALUES
+            ('proj-life', 'Lifecycle Repo', '/tmp/lifecycle-repo', '2026-12-30T12:00:00Z', NULL, NULL);
+        INSERT INTO orchestration_v2_projection_threads VALUES
+            ('t3-life-parent', 'proj-life', 'Lifecycle Parent', 'antigravity', 'pt-parent-agy', '2026-12-30T12:00:00Z', NULL, NULL, '{}'),
+            ('thread:delegated-task:life-sub', 'proj-life', 'Lifecycle Sub', 'codex', 'pt-sub-cx', '2026-12-30T12:01:00Z', NULL, NULL,
+             '{"lineage":{"parentThreadId":"t3-life-parent","relationshipToParent":"subagent","rootThreadId":"t3-life-parent"}}');
+        INSERT INTO orchestration_v2_projection_provider_threads VALUES
+            ('pt-parent-agy', 't3-life-parent', 'agy-parent-1', 'antigravity', 1, '2026-12-30T12:00:00Z',
+             '{"nativeThreadRef":{"driver":"antigravity","nativeId":"agy-parent-1"}}'),
+            ('pt-parent-claude', 't3-life-parent', 'cl-parent-live', 'claudeAgent', 2, '2026-12-30T12:02:00Z',
+             '{"nativeThreadRef":{"driver":"claudeAgent","nativeId":"cl-parent-live"}}'),
+            ('pt-sub-cx', 'thread:delegated-task:life-sub', 'cx-life-sub', 'codex', 1, '2026-12-30T12:01:00Z',
+             '{"nativeThreadRef":{"driver":"codex","nativeId":"cx-life-sub"}}');
+        INSERT INTO orchestration_v2_projection_runs VALUES
+            ('r-sub-1', 'thread:delegated-task:life-sub', 'pt-sub-cx', 1, '2026-12-30T12:04:00Z', 'completed');
+        INSERT INTO orchestration_v2_projection_nodes VALUES
+            ('n-sub-1', 'thread:delegated-task:life-sub', 'r-sub-1');
+        """)
+
+        let prefsURL = root.appendingPathComponent("preferences.json")
+        let t3Host = T3HostAdapter(
+            userdataDirectoryPath: root.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let store = DeckStore(
+            t3Host: t3Host,
+            persistence: PreferenceStore(url: prefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: t3Host)
+        )
+        var transitions: [(id: String, state: DeckState)] = []
+        store.didTransition = { session in
+            transitions.append((session.id, session.effectiveAttentionState))
+        }
+
+        // 1. Parent absent, Codex subagent working -> temporary proxy displays parent's AGY harness.
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:01:00Z",
+            sessions: [
+                makeAggregate(sessionId: "codex:cx-life-sub", harness: .codex, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-sub")
+            ]
+        ))
+        XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-life-parent"])
+        XCTAssertEqual(store.sessions.first?.harness, .agy)
+        XCTAssertEqual(store.dashboardSurface.items.first?.harnessLabel, "AGY")
+
+        // 2. Parent returns to live monitor snapshot as Claude (even though active_provider_thread_id in SQLite
+        //    still points to pt-parent-agy) -> visible Session keeps live parent instance's own Claude harness.
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:02:00Z",
+            sessions: [
+                makeAggregate(sessionId: "claude:cl-parent-live", harness: .claude, state: .working, stateSince: "2026-12-30T12:02:00Z", cwd: "/tmp/lifecycle-repo"),
+                makeAggregate(sessionId: "codex:cx-life-sub", harness: .codex, state: .working, stateSince: "2026-12-30T12:01:00Z", cwd: "/tmp/wt-sub")
+            ]
+        ))
+        let liveParent = try XCTUnwrap(store.sessions.first)
+        XCTAssertEqual(store.sessions.count, 1)
+        XCTAssertEqual(liveParent.harness, .claude)
+        XCTAssertTrue(liveParent.hasPersistentHostEntry)
+        XCTAssertEqual(store.dashboardSurface.items.first?.harnessLabel, "Claude")
+        XCTAssertEqual(store.harnessCounts, [.claude: 1])
+
+        // 3. Parent leaves snapshot again; Codex subagent finishes its turn while holding an unresolved T3 async question.
+        //    Temporary proxy remains visible as `.waitingInput` with parent's AGY harness until the question resolves.
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(dbPath, &db), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_exec(db, """
+            INSERT INTO orchestration_v2_projection_runtime_requests VALUES
+                ('q-sub-1', 'thread:delegated-task:life-sub', 'n-sub-1', 'user_input', 'pending',
+                 '2026-12-30T12:03:00Z', NULL, '{"responseCapability":{"type":"message"}}');
+            """, nil, nil, nil), SQLITE_OK)
+
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:04:00Z",
+            sessions: [
+                makeAggregate(sessionId: "codex:cx-life-sub", harness: .codex, state: .finished, reason: "turn_completed", stateSince: "2026-12-30T12:04:00Z", cwd: "/tmp/wt-sub")
+            ]
+        ))
+        let questionProxy = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-life-parent" })
+        XCTAssertEqual(questionProxy.harness, .agy)
+        XCTAssertEqual(questionProxy.displayState, .waitingInput)
+        XCTAssertEqual(questionProxy.pendingHostQuestions.map(\.blockerId), ["t3:q-sub-1"])
+        XCTAssertEqual(store.dashboardSurface.items.first?.harnessLabel, "AGY")
+
+        // 4. Question resolves and subagent settles (finished / ended / stale / idle) -> proxy vanishes immediately
+        //    with zero residue, zero `.finished` notifications, and no persisted completion reminder.
+        XCTAssertEqual(sqlite3_exec(db, """
+            UPDATE orchestration_v2_projection_runtime_requests
+            SET status = 'resolved', resolved_at = '2026-12-30T12:04:30Z'
+            WHERE runtime_request_id = 'q-sub-1';
+            """, nil, nil, nil), SQLITE_OK)
+
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-30T12:05:00Z",
+            sessions: [
+                makeAggregate(sessionId: "codex:cx-life-sub", harness: .codex, state: .finished, reason: "turn_completed", lifecycle: .ended, stateSince: "2026-12-30T12:04:00Z", cwd: "/tmp/wt-sub")
+            ]
+        ))
+        XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertTrue(store.harnessCounts.isEmpty)
+        XCTAssertFalse(transitions.contains { $0.state == .finished }, "Temporary proxy must never fire a completion notification")
+
+        store.flushPersistence()
+        let persistedRecords = FileSessionReadStateStore(preferencesURL: prefsURL).loadRecords()
+        XCTAssertTrue(persistedRecords.isEmpty, "Temporary proxy / subagent must not leave persisted completion reminders: \(persistedRecords)")
+    }
+
+    // MARK: - 6. Embedded monitor orphan Codex subagent suppression (#56)
+
+    private func replayCodexMonitorSnapshots(threadId: String, threadSource: String) throws -> [MonitorSnapshot] {
+        let node = try XCTUnwrap(NodeRuntimeResolver.resolve())
+        let testsDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("AgentMonitorTests", isDirectory: true)
+        let replay = Process()
+        replay.executableURL = URL(fileURLWithPath: node.executablePath)
+        replay.currentDirectoryURL = testsDir
+        replay.arguments = [
+            "--input-type=module",
+            "-e",
+            """
+            import { replayCodexScans } from './fixtures/codex-scanner.mjs'
+            await replayCodexScans({ threadId: '\(threadId)', threadSource: '\(threadSource)' })
+            """
+        ]
+        let output = Pipe()
+        replay.standardOutput = output
+        try replay.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        replay.waitUntilExit()
+        XCTAssertEqual(replay.terminationStatus, 0)
+        return try data.split(separator: 10).map { try XCTUnwrap(MonitorSnapshot.decodeNDJSONLine(Data($0))) }
+    }
+
+    @MainActor
+    func testOrphanCodexSubagentFromEmbeddedMonitorIsSuppressedWhenT3DisabledOrUnmatched() throws {
+        let orphanThreadID = "019a0000-1111-7222-8333-444455556666"
+        let normalThreadID = "019a0000-1111-7222-8333-999999999999"
+        let orphanSnapshots = try replayCodexMonitorSnapshots(threadId: orphanThreadID, threadSource: "subagent")
+        let normalSnapshots = try replayCodexMonitorSnapshots(threadId: normalThreadID, threadSource: "cli")
+        XCTAssertEqual(orphanSnapshots.count, 3)
+        XCTAssertEqual(normalSnapshots.count, 3)
+        XCTAssertEqual(orphanSnapshots.first?.sessions.first?.rootInstance?.role, "subagent")
+        XCTAssertNil(orphanSnapshots.first?.sessions.first?.rootInstance?.parentInstanceId)
+
+        // 1. T3 integration disabled: orphan Codex thread_source='subagent' never enters any surface,
+        // Attention Queue, or read-state.json across working -> finished -> stale transitions.
+        let disabledRoot = try makeSandbox()
+        let disabledPrefsURL = disabledRoot.appendingPathComponent("preferences.json")
+        let disabledReadStateURL = disabledRoot.appendingPathComponent("preferences.read-state.json")
+        let disabledT3 = T3HostAdapter(
+            userdataDirectoryPath: disabledRoot.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let disabledStore = DeckStore(
+            t3Host: disabledT3,
+            persistence: PreferenceStore(url: disabledPrefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: disabledT3)
+        )
+        XCTAssertTrue(disabledStore.edit(.t3IntegrationEnabled(false)))
+
+        for snapshot in orphanSnapshots {
+            disabledStore.ingestSnapshot(snapshot)
+            XCTAssertTrue(disabledStore.sessions.isEmpty)
+            XCTAssertTrue(disabledStore.attentionQueue.isEmpty)
+            XCTAssertTrue(disabledStore.surfaceSnapshot.sessions.isEmpty)
+            XCTAssertTrue(disabledStore.surfaceSnapshot.projectedItems.isEmpty)
+            XCTAssertTrue(disabledStore.surfaceSnapshot.projectedAttentionItems.isEmpty)
+            XCTAssertEqual(disabledStore.surfaceSnapshot.macroState, .idle)
+            XCTAssertEqual(disabledStore.surfaceSnapshot.ambientActivity, .empty)
+        }
+        disabledStore.flushPersistence()
+        if FileManager.default.fileExists(atPath: disabledReadStateURL.path) {
+            let raw = try String(contentsOf: disabledReadStateURL, encoding: .utf8)
+            XCTAssertFalse(raw.contains(orphanThreadID))
+        }
+        // Relaunching DeckStore against the same preferences directory also surfaces zero reminders.
+        let relaunchedDisabled = DeckStore(
+            t3Host: disabledT3,
+            persistence: PreferenceStore(url: disabledPrefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: disabledT3)
+        )
+        XCTAssertTrue(relaunchedDisabled.sessions.isEmpty)
+        XCTAssertTrue(relaunchedDisabled.attentionQueue.isEmpty)
+
+        // 2. T3 integration enabled, but T3 SQLite lags behind Codex index (neither thread exists in T3),
+        // even when the Codex process runs under T3 Code ancestry: orphan subagent is still suppressed
+        // while the normal cli session remains visible.
+        let laggingRoot = try makeSandbox()
+        try createT3Fixture(at: laggingRoot.appendingPathComponent("statev2.sqlite").path, envRoot: laggingRoot)
+        let laggingPrefsURL = laggingRoot.appendingPathComponent("preferences.json")
+        let laggingReadStateURL = laggingRoot.appendingPathComponent("preferences.read-state.json")
+        let laggingT3 = T3HostAdapter(
+            userdataDirectoryPath: laggingRoot.path,
+            applicationDirectories: [],
+            cliSearchPaths: [],
+            system: NoopT3SystemBackend()
+        )
+        let replayPid = orphanSnapshots.first?.sessions.first?.rootInstance?.process?.pid ?? Int(ProcessInfo.processInfo.processIdentifier)
+        let t3ProcessInspector = StaticProcessInspector(snapshots: [
+            replayPid: .init(pid: replayPid, ppid: 9000, routingEnv: [:], bundleIdentifier: nil, localizedAppName: nil),
+            9000: .init(pid: 9000, ppid: 1, routingEnv: [:], bundleIdentifier: "com.t3tools.t3code.beta", localizedAppName: "T3 Code (Beta)")
+        ])
+        let laggingStore = DeckStore(
+            t3Host: laggingT3,
+            persistence: PreferenceStore(url: laggingPrefsURL),
+            defaultProject: nil,
+            hostResolver: HostResolver(t3Host: laggingT3, processInspector: t3ProcessInspector)
+        )
+        for index in 0..<3 {
+            let combined = MonitorSnapshot(
+                capturedAt: orphanSnapshots[index].capturedAt,
+                sessions: orphanSnapshots[index].sessions + normalSnapshots[index].sessions
+            )
+            laggingStore.ingestSnapshot(combined)
+            XCTAssertEqual(laggingStore.sessions.map(\.id), ["codex:\(normalThreadID)"])
+            XCTAssertEqual(laggingStore.surfaceSnapshot.projectedItems.map(\.id), ["codex:\(normalThreadID)"])
+            XCTAssertFalse(laggingStore.attentionQueue.contains { $0.id.contains(orphanThreadID) })
+        }
+        laggingStore.flushPersistence()
+        if FileManager.default.fileExists(atPath: laggingReadStateURL.path) {
+            let raw = try String(contentsOf: laggingReadStateURL, encoding: .utf8)
+            XCTAssertFalse(raw.contains(orphanThreadID))
+        }
     }
 }
 
