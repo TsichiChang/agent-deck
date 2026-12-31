@@ -1119,6 +1119,7 @@ public final class DeckStore: ObservableObject {
             $0.hasUnseenFinished && (
                 $0.hasPersistentHostEntry
                 || monitoredKinds.contains($0.host.kind)
+                || engine.completionHostKind(for: $0.id).map(monitoredKinds.contains) == true
             )
         }
         let shouldMonitorQuestions = monitoredKinds.contains(.t3)

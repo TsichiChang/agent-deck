@@ -124,12 +124,12 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
         var hostsBySessionID: [String: DeckHost] = [:]
         var persistentIDs: Set<String> = []
         var externalLinks: [String: String] = [:]
-        var visits: [String: Date] = [:]
         var questions: [String: [MonitorPendingBlocker]] = [:]
         var activeCacheKeys = Set<ProcessCacheKey>()
 
         var loadedCodexOriginators: [String: String]?
-        var codexReadStateSession = codexReadStateProvider.beginResolutionSession()
+        var codexReadStateSession = CodexDesktopReadStateProvider.ResolutionSession()
+        var completionEvidence: [String: HostCompletionEvidence] = [:]
 
         for aggregate in snapshot.sessions where !aggregate.archived {
             let policy = aggregate.harness.hostMetadata.processHostPolicy
@@ -153,7 +153,10 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 if !match.identity.isSubagent && !aggregate.isOrphanSubagent {
                     persistentIDs.insert(aggregate.sessionId)
                 }
-                visits[aggregate.sessionId] = match.lastVisitedAt
+                let visit = match.lastVisitedAt.flatMap { $0 <= now ? $0 : nil }
+                completionEvidence[aggregate.sessionId] = .t3(
+                    nativeID: match.nativeId, runID: match.runID, visitedAt: visit
+                )
                 if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
                 }
@@ -189,8 +192,9 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             if desktopHost == .codexDesktop {
                 let originators = loadedCodexOriginators ?? {
                     let loaded = reader.originatorsSnapshot()
-                    loadedCodexOriginators = loaded
-                    return loaded
+                    codexReadStateSession.originatorGeneration = loaded.generation
+                    loadedCodexOriginators = loaded.value
+                    return loaded.value
                 }()
                 codexOriginator = candidateNativeIDs.lazy.compactMap { id in
                     id.nonEmptyTrimmed.flatMap { originators[$0] }
@@ -234,26 +238,25 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 externalLinks[aggregate.sessionId] = link
             }
 
-            if case .codexDesktop(let desktopNativeID, _) = resolvedHost,
-               let visitedAt = codexReadStateProvider.resolveVisitTimestamp(
-                   for: aggregate,
-                   nativeThreadID: desktopNativeID,
-                   session: &codexReadStateSession
-               ) {
-                visits[aggregate.sessionId] = visitedAt
+            if case .codexDesktop(let desktopNativeID, _) = resolvedHost {
+                completionEvidence[aggregate.sessionId] = codexReadStateProvider.completionEvidence(
+                    nativeThreadID: desktopNativeID, session: &codexReadStateSession
+                )
             }
         }
 
         codexReadStateProvider.finishResolutionSession(codexReadStateSession)
         pruneCache(keeping: activeCacheKeys, now: now)
 
-        return ResolvedSnapshotHosts(
+        var hosts = ResolvedSnapshotHosts(
             hostsBySessionID: hostsBySessionID,
             persistentHostSessionIDs: persistentIDs,
             externalLinksBySessionID: externalLinks,
-            lastVisitedAtBySessionID: visits,
+            lastVisitedAtBySessionID: completionEvidence.compactMapValues(\.visitTimestamp),
             pendingQuestionsBySessionID: questions
         )
+        hosts.completionEvidenceBySessionID = completionEvidence
+        return hosts
     }
 
     static func classifyProcessPIDForWorkspace(

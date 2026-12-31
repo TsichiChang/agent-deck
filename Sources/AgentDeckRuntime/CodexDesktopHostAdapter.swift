@@ -18,8 +18,7 @@ public final class CodexSQLiteOriginatorReader: @unchecked Sendable {
     }
 
     struct GlobalReadState: Equatable, Sendable {
-        var hasValidReadState: Bool = false
-        var localUnreadThreadIDs: Set<String> = []
+        var localUnread: [HostCompletionEvidence.LocalIdentity: Set<String>] = [:]
 
         static let unavailable = Self()
     }
@@ -85,20 +84,25 @@ public final class CodexSQLiteOriginatorReader: @unchecked Sendable {
         return CodexSQLiteOriginatorReader(codexHome: URL(fileURLWithPath: codexHome))
     }
 
-    func originatorsSnapshot() -> [String: String] {
+    func originatorsSnapshot() -> (value: [String: String], generation: UInt64) {
         guard let dbPath = databasePath else {
-            return [:]
+            return ([:], 0)
         }
-        return cache.value(watchedPaths: [dbPath, dbPath + "-wal"]) {
+        return cache.valueWithGeneration(watchedPaths: [dbPath, dbPath + "-wal"]) {
             self.readOriginators(databasePath: dbPath)
         }
+    }
+
+    func hasOriginatorChanges(since generation: UInt64) -> Bool {
+        guard let path = databasePath else { return false }
+        return cache.generation != generation || cache.needsRefresh(watchedPaths: [path, path + "-wal"])
     }
 
     public func originator(forNativeSessionId nativeId: String) -> String? {
         guard let key = nativeId.nonEmptyTrimmed else {
             return nil
         }
-        return originatorsSnapshot()[key]
+        return originatorsSnapshot().value[key]
     }
 
     func hasReadStateChanges(since generation: ReadStateGeneration) -> Bool {
@@ -234,17 +238,14 @@ public final class CodexSQLiteOriginatorReader: @unchecked Sendable {
                   let unreadByIdentity = decoded.unreadByIdentity else {
                 return .unavailable
             }
-            var localUnread = Set<String>()
-            for byHost in unreadByIdentity.values {
-                for (hostKey, threadIDs) in byHost where hostKey == "local" || hostKey.hasPrefix("local:") {
-                    for rawID in threadIDs {
-                        if let trimmed = rawID.nonEmptyTrimmed {
-                            localUnread.insert(trimmed)
-                        }
-                    }
+            var state = GlobalReadState()
+            for (account, byHost) in unreadByIdentity where account.nonEmptyTrimmed != nil {
+                for (host, ids) in byHost where host == "local" || host.hasPrefix("local:") {
+                    let identity = HostCompletionEvidence.LocalIdentity(account: account, host: host)
+                    state.localUnread[identity] = Set(ids.compactMap(\.nonEmptyTrimmed))
                 }
             }
-            return GlobalReadState(hasValidReadState: true, localUnreadThreadIDs: localUnread)
+            return state
         } ?? .unavailable
     }
 
@@ -291,137 +292,73 @@ extension CodexSQLiteOriginatorReader: HostReadStateProvider {
     }
 }
 
-/// Codex Desktop read-state provider encapsulating WAL change tracking, unread-to-read transition
-/// observation, and the 3-second completion grace-window deadline behind `HostReadStateProvider`.
+/// Track Codex Desktop changes. An elapsed deadline is never evidence of a visit.
 public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchecked Sendable {
     public static let defaultReadStateGraceInterval: TimeInterval = 3.0
 
-    struct ObservedUnreadKey: Hashable {
-        let sessionID: String
-        let stateSince: String
-    }
-
     struct ResolutionSession {
-        let previousUnread: Set<ObservedUnreadKey>
-        let now: Date
-        var sawCodexDesktop = false
+        var originatorGeneration: UInt64?
         var loadedReadState: (
             desktop: CodexSQLiteOriginatorReader.DesktopDatabaseReadState,
             global: CodexSQLiteOriginatorReader.GlobalReadState,
             generation: CodexSQLiteOriginatorReader.ReadStateGeneration
         )?
-        var nextObservedUnread = Set<ObservedUnreadKey>()
-        var nextGraceDeadline: Date?
     }
 
     public let hostKind: DeckHostKind = .codexDesktop
 
     private let reader: CodexSQLiteOriginatorReader
     private let nowProvider: @Sendable () -> Date
-    private let graceInterval: TimeInterval
     private let lock = NSLock()
     private var hasActiveSessions = false
+    private var lastOriginatorGeneration: UInt64?
     private var lastConsumedGeneration = CodexSQLiteOriginatorReader.ReadStateGeneration()
-    private var observedUnreadKeys: Set<ObservedUnreadKey> = []
-    private var earliestPendingGraceDeadline: Date?
 
+    /// Keep the graceInterval label for callers of the previous initializer. It no longer implies a read.
     public init(
         reader: CodexSQLiteOriginatorReader,
         nowProvider: @escaping @Sendable () -> Date = Date.init,
-        graceInterval: TimeInterval = CodexDesktopReadStateProvider.defaultReadStateGraceInterval
+        graceInterval _: TimeInterval = CodexDesktopReadStateProvider.defaultReadStateGraceInterval
     ) {
         self.reader = reader
         self.nowProvider = nowProvider
-        self.graceInterval = max(0, graceInterval)
     }
 
     public var hasVisitChanges: Bool {
-        let (active, seenGen, deadline) = lock.withLock {
-            (hasActiveSessions, lastConsumedGeneration, earliestPendingGraceDeadline)
+        let (active, seenGen, originators) = lock.withLock {
+            (hasActiveSessions, lastConsumedGeneration, lastOriginatorGeneration)
         }
-        guard active else { return false }
-        if reader.hasReadStateChanges(since: seenGen) {
-            return true
-        }
-        if let deadline, nowProvider() >= deadline {
-            return true
-        }
-        return false
+        if let originators, reader.hasOriginatorChanges(since: originators) { return true }
+        return active && reader.hasReadStateChanges(since: seenGen)
     }
 
     public func isMonitoringEnabled(t3Enabled: Bool) -> Bool {
         reader.databaseURL != nil
     }
 
-    func beginResolutionSession() -> ResolutionSession {
-        let previousUnread = lock.withLock { observedUnreadKeys }
-        return ResolutionSession(previousUnread: previousUnread, now: nowProvider())
-    }
-
-    func resolveVisitTimestamp(
-        for aggregate: MonitorSessionAggregate,
-        nativeThreadID: String,
-        session: inout ResolutionSession
-    ) -> Date? {
-        guard aggregate.isAlive, let threadID = nativeThreadID.nonEmptyTrimmed else {
-            return nil
-        }
-        session.sawCodexDesktop = true
+    func completionEvidence(
+        nativeThreadID threadID: String, session: inout ResolutionSession
+    ) -> HostCompletionEvidence {
         let readState = session.loadedReadState ?? {
             let loaded = reader.readDesktopReadStateWithGeneration()
             session.loadedReadState = loaded
             return loaded
         }()
 
-        let aggregate = aggregate.resolvingNativeCompletion
-        let stateSince = aggregate.effectiveStateSince
-        let completed = DeckSession.parseISO8601(stateSince)
-
-        var bestVisit: Date?
-
-        // A. Explicit positive read timestamp from Codex Desktop (`codex.db` `automation_runs.read_at` / `inbox_items.read_at`).
-        if let explicitReadAt = readState.desktop.readAtByThreadID[threadID] {
-            bestVisit = explicitReadAt
-            if let completed, explicitReadAt >= completed {
-                return explicitReadAt
-            }
-        }
-
-        // B. Explicitly unread automation run (`read_at IS NULL`, `PENDING_REVIEW`/`ACCEPTED`) stays unread.
-        if readState.desktop.unreadAutomationThreadIDs.contains(threadID) {
-            return bestVisit
-        }
-
-        // C. Regular Codex Desktop thread read state (`electron-thread-read-state-v1` in `.codex-global-state.sqlite`).
-        if aggregate.aggregatedState == .finished,
-           !DeckSession.isTerminalExitReason(aggregate.effectiveReason),
-           let completed,
-           readState.global.hasValidReadState {
-            let unreadKey = ObservedUnreadKey(sessionID: aggregate.sessionId, stateSince: stateSince)
-            if readState.global.localUnreadThreadIDs.contains(threadID) {
-                session.nextObservedUnread.insert(unreadKey)
-            } else if session.previousUnread.contains(unreadKey) {
-                return max(session.now, completed)
-            } else {
-                let deadline = completed.addingTimeInterval(graceInterval)
-                if session.now >= deadline {
-                    return max(session.now, completed)
-                } else {
-                    session.nextGraceDeadline = session.nextGraceDeadline.map { min($0, deadline) } ?? deadline
-                }
-            }
-        }
-        return bestVisit
+        let desktop = readState.desktop
+        let unread = desktop.unreadAutomationThreadIDs.contains(threadID)
+            ? [:] : readState.global.localUnread.mapValues { $0.contains(threadID) }
+        let readAt = desktop.readAtByThreadID[threadID].flatMap { $0 <= nowProvider() ? $0 : nil }
+        return .codex(nativeID: threadID, readAt: readAt, unreadByIdentity: unread)
     }
 
     func finishResolutionSession(_ session: ResolutionSession) {
         lock.withLock {
-            hasActiveSessions = session.sawCodexDesktop
+            lastOriginatorGeneration = session.originatorGeneration
+            hasActiveSessions = session.loadedReadState != nil
             if let loaded = session.loadedReadState {
                 lastConsumedGeneration = loaded.generation
             }
-            observedUnreadKeys = session.nextObservedUnread
-            earliestPendingGraceDeadline = session.nextGraceDeadline
         }
     }
 }

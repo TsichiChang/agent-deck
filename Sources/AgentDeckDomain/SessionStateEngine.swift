@@ -333,6 +333,7 @@ public struct SessionStateEngine: Sendable {
         let lastCompletion: SessionStateWatermark?
     }
     private var knownStates: [String: TransitionBaseline] = [:]
+    private var hostReadStates: [String: HostCompletionReadState] = [:]
     private var lastHosts: ResolvedSnapshotHosts = .init()
     private var configuredProjects: [DeckProject] = []
 
@@ -402,6 +403,11 @@ public struct SessionStateEngine: Sendable {
     public var finishedCount: Int { state.finishedCount }
     public var errorCount: Int { state.errorCount }
     public var acknowledgedWatermarks: [String: SessionStateWatermark] { records.compactMapValues(\.acknowledgement) }
+
+    /// A temporary gap in the host index must not stop watching the original host.
+    package func completionHostKind(for sessionID: String) -> DeckHostKind? {
+        hostReadStates[sessionID]?.hostKind
+    }
 
     // MARK: - Explicit Actions
 
@@ -763,7 +769,9 @@ public struct SessionStateEngine: Sendable {
             let entry = ResolvedAggregateEntry(
                 aggregate: aggregate,
                 host: host,
-                hostVisitedAt: hosts.lastVisitedAtBySessionID[id],
+                // Legacy resolvers only supply a timestamp. Scoped observations are reconciled
+                // against the projected result below, after owner folding.
+                hostVisitedAt: hosts.completionEvidenceBySessionID[id] == nil ? hosts.lastVisitedAtBySessionID[id] : nil,
                 hasPersistentHost: hasPersistentHost,
                 externalLink: hosts.externalLinksBySessionID[id],
                 isSubagent: isSubagent,
@@ -815,6 +823,7 @@ public struct SessionStateEngine: Sendable {
         var indexByID: [String: Int] = [:]
         indexByID.reserveCapacity(resolvedEntries.count)
         var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
+        var nextHostReadStates: [String: HostCompletionReadState] = [:]
 
         for entry in resolvedEntries {
             let id = entry.aggregate.sessionId
@@ -841,6 +850,18 @@ public struct SessionStateEngine: Sendable {
             }
             var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
+            if session.hasUnseenFinished, let result = session.confirmedResult,
+               let evidence = hosts.completionEvidenceBySessionID[id] {
+                var observation = hostReadStates[id] ?? .init()
+                if observation.confirmsRead(of: result, nativeID: session.nativeSessionId,
+                                            host: session.host, evidence: evidence) {
+                    session.hasUnseenFinished = false
+                    newlyReconciledWatermarks[id] = result
+                }
+                nextHostReadStates[id] = observation
+            } else {
+                nextHostReadStates[id] = hostReadStates[id]
+            }
             if let existingIndex {
                 projected[existingIndex] = session
             } else {
@@ -858,8 +879,10 @@ public struct SessionStateEngine: Sendable {
                 && prior.confirmedResult != nil && indexByID[prior.id] == nil {
                 indexByID[prior.id] = projected.count
                 projected.append(prior)
+                nextHostReadStates[prior.id] = hostReadStates[prior.id]
             }
         }
+        hostReadStates = nextHostReadStates
 
         // A host question changes what needs attention, not the underlying
         // monitor instances or their execution counts (ADR-0002).
