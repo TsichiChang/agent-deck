@@ -15,6 +15,14 @@ public struct DeckHarness: RawRepresentable, Codable, Identifiable, Hashable, Se
     package var usesProcessHost: Bool { hostMetadata.processHost }
     package var supportsT3AsyncQuestions: Bool { rawValue == "codex" }
 
+    /// Reverse-maps a T3 `driver` value (including driver aliases such as `claudeAgent` and
+    /// `antigravity`) back to its canonical T3-correlatable `DeckHarness`, or `nil` if unknown
+    /// or ineligible for T3 correlation.
+    package static func fromT3Driver(_ rawDriver: String?) -> DeckHarness? {
+        guard let normalized = rawDriver?.nonEmptyTrimmed?.lowercased() else { return nil }
+        return DeckHarnessHostMetadata.harnessByT3Driver[normalized]
+    }
+
     package func definition(in catalog: HarnessCatalog) -> HarnessDefinition? { catalog[self] }
     public func displayName(in catalog: HarnessCatalog) -> String { catalog.displayName(for: self) }
     public func shortLabel(in catalog: HarnessCatalog) -> String { catalog.shortLabel(for: self) }
@@ -162,6 +170,18 @@ package struct DeckHarnessHostMetadata: Equatable, Sendable {
             requiresAsyncPairingVerification: false
         )
     ]
+
+    static let harnessByT3Driver: [String: DeckHarness] = {
+        var map: [String: DeckHarness] = [:]
+        for (harnessID, metadata) in byHarnessID where metadata.processHostPolicy.allowsT3Correlation {
+            guard let harness = DeckHarness(rawValue: harnessID) else { continue }
+            map[harnessID.lowercased()] = harness
+            for alias in metadata.driverAliases {
+                map[alias.lowercased()] = harness
+            }
+        }
+        return map
+    }()
 
     static func forHarness(_ harness: DeckHarness) -> Self {
         byHarnessID[harness.rawValue] ?? .observerDefault
