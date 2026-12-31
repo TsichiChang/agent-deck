@@ -1,0 +1,144 @@
+import AgentDeckDomain
+import AppKit
+import ColorSync
+import CoreGraphics
+import IOKit.graphics
+
+struct ConnectedDisplayInfo: Equatable, Sendable {
+    let id: String
+    let displayID: UInt32
+    let name: String
+    let frame: NSRect
+    let visibleFrame: NSRect
+    let isPrimary: Bool
+    let isBuiltIn: Bool
+    let positionLabel: String?
+    var canSelect = true
+    var uniqueUUID: String?
+
+    func matches(_ savedID: String) -> Bool {
+        guard canSelect else { return false }
+        if savedID == id || savedID == uniqueUUID { return true }
+        // Old cg-vendor-model-serial-displayID records contain a temporary last component.
+        guard id.hasPrefix("cg-"), savedID.hasPrefix(id + "-") else { return false }
+        return UInt32(savedID.dropFirst(id.count + 1)) != nil
+    }
+
+    func layoutID(for target: ScreenLightDisplayTarget) -> String {
+        target.displayIDs.first(where: matches) ?? id
+    }
+
+    var resolutionText: String {
+        "\(Int(frame.width.rounded())) × \(Int(frame.height.rounded()))"
+    }
+
+    var displayLabel: String {
+        if let positionLabel {
+            return "\(name)（\(positionLabel)）"
+        }
+        return name
+    }
+}
+
+enum ScreenDisplayIdentity {
+    struct OnlineDisplay {
+        var displayID: CGDirectDisplayID
+        var vendor: UInt32
+        var model: UInt32
+        var serial: UInt32
+        var uuid: UUID?
+        var isBuiltIn = false
+        var name: String
+        var frame: NSRect
+        var visibleFrame: NSRect
+
+        var hardwareID: String? {
+            guard vendor != 0, vendor != .max, vendor != kDisplayVendorIDUnknown,
+                  model != 0, model != .max, model != kDisplayProductIDGeneric,
+                  serial != 0, serial != .max else { return nil }
+            return "cg-\(vendor)-\(model)-\(serial)"
+        }
+    }
+
+    @MainActor
+    static func connectedDisplays() -> [ConnectedDisplayInfo] {
+        let online = NSScreen.screens.map { screen in
+            let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+            let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
+            return OnlineDisplay(
+                displayID: id, vendor: CGDisplayVendorNumber(id), model: CGDisplayModelNumber(id),
+                serial: CGDisplaySerialNumber(id),
+                uuid: uuid.flatMap { UUID(uuidString: CFUUIDCreateString(nil, $0) as String) },
+                isBuiltIn: CGDisplayIsBuiltin(id) != 0,
+                name: screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines),
+                frame: screen.frame, visibleFrame: screen.visibleFrame
+            )
+        }
+        return connectedDisplays(online: online, primary: CGMainDisplayID())
+    }
+
+    static func connectedDisplays(online: [OnlineDisplay], primary: CGDirectDisplayID) -> [ConnectedDisplayInfo] {
+        let labels = positionLabels(for: online.map { ($0.name, $0.frame) })
+        let byHardware = Dictionary(grouping: online, by: \.hardwareID)
+        let byUUID = Dictionary(grouping: online, by: \.uuid)
+        return online.enumerated().map { index, device in
+            let name = device.isBuiltIn ? "内置显示器" : "显示器 \(index + 1)"
+            let hardwareID = byHardware[device.hardwareID]?.count == 1 ? device.hardwareID : nil
+            let uuid = byUUID[device.uuid]?.count == 1 ? device.uuid?.uuidString : nil
+            let selectionID = hardwareID ?? uuid
+            return ConnectedDisplayInfo(
+                id: selectionID ?? "online-\(device.displayID)",
+                displayID: device.displayID,
+                name: device.name.isEmpty ? name : device.name,
+                frame: device.frame,
+                visibleFrame: device.visibleFrame,
+                isPrimary: device.displayID == primary,
+                isBuiltIn: device.isBuiltIn,
+                positionLabel: labels[index],
+                canSelect: selectionID != nil,
+                uniqueUUID: uuid
+            )
+        }
+    }
+
+    /// Assigns concise spatial labels (e.g. "左侧" / "右侧" / "上方" / "下方") when multiple
+    /// connected displays share the same localized name.
+    static func positionLabels(for items: [(name: String, frame: NSRect)]) -> [String?] {
+        var result = Array<String?>(repeating: nil, count: items.count)
+        var groups: [String: [Int]] = [:]
+        for (idx, item) in items.enumerated() {
+            groups[item.name, default: []].append(idx)
+        }
+        for (_, indices) in groups where indices.count > 1 {
+            let xs = indices.map { items[$0].frame.midX }
+            let ys = indices.map { items[$0].frame.midY }
+            let xSpread = (xs.max() ?? 0) - (xs.min() ?? 0)
+            let ySpread = (ys.max() ?? 0) - (ys.min() ?? 0)
+            if xSpread >= ySpread {
+                let sorted = indices.sorted { items[$0].frame.midX < items[$1].frame.midX }
+                for (pos, idx) in sorted.enumerated() {
+                    if sorted.count == 2 {
+                        result[idx] = pos == 0 ? "左侧" : "右侧"
+                    } else if sorted.count == 3 {
+                        result[idx] = pos == 0 ? "左侧" : (pos == 1 ? "中间" : "右侧")
+                    } else {
+                        result[idx] = "左 \(pos + 1)"
+                    }
+                }
+            } else {
+                // macOS global screen Y increases upward.
+                let sorted = indices.sorted { items[$0].frame.midY > items[$1].frame.midY }
+                for (pos, idx) in sorted.enumerated() {
+                    if sorted.count == 2 {
+                        result[idx] = pos == 0 ? "上方" : "下方"
+                    } else if sorted.count == 3 {
+                        result[idx] = pos == 0 ? "上方" : (pos == 1 ? "中间" : "下方")
+                    } else {
+                        result[idx] = "上 \(pos + 1)"
+                    }
+                }
+            }
+        }
+        return result
+    }
+}

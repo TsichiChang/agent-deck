@@ -35,7 +35,9 @@ struct ScreenLightLayout {
 
     init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget) {
         self.init(
-            screens: environment.displays.map { .init(id: $0.id, frame: $0.frame, visible: $0.visibleFrame) },
+            screens: environment.displays.map {
+                .init(id: $0.layoutID(for: selection), frame: $0.frame, visible: $0.visibleFrame)
+            },
             primaryIndex: environment.displays.firstIndex(where: \.isPrimary) ?? 0,
             separateSpaces: environment.screensHaveSeparateSpaces,
             menuBarVisible: environment.menuBarVisible,
@@ -124,7 +126,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
-        let target = layout.targets.first { $0.id == display.id }
+        let target = layout.targets.first { $0.id == display.layoutID(for: layout.selection) }
         return .resolve(
             isLightEnabled: isLightEnabled,
             isTargeted: target != nil,

@@ -211,9 +211,8 @@ struct MacMenuBarLightStudioContent: View {
 
     private var displayTargetCard: some View {
         let displays = screenInventory.displays
-        let connectedIDs = Set(displays.map(\.id))
         let offlineSavedIDs = displayTarget.mode == .specific
-            ? displayTarget.displayIDs.filter { !connectedIDs.contains($0) }
+            ? displayTarget.displayIDs.filter { id in !displays.contains { $0.matches(id) } }
             : []
 
         return StudioSectionCard(
@@ -257,7 +256,7 @@ struct MacMenuBarLightStudioContent: View {
 
                 if !displays.isEmpty || !offlineSavedIDs.isEmpty {
                     VStack(spacing: 6) {
-                        ForEach(displays) { display in
+                        ForEach(displays, id: \.displayID) { display in
                             connectedDisplayRow(display, totalCount: displays.count)
                         }
 
@@ -366,7 +365,11 @@ struct MacMenuBarLightStudioContent: View {
             HStack(spacing: 8) {
                 displayStatusBadge(rowStatus, display: display)
 
-                if displayTarget.mode != .specific {
+                if !display.canSelect {
+                    Text("无法识别设备")
+                        .font(.system(size: DeckTypography.minimumMetadataSize))
+                        .foregroundStyle(DeckPalette.signalAmber)
+                } else if displayTarget.mode != .specific {
                     if totalCount > 1 {
                         Button("仅此屏幕") {
                             focusSingleDisplay(display)
@@ -375,10 +378,10 @@ struct MacMenuBarLightStudioContent: View {
                     }
                 } else {
                     StudioSwitch(
-                        label: "在「\(display.name)」展示顶部灯带",
-                        help: "控制是否在「\(display.name)」显示 Mac 顶部灯带",
+                        label: "在「\(display.displayLabel)」展示顶部灯带",
+                        help: "控制是否在「\(display.displayLabel)」显示 Mac 顶部灯带",
                         isOn: Binding(
-                            get: { displayTarget.displayIDs.contains(display.id) },
+                            get: { displayTarget.displayIDs.contains(where: display.matches) },
                             set: { checked in toggleDisplay(display, selected: checked) }
                         ),
                         mini: true
@@ -457,7 +460,7 @@ struct MacMenuBarLightStudioContent: View {
 
     private func selectDisplayMode(_ mode: ScreenLightDisplayTarget.Mode) {
         if mode == .specific, displayTarget.displayIDs.isEmpty,
-           let primary = screenInventory.displays.first(where: \.isPrimary) {
+           let primary = screenInventory.displays.first(where: { $0.isPrimary && $0.canSelect }) {
             focusSingleDisplay(primary)
             return
         }
@@ -479,13 +482,12 @@ struct MacMenuBarLightStudioContent: View {
         var next = displayTarget
         next.mode = .specific
         if selected {
-            if !next.displayIDs.contains(display.id) {
+            if !next.displayIDs.contains(where: display.matches) {
                 next.displayIDs.append(display.id)
             }
             next.displayNames[display.id] = display.displayLabel
         } else {
-            next.displayIDs.removeAll { $0 == display.id }
-            next.displayNames.removeValue(forKey: display.id)
+            next.displayIDs.removeAll(where: display.matches)
         }
         _ = store.edit(.menuBarLightDisplayTarget(next))
     }
