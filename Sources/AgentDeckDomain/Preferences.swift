@@ -138,6 +138,7 @@ public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Identifiable, Se
 
 public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
+        case primary
         case all
         case specific
 
@@ -145,6 +146,7 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
         public var title: String {
             switch self {
+            case .primary: "跟随主屏幕"
             case .all: "所有屏幕"
             case .specific: "指定屏幕"
             }
@@ -152,20 +154,22 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
         public var subtitle: String {
             switch self {
-            case .all: "在所有带菜单栏的屏幕上同时展示"
-            case .specific: "仅在勾选的屏幕上展示"
+            case .primary: "跟随 macOS 主显示器"
+            case .all: "新接入的屏幕自动加入"
+            case .specific: "勾选一台或多台屏幕"
             }
         }
     }
 
-    public var mode: Mode = .all
+    public var mode: Mode = .primary
     public var displayIDs: [String] = []
     public var displayNames: [String: String] = [:]
 
-    public static let all = ScreenLightDisplayTarget(mode: .all, displayIDs: [], displayNames: [:])
+    public static let primary = ScreenLightDisplayTarget(mode: .primary)
+    public static let all = ScreenLightDisplayTarget(mode: .all)
 
     public init(
-        mode: Mode = .all,
+        mode: Mode = .primary,
         displayIDs: [String] = [],
         displayNames: [String: String] = [:]
     ) {
@@ -176,13 +180,15 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        mode = try values.decodeIfPresent(Mode.self, forKey: .mode) ?? .all
+        mode = try values.decodeIfPresent(Mode.self, forKey: .mode) ?? .primary
         displayIDs = try values.decodeIfPresent([String].self, forKey: .displayIDs) ?? []
         displayNames = try values.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
     }
 
-    public func includes(displayID: String) -> Bool {
+    public func includes(displayID: String, isPrimary: Bool = false) -> Bool {
         switch mode {
+        case .primary:
+            return isPrimary
         case .all:
             return true
         case .specific:
@@ -195,6 +201,7 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         let cleanIDs = displayIDs
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
+        if mode == .specific && cleanIDs.isEmpty { return .primary }
         var cleanNames: [String: String] = [:]
         for id in cleanIDs {
             if let rawName = displayNames[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -269,7 +276,7 @@ public struct DeckPreferences: Codable, Equatable, Sendable {
     public var menuBarIconEnabled: Bool = true
     public var menuBarStyle: MenuBarDisplayStyle = .smartCount
     public var menuBarLightEnabled: Bool = false
-    public var menuBarLightDisplayTarget: ScreenLightDisplayTarget = .all
+    public var menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary
     public var openWindowOnLaunch: Bool = true
     public var autoCheckUpdates: Bool = true
     public var colors: [String: String] = [:]
@@ -397,7 +404,7 @@ extension DeckPreferences {
         } else {
             menuBarLightEnabled = (rawMenuBarStyle == "lightBar")
         }
-        menuBarLightDisplayTarget = (try values.decodeIfPresent(ScreenLightDisplayTarget.self, forKey: .menuBarLightDisplayTarget) ?? .all).normalized()
+        menuBarLightDisplayTarget = (try values.decodeIfPresent(ScreenLightDisplayTarget.self, forKey: .menuBarLightDisplayTarget) ?? .primary).normalized()
         openWindowOnLaunch = try values.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
         autoCheckUpdates = try values.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
         colors = try values.decodeIfPresent([String: String].self, forKey: .colors) ?? [:]

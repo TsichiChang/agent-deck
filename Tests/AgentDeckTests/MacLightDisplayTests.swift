@@ -29,17 +29,18 @@ struct MacLightDisplayFixture {
 
     private static let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
     let screens: Screens
-    let settings = MacMenuBarSettingsFixture()
+    let settings: MacMenuBarSettingsFixture
     let inventory: ScreenInventoryMonitor
     let controller: MenuBarLightController
     let subscription: AnyCancellable
 
-    init() throws {
+    init(persistence: any PreferenceStoring = InMemoryPreferenceStore()) throws {
         guard !NSScreen.screens.contains(where: { $0.frame.intersects(Self.testArea) }) else {
             throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
         }
         let screens = Screens()
         self.screens = screens
+        settings = MacMenuBarSettingsFixture(persistence: persistence)
         inventory = ScreenInventoryMonitor { screens.environment }
         controller = MenuBarLightController(screenInventory: inventory)
         subscription = settings.store.$surfaceSnapshot.sink { [controller] snapshot in

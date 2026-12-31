@@ -29,12 +29,14 @@ struct ScreenLightLayout {
     }
 
     let selection: ScreenLightDisplayTarget
+    let isUsingPrimaryFallback: Bool
     private(set) var targets: [Target] = []
     private(set) var frames: [NSRect] = []
 
     init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget) {
         self.init(
             screens: environment.displays.map { .init(id: $0.id, frame: $0.frame, visible: $0.visibleFrame) },
+            primaryIndex: environment.displays.firstIndex(where: \.isPrimary) ?? 0,
             separateSpaces: environment.screensHaveSeparateSpaces,
             menuBarVisible: environment.menuBarVisible,
             reduceTransparency: environment.reduceTransparency,
@@ -44,16 +46,25 @@ struct ScreenLightLayout {
 
     init(
         screens: [MenuBarLightController.ScreenGeometry],
+        primaryIndex: Int = 0,
         separateSpaces: Bool,
         menuBarVisible: Bool,
         reduceTransparency: Bool = false,
         selection: ScreenLightDisplayTarget
     ) {
-        self.selection = selection.normalized()
+        let saved = selection.normalized()
+        self.selection = saved
+        var selected = screens.indices.filter { index in
+            saved.includes(displayID: screens[index].id, isPrimary: index == primaryIndex)
+        }
+        // Only disconnection changes the target. A hidden or idle display is still connected.
+        isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && screens.indices.contains(primaryIndex)
+        if isUsingPrimaryFallback { selected.append(primaryIndex) }
         // With independent Spaces the app-wide visibility flag cannot describe each screen.
         let independent = separateSpaces && screens.count > 1
-        for (index, screen) in screens.enumerated() where self.selection.includes(displayID: screen.id) {
-            let eligible = independent || (index == 0 && menuBarVisible)
+        for index in selected {
+            let screen = screens[index]
+            let eligible = independent || (index == primaryIndex && menuBarVisible)
             let frame = eligible && !reduceTransparency
                 ? MenuBarLightController.frame(screen: screen.frame, visible: screen.visible)
                 : nil
@@ -79,7 +90,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
         self.readEnvironment = readEnvironment
         let environment = readEnvironment()
         self.environment = environment
-        layout = ScreenLightLayout(environment: environment, selection: .all)
+        layout = ScreenLightLayout(environment: environment, selection: .primary)
         observe(NSApplication.didChangeScreenParametersNotification, in: .default)
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {

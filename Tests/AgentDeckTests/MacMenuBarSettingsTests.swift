@@ -58,7 +58,7 @@ struct MacMenuBarSettingsFixture {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
-    private func temporaryPreferencesURL() throws -> URL {
+    func temporaryPreferencesURL() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mac-strip-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
@@ -187,6 +187,7 @@ extension SettingsConsolidationAndFocusTests {
             let host = fixture.host(size: size)
             defer { host.teardown() }
             for (query, id, label) in [
+                ("临时接替", "menubar-light-displays", "跟随主屏幕"),
                 ("多屏", "menubar-light-displays", "指定屏幕"),
                 ("颜色过渡", "menubar-light-transition", "极柔"),
                 ("顶部灯带", "menubar-light", "启用 Mac 顶部灯带"),

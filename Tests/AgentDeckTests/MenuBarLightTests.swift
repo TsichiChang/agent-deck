@@ -10,7 +10,7 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertTrue(original.menuBarIconEnabled)
         XCTAssertEqual(original.menuBarStyle, .smartCount)
         XCTAssertFalse(original.menuBarLightEnabled)
-        XCTAssertEqual(original.menuBarLightDisplayTarget, .all)
+        XCTAssertEqual(original.menuBarLightDisplayTarget, .primary)
 
         // All four combinations of (menuBarIconEnabled, menuBarLightEnabled) persist cleanly.
         for (iconOn, lightOn, style) in [
@@ -56,13 +56,13 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertTrue(migrated.menuBarIconEnabled)
         XCTAssertEqual(migrated.menuBarStyle, .smartCount)
         XCTAssertTrue(migrated.menuBarLightEnabled)
-        XCTAssertEqual(migrated.menuBarLightDisplayTarget, .all)
+        XCTAssertEqual(migrated.menuBarLightDisplayTarget, .primary)
 
         // Search entries remain discoverable for both the menu bar icon and the separate light strip settings.
         for query in ["菜单栏灯带", "灯箱", "屏幕顶部", "menu bar light"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light" && $0.pane == .macMenuBar }, query)
         }
-        for query in ["多屏", "指定屏幕", "外接", "display"] {
+        for query in ["多屏", "指定屏幕", "外接", "display", "跟随主屏幕", "主显示器", "临时接替", "手动取消"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light-displays" && $0.pane == .macMenuBar }, query)
         }
         for query in ["隐藏菜单栏", "菜单栏图标"] {
@@ -300,16 +300,18 @@ final class MenuBarLightTests: XCTestCase {
             [primaryBar, leftBar]
         )
 
-        // .specific with a disconnected display ID produces empty bars cleanly
+        // With every chosen display disconnected, only the primary takes over.
         let unplugged = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["UUID-HOME-TV"])
-        XCTAssertTrue(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: unplugged).isEmpty
+        XCTAssertEqual(
+            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: unplugged),
+            [primaryBar]
         )
 
-        // .specific with empty selection produces empty bars cleanly
+        // Clearing the last selection returns to the primary display.
         let noneSelected = ScreenLightDisplayTarget(mode: .specific, displayIDs: [])
-        XCTAssertTrue(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: noneSelected).isEmpty
+        XCTAssertEqual(
+            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: noneSelected),
+            [primaryBar]
         )
 
         // Shared spaces (separateSpaces == false) only renders on primary display even if a secondary is chosen
