@@ -104,15 +104,6 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
         self.watermark = watermark
         self.owner = owner
         fallbackKind = watermark.resultHost == nil ? session.host.kind : nil
-        if let previous, watermark.matchesSource(previous.watermark), watermark.resultHost == previous.watermark.resultHost {
-            consumedThrough = previous.consumedThrough
-            if previous.hasObserved(watermark) {
-                t3Run = previous.t3Run
-                previousT3RunID = previous.previousT3RunID
-            } else {
-                previousT3RunID = previous.t3Run?.id ?? previous.previousT3RunID
-            }
-        }
         if watermark.state == .error, watermark.errorWatermarks != nil,
            let previous, previous.watermark.matchesSource(watermark) {
             hiddenCompletion = previous.watermark.state == .finished
@@ -121,6 +112,14 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
         } else {
             hiddenCompletion = nil
         }
+        store(HostReadHistory(for: watermark, previous: previous))
+    }
+
+    // Keep the original flat Codable keys for compatibility with existing records.
+    mutating func store(_ history: HostReadHistory) {
+        t3Run = history.t3Run
+        previousT3RunID = history.previousT3RunID
+        consumedThrough = history.consumedThrough
     }
 
     func hasObserved(_ event: SessionStateWatermark) -> Bool {

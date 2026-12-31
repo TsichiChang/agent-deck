@@ -300,7 +300,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     struct ResolutionSession {
         var originatorGeneration: UInt64?
         var reminderGeneration: UInt64?
-        var resultOwners: [String: String] = [:]
+        var resultOwners: [String: SessionStateWatermark] = [:]
         var loadedReadState: (
             desktop: CodexSQLiteOriginatorReader.DesktopDatabaseReadState,
             global: CodexSQLiteOriginatorReader.GlobalReadState,
@@ -361,37 +361,34 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
         _ reminders: [SavedSessionResult], at now: Date,
         session: inout ResolutionSession, hosts: inout ResolvedSnapshotHosts
     ) {
-        let codex = reminders.compactMap { result -> (String, SavedSessionResult)? in
-            guard case .codexDesktop(let id, _) = result.host else { return nil }
-            return (id, result)
+        // Capture the current terminal time even on the first scan. A stored
+        // reminder fills a gap only if the scan did not already identify a result.
+        var events = session.resultOwners
+        var receiptStores: [String: String] = [:]
+        for result in reminders {
+            guard case .codexDesktop(let id, _) = result.host else { continue }
+            if events[id] == nil { events[id] = result.watermark }
+            if events[id] == result.watermark { receiptStores[id] = result.codexReceiptStore }
         }
-        // Capture an existing receipt while the owner is still visible. The
-        // thread can be deleted before the first scan without its writer.
-        var selection = session.resultOwners.mapValues { _ in "" }
-        for (id, result) in codex { selection[id] = result.watermark.stateSince }
-        guard !selection.isEmpty else { return }
-        let loaded = reader.reminderMetadata(for: selection)
-        for (native, id) in session.resultOwners {
-            hosts.codexReceiptStores[id] = loaded.value[native]?.receiptStore
-        }
+        guard !events.isEmpty else { return }
+        let loaded = reader.reminderMetadata(for: events.mapValues(\.stateSince))
         session.reminderGeneration = loaded.generation
-        for (id, result) in codex {
-            let event = result.watermark
+        for (id, event) in events {
             guard let metadata = loaded.value[id] else { continue }
             if let source = metadata.missingFromStore {
-                if result.codexReceiptStore == source { hosts.retiredReminders.insert(event) }
+                if receiptStores[id] == source { hosts.resultUpdates[event] = .removed }
                 continue
             }
             if let root = event.rootInstanceId { hosts.codexReceiptStores[root] = metadata.receiptStore }
-            let newer = metadata.resultState == event.state && metadata.newerStart.map { $0 <= now } == true
-            if metadata.archived || newer {
-                hosts.retiredReminders.insert(event)
-            } else if event.state == .finished && metadata.confirmedRead {
-                hosts.reminderVisits[event] = .codexReceipt(nativeID: id)
+            if metadata.archived {
+                hosts.resultUpdates[event] = .removed
+            } else if metadata.resultState == event.state, let started = metadata.newerStart, started <= now {
+                hosts.resultUpdates[event] = .superseded(startedAt: started)
             } else if event.state == .finished {
-                hosts.reminderVisits[event] = completionEvidence(
-                    nativeThreadID: id, session: &session
-                )
+                let evidence: HostCompletionEvidence = metadata.confirmedRead
+                    ? .codexReceipt(nativeID: id)
+                    : completionEvidence(nativeThreadID: id, session: &session)
+                hosts.resultUpdates[event] = .observed(evidence)
             }
         }
     }

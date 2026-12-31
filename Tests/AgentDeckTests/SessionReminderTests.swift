@@ -466,6 +466,10 @@ final class SessionReminderTests: XCTestCase {
         let store = makeStore()
         report([completion, failure], to: store)
         report([], to: store)
+        try assertReadOnlyResultLabels(in: store, suffix: " · 失去监控")
+    }
+
+    private func assertReadOnlyResultLabels(in store: DeckStore, suffix: String) throws {
         let switcher = QuickSwitcherModel(store: store)
         let panel = OffscreenViewHost(
             rootView: QuickSwitcherView(model: switcher, visibility: DeckWindowVisibility(isVisible: true),
@@ -473,7 +477,7 @@ final class SessionReminderTests: XCTestCase {
             size: NSSize(width: QuickSwitcherModel.panelWidth, height: switcher.preferredPanelHeight)
         )
         defer { panel.teardown() }
-        for (id, status) in [(completion.sessionId, "待验收 · 失去监控"), (failure.sessionId, "异常 · 失去监控")] {
+        for (id, status) in [(completion.sessionId, "待验收\(suffix)"), (failure.sessionId, "异常\(suffix)")] {
             let session = try XCTUnwrap(store.sessions.first { $0.id == id })
             let row = try XCTUnwrap(panel.findAccessibilityElements(role: .button, labelContains: session.title).first)
             let label = try XCTUnwrap(row.accessibilityLabel())
@@ -958,5 +962,62 @@ final class SessionReminderTests: XCTestCase {
             report(rows, to: reopened)
             XCTAssertTrue(reopened.attentionQueue.isEmpty)
         }
+    }
+}
+
+extension SessionReminderTests {
+    func testStaleNativeChildDoesNotDisableIdleParent() {
+        var row = TestSupport.aggregate(id: "codex:root", harness: .codex, state: .idle, reason: "initialized",
+                                        cwd: "/tmp", title: "owner")
+        var worker = TestSupport.aggregate(id: "codex:worker", harness: .codex, state: .stale, reason: "process_lost",
+                                           cwd: "/tmp", title: "worker").instances[0]
+        worker.sessionId = row.sessionId
+        worker.parentInstanceId = row.sessionId
+        worker.role = "subagent"
+        row.instances.append(worker)
+        row.attentionInstances = [worker.instanceId]
+        row.countsByState = .init(idle: 1, stale: 1)
+        row.aggregatedState = .stale
+        row.hasDegradedNodes = true
+        let store = makeStore(hosts: Hosts(hosts: [row.sessionId: .t3(.init(threadId: "owner", environmentId: "local"))]))
+        report([row], to: store)
+        XCTAssertEqual(store.selection?.displayState, .idle)
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+    }
+
+    func testPendingHostQuestionSurvivesDelegateCompletion() {
+        let request = MonitorPendingBlocker(blockerId: "t3:q", kind: "user_question")
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "main", environmentId: "local")),
+            "codex:c": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
+        ], questions: ["codex:c": [request]])
+        let store = makeStore(hosts: hosts)
+        for state in [DeckState.working, .finished] {
+            let worker = TestSupport.aggregate(id: "codex:c", harness: .codex, state: state, cwd: "/tmp", title: "child")
+            report([completion, worker], to: store)
+            XCTAssertEqual(store.sessions.map(\.displayState), [.waitingInput], state.rawValue)
+            XCTAssertEqual(store.sessions.first?.pendingHostQuestions, [request], state.rawValue)
+        }
+        report([completion], to: store)
+        XCTAssertEqual(store.sessions.map(\.displayState), [.finished])
+
+        let proxyStore = makeStore(hosts: hosts)
+        let child = TestSupport.aggregate(id: "codex:c", harness: .codex, state: .finished, cwd: "/tmp", title: "child")
+        report([child], to: proxyStore)
+        XCTAssertEqual(proxyStore.sessions.map(\.displayState), [.waitingInput])
+        XCTAssertEqual(proxyStore.finishedCount, 0)
+        report([], to: proxyStore)
+        XCTAssertTrue(proxyStore.sessions.isEmpty)
+    }
+
+    func testQuickSwitcherReadOnlyRowsKeepResultLabelsWhileStaleSessionsRemainListed() throws {
+        let store = makeStore()
+        report([completion, failure], to: store)
+        let rows = [completion, failure].map { row in
+            TestSupport.aggregate(id: row.sessionId, harness: row.harness, state: .stale, reason: "process_lost",
+                                  cwd: "/tmp/project", title: row.sessionId, updatedAt: "2026-12-21T07:01:00.000Z")
+        }
+        report(rows, to: store)
+        try assertReadOnlyResultLabels(in: store, suffix: "")
     }
 }

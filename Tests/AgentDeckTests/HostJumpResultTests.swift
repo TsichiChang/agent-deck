@@ -472,6 +472,7 @@ final class HostJumpResultTests: XCTestCase {
             let backend = RecordingHostExecutionBackend()
             backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "display-message", result: .init(stdout: "work\t@3\n"))
             backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "list-clients", result: .init(stdout: "/dev/ttys004\twork\t91\n"))
+            backend.terminalBundles[91] = "com.apple.Terminal"
             backend.activationSucceeds = false
             let store = makeStore(host: host, router: HostRouter(backend: backend))
             store.ingestSnapshot(snapshot(.error))
@@ -481,6 +482,10 @@ final class HostJumpResultTests: XCTestCase {
             XCTAssertEqual(store.errorCount, 1)
             XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id)
             backend.activationSucceeds = true
+            backend.frontmostOverride = false
+            await store.jumpSilently(to: target)
+            XCTAssertEqual(store.errorCount, 1, "Activating a background pane is not a confirmed jump")
+            backend.frontmostOverride = true
             await store.jumpSilently(to: target)
             XCTAssertEqual(store.errorCount, 0)
         }
@@ -498,6 +503,9 @@ final class HostJumpResultTests: XCTestCase {
         XCTAssertEqual(store.errorCount, 1)
 
         backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "list-clients", result: .init(stdout: "/dev/ttys004\twork\t91\n"))
+        await store.jumpSilently(to: target)
+        XCTAssertEqual(store.errorCount, 1)
+        backend.terminalBundles[91] = "com.apple.Terminal"
         await store.jumpSilently(to: target)
         XCTAssertEqual(store.errorCount, 0)
     }

@@ -2,12 +2,35 @@ import AgentDeckDomain
 import Foundation
 import SQLite3
 
+enum CodexTurnStatus: String, Sendable {
+    case completed, failed, interrupted
+
+    var state: DeckState {
+        switch self {
+        case .completed: .finished
+        case .failed: .error
+        case .interrupted: .idle
+        }
+    }
+}
+
 struct CodexTurnMetadata: Sendable {
     let threadID: String
     let turnID: String
-    let status: String
+    let status: CodexTurnStatus?
     let startedAt: Int64
     let completedAt: Int64
+    let readTurnID: String?
+
+    init(threadID: String, turnID: String, status: String, startedAt: Int64, completedAt: Int64,
+         readTurnID: String? = nil) {
+        self.threadID = threadID
+        self.turnID = turnID
+        self.status = CodexTurnStatus(rawValue: status)
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+        self.readTurnID = readTurnID
+    }
 }
 
 protocol CodexTurnMetadataReading: Sendable {
@@ -25,6 +48,9 @@ extension CodexSQLiteOriginatorReader {
             sqlite3_column_text($0, 0).map { String(cString: $0) }
         }) == threadID else { return nil }
 
+        // A receipt may already exist before the last live row goes stale.
+        // It is usable only with this exact native turn on the desktop Host.
+        let readTurnID = reminderMetadata(for: [threadID: ""]).value[threadID]?.readTurn
         // Select the latest turn BEFORE validating it. A later in-progress turn
         // must prevent a match with an earlier, already completed one.
         let sql = """
@@ -49,7 +75,8 @@ extension CodexSQLiteOriginatorReader {
                   sqlite3_column_type(statement, 4) == SQLITE_INTEGER else { return nil }
             return CodexTurnMetadata(
                 threadID: String(cString: id), turnID: String(cString: turn), status: String(cString: status),
-                startedAt: sqlite3_column_int64(statement, 3), completedAt: sqlite3_column_int64(statement, 4)
+                startedAt: sqlite3_column_int64(statement, 3), completedAt: sqlite3_column_int64(statement, 4),
+                readTurnID: readTurnID
             )
         }
     }
@@ -157,22 +184,17 @@ struct CodexTurnLookup: Sendable {
         guard metadata.threadID == threadID, metadata.turnID.nonEmptyTrimmed != nil,
               Double(metadata.startedAt) == start, Double(metadata.completedAt) > lastSeen,
               metadata.completedAt < 253_402_300_800 else { return nil } // RFC 3339 ends at year 9999.
-        let state: DeckState
-        switch metadata.status {
-        case "completed": state = .finished
-        case "failed": state = .error
-        case "interrupted": state = .idle
-        default: return nil
-        }
+        guard let status = metadata.status else { return nil }
         let timestamp = Date(timeIntervalSince1970: Double(metadata.completedAt))
         let evidence = key.evidence
         let result = SessionStateWatermark(
-            state: state, stateSince: timestamp.ISO8601Format(.init(includingFractionalSeconds: true)),
+            state: status.state, stateSince: timestamp.ISO8601Format(.init(includingFractionalSeconds: true)),
             turnGeneration: evidence.turnGeneration, rootInstanceId: evidence.rootInstanceId,
             hostThreadId: evidence.hostThreadId, forkedFrom: evidence.forkedFrom,
-            reason: metadata.status == "interrupted" ? "user_interrupted" : nil
+            reason: status == .interrupted ? "user_interrupted" : nil
         )
         return .init(sessionID: key.sessionID, harness: harness, host: host,
-                     hasPersistentHost: hasPersistentHost, result: result)
+                     hasPersistentHost: hasPersistentHost, result: result,
+                     confirmedRead: status == .completed && host.kind == .codexDesktop && metadata.readTurnID == metadata.turnID)
     }
 }

@@ -992,9 +992,12 @@ public final class DeckStore: ObservableObject {
         hostResolutionGeneration &+= 1
         let generation = hostResolutionGeneration
         let resolve = hostResolution(for: snapshot, t3Enabled: isT3Enabled)
-        // An unrelated initial progress scan has no result or turn boundary to preserve.
+        // A Codex disk scan can be the only evidence of the start of a missing turn.
+        // Keep it until the next frame can perform the one-shot read-only lookup.
         if pendingScans.count == 1, let prior = pendingScans.first, engine.records.isEmpty,
-           prior.snapshot.sessions.allSatisfy({ $0.aggregatedState == .working && $0.rootInstance?.primaryState == .working }),
+           prior.snapshot.sessions.allSatisfy({
+               $0.harness.rawValue != "codex" && $0.aggregatedState == .working && $0.rootInstance?.primaryState == .working
+           }),
            Set(prior.snapshot.sessions.map(\.sessionId)).isDisjoint(with: snapshot.sessions.map(\.sessionId)) {
             prior.resolution.cancel()
             pendingScans.removeAll()

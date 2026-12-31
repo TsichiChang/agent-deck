@@ -1406,10 +1406,13 @@ final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Send
     private(set) var activatedPIDs: [Int] = []
     @MainActor var acceptsURL: @Sendable (URL) -> Bool = { _ in true }
     @MainActor var activationSucceeds = true
+    @MainActor var frontmostOverride: Bool?
+    @MainActor var terminalBundles: [Int: String] = [:]
+    @MainActor func resolveApplicationBundleIdentifier(forPID pid: Int) -> String? { terminalBundles[pid] }
     @MainActor var confirmedSession: DeckHost?
     @MainActor var onSessionDelivery: (@MainActor @Sendable (URL) -> Void)?
 
-    @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool { activationSucceeds }
+    @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool { frontmostOverride ?? activationSucceeds }
 
     @MainActor
     func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination? {

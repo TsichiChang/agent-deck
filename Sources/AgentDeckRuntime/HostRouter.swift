@@ -89,12 +89,19 @@ public protocol HostExecutionBackend: Sendable {
     @MainActor func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination?
     @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool
     @MainActor func activateApplication(bundleIdentifier: String) async -> Bool
+    @MainActor func bringPaneHostToFront(bundleIdentifier: String) async -> Bool
     @MainActor func activateApplication(pid: Int) async -> Bool
     @MainActor func resolveApplicationBundleIdentifier(forPID pid: Int) -> String?
 }
 
 public extension HostExecutionBackend {
     @MainActor func isApplicationFrontmost(bundleIdentifier: String) -> Bool { false }
+
+    @MainActor
+    func bringPaneHostToFront(bundleIdentifier: String) async -> Bool {
+        guard await activateApplication(bundleIdentifier: bundleIdentifier) else { return false }
+        return isApplicationFrontmost(bundleIdentifier: bundleIdentifier)
+    }
 
     @MainActor
     func openSessionURL(_ url: URL, applicationBundleIdentifier: String?) async -> HostJumpOutcome.Destination? {
@@ -537,9 +544,11 @@ public struct HostRouter: HostRouting, Sendable {
 
             let activated: Bool
             if let bundle = selected?.matchedBundleId ?? outerAppBundleId?.nonEmptyTrimmed {
-                activated = await backend.activateApplication(bundleIdentifier: bundle)
+                activated = await backend.bringPaneHostToFront(bundleIdentifier: bundle)
             } else if let clientPID = selected?.client.pid {
-                activated = await backend.activateApplication(pid: clientPID)
+                // A PID alone cannot verify which terminal actually became visible.
+                _ = await backend.activateApplication(pid: clientPID)
+                activated = false
             } else {
                 activated = false
             }
@@ -609,6 +618,13 @@ public struct HostRouter: HostRouting, Sendable {
         destination: HostJumpOutcome.Destination,
         failure: String
     ) async -> HostJumpOutcome {
+        if case .session = destination, result.exitCode == 0 {
+            guard let bundleID = host.bundleIdentifier,
+                  await backend.bringPaneHostToFront(bundleIdentifier: bundleID) else {
+                return .jumped(host: host, detail: detail, destination: .unconfirmed)
+            }
+            return .jumped(host: host, detail: detail, destination: destination)
+        }
         let activated: Bool
         if let bundleID = host.bundleIdentifier {
             activated = await backend.activateApplication(bundleIdentifier: bundleID)
@@ -620,9 +636,6 @@ public struct HostRouter: HostRouting, Sendable {
             let message = "\(failure)：\(reason)"
             guard activated else { return .failed(host: host, message: message) }
             return .jumped(host: host, detail: detail, destination: .application(warning: message))
-        }
-        if !activated, case .session = destination {
-            return .jumped(host: host, detail: detail, destination: .unconfirmed)
         }
         return .jumped(host: host, detail: detail, destination: destination)
     }
@@ -777,6 +790,13 @@ public struct MacHostExecutionBackend: HostExecutionBackend {
     @MainActor
     public func isApplicationFrontmost(bundleIdentifier: String) -> Bool {
         MacAppActivation.isApplicationFrontmost(bundleIdentifier: bundleIdentifier)
+    }
+
+    @MainActor
+    public func bringPaneHostToFront(bundleIdentifier: String) async -> Bool {
+        await MacAppActivation.activateApplication(
+            bundleIdentifier: bundleIdentifier, fallbackAppURL: nil, waitUntilFrontmost: true
+        )
     }
 
     @MainActor

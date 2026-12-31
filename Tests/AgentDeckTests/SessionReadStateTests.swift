@@ -2695,3 +2695,153 @@ extension SessionReadStateTests {
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }
 }
+
+extension SessionReadStateTests {
+    func testUnboundT3ResultRejectsVisitForALaterRunWhetherListedOrMissing() throws {
+        for listed in [false, true] {
+            let root = try fixture()
+            let path = try t3Fixture(root)
+            let clock = TestReminderClock()
+            try execute("""
+                CREATE TABLE orchestration_v2_projection_runs (
+                  run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT);
+                INSERT INTO orchestration_v2_projection_runs VALUES
+                  ('old','t3-codex-persisted','pt-4',1,'2026-12-21T06:50:00Z');
+                """, at: path)
+            let store = hostReadStore(in: root, withT3: true, clock: clock)
+            let row = session("codex:native-codex-ended-active", .codex)
+            store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [row]))
+            XCTAssertEqual(store.finishedCount, 1)
+            clock.now.addTimeInterval(200)
+            try execute("""
+                UPDATE orchestration_v2_projection_threads SET payload_json='{"lastVisitedAt":"2026-12-21T07:03:00Z"}'
+                  WHERE thread_id='t3-codex-persisted';
+                UPDATE orchestration_v2_projection_provider_threads SET last_run_ordinal=3 WHERE provider_thread_id='pt-4';
+                INSERT INTO orchestration_v2_projection_runs VALUES
+                  ('actual','t3-codex-persisted','pt-4',2,'2026-12-21T07:00:00.750Z'),
+                  ('later','t3-codex-persisted','pt-4',3,'2026-12-21T07:02:00Z');
+                """, at: path)
+            store.ingestSnapshot(.init(capturedAt: "2026-12-21T07:03:20Z", sessions: listed ? [lost(row)] : []))
+            XCTAssertEqual(store.finishedCount, 1, "listed=\(listed)")
+            store.flushPersistence()
+            let file = FileSessionReadStateStore(url: root.appendingPathComponent("reads.json"))
+            XCTAssertNil(file.load()[row.sessionId], "wrongly acknowledged listed=\(listed)")
+        }
+    }
+
+    func testNewCodexTurnSuppressesBothStaleResultsOnListedRows() throws {
+        let root = try fixture()
+        let paths = try codexHistoryFixture(root)
+        let clock = TestReminderClock()
+        let store = hostReadStore(in: root, clock: clock)
+        let done = session("codex:original", .codex)
+        let error = session("codex:fork", .codex, state: .error)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [done, error]))
+        clock.now.addTimeInterval(120)
+        let stale = MonitorSnapshot(capturedAt: lost(done).updatedAt, sessions: [lost(done), lost(error)])
+        store.ingestSnapshot(stale)
+        XCTAssertEqual(store.attentionQueue.count, 2)
+        clock.now.addTimeInterval(10)
+        try execute("""
+            INSERT INTO thread_turns VALUES
+            ('original','next',3,'inProgress',1797836525,NULL),
+            ('fork','next',3,'inProgress',1797836525,NULL);
+            """, at: paths.history)
+        store.ingestSnapshot(stale)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.sessions.map(\.displayState), [.stale, .stale])
+        store.ingestSnapshot(stale)
+        XCTAssertEqual(store.sessions.map(\.displayState), [.stale, .stale])
+    }
+
+    func testCodexReceiptIsAppliedOnFirstCompletionWithoutWaitingForAPoll() throws {
+        let root = try fixture()
+        let paths = try codexHistoryFixture(root)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(120)
+        try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'", at: paths.index)
+        let store = hostReadStore(in: root, clock: clock)
+        var alerts: [String] = []
+        store.didTransition = { alerts.append($0.id) }
+        let done = session("codex:original", .codex)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [done]))
+        XCTAssertTrue(alerts.isEmpty)
+        XCTAssertEqual(store.finishedCount, 0)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [done]))
+        XCTAssertEqual(store.finishedCount, 0)
+    }
+
+    func testLateT3RunBindingRetiresUnreadFailureWhenNextRunStarts() throws {
+        let root = try fixture()
+        let path = try t3Fixture(root)
+        let clock = TestReminderClock()
+        try execute("""
+            CREATE TABLE orchestration_v2_projection_runs (
+              run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT,
+              status TEXT, payload_json TEXT);
+            """, at: path)
+        let store = hostReadStore(in: root, withT3: true, clock: clock)
+        let failure = session("codex:native-codex-ended-active", .codex, state: .error)
+        let old = MonitorSnapshot(capturedAt: finishedAt, sessions: [failure])
+        let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:05:00Z", sessions: [])
+        store.ingestSnapshot(old)
+        clock.now.addTimeInterval(300)
+        try execute("""
+            INSERT INTO orchestration_v2_projection_runs VALUES
+              ('first','t3-codex-persisted','pt-4',1,'2026-12-21T07:00:00Z','failed','{"startedAt":"2026-12-21T06:59:00Z"}');
+            """, at: path)
+        store.ingestSnapshot(old)
+        store.ingestSnapshot(empty)
+        XCTAssertEqual(store.errorCount, 1)
+        try execute("""
+            INSERT INTO orchestration_v2_projection_runs VALUES
+              ('next','t3-codex-persisted','pt-4',2,NULL,'running','{"startedAt":"2026-12-21T07:03:00Z"}');
+            UPDATE orchestration_v2_projection_provider_threads SET last_run_ordinal=2 WHERE provider_thread_id='pt-4';
+            """, at: path)
+        store.ingestSnapshot(empty)
+        XCTAssertEqual(store.errorCount, 0)
+    }
+
+    func testCodexReceiptIsAppliedWhenRecoveringAStaleTurn() async throws {
+        let root = try fixture()
+        let paths = try codexHistoryFixture(root)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(120)
+        let store = hostReadStore(in: root, clock: clock)
+        var alerts: [String] = []
+        store.didTransition = { alerts.append($0.id) }
+        var work = TestSupport.aggregate(id: "codex:original", harness: .codex, state: .working,
+                                        reason: "unknown", cwd: "/tmp/project", title: "Task",
+                                        updatedAt: "2026-12-21T06:58:20.000Z", turnGeneration: 0)
+        work.instances[0].lastSeenAt = "2026-12-21T06:58:50.400Z"
+        work.instances[0].confidence = "inferred"
+        work.instances[0].blindSpots = ["background_tasks", "approval_state", "user_question", "transient_retry"]
+        try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'", at: paths.index)
+        await store.ingestSnapshotAsync(.init(capturedAt: work.updatedAt, sessions: [work]))
+        let stale = MonitorSnapshot(capturedAt: lost(work).updatedAt, sessions: [lost(work)])
+        await store.ingestSnapshotAsync(stale)
+        XCTAssertEqual(store.sessions.first?.displayState, .finished)
+        XCTAssertTrue(alerts.isEmpty)
+        XCTAssertEqual(store.finishedCount, 0)
+        store.ingestSnapshot(stale)
+        XCTAssertEqual(store.finishedCount, 0)
+    }
+
+    func testT3ErrorKeepsOriginalLinkDuringHostIndexGap() throws {
+        let root = try fixture()
+        let path = try t3Fixture(root)
+        let clock = TestReminderClock()
+        let store = hostReadStore(in: root, withT3: true, clock: clock)
+        let failure = session("codex:native-codex-ended-active", .codex, state: .error)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [failure]))
+        let link = try XCTUnwrap(store.selection?.host.deepLink)
+        clock.now.addTimeInterval(120)
+        let stale = MonitorSnapshot(capturedAt: lost(failure).updatedAt, sessions: [lost(failure)])
+        store.ingestSnapshot(stale)
+        XCTAssertEqual(store.selection?.host.deepLink, link)
+        try execute("DELETE FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id='pt-4'", at: path)
+        store.ingestSnapshot(stale)
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertEqual(store.selection?.host.deepLink, link)
+    }
+}

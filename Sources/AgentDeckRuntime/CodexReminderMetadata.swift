@@ -118,11 +118,9 @@ extension CodexSQLiteOriginatorReader {
                   let end = RFC3339DateParser.parse(timestamp), bind(id, to: stmt),
                   sqlite3_bind_int64(stmt, 2, Int64(end.timeIntervalSince1970)) == SQLITE_OK,
                   sqlite3_step(stmt) == SQLITE_ROW, let turn = text(stmt, 0) else { continue }
-            switch text(stmt, 1) {
-            case "completed": metadata.resultState = .finished
-            case "failed": metadata.resultState = .error
-            default: continue
-            }
+            guard let raw = text(stmt, 1), let status = CodexTurnStatus(rawValue: raw),
+                  status != .interrupted else { continue }
+            metadata.resultState = status.state
             if sqlite3_column_type(stmt, 2) == SQLITE_INTEGER {
                 let start = Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
                 if start > end { metadata.newerStart = start }

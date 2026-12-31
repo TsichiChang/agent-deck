@@ -361,29 +361,31 @@ public struct MonitorSessionAggregate: Codable, Equatable, Hashable, Sendable {
         } ?? instances.first
     }
 
-    private var completedNativeRoot: MonitorInstanceState? {
+    private var liveNativeRoot: MonitorInstanceState? {
         guard instances.count > 1, groupId == nil, let rootInstanceId,
               let root = instances.first(where: { $0.instanceId == rootInstanceId }),
-              root.lifecycle == .alive, root.primaryState == .finished, root.reason == "turn_completed",
+              root.lifecycle == .alive, root.primaryState != .stale, root.reason != "exited",
               instances.allSatisfy({ $0.instanceId == rootInstanceId || $0.parentInstanceId != nil })
         else { return nil }
         return root
     }
 
-    /// The monitor ranks a lost native worker above a completed root. Keep the
-    /// degradation details, but use the live root's result for the session.
-    package var resolvingNativeCompletion: Self {
-        guard aggregatedState == .stale, completedNativeRoot != nil,
+    /// A stale native child can outrank an idle or finished owner in the monitor.
+    /// Preserve the child and its degradation details without disabling a healthy root.
+    package var resolvingNativeRoot: Self {
+        guard aggregatedState == .stale, let root = liveNativeRoot,
               instances.contains(where: { $0.primaryState == .stale }) else { return self }
         var result = self
-        result.aggregatedState = .finished
+        result.aggregatedState = root.primaryState
         return result
     }
 
     package var effectiveStateSince: String {
         let state = aggregatedState
         // A worker returning later must not invalidate the root's acknowledgement.
-        if state == .finished, let root = completedNativeRoot { return root.stateSince }
+        if state == .finished, let root = liveNativeRoot, root.primaryState == .finished {
+            return root.stateSince
+        }
         let matchingStateInstances = instances.filter { $0.primaryState == state }
         return matchingStateInstances.lazy.map(\.stateSince).min { lhs, rhs in
             let order = DeckSession.compareTimestampsDescending(lhs, rhs)

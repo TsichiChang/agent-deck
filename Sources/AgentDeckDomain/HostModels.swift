@@ -834,8 +834,14 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
 
 public struct ResolvedSnapshotHosts: Equatable, Sendable {
     package var codexReceiptStores: [String: String] = [:]
-    package var retiredReminders: Set<SessionStateWatermark> = []
-    package var reminderVisits: [SessionStateWatermark: HostCompletionEvidence] = [:]
+    package var resultUpdates: [SessionStateWatermark: HostResultUpdate] = [:]
+
+    func evidence(for event: SessionStateWatermark, sessionID: String) -> HostCompletionEvidence? {
+        guard let update = resultUpdates[event] else { return completionEvidenceBySessionID[sessionID] }
+        guard case .observed(let evidence) = update else { return nil }
+        return evidence
+    }
+
     package var completionEvidenceBySessionID: [String: HostCompletionEvidence] = [:]
     public var hostsBySessionID: [String: DeckHost]
     public var persistentHostSessionIDs: Set<String>

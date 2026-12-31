@@ -1104,3 +1104,45 @@ private final class Wave2HostExecutionBackend: HostExecutionBackend, @unchecked 
         bundleByPID[pid]
     }
 }
+
+private struct GatedCodexTurnReader: SessionHostResolving, CodexTurnMetadataReading {
+    let gate = GatedAsyncTestHostResolver()
+    func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+        _ = gate.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
+        return .init()
+    }
+    func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
+        .init(threadID: threadID, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+    }
+}
+
+extension Wave2CoreHostTests {
+    @MainActor
+    func testOverlappingInitialCodexScanAndEmptySnapshotRecoverTheMissingTurn() async {
+        for overlap in [false, true] {
+            let reader = GatedCodexTurnReader()
+            let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                                  hostResolver: reader, readStateStore: InMemorySessionReadStateStore())
+            let clock = TestReminderClock()
+            clock.now.addTimeInterval(30)
+            store.reminderClock = clock
+            var row = TestSupport.aggregate(id: "codex:original", harness: .codex, state: .working,
+                                            reason: "unknown", cwd: "/tmp/project", title: "Task", turnGeneration: 0)
+            row.instances[0].lastSeenAt = "2026-12-21T07:00:10.400Z"
+            row.instances[0].confidence = "inferred"
+            row.instances[0].blindSpots = ["background_tasks", "approval_state", "user_question", "transient_retry"]
+            let first = MonitorSnapshot(capturedAt: row.instances[0].lastSeenAt, sessions: [row])
+            let empty = MonitorSnapshot(capturedAt: "2026-12-21T07:00:30.000Z", sessions: [])
+            if overlap { reader.gate.blockSnapshot(capturedAt: first.capturedAt) }
+            let initialScan = Task { await store.ingestSnapshotAsync(first) }
+            await TestSupport.waitUntil { reader.gate.hasEntered(capturedAt: first.capturedAt) }
+            if !overlap { await initialScan.value }
+            let emptyScan = Task { await store.ingestSnapshotAsync(empty) }
+            await TestSupport.waitUntil { reader.gate.hasEntered(capturedAt: empty.capturedAt) }
+            reader.gate.releaseSnapshot(capturedAt: first.capturedAt)
+            await initialScan.value
+            await emptyScan.value
+            XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:original"], "overlap=\(overlap)")
+        }
+    }
+}

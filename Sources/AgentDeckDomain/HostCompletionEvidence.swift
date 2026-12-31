@@ -34,6 +34,55 @@ package enum HostCompletionEvidence: Equatable, Sendable {
     }
 }
 
+/// The lookup is scoped to an exact result. A rejected match must not fall
+/// back to a visit for an arbitrary execution of the same thread.
+package enum HostResultUpdate: Equatable, Sendable {
+    case unavailable
+    case removed
+    case superseded(startedAt: Date)
+    case observed(HostCompletionEvidence)
+
+    var isSuperseded: Bool {
+        if case .superseded = self { return true }
+        return false
+    }
+}
+
+/// Visits belong to a Host. A run binding belongs to a single result on that Host.
+struct HostReadHistory: Equatable, Sendable {
+    var t3Run: HostCompletionEvidence.T3Run?
+    var previousT3RunID: String?
+    var consumedThrough: Date?
+
+    init(for event: SessionStateWatermark, previous: SavedSessionResult?) {
+        guard let previous, event.matchesSource(previous.watermark),
+              event.resultHost == previous.watermark.resultHost else { return }
+        consumedThrough = previous.consumedThrough
+        if previous.hasObserved(event) {
+            t3Run = previous.t3Run
+            previousT3RunID = previous.previousT3RunID
+        } else {
+            previousT3RunID = previous.t3Run?.id ?? previous.previousT3RunID
+        }
+    }
+
+    /// The monitor can round to seconds and T3 may publish either an older or
+    /// a newer run. Never bind an in-progress run to a terminal observation.
+    mutating func matchesRun(
+        _ run: HostCompletionEvidence.T3Run?, completedAt: Date?, occurred: Date
+    ) -> Bool {
+        if let t3Run { return run == t3Run }
+        if let previousT3RunID, run == nil || run?.id == previousT3RunID { return false }
+        if let completedAt, abs(completedAt.timeIntervalSince(occurred)) >= 1 { return false }
+        if let run {
+            guard completedAt != nil else { return false }
+            t3Run = run
+            previousT3RunID = nil
+        }
+        return true
+    }
+}
+
 /// Keep the unread observation with the committed result, never with an in-flight SQLite query.
 struct HostCompletionReadState: Sendable {
     private enum Target: Equatable {
@@ -42,11 +91,9 @@ struct HostCompletionReadState: Sendable {
     }
 
     private var target: Target?
-    private(set) var t3Run: HostCompletionEvidence.T3Run?
-    private var previousRunID: String?
+    private var history: HostReadHistory?
     private var completion: SessionStateWatermark?
     private var observedUnread: Set<HostCompletionEvidence.LocalIdentity> = []
-    private var consumedThrough: Date?
 
     var hostKind: DeckHostKind? {
         switch target {
@@ -59,63 +106,43 @@ struct HostCompletionReadState: Sendable {
     /// Two different turns can finish within the same timestamp precision.
     /// A visit already used for the first one cannot confirm the second.
     private mutating func consume(_ visit: Date?, after completed: Date) -> Bool {
-        guard let visit, visit >= completed, consumedThrough.map({ visit > $0 }) ?? true else { return false }
-        consumedThrough = visit
+        guard let visit, visit >= completed, history?.consumedThrough.map({ visit > $0 }) ?? true else { return false }
+        history?.consumedThrough = visit
         return true
     }
 
     func saveEvidence(in result: inout SavedSessionResult) {
-        guard completion == result.watermark else { return }
-        result.consumedThrough = consumedThrough
-        if let t3Run {
-            result.t3Run = t3Run
-            result.previousT3RunID = nil
-        }
+        guard completion == result.watermark, let history else { return }
+        result.store(history)
     }
 
+    /// Bind both kinds of terminal result, but only a completion can be read by a visit.
     mutating func confirmsRead(
         of result: SessionStateWatermark, nativeID: String, host: DeckHost, evidence: HostCompletionEvidence,
         saved: SavedSessionResult?
     ) -> Bool {
-        guard result.state == .finished, let completed = DeckSession.parseISO8601(result.stateSince) else { return false }
+        guard let completed = DeckSession.parseISO8601(result.stateSince) else { return false }
         if completion != result {
-            t3Run = nil
-            previousRunID = nil
-            consumedThrough = nil
-            if let saved, saved.watermark.matchesSource(result), saved.watermark.resultHost == result.resultHost {
-                consumedThrough = saved.consumedThrough
-                if saved.hasObserved(result) {
-                    t3Run = saved.t3Run
-                    previousRunID = saved.previousT3RunID
-                } else {
-                    previousRunID = saved.t3Run?.id ?? saved.previousT3RunID
-                }
-            }
+            history = HostReadHistory(for: result, previous: saved)
             target = nil
             observedUnread.removeAll()
             completion = result
         }
         switch (host, evidence) {
         case let (.t3(identity), .t3(source, run, visitedAt, runCompletedAt)):
-            // On a stale frame only the engine still knows the original completion.
-            // Reject a lagging projection before binding its run ID.
-            if let runCompletedAt, runCompletedAt.timeIntervalSince(completed) <= -1 { return false }
-            let runID = run?.id
             guard source == nativeID, !identity.isSubagent, let threadID = identity.threadId,
                   result.hostThreadId == nil || result.hostThreadId == threadID else { return false }
             let current = Target.t3(environmentID: identity.environmentId, threadID: threadID,
                                     forkedFrom: identity.forkedFromThreadId)
             if target == nil { target = current }
             guard target == current else { return false }
-            // The monitor can deliver the next completion before T3 updates last_run_ordinal.
-            if let previousRunID, runID == nil || runID == previousRunID { return false }
-            if t3Run == nil { t3Run = run }
-            guard t3Run == run else { return false }
+            guard history?.matchesRun(run, completedAt: runCompletedAt, occurred: completed) == true,
+                  result.state == .finished else { return false }
             return consume(visitedAt, after: completed)
         case let (.codexDesktop(threadID, _), .codexReceipt(source)):
-            return threadID == nativeID && source == nativeID && result.hostThreadId == nil
+            return result.state == .finished && threadID == nativeID && source == nativeID && result.hostThreadId == nil
         case let (.codexDesktop(threadID, _), .codex(source, readAt, unread)):
-            guard threadID == nativeID, source == nativeID, result.hostThreadId == nil else { return false }
+            guard result.state == .finished, threadID == nativeID, source == nativeID, result.hostThreadId == nil else { return false }
             if target == nil { target = .codex(nativeID: threadID) }
             guard target == .codex(nativeID: threadID) else { return false }
             if consume(readAt, after: completed) { return true }

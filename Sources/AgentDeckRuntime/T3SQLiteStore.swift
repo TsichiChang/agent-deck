@@ -30,12 +30,7 @@ public struct T3IdentityMatch: Equatable, Sendable {
         self.isDeleted = isDeleted
     }
 
-    func completionEvidence(occurred: Date?, now: Date) -> HostCompletionEvidence {
-        // A monitor completion can arrive before T3 advances its provider ordinal.
-        // Never bind the preceding run to it. Both clocks may have second precision.
-        if let completedAt, let occurred, completedAt.timeIntervalSince(occurred) <= -1 {
-            return .t3(nativeID: nativeId, run: nil, visitedAt: nil)
-        }
+    func completionEvidence(now: Date) -> HostCompletionEvidence {
         return .t3(nativeID: nativeId, run: run, visitedAt: lastVisitedAt.flatMap { $0 <= now ? $0 : nil },
                    completedAt: completedAt)
     }
@@ -113,15 +108,16 @@ public struct T3IdentityCatalog: Equatable, Sendable {
             guard case .t3(let owner) = result.host, owner.environmentId == environmentId,
                   let root = result.watermark.rootInstanceId, let id = owner.threadId,
                   let occurred = RFC3339DateParser.parse(result.watermark.stateSince) else { continue }
+            hosts.resultUpdates[result.watermark] = .unavailable
             if let change = threadChanges[id] {
                 if let removed = change.removedAt, removed <= now {
-                    hosts.retiredReminders.insert(result.watermark)
+                    hosts.resultUpdates[result.watermark] = .removed
                     continue
                 }
                 if let started = change.startedAt, started > occurred, started <= now,
                    let next = change.started, let prior = result.t3Run,
                    next.id != prior.id, next.ordinal > prior.ordinal {
-                    hosts.retiredReminders.insert(result.watermark)
+                    hosts.resultUpdates[result.watermark] = .superseded(startedAt: started)
                     continue
                 }
             }
@@ -130,9 +126,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
                   match.isActive, !match.identity.isSubagent, match.identity.threadId == owner.threadId,
                   match.identity.forkedFromThreadId == owner.forkedFromThreadId,
                   result.t3Run == nil || match.run == result.t3Run else { continue }
-            if let completed = match.completedAt, result.t3Run == nil,
-               completed.timeIntervalSince(occurred) >= 1 { continue }
-            hosts.reminderVisits[result.watermark] = match.completionEvidence(occurred: occurred, now: now)
+            hosts.resultUpdates[result.watermark] = .observed(match.completionEvidence(now: now))
         }
     }
 

@@ -166,10 +166,7 @@ public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
                 if !match.identity.isSubagent && !aggregate.isOrphanSubagent {
                     persistentIDs.insert(aggregate.sessionId)
                 }
-                let root = aggregate.rootInstance
-                let terminal = root?.primaryState == .finished || root?.primaryState == .error
-                let occurred = terminal && root?.reason != "exited" ? RFC3339DateParser.parse(root?.stateSince) : nil
-                completionEvidence[aggregate.sessionId] = match.completionEvidence(occurred: occurred, now: now)
+                completionEvidence[aggregate.sessionId] = match.completionEvidence(now: now)
                 if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
                 }
@@ -251,9 +248,9 @@ public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
             }
 
             if case .codexDesktop(let desktopNativeID, _) = resolvedHost {
-                if aggregate.aggregatedState == .finished || aggregate.aggregatedState == .error,
-                   desktopNativeID == aggregate.nativeSessionID, !aggregate.isOrphanSubagent {
-                    codexReadStateSession.resultOwners[desktopNativeID] = aggregate.sessionId
+                if desktopNativeID == aggregate.nativeSessionID, !aggregate.isOrphanSubagent,
+                   let event = aggregate.observedRootResult(on: resolvedHost) {
+                    codexReadStateSession.resultOwners[desktopNativeID] = event
                 }
                 completionEvidence[aggregate.sessionId] = codexReadStateProvider.completionEvidence(
                     nativeThreadID: desktopNativeID, session: &codexReadStateSession
