@@ -16,6 +16,7 @@ package struct PopoverQuietRowTitleWidthKey: PreferenceKey {
 struct PopoverSessionRow: View {
     @Environment(\.colorScheme) private var scheme
     let item: DeckSurfaceSessionItem
+    var harnessLabelWidth: CGFloat? = nil
     let emphasized: Bool
     let focused: Bool
     let drawerOpen: Bool
@@ -205,16 +206,26 @@ struct PopoverSessionRow: View {
         }
     }
 
+    private static let harnessFont = NSFont.monospacedSystemFont(ofSize: 9, weight: .semibold)
+
+    static func harnessLabelWidth(for labels: Set<String>) -> CGFloat {
+        let widest = labels.map { ($0 as NSString).size(withAttributes: [.font: harnessFont]).width }.max() ?? 0
+        // DSH Desktop needs 62 pt. Bound custom catalog labels so they cannot displace the title.
+        return min(ceil(widest), 64)
+    }
+
     private var harnessIndicator: some View {
         HStack(spacing: 3.5) {
             Circle()
                 .fill(signalDotColor)
                 .frame(width: 5.5, height: 5.5)
             Text(item.harnessLabel)
-                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .font(Font(Self.harnessFont))
                 .foregroundStyle(focused ? .white : (emphasized ? DeckPalette.textPrimary : DeckPalette.textSecondary))
                 .lineLimit(1)
+                .frame(width: harnessLabelWidth, alignment: .leading)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.horizontal, 5.5)
         .frame(height: 19)
         .background(
