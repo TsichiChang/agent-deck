@@ -79,11 +79,20 @@ struct CodexTurnLookup: Sendable {
         let hostFork: String?
         let evidence: SessionStateWatermark
 
-        init(_ session: DeckSession, evidence: SessionStateWatermark) {
+        init?(_ session: DeckSession, evidence: SessionStateWatermark) {
             sessionID = session.id
             hostKind = session.host.kind
-            if case .t3(let identity) = session.host { environment = identity.environmentId }
-            else { environment = nil }
+            switch session.host {
+            case .t3(let identity):
+                guard let thread = identity.threadId, thread == evidence.hostThreadId, !identity.isSubagent else { return nil }
+                environment = identity.environmentId
+            case .codexDesktop(let nativeID, _):
+                guard nativeID == session.nativeSessionId else { return nil }
+                environment = nil
+            default:
+                guard hostKind != .t3 && hostKind != .codexDesktop else { return nil }
+                environment = nil
+            }
             hostFork = session.host.lineageMetadata?.forkedFromId
             self.evidence = evidence
         }
@@ -109,8 +118,9 @@ struct CodexTurnLookup: Sendable {
               root.blindSpots.contains("user_question"), !root.blindSpots.contains("turn_boundary"),
               let start = RFC3339DateParser.parse(evidence.stateSince)?.timeIntervalSince1970,
               let seen = RFC3339DateParser.parse(root.lastSeenAt)?.timeIntervalSince1970,
-              start > 0, start == start.rounded(), seen >= start + 1 else { return nil }
-        key = Key(session, evidence: evidence)
+              start > 0, start == start.rounded(), seen >= start + 1,
+              let key = Key(session, evidence: evidence) else { return nil }
+        self.key = key
         threadID = session.nativeSessionId
         host = session.host
         harness = session.harness

@@ -85,15 +85,18 @@ final class CodexTurnRecoveryTests: XCTestCase {
         let read: @Sendable (String) async throws -> CodexTurnMetadata?
 
         let hosts: ResolvedSnapshotHosts
+        let lostHosts: ResolvedSnapshotHosts?
 
-        init(hosts: ResolvedSnapshotHosts = .init(),
+        init(hosts: ResolvedSnapshotHosts = .init(), lostHosts: ResolvedSnapshotHosts? = nil,
              _ read: @escaping @Sendable (String) async throws -> CodexTurnMetadata?) {
             self.hosts = hosts
+            self.lostHosts = lostHosts
             self.read = read
         }
 
         func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
-            hosts
+            if let lostHosts, snapshot.sessions.first?.rootState == .stale { return lostHosts }
+            return hosts
         }
 
         func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
@@ -453,6 +456,28 @@ final class CodexTurnRecoveryTests: XCTestCase {
         gate.continuation.finish()
         await query.value
         XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    func testLookupNeverUsesAnotherDesktopThreadOrAnUnresolvedT3Branch() async {
+        let t3 = working("t3")
+        let desktop = working("desktop")
+        let reader = Reader(
+            hosts: .init(hostsBySessionID: [
+                t3.sessionId: .t3(.init(threadId: "visible", environmentId: "env")),
+                desktop.sessionId: .codexDesktop(nativeSessionId: "other", workspacePath: nil)
+            ]),
+            lostHosts: .init(hostsBySessionID: [
+                t3.sessionId: .t3(.init(environmentId: "env")),
+                desktop.sessionId: .codexDesktop(nativeSessionId: "desktop", workspacePath: nil)
+            ])
+        ) { thread in
+            .init(threadID: thread, turnID: "t", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [t3, desktop]))
+        await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: [lost(t3), lost(desktop)]))
+        XCTAssertEqual(reader.queriedThreads, [])
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }
 }
