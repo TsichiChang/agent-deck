@@ -54,7 +54,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         iconEnabled: Bool = true,
         style: MenuBarDisplayStyle,
         lightBarEnabled: Bool = false,
-        lightBarDisplayTarget: ScreenLightDisplayTarget = .all,
+        lightBarDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientActive: Bool,
         lighting: AmbientLightingConfig? = .standard,
         priorityOrder: [AmbientStateKey]? = nil

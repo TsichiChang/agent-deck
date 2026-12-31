@@ -30,13 +30,24 @@ struct ScreenLightLayout {
 
     let selection: ScreenLightDisplayTarget
     let height: Int
+    let isUsingPrimaryFallback: Bool
     private(set) var targets: [Target] = []
     private(set) var frames: [NSRect] = []
 
     init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget, height: Int = ScreenLightHeight.standard) {
-        self.selection = selection.normalized()
+        let saved = selection.normalized()
+        self.selection = saved
         self.height = height
-        for screen in environment.displays where self.selection.includes(displayID: screen.id) {
+        let screens = environment.displays
+        let primaryIndex = screens.firstIndex(where: \.isPrimary) ?? 0
+        var selected = screens.indices.filter { index in
+            saved.includes(displayID: screens[index].id, isPrimary: index == primaryIndex)
+        }
+        // Only disconnection changes the target. A hidden or idle display is still connected.
+        isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && screens.indices.contains(primaryIndex)
+        if isUsingPrimaryFallback { selected.append(primaryIndex) }
+        for index in selected {
+            let screen = screens[index]
             let frame = environment.reduceTransparency ? nil : MenuBarLightController.frame(screen: screen.frame, height: height)
             targets.append(Target(id: screen.id, frame: frame))
             if let frame, !frames.contains(frame) { frames.append(frame) }
@@ -60,7 +71,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
         self.readEnvironment = readEnvironment
         let environment = readEnvironment()
         self.environment = environment
-        layout = ScreenLightLayout(environment: environment, selection: .all)
+        layout = ScreenLightLayout(environment: environment, selection: .primary)
         observe(NSApplication.didChangeScreenParametersNotification, in: .default)
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
