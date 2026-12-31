@@ -433,6 +433,8 @@ public final class T3SQLiteStore: @unchecked Sendable {
         JOIN orchestration_v2_projection_threads t
           ON t.thread_id = q.thread_id AND t.active_provider_thread_id = pt.provider_thread_id
         WHERE q.status = 'pending' AND q.kind = 'user_input' AND q.resolved_at IS NULL
+          AND CASE WHEN json_valid(q.payload_json)
+                   THEN json_extract(q.payload_json, '$.responseCapability.type') END = 'message'
           AND r.completed_at IS NULL AND r.ordinal = pt.last_run_ordinal
         ORDER BY q.created_at, q.runtime_request_id
         """

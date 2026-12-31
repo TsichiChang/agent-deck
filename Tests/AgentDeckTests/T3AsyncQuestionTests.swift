@@ -62,7 +62,8 @@ final class T3AsyncQuestionTests: XCTestCase {
     }
 
     private var working: MonitorSnapshot {
-        let row = TestSupport.aggregate(id: id, harness: .codex, state: .working, cwd: "/tmp/alpha", title: "Task")
+        var row = TestSupport.aggregate(id: id, harness: .codex, state: .working, cwd: "/tmp/alpha", title: "Task")
+        row.countsByState.working = 1
         return MonitorSnapshot(capturedAt: row.updatedAt, sessions: [row])
     }
 
@@ -78,6 +79,9 @@ final class T3AsyncQuestionTests: XCTestCase {
             execute(ask("q1"))
             await TestSupport.waitUntil { store.pendingCount == 1 }
             XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+            XCTAssertEqual(store.sessions.first?.state, .waitingInput)
+            XCTAssertEqual(store.sessions.first?.instances, working.sessions[0].instances)
+            XCTAssertEqual(store.sessions.first?.countsByState, MonitorStateCounts(working: 1))
             XCTAssertEqual(store.sessions.first?.pendingBlockers.map(\.kind), ["user_question"])
             XCTAssertEqual(store.surfaceSnapshot.waitingInputCount, 1)
             XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .waitingInput)
@@ -183,6 +187,63 @@ final class T3AsyncQuestionTests: XCTestCase {
             store.ingestSnapshot(next)
             XCTAssertEqual(store.runningCount, 1)
             XCTAssertEqual(store.pendingCount, 0)
+        }
+    }
+
+    func testCodexReplayAddsOnlyAsyncQuestionsAndDoesNotDuplicateLiveInput() async throws {
+        let node = try XCTUnwrap(NodeRuntimeResolver.resolve())
+        let replay = Process()
+        replay.executableURL = URL(fileURLWithPath: node.executablePath)
+        replay.currentDirectoryURL = AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory()
+        replay.arguments = ["--input-type=module", "-e", """
+            import { createMirror } from './src/adapters/codex.js'
+            import { MonitorCore } from './src/core.js'
+            import { encodeMessage } from './src/wire.js'
+            const observer = await createMirror()
+            const core = new MonitorCore({ mergeBufferMs: 0 })
+            const source = { harness: 'codex', adapter_id: 'replay', source_kind: 'daemon' }
+            let seq = 0
+            function emit(method, fields) {
+              const params = { threadId: 'native-codex-ended-active', turnId: 'turn', ...fields }
+              for (const message of observer.observe({ method, params, id: 1 })) {
+                core.ingest(JSON.parse(encodeMessage(source, message, ++seq)))
+              }
+              core.tick()
+              console.log(JSON.stringify(core.snapshot()))
+            }
+            emit('turn/started', { turn: { id: 'turn' } })
+            const message = { type: 'agentMessage', delivery: 'async', text: 'Proceed?' }
+            emit('item/completed', { item: { ...message, questions: [] } })
+            emit('item/completed', { item: { ...message, questions: [{ title: 'Proceed?', options: ['Yes', 'No'] }] } })
+            emit('item/started', { item: { type: 'commandExecution' } })
+            emit('item/tool/requestUserInput', { isBlocking: true })
+            """]
+        let output = Pipe()
+        replay.standardOutput = output
+        try replay.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        replay.waitUntilExit()
+        XCTAssertEqual(replay.terminationStatus, 0)
+        var snapshots = try data.split(separator: 10).map { try XCTUnwrap(MonitorSnapshot.decodeNDJSONLine(Data($0))) }
+            .makeIterator()
+
+        try await withStore { store, _, execute in
+            store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
+            store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
+            XCTAssertEqual(store.runningCount, 1)
+            XCTAssertEqual(store.pendingCount, 0)
+            execute(ask("async"))
+            store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
+            XCTAssertEqual(store.pendingCount, 1)
+            store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
+            XCTAssertEqual(store.sessions.first?.state, .waitingInput)
+            XCTAssertEqual(store.sessions.first?.instances.first?.primaryState, .working)
+
+            // A synchronous request already has its own monitor blocker.
+            execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved'")
+            execute(ask("blocking").replacingOccurrences(of: "message", with: "live"))
+            store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
+            XCTAssertEqual(store.sessions.first?.pendingBlockers.map(\.kind), ["user_question"])
         }
     }
 }

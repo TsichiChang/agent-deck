@@ -150,7 +150,7 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 hostsBySessionID[aggregate.sessionId] = host
                 persistentIDs.insert(aggregate.sessionId)
                 visits[aggregate.sessionId] = match.lastVisitedAt
-                if aggregate.harness.rawValue == "codex", !match.pendingQuestions.isEmpty {
+                if aggregate.harness.supportsT3AsyncQuestions, !match.pendingQuestions.isEmpty {
                     questions[aggregate.sessionId] = match.pendingQuestions
                 }
                 if let link = match.identity.deepLink {

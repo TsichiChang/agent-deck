@@ -13,6 +13,7 @@ public struct DeckHarness: RawRepresentable, Codable, Identifiable, Hashable, Se
 
     package var hostMetadata: DeckHarnessHostMetadata { DeckHarnessHostMetadata.forHarness(self) }
     package var usesProcessHost: Bool { hostMetadata.processHost }
+    package var supportsT3AsyncQuestions: Bool { rawValue == "codex" }
 
     package func definition(in catalog: HarnessCatalog) -> HarnessDefinition? { catalog[self] }
     public func displayName(in catalog: HarnessCatalog) -> String { catalog.displayName(for: self) }
