@@ -1,0 +1,150 @@
+import Foundation
+
+/// One slot per visible Session. An observed result consumes its notification opportunity
+/// even on a silent initial scan. This is independent of whether the user has read it.
+public struct SessionReadRecord: Codable, Equatable, Sendable {
+    var acknowledgement: SessionStateWatermark?
+    var result: SavedSessionResult?
+
+    /// Eligibility for independent reminders only. A live Session and its read state
+    /// are still reconciled against the original result after this window.
+    package func pendingResult(at now: Date) -> SavedSessionResult? {
+        guard let result, result.isValid, result.watermark.state == .finished || result.watermark.state == .error,
+              let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
+              now >= occurred, now < occurred.addingTimeInterval(24 * 60 * 60),
+              !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
+        return result
+    }
+
+    var stateSince: String { result?.watermark.stateSince ?? acknowledgement?.stateSince ?? "" }
+
+    /// Older read markers have no owner. They can match a live result but cannot
+    /// independently provide evidence of a turn.
+    var latestResult: SessionStateWatermark? {
+        result?.watermark ?? (acknowledgement?.owner != nil ? acknowledgement : nil)
+    }
+
+    init(acknowledgement: SessionStateWatermark? = nil) {
+        self.acknowledgement = acknowledgement
+    }
+
+    // Keep the legacy acknowledgement fields at the top level. In particular an
+    // unread result must never be decoded as a legacy acknowledgement.
+    private enum CodingKeys: CodingKey { case result }
+
+    public init(from decoder: Decoder) throws {
+        // Decode each Session and its legacy read marker independently. A truncated
+        // result must not discard an acknowledgement or its neighbours.
+        if let read = try? SessionStateWatermark(from: decoder), read.hasValidEvent,
+           read.state == .finished || read.state == .error {
+            acknowledgement = read
+        }
+        if let fields = try? decoder.container(keyedBy: CodingKeys.self),
+           let saved = try? fields.decode(SavedSessionResult.self, forKey: .result), saved.isValid {
+            result = saved
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try acknowledgement?.encode(to: encoder)
+        // The acknowledged event already contains its owner and terminal time.
+        // A worker failure may also carry a separate notification for the owner.
+        if result?.watermark == acknowledgement, result?.hiddenCompletion == nil { return }
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encodeIfPresent(result, forKey: .result)
+    }
+}
+
+/// A confirmed turn, with only the identity needed to locate its original owner.
+/// Never encode DeckSession, DeckHost, or monitor instances: they can contain user text and paths.
+package struct SavedSessionResult: Codable, Equatable, Sendable {
+    package let watermark: SessionStateWatermark
+    package var harness: DeckHarness { owner.harness }
+    package var groupId: String? { owner.groupId }
+    package var isFork: Bool { owner.isFork }
+    private let owner: SessionStateWatermark.Owner
+    private let fallbackKind: DeckHostKind?
+    fileprivate let hiddenCompletion: SessionStateWatermark.InstanceEvent?
+
+    init?(_ session: DeckSession, watermark: SessionStateWatermark, previous: Self?) {
+        guard let owner = watermark.owner else { return nil }
+        // A temporary T3 proxy contains only other Sessions' instances (ADR-0007).
+        guard session.instances.isEmpty || session.instances.contains(where: {
+            $0.instanceId == watermark.rootInstanceId && $0.sessionId == session.id
+        }) else { return nil }
+        self.watermark = watermark
+        self.owner = owner
+        fallbackKind = watermark.resultHost == nil ? session.host.kind : nil
+        if watermark.state == .error, watermark.errorWatermarks != nil,
+           let previous, previous.watermark.matchesSource(watermark) {
+            hiddenCompletion = previous.watermark.state == .finished
+                ? .init(stateSince: previous.watermark.stateSince, turnGeneration: previous.watermark.turnGeneration)
+                : previous.hiddenCompletion
+        } else {
+            hiddenCompletion = nil
+        }
+    }
+
+    func hasObserved(_ event: SessionStateWatermark) -> Bool {
+        if event.matchesAcknowledgement(watermark) || event.suppliesMissingCounter(for: watermark) { return true }
+        // A worker can temporarily take priority over a previously notified owner.
+        guard event.state == .finished, event.matchesSource(watermark), let hiddenCompletion else { return false }
+        return SessionStateWatermark.InstanceEvent(stateSince: event.stateSince, turnGeneration: event.turnGeneration)
+            .matches(hiddenCompletion)
+    }
+
+    private enum CodingKeys: CodingKey { case watermark, fallbackKind, hiddenCompletion }
+
+    package init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        watermark = try fields.decode(SessionStateWatermark.self, forKey: .watermark)
+        fallbackKind = try fields.decodeIfPresent(DeckHostKind.self, forKey: .fallbackKind)
+        hiddenCompletion = try fields.decodeIfPresent(SessionStateWatermark.InstanceEvent.self, forKey: .hiddenCompletion)
+        guard let owner = watermark.owner else {
+            throw DecodingError.dataCorruptedError(forKey: .watermark, in: fields, debugDescription: "Missing turn owner")
+        }
+        self.owner = owner
+    }
+
+    var isValid: Bool {
+        guard watermark.hasValidEvent, let root = watermark.rootInstanceId?.nonEmptyTrimmed,
+              groupId?.isEmpty != true else { return false }
+        switch watermark.resultHost {
+        case let .t3(environment, _, source):
+            guard let thread = watermark.hostThreadId?.nonEmptyTrimmed,
+                  environment?.nonEmptyTrimmed != nil else { return false }
+            return source == nil || source == thread
+        case .codexDesktop(let nativeID):
+            return watermark.hostThreadId == nil && nativeID.nonEmptyTrimmed != nil
+                && nativeID == MonitorSessionProjector.extractNativeSessionID(from: root, harness: harness)
+        case .other, nil:
+            return watermark.hostThreadId == nil && (watermark.resultHost != nil || fallbackKind != nil)
+                && host.kind != .t3 && host.kind != .codexDesktop
+        }
+    }
+
+    package var host: DeckHost {
+        switch watermark.resultHost {
+        case let .t3(environment, parent, source):
+            .t3(.init(threadId: watermark.hostThreadId, sourceThreadId: source,
+                      forkedFromThreadId: parent, environmentId: environment))
+        case .codexDesktop(let nativeID):
+            .codexDesktop(nativeSessionId: nativeID, workspacePath: nil)
+        case .other(let kind):
+            .statusOnly(kind: kind)
+        case nil:
+            .statusOnly(kind: fallbackKind ?? .unknownTerminal)
+        }
+    }
+}
+
+private extension SessionStateWatermark {
+    var hasValidEvent: Bool {
+        guard turnGeneration >= 0, RFC3339DateParser.parse(stateSince) != nil,
+              errorWatermarks?.allSatisfy({ id, error in
+                  id.nonEmptyTrimmed != nil && error.turnGeneration >= 0 && RFC3339DateParser.parse(error.stateSince) != nil
+              }) != false else { return false }
+        if state == .idle { return DeckSession.isCancellationReason(cancellationReason) }
+        return cancellationReason == nil && (state == .finished || state == .error)
+    }
+}
