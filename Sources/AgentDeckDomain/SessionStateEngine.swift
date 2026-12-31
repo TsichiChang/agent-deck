@@ -800,6 +800,9 @@ public struct SessionStateEngine: Sendable {
                 disconnected: monitorDisconnected,
                 recoveredResult: recovered?.id == id ? recovered?.result : nil
             )
+            if recovered?.id == id && projectedSession.instances.isEmpty && !projectedSession.requiresAttention {
+                continue
+            }
             var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
             if let existingIndex {
@@ -810,6 +813,15 @@ public struct SessionStateEngine: Sendable {
             }
             if let reconciledWatermark {
                 newlyReconciledWatermarks[id] = reconciledWatermark
+            }
+        }
+
+        // Concurrent answers for the same snapshot must not evict one another.
+        if recovered != nil {
+            for prior in state.sessions where prior.instances.isEmpty && prior.requiresAttention
+                && prior.confirmedResult != nil && indexByID[prior.id] == nil {
+                indexByID[prior.id] = projected.count
+                projected.append(prior)
             }
         }
 

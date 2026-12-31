@@ -329,4 +329,29 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(store.finishedCount, 0)
         XCTAssertTrue(transitions.isEmpty)
     }
+
+    func testIndependentMissingThreadsRecoverTogetherWithoutReplayingAcknowledgedResult() async {
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let prior = SessionStateWatermark(state: .finished, stateSince: finish, turnGeneration: 0, rootInstanceId: "codex:read")
+        let saved = InMemorySessionReadStateStore(initial: ["codex:read": prior])
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: reader, readStateStore: saved)
+        let rows = ["first", "second", "read"].map(working)
+        let empty = MonitorSnapshot(capturedAt: loss, sessions: [])
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: rows))
+        await store.ingestSnapshotAsync(empty)
+        XCTAssertEqual(store.attentionQueue.map(\.id).sorted(), ["codex:first", "codex:second"])
+        XCTAssertEqual(store.sessions.count, 2)
+        XCTAssertEqual(store.finishedCount, 2)
+        store.flushPersistence()
+        XCTAssertEqual(saved.watermarks, ["codex:read": prior])
+
+        let unsupported = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        unsupported.ingestSnapshot(.init(capturedAt: finish, sessions: rows))
+        await unsupported.ingestSnapshotAsync(.init(capturedAt: loss, sessions: rows.map(lost)))
+        XCTAssertEqual(unsupported.sessions.map(\.displayState), [.stale, .stale, .stale])
+        XCTAssertTrue(unsupported.attentionQueue.isEmpty)
+    }
 }
