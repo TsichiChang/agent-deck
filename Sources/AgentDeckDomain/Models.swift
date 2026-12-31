@@ -224,7 +224,7 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
 
     /// A cold scan can be the first observation of the event. Once a live counter
     /// becomes available, pin it so the next non-zero generation is independent.
-    func suppliesMissingCounter(for saved: Self?) -> Bool {
+    package func suppliesMissingCounter(for saved: Self?) -> Bool {
         guard let saved, saved.turnGeneration == 0, turnGeneration > 0,
               saved.rootInstanceId != nil, saved.rootInstanceId == rootInstanceId,
               saved.errorWatermarks == nil, errorWatermarks == nil,
@@ -252,7 +252,14 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     public var lifecycle: MonitorLifecycle
     public var isAlive: Bool { lifecycle == .alive }
     public var isStale: Bool { state == .stale }
+    /// Only an independent reminder has a result but no monitored instances.
+    package var isRetainedReminder: Bool { instances.isEmpty && isStale && !isAlive && confirmedResult != nil }
+    package var reminderDeadline: Date? {
+        guard isRetainedReminder else { return nil }
+        return Self.parseISO8601(stateSince)?.addingTimeInterval(SessionReadRecord.retention)
+    }
     var monitorDisconnected = false
+    var isEarlierTurnReplay = false
     /// A persistent Host can still open a result after the monitored process exits.
     public var isMonitoringAvailable: Bool {
         guard !monitorDisconnected, isAlive, !isStale, reason != "exited" else { return false }
@@ -333,6 +340,7 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     /// Display acknowledged results even when they no longer need attention.
     public var displayState: DeckState {
         if !pendingHostQuestions.isEmpty { return .waitingInput }
+        if isEarlierTurnReplay { return .stale }
         if let confirmedResult { return confirmedResult.state }
         if monitorDisconnected && state != .error { return .stale }
         if state == .finished, reason == "exited" || !instances.isEmpty { return .stale }

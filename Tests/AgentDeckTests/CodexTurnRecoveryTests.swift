@@ -189,11 +189,30 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }
 
+    func testReadOnlyResultAlreadyExpiredWhenMissingThreadIsVerifiedCannotCreateACard() async {
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "turn", status: "failed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let clock = TestReminderClock()
+        store.reminderClock = clock
+        let row = working()
+        store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
+        clock.now.addTimeInterval(86_420)
+        await store.ingestSnapshotAsync(.init(capturedAt: clock.now.ISO8601Format(), sessions: []))
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+        XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertEqual(store.errorCount, 0)
+    }
+
     func testDirectRemovalChecksTheMissingRootOnceAndKeepsConfirmedResultSeparateFromLiveInstances() async throws {
         let reader = Reader { thread in
             .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
         }
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(30)
+        store.reminderClock = clock
         let row = working()
         let empty = MonitorSnapshot(capturedAt: loss, sessions: [])
         store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
@@ -207,7 +226,10 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertFalse(recovered.isMonitoringAvailable)
         XCTAssertTrue(recovered.instances.isEmpty)
         XCTAssertEqual(store.runningCount, 0)
+        await store.ingestSnapshotAsync(empty)
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [finish])
         store.acknowledgeSession(recovered.id)
+        XCTAssertTrue(store.sessions.isEmpty)
         await store.ingestSnapshotAsync(empty)
         XCTAssertTrue(store.sessions.isEmpty)
         XCTAssertEqual(reader.queriedThreads, ["original"])
@@ -341,6 +363,9 @@ final class CodexTurnRecoveryTests: XCTestCase {
         let saved = InMemorySessionReadStateStore(initial: ["codex:read": prior])
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
                               hostResolver: reader, readStateStore: saved)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(30)
+        store.reminderClock = clock
         let rows = ["first", "second", "read"].map(working)
         let empty = MonitorSnapshot(capturedAt: loss, sessions: [])
         store.ingestSnapshot(.init(capturedAt: finish, sessions: rows))
@@ -363,6 +388,9 @@ final class CodexTurnRecoveryTests: XCTestCase {
             .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
         }
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let clock = TestReminderClock()
+        clock.now.addTimeInterval(30)
+        store.reminderClock = clock
         let live = ["exit", "replaced", "cancelled", "wrongGeneration", "differentFork"].map { id in
             var row = working(id)
             row.instances[0].process = .init(pid: 123, startedAt: "2026-12-21T06:59:00Z")

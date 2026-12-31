@@ -1,0 +1,524 @@
+import AgentDeckDomain
+@testable import AgentDeckRuntime
+@testable import AgentDeckUI
+import Foundation
+import XCTest
+
+@MainActor
+final class SessionReminderTests: XCTestCase {
+    private let clock = TestReminderClock()
+    private let completion = TestSupport.aggregate(
+        id: "codex:done", harness: .codex, state: .finished, cwd: "/tmp/project", title: "Task"
+    )
+    private let failure = TestSupport.aggregate(
+        id: "claude:failed", harness: .claude, state: .error, reason: "runtime_error",
+        cwd: "/tmp/project", title: "Failure", errorMessage: "Private error"
+    )
+
+    private struct Hosts: SessionHostResolving {
+        let hosts: [String: DeckHost]
+        var persistent: Set<String> = []
+        func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+            .init(hostsBySessionID: hosts, persistentHostSessionIDs: persistent)
+        }
+    }
+
+    private func fileStore() -> FileSessionReadStateStore {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return FileSessionReadStateStore(url: root.appendingPathComponent("reminders.json"))
+    }
+
+    private func makeStore(
+        _ local: any SessionReadStateStoring = InMemorySessionReadStateStore(),
+        hosts: any SessionHostResolving = PassthroughHostResolver(),
+        router: any HostRouting = NoopHostRouter()
+    ) -> DeckStore {
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        let store = DeckStore(t3Host: .noop(availability: .available()),
+                              persistence: InMemoryPreferenceStore(initial: preferences), defaultProject: nil,
+                              hostResolver: hosts, hostRouter: router, readStateStore: local)
+        store.reminderClock = clock
+        return store
+    }
+
+    private func report(_ rows: [MonitorSessionAggregate], to store: DeckStore) {
+        store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: rows))
+    }
+
+    func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
+        let store = makeStore()
+        let switcher = QuickSwitcherModel(store: store)
+        func other(_ id: String, _ state: DeckState, _ reason: String? = nil) -> MonitorSessionAggregate {
+            TestSupport.aggregate(id: "codex:" + id, harness: .codex, state: state, reason: reason,
+                                  cwd: "/tmp/project", title: id)
+        }
+        report([completion, failure, other("read", .error), other("accepted", .finished),
+                other("cancelled", .idle, "user_interrupted"), other("lost", .stale),
+                other("working", .working), other("waiting", .waitingInput)], to: store)
+        store.acknowledgeSession("codex:read")
+        store.acknowledgeSession("codex:accepted")
+        clock.now.addTimeInterval(60)
+        report([], to: store)
+
+        let ids = [failure.sessionId, completion.sessionId]
+        XCTAssertEqual(store.attentionQueue.map(\.id), ids)
+        XCTAssertEqual(store.sessions.count, 2)
+        XCTAssertTrue(store.sessions.allSatisfy { !$0.isAlive && !$0.isMonitoringAvailable && $0.instances.isEmpty })
+        XCTAssertEqual(store.runningCount, 0)
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(store.finishedCount, 1)
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertEqual(Set(store.dashboardSurface.items.map(\.id)), Set(ids))
+        XCTAssertEqual(Set(switcher.results.map(\.session.id)), Set(ids))
+        let menu = MenuBarStatusSignature(snapshot: store.surfaceSnapshot)
+        XCTAssertEqual(menu.finished, 1)
+        XCTAssertEqual(menu.unknown, 0)
+        XCTAssertEqual(menu.lightBar?.rule, store.preferences.menuBarLighting.rule(for: .error))
+        XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .error)
+    }
+
+    func testArchiveAfterExitAndLossRestoresMarkedCardsAndOriginalTargetsOnEmptyRestart() throws {
+        let local = fileStore()
+        let host = DeckHost.t3(.init(threadId: "branch", forkedFromThreadId: "source", environmentId: "local"))
+        let hosts = Hosts(hosts: [completion.sessionId: host], persistent: [completion.sessionId])
+        let store = makeStore(local, hosts: hosts)
+        var notifications = [String]()
+        store.didTransition = { notifications.append($0.id) }
+        var working = completion
+        working.aggregatedState = .working
+        working.instances[0].primaryState = .working
+        working.instances[0].reason = "running"
+        working.instances[0].stateSince = "2026-12-21T06:55:00Z"
+        report([working], to: store)
+        report([completion, failure], to: store)
+        let initialLights = store.surfaceSnapshot.ambientActivity
+
+        var exited = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+                                           lifecycle: .ended, reason: "exited", cwd: "/tmp/project", title: "Task",
+                                           updatedAt: "2026-12-21T07:01:00Z")
+        var lost = TestSupport.aggregate(id: failure.sessionId, harness: .claude, state: .stale,
+                                         reason: "process_lost", cwd: "/tmp/project", title: "Failure",
+                                         updatedAt: "2026-12-21T07:01:00Z")
+        clock.now.addTimeInterval(60)
+        report([exited, lost], to: store)
+        XCTAssertEqual(store.sessions.map(\.instances.count), [1, 1])
+        clock.now.addTimeInterval(15 * 60)
+        exited.archived = true
+        report([exited, lost], to: store)
+        XCTAssertEqual(store.attentionQueue.map(\.instances.count), [1, 0])
+        clock.now.addTimeInterval(15 * 60)
+        lost.archived = true
+        report([exited, lost], to: store)
+        XCTAssertEqual(store.attentionQueue.map(\.instances.count), [0, 0])
+        XCTAssertEqual(store.surfaceSnapshot.ambientActivity, initialLights)
+        store.flushPersistence()
+
+        clock.now.addTimeInterval((12 * 60 - 31) * 60)
+        let restarted = makeStore(local)
+        restarted.didTransition = { notifications.append($0.id) }
+        report([], to: restarted)
+        let switcher = QuickSwitcherModel(store: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId, completion.sessionId])
+        XCTAssertEqual(restarted.surfaceSnapshot.ambientActivity, initialLights)
+        let done = try XCTUnwrap(restarted.dashboardSurface.items.first { $0.id == completion.sessionId })
+        XCTAssertEqual(done.session.host, host)
+        XCTAssertEqual(done.session.externalLink, "t3code://threads/local/branch")
+        XCTAssertEqual(DeckSessionSignal(session: done.session).detailLabel, "待验收 · 失去监控")
+        let error = try XCTUnwrap(switcher.results.first { $0.session.id == failure.sessionId })
+        XCTAssertEqual(DeckSessionSignal(session: error.session).compactLabel, "异常 · 失去监控")
+        XCTAssertEqual(notifications, [completion.sessionId])
+    }
+
+    func testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending() async throws {
+        let local = fileStore()
+        let router = RecordingSilentHostRouter()
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "parent", environmentId: "local")),
+            failure.sessionId: .t3(.init(threadId: "branch", forkedFromThreadId: "parent", environmentId: "local"))
+        ])
+        let store = makeStore(local, hosts: hosts, router: router)
+        report([completion, failure], to: store)
+        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        store.prepareSend("old command")
+        let draft = try XCTUnwrap(store.intent)
+        report([], to: store)
+        let branch = try XCTUnwrap(store.attentionQueue.first)
+        XCTAssertFalse(store.canSendHostAction(to: branch))
+        store.confirm(draft)
+        XCTAssertFalse(store.isSending)
+        store.prepareSend(to: branch, prompt: "new command")
+        store.input(.command(0))
+        let command = try XCTUnwrap(store.preferences.commands.first)
+        XCTAssertFalse(store.triggerT3HostCommandShortcut(id: command.id))
+        XCTAssertNil(store.intent)
+        XCTAssertFalse(store.isSending)
+
+        router.jumpResult = { _ in .jumped(host: .t3, detail: "opened", destination: .application()) }
+        await store.jumpSilently(to: branch)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [failure.sessionId, completion.sessionId])
+        router.jumpResult = nil
+        XCTAssertEqual(store.activateNextAttentionSession()?.id, failure.sessionId)
+        await TestSupport.waitUntil { store.errorCount == 0 }
+        XCTAssertEqual(store.sessions.map(\.id), [completion.sessionId])
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .finished)
+        XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar?.rule,
+                       store.preferences.menuBarLighting.rule(for: .finished))
+        store.acknowledgeSession(try XCTUnwrap(store.selection))
+        XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertNil(store.selection)
+        XCTAssertTrue(store.dashboardSurface.items.isEmpty)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertNil(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar)
+        store.flushPersistence()
+
+        let restarted = makeStore(local, hosts: hosts)
+        report([], to: restarted)
+        XCTAssertTrue(restarted.sessions.isEmpty)
+        report([completion, failure], to: restarted)
+        XCTAssertEqual(restarted.sessions.count, 2)
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+        XCTAssertTrue(restarted.canUseQuickCommandsOnSelection)
+    }
+
+    func testDeadlinesFireWithoutSnapshotsFromOriginalTimesAndNeverReadOrHideLiveResults() throws {
+        let local = fileStore()
+        let store = makeStore(local)
+        let later = TestSupport.aggregate(id: failure.sessionId, harness: .claude, state: .error,
+                                          cwd: "/tmp", title: "later", updatedAt: "2026-12-21T07:02:00Z")
+        let live = TestSupport.aggregate(id: "agy:live", harness: .agy, state: .finished,
+                                         cwd: "/tmp", title: "live")
+        clock.now.addTimeInterval(120)
+        report([completion, live, later], to: store)
+        report([live], to: store)
+        store.flushPersistence()
+
+        clock.now.addTimeInterval(12 * 3600 - 120)
+        let restarted = makeStore(local)
+        var notifications = [String]()
+        restarted.didTransition = { notifications.append($0.id) }
+        report([], to: restarted)
+        for _ in 0..<2 {
+            report([live, completion, later], to: restarted)
+            XCTAssertEqual(restarted.attentionQueue.count, 3)
+            XCTAssertTrue(restarted.sessions.allSatisfy(\.isMonitoringAvailable))
+            report([live], to: restarted)
+        }
+        clock.now.addTimeInterval(12 * 3600 - 1)
+        XCTAssertEqual(restarted.attentionQueue.count, 3)
+        clock.now.addTimeInterval(1)
+        XCTAssertEqual(Set(restarted.sessions.map(\.id)), [live.sessionId, later.sessionId])
+        XCTAssertEqual(restarted.finishedCount, 1)
+        XCTAssertEqual(restarted.errorCount, 1)
+        XCTAssertEqual(restarted.surfaceSnapshot.macroState, .error)
+        clock.now.addTimeInterval(119)
+        XCTAssertEqual(restarted.errorCount, 1)
+        clock.now.addTimeInterval(1)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [live.sessionId])
+        XCTAssertEqual(restarted.dashboardSurface.items.map(\.id), [live.sessionId])
+        XCTAssertEqual(restarted.errorCount, 0)
+        XCTAssertEqual(restarted.surfaceSnapshot.macroState, .finished)
+        report([], to: restarted)
+        XCTAssertTrue(restarted.sessions.isEmpty)
+        XCTAssertNil(MenuBarStatusSignature(snapshot: restarted.surfaceSnapshot).lightBar)
+        restarted.flushPersistence()
+        XCTAssertTrue(local.load().isEmpty)
+        report([completion, later], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [later.sessionId, completion.sessionId])
+        XCTAssertTrue(notifications.isEmpty)
+    }
+
+    func testRestoredForkNeedsFreshTurnEvidenceBeforeItCanExplainALiveStaleRow() async throws {
+        let local = fileStore()
+        let router = RecordingSilentHostRouter()
+        let hosts = Hosts(hosts: [completion.sessionId: .codexDesktop(nativeSessionId: "done", workspacePath: "/tmp/project")])
+        let store = makeStore(local, hosts: hosts)
+        var fork = completion
+        fork.instances[0].forkedFrom = "codex:source"
+        fork.instances[0].turnGeneration = 0
+        report([fork], to: store)
+        store.flushPersistence()
+        clock.now.addTimeInterval(3600)
+        let restarted = makeStore(local, hosts: hosts, router: router)
+        report([], to: restarted)
+        let restored = try XCTUnwrap(restarted.selection)
+        XCTAssertEqual(restarted.dashboardSurface.items.first?.session.branchLabel, "分支 · 来自 source")
+        var ambiguous = TestSupport.aggregate(id: fork.sessionId, harness: .codex, state: .stale,
+                                              reason: "process_lost", cwd: "/tmp/project", title: fork.sessionId,
+                                              updatedAt: "2026-12-21T07:59:00Z", turnGeneration: 0)
+        ambiguous.instances[0].forkedFrom = "codex:source"
+        report([ambiguous], to: restarted)
+        XCTAssertEqual(restarted.sessions.map(\.displayState), [.stale])
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [fork.sessionId])
+
+        // A cold scan can learn the original live counter while the host opens.
+        fork.instances[0].turnGeneration = 7
+        router.jumpResult = { session in
+            self.report([fork], to: restarted)
+            return .jumped(host: .codexDesktop, detail: "done", destination: .session(session.host))
+        }
+        await restarted.jumpSilently(to: restored)
+        router.jumpResult = nil
+        XCTAssertEqual(restarted.sessions.map(\.displayState), [.finished])
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+        report([], to: restarted)
+        XCTAssertTrue(restarted.sessions.isEmpty)
+    }
+
+    func testActiveWorkersReplaceTheirAbsentOwnersReminderAndANewProviderTurnRetiresIt() throws {
+        let local = fileStore()
+        let owner = DeckHost.t3(.init(threadId: "owner", environmentId: "local"))
+        let hosts = Hosts(hosts: [
+            completion.sessionId: owner, "codex:next": owner,
+            failure.sessionId: .t3(.init(threadId: "fork", forkedFromThreadId: "owner", environmentId: "local")),
+            "agy:child": .t3(.init(threadId: "owner", sourceThreadId: "child",
+                                   isSubagentSource: true, environmentId: "local"))
+        ])
+        let store = makeStore(local, hosts: hosts)
+        report([completion, failure], to: store)
+        store.flushPersistence()
+        clock.now.addTimeInterval(3600)
+        let restarted = makeStore(local, hosts: hosts)
+        report([], to: restarted)
+        for state in [DeckState.working, .waitingInput, .error] {
+            let worker = TestSupport.aggregate(id: "agy:child", harness: .agy, state: state,
+                                               cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T07:10:00Z")
+            report([worker], to: restarted)
+            XCTAssertEqual(Set(restarted.sessions.map(\.id)), ["t3:owner", failure.sessionId])
+            XCTAssertEqual(restarted.sessions.first { $0.id == "t3:owner" }?.displayState, state)
+            XCTAssertEqual(restarted.finishedCount, 0)
+            XCTAssertEqual(restarted.errorCount, state == .error ? 2 : 1)
+            report([], to: restarted)
+            XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId, completion.sessionId])
+        }
+        let next = TestSupport.aggregate(id: "codex:next", harness: .codex, state: .working,
+                                        cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:20:00Z", turnGeneration: 0)
+        report([next], to: restarted)
+        XCTAssertEqual(restarted.runningCount, 1)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId])
+        report([], to: restarted)
+        restarted.flushPersistence()
+        let reopened = makeStore(local, hosts: hosts)
+        report([], to: reopened)
+        XCTAssertEqual(reopened.sessions.map(\.id), [failure.sessionId])
+    }
+
+    func testLateChildIdentificationCannotLeaveAStandaloneResultAfterAnotherRestart() {
+        let local = fileStore()
+        let initial = makeStore(local)
+        report([completion, failure], to: initial)
+        initial.flushPersistence()
+
+        let hosts = Hosts(hosts: [completion.sessionId: .t3(.init(
+            threadId: "parent", sourceThreadId: "child", isSubagentSource: true, environmentId: "local"
+        ))])
+        let resolved = makeStore(local, hosts: hosts)
+        var orphan = failure
+        orphan.instances[0].parentInstanceId = "claude:missing"
+        orphan.instances[0].role = "worker"
+        report([completion, orphan], to: resolved)
+        XCTAssertTrue(resolved.sessions.isEmpty)
+        report([], to: resolved)
+        XCTAssertTrue(resolved.sessions.isEmpty)
+        resolved.flushPersistence()
+        let restarted = makeStore(local)
+        report([], to: restarted)
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+    }
+
+    func testEmptyStartupRejectsDamagedUnlocatableAndExpiredResultsBesideValidRecords() throws {
+        let local = fileStore()
+        let original = makeStore(local)
+        let expired = TestSupport.aggregate(id: "codex:expired", harness: .codex, state: .error,
+                                           cwd: "/tmp", title: "Expired", updatedAt: "2026-12-20T07:00:00Z")
+        report([completion, expired], to: original)
+        original.flushPersistence()
+        var entries = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: local.url)) as? [String: Any])
+        entries["codex:damaged"] = ["result": "incomplete"]
+        entries["codex:wrong-owner"] = entries[completion.sessionId]
+        for (name, edits) in [
+            ("root", ["rootInstanceId": NSNull()] as [String: Any]),
+            ("host", ["hostThreadId": "missing-environment"]),
+            ("branch", ["forkedFrom": "codex:source"]),
+            ("time", ["stateSince": "invalid"]),
+            ("future", ["stateSince": "2026-12-21T07:00:01Z"])
+        ] {
+            let id = "codex:" + name
+            var event: [String: Any] = ["rootInstanceId": id, "state": "finished",
+                                         "stateSince": "2026-12-21T07:00:00Z", "turnGeneration": 1,
+                                         "owner": ["harness": "codex", "isFork": false]]
+            event.merge(edits) { _, new in new }
+            entries[id] = ["result": ["watermark": event, "fallbackKind": "unknownTerminal"]]
+        }
+        try JSONSerialization.data(withJSONObject: entries).write(to: local.url)
+        let restarted = makeStore(local)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.sessions.map(\.id), [completion.sessionId])
+        XCTAssertEqual(restarted.finishedCount, 1)
+        XCTAssertEqual(restarted.errorCount, 0)
+        try Data("{".utf8).write(to: local.url)
+        let damaged = makeStore(local)
+        report([], to: damaged)
+        XCTAssertTrue(damaged.sessions.isEmpty)
+    }
+
+    func testNewTurnOfTheSameRootDuringAHostIndexGapCannotReviveTheOldReminder() {
+        let local = fileStore()
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "original", environmentId: "local")),
+            failure.sessionId: .t3(.init(threadId: "branch", forkedFromThreadId: "original", environmentId: "local"))
+        ])
+        let first = makeStore(local, hosts: hosts)
+        report([completion, failure], to: first)
+        first.flushPersistence()
+        clock.now.addTimeInterval(3600)
+        let restarted = makeStore(local)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.count, 2)
+        let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                                        cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:30:00Z", turnGeneration: 0)
+        report([next], to: restarted)
+        XCTAssertEqual(restarted.runningCount, 1)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [failure.sessionId])
+        restarted.flushPersistence()
+        let reopened = makeStore(local, hosts: hosts)
+        report([], to: reopened)
+        XCTAssertEqual(reopened.attentionQueue.map(\.id), [failure.sessionId])
+    }
+
+    func testTerminalRemovalUsesTheExplicitFinalEventWithoutKeepingTheExitedSessionAlive() {
+        let local = fileStore()
+        let store = makeStore(local)
+        report([completion, failure], to: store)
+        clock.now.addTimeInterval(60)
+        let ended = [
+            (completion.sessionId, DeckHarness.codex, DeckState.finished, "cancelled"),
+            (failure.sessionId, .claude, .idle, "user_interrupted"),
+            ("codex:ended", .codex, .finished, "turn_completed"),
+            ("claude:ended", .claude, .error, "runtime_error"),
+            ("codex:unknown", .codex, .finished, "exited")
+        ].map { id, harness, state, reason in
+            TestSupport.aggregate(id: id, harness: harness, state: state, lifecycle: .ended, reason: reason,
+                                  cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:01:00Z")
+        }
+        report(ended, to: store)
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["claude:ended", "codex:ended"])
+        XCTAssertTrue(store.sessions.allSatisfy { $0.instances.isEmpty })
+        store.flushPersistence()
+        let restarted = makeStore(local)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), ["claude:ended", "codex:ended"])
+    }
+
+    func testAnOlderColdReplayCannotReplaceALiveRowWithTheSavedCardOrSuppressItsWorker() {
+        let local = fileStore()
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
+        ])
+        let store = makeStore(local, hosts: hosts)
+        report([completion], to: store)
+        store.flushPersistence()
+        clock.now.addTimeInterval(600)
+        let restarted = makeStore(local, hosts: hosts)
+        report([], to: restarted)
+        var replay = completion
+        replay.instances[0].turnGeneration = 0
+        replay.instances[0].stateSince = "2026-12-21T06:00:00Z"
+        report([replay], to: restarted)
+        XCTAssertEqual(restarted.sessions.map(\.isMonitoringAvailable), [true])
+        XCTAssertFalse(restarted.attentionQueue.contains { $0.stateSince == "2026-12-21T06:00:00Z" })
+        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .waitingInput,
+                                           cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T07:08:00Z")
+        report([replay, worker], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.displayState), [.waitingInput])
+        XCTAssertEqual(restarted.finishedCount, 0)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.stateSince), [completion.updatedAt])
+    }
+
+    func testLateProviderReplayCannotRestoreTwoCardsForOneHostThreadOrReviveItsOlderResult() throws {
+        let local = fileStore()
+        let owner = DeckHost.t3(.init(threadId: "owner", environmentId: "local"))
+        let hosts = Hosts(hosts: [completion.sessionId: owner, "codex:new": owner])
+        let store = makeStore(local, hosts: hosts)
+        let latest = TestSupport.aggregate(id: "codex:new", harness: .codex, state: .error,
+                                          cwd: "/tmp", title: "Failure", updatedAt: "2026-12-21T07:10:00Z")
+        clock.now.addTimeInterval(3600)
+        report([latest], to: store)
+        report([completion], to: store)
+        report([], to: store)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [latest.sessionId])
+        store.acknowledgeSession(try XCTUnwrap(store.selection))
+        store.flushPersistence()
+        let restarted = makeStore(local, hosts: hosts)
+        report([], to: restarted)
+        XCTAssertTrue(restarted.sessions.isEmpty)
+    }
+
+    func testManualReadOfLastFilteredReminderRevealsRemainingQueueImmediately() {
+        let store = makeStore()
+        report([completion, failure], to: store)
+        report([], to: store)
+        store.setHarnessFilter(.claude)
+        XCTAssertEqual(store.visible.map(\.id), [failure.sessionId])
+        store.selectSession(failure.sessionId, acknowledge: false)
+        XCTAssertEqual(store.errorCount, 1)
+        store.acknowledgeSession(failure.sessionId)
+        XCTAssertEqual(store.sessions.map(\.id), [completion.sessionId])
+        XCTAssertEqual(store.dashboardSurface.attentionItems.map(\.id), [completion.sessionId])
+        XCTAssertEqual(store.selectedID, completion.sessionId)
+        store.selectSession(completion.sessionId)
+        XCTAssertTrue(store.sessions.isEmpty)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+    }
+
+    func testAT3ThreadInAnotherEnvironmentCannotHideOrConsumeTheOriginalReminder() {
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "same", environmentId: "local")),
+            "codex:remote": .t3(.init(threadId: "same", environmentId: "remote"))
+        ])
+        let store = makeStore(hosts: hosts)
+        report([completion], to: store)
+        clock.now.addTimeInterval(60)
+        let remote = TestSupport.aggregate(id: "codex:remote", harness: .codex, state: .working, cwd: "/tmp",
+                                          title: "Other", updatedAt: "2026-12-21T07:01:00Z")
+        report([remote], to: store)
+        XCTAssertEqual(store.runningCount, 1)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [completion.sessionId])
+        report([], to: store)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [completion.sessionId])
+    }
+
+    func testReadingRetainedWorkerFailurePreservesTheOwnersEarlierAcceptance() throws {
+        let local = fileStore()
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
+        ])
+        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, cwd: "/tmp",
+                                           title: "Worker", updatedAt: "2026-12-21T07:01:00Z")
+        let store = makeStore(local, hosts: hosts)
+        report([completion], to: store)
+        store.acknowledgeSession(completion.sessionId)
+        clock.now.addTimeInterval(60)
+        report([completion, worker], to: store)
+        store.flushPersistence()
+        let restarted = makeStore(local, hosts: hosts)
+        report([], to: restarted)
+        XCTAssertEqual(restarted.attentionQueue.map(\.id), [completion.sessionId])
+        XCTAssertEqual(restarted.errorCount, 1)
+        restarted.acknowledgeSession(try XCTUnwrap(restarted.selection))
+        XCTAssertTrue(restarted.sessions.isEmpty)
+        restarted.flushPersistence()
+        let reopened = makeStore(local, hosts: hosts)
+        for rows in [[], [completion, worker], [completion]] {
+            report(rows, to: reopened)
+            XCTAssertTrue(reopened.attentionQueue.isEmpty)
+        }
+    }
+}
