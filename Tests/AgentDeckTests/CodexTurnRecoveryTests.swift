@@ -470,6 +470,31 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertTrue(alerts.isEmpty)
     }
 
+    func testMissingOwnersVerifiedInterruptionSurvivesRestartWithoutCreatingAReminder() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let preferences = PreferenceStore(url: directory.appendingPathComponent("preferences.json"))
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "t", status: "interrupted", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: reader)
+        let row = working()
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
+        await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: []))
+        store.flushPersistence()
+        XCTAssertTrue(store.sessions.isEmpty)
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let now = try XCTUnwrap(DeckSession.parseISO8601(loss))
+        XCTAssertEqual(Set(local.loadRecords().keys), [row.sessionId])
+        XCTAssertNil(local.loadRecords()[row.sessionId]?.pendingResult(at: now))
+        let restarted = DeckStore(persistence: preferences, defaultProject: nil)
+        let earlier = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+                                            cwd: "/tmp/project", title: "Task", updatedAt: "2026-12-21T06:59:00Z")
+        restarted.ingestSnapshot(.init(capturedAt: loss, sessions: [earlier]))
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+        restarted.flushPersistence()
+    }
+
     func testHiddenCancellationInvalidatesAnOutstandingReplyEvenWhenBoardStaysEmpty() async {
         let gate = AsyncStream<Void>.makeStream()
         let reader = Reader { thread in

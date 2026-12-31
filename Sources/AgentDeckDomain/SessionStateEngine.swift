@@ -824,6 +824,7 @@ public struct SessionStateEngine: Sendable {
         indexByID.reserveCapacity(resolvedEntries.count)
         var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
         var nextHostReadStates: [String: HostCompletionReadState] = [:]
+        var hiddenRecovery: DeckSession?
 
         for entry in resolvedEntries {
             let id = entry.aggregate.sessionId
@@ -845,12 +846,22 @@ public struct SessionStateEngine: Sendable {
                 disconnected: monitorDisconnected,
                 recoveredResult: recovered?.id == id ? recovered?.result : nil
             )
+            // A cold scan may replay an earlier owner turn before reaching the latest
+            // one. A worker error has its own clock and must not suppress the owner.
+            if let latest = records[id]?.result?.watermark, let event = projectedSession.confirmedResult,
+               latest.errorWatermarks == nil, event.errorWatermarks == nil, event.matchesSource(latest),
+               DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending,
+               hosts.pendingQuestionsBySessionID[id]?.isEmpty != false {
+                continue
+            }
             if recovered?.id == id && projectedSession.instances.isEmpty && !projectedSession.requiresAttention {
+                // An interruption is a confirmed result even when it has no card.
+                hiddenRecovery = projectedSession
                 continue
             }
             var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
-            if session.hasUnseenFinished, let result = session.confirmedResult,
+            if session.hasUnseenFinished, session.host == entry.host, let result = session.confirmedResult,
                let evidence = hosts.completionEvidenceBySessionID[id] {
                 var observation = hostReadStates[id] ?? .init()
                 if observation.confirmsRead(of: result, nativeID: session.nativeSessionId,
@@ -913,8 +924,9 @@ public struct SessionStateEngine: Sendable {
 
         // Compare with the previous result before committing this snapshot's notification baseline.
         let transitions = detectTransitions(in: orderedSessions)
-        var resultsChanged = retireSupersededResults(in: orderedSessions)
-        for session in orderedSessions {
+        let observedSessions = hiddenRecovery.map { orderedSessions + [$0] } ?? orderedSessions
+        var resultsChanged = retireSupersededResults(in: observedSessions)
+        for session in observedSessions {
             guard let result = session.confirmedResult else { continue }
             let previous = records[session.id]?.result
             // A later host lookup can supply the real jump target for a previously
@@ -1401,6 +1413,12 @@ public struct SessionStateEngine: Sendable {
             ? previous?.confirmedResult : nil
         let evidence = recoveredResult ?? offlineResult
             ?? aggregate.turnEvidence(after: previous, host: host, persistedResult: persistedResult)
+        // A transient host-index change during loss cannot redirect the original
+        // completion or count as a visit to it. Only live continuity reaches here.
+        let keepOriginalHost = evidence?.state == .finished && previous?.latestTurnEvidence == evidence
+            && evidence?.resultHost != nil && evidence?.resultHost != .init(host)
+            && (aggregate.rootInstance?.primaryState == .stale || aggregate.rootInstance?.reason == "exited")
+        let host = keepOriginalHost ? previous?.host ?? host : host
         // A new scan can replay a previous turn even after its successor lost monitoring.
         // Compare event times, never capturedAt, updatedAt or the time of the loss.
         if let previous, aggregate.isSuperseded(by: previous, evidence: evidence) {
@@ -1489,7 +1507,7 @@ public struct SessionStateEngine: Sendable {
             let confirmedByHostVisit: Bool
             if confirmedByRoot {
                 confirmedByHostVisit = false
-            } else if let hostVisitedAt,
+            } else if !keepOriginalHost, let hostVisitedAt,
                       let completed = RFC3339DateParser.parse(stateSince),
                       hostVisitedAt >= completed {
                 confirmedByHostVisit = true
@@ -1539,7 +1557,7 @@ public struct SessionStateEngine: Sendable {
             hasPersistentHostEntry: hasPersistentHostEntry,
             hasUnseenError: hasUnseenError,
             hasUnseenFinished: hasUnseenFinished,
-            externalLink: externalLink ?? host.deepLink
+            externalLink: keepOriginalHost ? previous?.externalLink : externalLink ?? host.deepLink
         )
         session.latestTurnEvidence = evidence
         if result?.state == .error { session.projectedError = result }
@@ -1779,6 +1797,9 @@ private extension MonitorSessionAggregate {
             }
             return observed
         }
+        // Host visits are checked independently by HostCompletionReadState. A
+        // refresh without a new turn cannot revoke the live owner's completion.
+        if previous?.latestTurnEvidence?.state == .finished { observed.resultHost = nil }
         guard root.primaryState == .stale || (root.primaryState == .finished && root.reason == "exited"),
               let previous, previous.harness == harness,
               let prior = previous.latestTurnEvidence, observed.matchesSource(prior),

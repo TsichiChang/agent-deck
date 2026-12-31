@@ -758,6 +758,32 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(local.loadRecords()[row.sessionId]?.pendingResult(at: now)?.host, resolved)
     }
 
+    func testOlderColdResultCannotReplaceTheLastConfirmedTurnOrItsNotificationBaseline() throws {
+        let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
+        let local = FileSessionReadStateStore(preferencesURL: preferences.url)
+        let first = DeckStore(persistence: preferences, defaultProject: nil)
+        let previous = session("codex:task", .codex)
+        var latest = previous
+        latest.instances[0].stateSince = "2026-12-21T07:05:00Z"
+        latest.instances[0].turnGeneration = 2
+        first.ingestSnapshot(.init(capturedAt: "2026-12-21T07:05:00Z", sessions: [latest]))
+        first.flushPersistence()
+
+        let restarted = DeckStore(persistence: preferences, defaultProject: nil)
+        var alerts = [String]()
+        restarted.didTransition = { alerts.append($0.stateSince) }
+        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T07:06:00Z"))
+        restarted.ingestSnapshot(.init(capturedAt: "2026-12-21T07:06:00Z", sessions: [previous]))
+        restarted.flushPersistence()
+        let reminder = local.loadRecords()[latest.sessionId]?.pendingResult(at: now)
+        XCTAssertEqual(reminder?.watermark.stateSince, "2026-12-21T07:05:00Z")
+        XCTAssertFalse(restarted.attentionQueue.contains { $0.stateSince == self.finishedAt })
+        restarted.ingestSnapshot(.init(capturedAt: "2026-12-21T07:06:10Z", sessions: [latest]))
+        XCTAssertEqual(restarted.attentionQueue.map(\.stateSince), ["2026-12-21T07:05:00Z"])
+        XCTAssertTrue(alerts.isEmpty)
+        restarted.flushPersistence()
+    }
+
     func testLocalAcknowledgementsSurviveEmptyStartupAndMonitorRestartButNotAnotherTurn() throws {
         let root = try fixture()
         let preferences = PreferenceStore(url: root.appendingPathComponent("preferences.json"))
