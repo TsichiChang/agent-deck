@@ -891,21 +891,16 @@ public final class DeckStore: ObservableObject {
     /// Resolves host metadata off `@MainActor` (on a dedicated utility executor) before committing
     /// the snapshot on `@MainActor`, dropping stale out-of-order resolutions via generation counter.
     public func ingestSnapshotAsync(_ snapshot: MonitorSnapshot) async {
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
-        contextReapplyTask?.cancel()
-        contextReapplyTask = nil
-        hostResolutionGeneration &+= 1
-        let generation = hostResolutionGeneration
-        let t3Enabled = isT3Enabled
-        let resolver = hostResolver
-        guard let hosts = await HostBackgroundExecutor.run({
-            resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-        }) else {
-            return
+        guard !Task.isCancelled else { return }
+        // Register the in-flight scan just like a stream event. A concurrent host refresh
+        // must not supersede the only snapshot containing the result before writer loss.
+        scheduleAsyncSnapshotIngestion(snapshot)
+        guard let task = hostResolutionTask else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
         }
-        guard !Task.isCancelled, hostResolutionGeneration == generation else { return }
-        commitResolvedSnapshot(snapshot, hosts: hosts)
     }
 
     private func scheduleAsyncSnapshotIngestion(_ snapshot: MonitorSnapshot) {
@@ -917,17 +912,12 @@ public final class DeckStore: ObservableObject {
         let t3Enabled = isT3Enabled
         let resolver = hostResolver
         hostResolutionTask = Task { [weak self] in
-            guard let hosts = await HostBackgroundExecutor.run({
+            let hosts = await HostBackgroundExecutor.run {
                 resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-            }) else {
-                return
             }
-            guard !Task.isCancelled,
-                  let self,
-                  self.hostResolutionGeneration == generation else {
-                return
-            }
+            guard let self, self.hostResolutionGeneration == generation else { return }
             self.hostResolutionTask = nil
+            guard !Task.isCancelled, let hosts else { return }
             self.commitResolvedSnapshot(snapshot, hosts: hosts)
         }
     }
@@ -1491,23 +1481,11 @@ private extension DeckSession {
               watermark == requested.watermark,
               (hasUnseenFinished && requested.hasUnseenFinished) || (hasUnseenError && requested.hasUnseenError)
         else { return false }
-        // A second worker can fail at the same timestamp without changing the owner's watermark.
-        if hasUnseenError, errorWatermarks != requested.errorWatermarks { return false }
         // T3 owns its lineage. Other hosts use the monitor root, never a child worker.
         if host.lineageMetadata != nil { return true }
         let rootID = rootInstanceId ?? id
         let root = instances.first { $0.instanceId == rootID }
         let original = requested.instances.first { $0.instanceId == rootID }
         return root?.forkedFrom == original?.forkedFrom && (root?.role == "fork") == (original?.role == "fork")
-    }
-
-    var errorWatermarks: [String: SessionStateWatermark] {
-        var errors: [String: SessionStateWatermark] = [:]
-        for instance in instances where instance.primaryState == .error {
-            errors[instance.instanceId] = SessionStateWatermark(
-                state: .error, stateSince: instance.stateSince, turnGeneration: instance.turnGeneration
-            )
-        }
-        return errors
     }
 }
