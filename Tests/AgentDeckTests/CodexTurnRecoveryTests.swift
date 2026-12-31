@@ -354,4 +354,31 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(unsupported.sessions.map(\.displayState), [.stale, .stale, .stale])
         XCTAssertTrue(unsupported.attentionQueue.isEmpty)
     }
+
+    func testFilteredTerminalExitMayRecoverButChangedProcessAndExplicitResultsCannot() async {
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let live = ["exit", "replaced", "cancelled", "wrongGeneration", "differentFork"].map { id in
+            var row = working(id)
+            row.instances[0].process = .init(pid: 123, startedAt: "2026-12-21T06:59:00Z")
+            return row
+        }
+        let ended = live.map { row in
+            var end = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished, lifecycle: .ended,
+                                            reason: row.nativeSessionID == "cancelled" ? "cancelled" : "exited",
+                                            cwd: "/tmp/project", title: "Task", updatedAt: loss,
+                                            turnGeneration: row.nativeSessionID == "wrongGeneration" ? 1 : 0)
+            end.instances[0].process = row.instances[0].process
+            if row.nativeSessionID == "replaced" { end.instances[0].process?.pid = 999 }
+            if row.nativeSessionID == "differentFork" { end.instances[0].forkedFrom = "codex:source" }
+            return end
+        }
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: live))
+        await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: ended))
+        XCTAssertEqual(reader.queriedThreads, ["exit"])
+        XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:exit"])
+        XCTAssertEqual(store.sessions.first?.stateSince, finish)
+    }
 }

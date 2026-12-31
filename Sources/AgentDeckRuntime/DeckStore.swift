@@ -1074,10 +1074,11 @@ public final class DeckStore: ObservableObject {
 
     private func canRecover(_ lookup: CodexTurnLookup, current: DeckSession?) -> Bool {
         if let current { return lookup.matches(current) }
-        guard let snapshot = engine.lastSnapshot,
-              !snapshot.sessions.contains(where: { $0.sessionId == lookup.key.sessionID
-                  || $0.instances.contains(where: { $0.instanceId == lookup.key.evidence.rootInstanceId }) })
-        else { return false }
+        guard let snapshot = engine.lastSnapshot else { return false }
+        for row in snapshot.sessions where row.sessionId == lookup.key.sessionID
+            || row.instances.contains(where: { $0.instanceId == lookup.key.evidence.rootInstanceId }) {
+            guard lookup.matchesExit(row) else { return false }
+        }
         if let owner = lookup.host.ownerThreadGroupKey, sessions.contains(where: { $0.host.ownerThreadGroupKey == owner }) {
             return false
         }

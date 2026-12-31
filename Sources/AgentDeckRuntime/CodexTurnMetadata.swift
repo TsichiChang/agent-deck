@@ -94,6 +94,7 @@ struct CodexTurnLookup: Sendable {
     let host: DeckHost
     let harness: DeckHarness
     let hasPersistentHost: Bool
+    let process: MonitorProcessFingerprint?
     let start: TimeInterval
     let lastSeen: TimeInterval
 
@@ -114,6 +115,7 @@ struct CodexTurnLookup: Sendable {
         host = session.host
         harness = session.harness
         hasPersistentHost = session.hasPersistentHostEntry
+        process = root.process
         self.start = start
         lastSeen = seen
     }
@@ -123,6 +125,17 @@ struct CodexTurnLookup: Sendable {
               session.isStale || session.reason == "exited" || (session.state == .working && session.instances.count == 1),
               let evidence = session.latestTurnEvidence else { return false }
         return Key(session, evidence: evidence) == key
+    }
+
+    /// The board filters out ended terminals before projection (ADR-0004).
+    /// A hidden row is only evidence of loss if the same root actually exited.
+    func matchesExit(_ row: MonitorSessionAggregate) -> Bool {
+        guard row.sessionId == key.sessionID, row.harness == harness, !row.isAlive, !row.isOrphanSubagent,
+              row.rootInstanceId == key.evidence.rootInstanceId, let root = row.rootInstance,
+              root.instanceId == row.rootInstanceId, root.turnGeneration == key.evidence.turnGeneration,
+              root.forkedFrom == key.evidence.forkedFrom, root.primaryState == .finished, root.reason == "exited"
+        else { return false }
+        return root.process == nil || root.process == process
     }
 
     func result(from metadata: CodexTurnMetadata) -> SessionStateWatermark? {
