@@ -674,6 +674,8 @@ final class SessionReadStateTests: XCTestCase {
                                              turnGeneration: 0)
             reopened.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
             XCTAssertEqual(reopened.sessions.first { $0.id == nextID }?.displayState, .stale)
+            reopened.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [previous]))
+            XCTAssertTrue(reopened.attentionQueue.isEmpty)
             reopened.flushPersistence()
         }
     }

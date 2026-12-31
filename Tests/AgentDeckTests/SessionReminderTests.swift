@@ -146,6 +146,33 @@ final class SessionReminderTests: XCTestCase {
         XCTAssertTrue(alerts.isEmpty)
     }
 
+    func testStartingANewTurnAtTheSameInstantRetiresTheOldResultAcrossColdReplay() {
+        for later in [completion.updatedAt, "2026-12-21T07:05:00Z"] {
+            let local = fileStore()
+            let store = makeStore(local)
+            report([completion], to: store)
+            let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                                             cwd: "/tmp", title: "Task", updatedAt: later, turnGeneration: 2)
+            report([next], to: store)
+            report([], to: store)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            store.flushPersistence()
+            let reopened = makeStore(local)
+            var replay = completion
+            replay.instances[0].turnGeneration = 0
+            report([replay], to: reopened)
+            XCTAssertTrue(reopened.attentionQueue.isEmpty)
+            report([], to: reopened)
+            XCTAssertTrue(reopened.sessions.isEmpty)
+            clock.now.addTimeInterval(600)
+            let current = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+                                                cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:06:00Z",
+                                                turnGeneration: 2)
+            report([current], to: reopened)
+            XCTAssertEqual(reopened.attentionQueue.map(\.stateSince), [current.updatedAt])
+        }
+    }
+
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)

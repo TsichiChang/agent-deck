@@ -963,6 +963,7 @@ public struct SessionStateEngine: Sendable {
             if previous == nil, records[session.id]?.acknowledgement == result { continue }
             // A later host lookup can supply the real jump target for a previously
             // status-only result. A transient lookup failure must never erase it.
+            if previous?.retired == true, previous?.hasObserved(result) == true { continue }
             if result.matchesAcknowledgement(previous?.watermark),
                previous?.watermark.resultHost != nil || result.resultHost == nil { continue }
             guard var saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
@@ -1157,14 +1158,18 @@ public struct SessionStateEngine: Sendable {
         guard !threads.isEmpty || !owners.isEmpty || !subagentIDs.isEmpty else { return false }
         var retired: [String] = []
         for (id, record) in records {
-            guard let saved = record.result?.watermark else { continue }
+            guard let saved = record.result?.watermark, record.result?.retired != true else { continue }
             if subagentIDs.contains(id), saved.rootInstanceId == id {
                 retired.append(id)
                 continue
             }
-            guard let event = owners[id] ?? saved.resultThread.flatMap({ threads[$0] }),
-                  DeckSession.compareTimestampsDescending(event.stateSince, saved.stateSince) == .orderedAscending
-            else { continue }
+            guard let event = owners[id] ?? saved.resultThread.flatMap({ threads[$0] }) else { continue }
+            let order = DeckSession.compareTimestampsDescending(event.stateSince, saved.stateSince)
+            // Within a continuous observation the monitor can start another turn in the same second.
+            let advanced = order == .orderedSame && owners[id] != nil && saved.turnGeneration > 0
+                && event.turnGeneration > saved.turnGeneration && event.matchesSource(saved)
+                && state.sessions.contains { $0.id == id && !$0.isRetainedReminder && $0.latestTurnEvidence == saved }
+            guard order == .orderedAscending || advanced else { continue }
             // A missing host index cannot invalidate the native root's own new turn.
             // A different provider, however, needs positive evidence of the same host.
             let sameRoot = event.rootInstanceId == saved.rootInstanceId && event.matchesSource(saved)
@@ -1173,7 +1178,10 @@ public struct SessionStateEngine: Sendable {
             retired.append(id)
         }
         for id in retired {
-            if records[id]?.acknowledgement == nil {
+            if !subagentIDs.contains(id) {
+                // Persist the identity independently of acceptance. A cold replay must stay silent.
+                records[id]?.result?.retired = true
+            } else if records[id]?.acknowledgement == nil {
                 records.removeValue(forKey: id)
             } else {
                 records[id]?.result = nil
