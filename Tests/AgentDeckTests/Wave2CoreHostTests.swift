@@ -442,7 +442,8 @@ final class Wave2CoreHostTests: XCTestCase {
         XCTAssertEqual(feedbackCount, 0)
         XCTAssertEqual(monitorCount, 0)
 
-        // 5. Monitor status lifecycle notifies ONLY monitorStatusSlice.
+        // 5. Connecting only changes the monitor status. Losing the stream also
+        // withdraws the selected session's command eligibility exactly once.
         resetCounts()
         store.startMonitoring()
         XCTAssertEqual(store.monitorStatusSlice.connectionState, .connecting)
@@ -458,7 +459,8 @@ final class Wave2CoreHostTests: XCTestCase {
         }
         XCTAssertEqual(store.monitorStatusSlice.monitorError, "daemon offline")
         XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(gateCount, 0)
+        XCTAssertFalse(store.commandGateSlice.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(gateCount, 1)
         XCTAssertEqual(feedbackCount, 0)
         store.stopMonitoring(synchronously: false)
     }
