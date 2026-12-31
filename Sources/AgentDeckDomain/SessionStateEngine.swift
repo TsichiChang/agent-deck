@@ -716,20 +716,34 @@ public struct SessionStateEngine: Sendable {
         let workspaceOverride: String?
     }
 
-    package mutating func recoverTurn(
-        sessionID: String, harness: DeckHarness, host: DeckHost, hasPersistentHost: Bool,
-        result: SessionStateWatermark, now: Date
-    ) -> SessionStateUpdate? {
-        guard let snapshot = lastSnapshot else { return nil }
-        // Use the same host identity for a result read from history and its live replay.
-        var result = result
-        result.resultHost = .init(host)
-        result.owner = .init(harness: harness, groupId: nil, isFork: result.forkedFrom != nil)
+    package struct RecoveredTurn: Sendable {
+        let id: String
+        let harness: DeckHarness
+        let host: DeckHost
+        let persistent: Bool
+        let result: SessionStateWatermark
+
+        package init(sessionID: String, harness: DeckHarness, host: DeckHost,
+                     hasPersistentHost: Bool, result: SessionStateWatermark) {
+            id = sessionID
+            self.harness = harness
+            self.host = host
+            persistent = hasPersistentHost
+            var event = result
+            event.resultHost = .init(host)
+            event.owner = .init(harness: harness, groupId: nil, isFork: event.forkedFrom != nil)
+            self.result = event
+        }
+    }
+
+    package mutating func recoverTurn(_ turn: RecoveredTurn, now: Date) -> SessionStateUpdate? {
+        guard let snapshot = lastSnapshot, let occurred = RFC3339DateParser.parse(turn.result.stateSince),
+              occurred <= now else { return nil }
         return runIngestionPipeline(
             snapshot: snapshot, hosts: lastHosts, projects: configuredProjects, favorites: state.favorites,
             harnessCatalog: harnessCatalog, projectFilter: state.projectFilter, hostFilter: state.hostFilter,
             harnessFilter: state.harnessFilter, selectedSessionID: state.selectedSessionID, autoSort: true,
-            now: now, recovered: (sessionID, harness, host, hasPersistentHost, result)
+            now: now, recovered: turn
         )
     }
 
@@ -745,7 +759,7 @@ public struct SessionStateEngine: Sendable {
         selectedSessionID: String?,
         autoSort: Bool,
         now: Date,
-        recovered: (id: String, harness: DeckHarness, host: DeckHost, persistent: Bool, result: SessionStateWatermark)? = nil
+        recovered: RecoveredTurn? = nil
     ) -> SessionStateUpdate {
         let persistent = hosts.persistentHostSessionIDs
         let projectIndex = DeckProjectIndex(projects)

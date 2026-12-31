@@ -153,7 +153,7 @@ struct CodexTurnLookup: Sendable {
         return root.process == nil || root.process == process
     }
 
-    func result(from metadata: CodexTurnMetadata) -> SessionStateWatermark? {
+    func result(from metadata: CodexTurnMetadata) -> SessionStateEngine.RecoveredTurn? {
         guard metadata.threadID == threadID, metadata.turnID.nonEmptyTrimmed != nil,
               Double(metadata.startedAt) == start, Double(metadata.completedAt) > lastSeen,
               metadata.completedAt < 253_402_300_800 else { return nil } // RFC 3339 ends at year 9999.
@@ -166,11 +166,13 @@ struct CodexTurnLookup: Sendable {
         }
         let timestamp = Date(timeIntervalSince1970: Double(metadata.completedAt))
         let evidence = key.evidence
-        return SessionStateWatermark(
+        let result = SessionStateWatermark(
             state: state, stateSince: timestamp.ISO8601Format(.init(includingFractionalSeconds: true)),
             turnGeneration: evidence.turnGeneration, rootInstanceId: evidence.rootInstanceId,
             hostThreadId: evidence.hostThreadId, forkedFrom: evidence.forkedFrom,
             reason: metadata.status == "interrupted" ? "user_interrupted" : nil
         )
+        return .init(sessionID: key.sessionID, harness: harness, host: host,
+                     hasPersistentHost: hasPersistentHost, result: result)
     }
 }

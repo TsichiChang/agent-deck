@@ -1144,10 +1144,7 @@ public final class DeckStore: ObservableObject {
                 guard !Task.isCancelled, let metadata = try? await reader.latestCodexTurn(threadID: lookup.threadID),
                       !Task.isCancelled, let result = lookup.result(from: metadata), let self,
                       self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
-                      let update = self.engine.recoverTurn(
-                          sessionID: lookup.key.sessionID, harness: lookup.harness, host: lookup.host,
-                          hasPersistentHost: lookup.hasPersistentHost, result: result, now: self.reminderClock.now
-                      )
+                      let update = self.engine.recoverTurn(result, now: self.reminderClock.now)
                 else { return }
                 self.handleIngestionUpdate(update, isFirstSnapshot: false)
                 // The empty scan preceded this lookup, so it couldn't watch the
