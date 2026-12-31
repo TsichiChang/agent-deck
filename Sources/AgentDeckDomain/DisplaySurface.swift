@@ -379,13 +379,13 @@ extension DeckSession {
         if let hostLineage = host.lineageMetadata {
             return hostLineage.branchLabel
         }
-        guard !instances.isEmpty,
-              let root = instances.first(where: { $0.instanceId == (rootInstanceId ?? id) }) else { return nil }
-        if let source = root.forkedFrom?.nonEmptyTrimmed {
+        let root = instances.first { $0.instanceId == (rootInstanceId ?? id) }
+        let saved = isRetainedReminder ? confirmedResult : nil
+        if let source = (root?.forkedFrom ?? saved?.forkedFrom)?.nonEmptyTrimmed {
             let native = MonitorSessionProjector.extractNativeSessionID(from: source, harness: harness)
             return "分支 · 来自 " + native.suffix(8)
         }
-        return root.role == "fork" ? "分支" : nil
+        return root?.role == "fork" || saved?.owner?.isFork == true ? "分支" : nil
     }
 }
 

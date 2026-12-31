@@ -3,6 +3,24 @@ import Combine
 import Foundation
 
 @MainActor
+protocol ReminderClock {
+    var now: Date { get }
+    func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
+}
+
+private struct SystemReminderClock: ReminderClock {
+    var now: Date { Date() }
+
+    func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(wallDeadline: .now() + max(0, date.timeIntervalSinceNow))
+        timer.setEventHandler { MainActor.assumeIsolated { action() } }
+        timer.resume()
+        return AnyCancellable { timer.cancel() }
+    }
+}
+
+@MainActor
 public final class DeckStore: ObservableObject {
     private struct RegisteredDisplaySurface {
         let id: String
@@ -104,6 +122,8 @@ public final class DeckStore: ObservableObject {
     private let hostActionCoordinator: HostActionCoordinator
     private var attentionNavigator = AttentionQueueNavigator()
     private var engine: SessionStateEngine
+    var reminderClock: any ReminderClock = SystemReminderClock()
+    private var reminderTimer: (deadline: Date, token: AnyCancellable)?
     private var monitorTask: Task<Void, Never>?
     private var checkedTurns: Set<CodexTurnLookup.Key> = []
     private var turnLookups: [CodexTurnLookup.Key: (request: CodexTurnLookup, task: Task<Void, Never>)] = [:]
@@ -363,7 +383,7 @@ public final class DeckStore: ObservableObject {
         guard catalog != engine.harnessCatalog else { return }
         let update = engine.reapplyContext(
             harnessCatalog: catalog,
-            autoSort: true
+            autoSort: true, now: reminderClock.now
         )
         applyEngineReadErrorAndTransitions(update, updateLastRefresh: false)
         publishBoardUpdate()
@@ -665,7 +685,7 @@ public final class DeckStore: ObservableObject {
             projects: configuredProjects,
             favorites: preferences.favorites,
             t3Enabled: currentEnabled,
-            autoSort: true
+            autoSort: true, now: reminderClock.now
         )
         applyEngineReadErrorAndTransitions(update, updateLastRefresh: engine.hasIngestedSnapshot)
         publishBoardUpdate()
@@ -675,7 +695,23 @@ public final class DeckStore: ObservableObject {
         preferencesChanged?()
     }
 
+    /// A single wall-clock alarm also covers idle monitor streams and a sleeping Mac.
+    private func scheduleReminderExpiry() {
+        let next = sessions.lazy.compactMap(\.reminderDeadline).min()
+        guard next != reminderTimer?.deadline else { return }
+        reminderTimer = nil
+        guard let next else { return }
+        reminderTimer = (next, reminderClock.schedule(at: next) { [weak self] in
+            guard let self, self.reminderTimer?.deadline == next else { return }
+            self.reminderTimer = nil
+            let update = self.engine.expireReminders(at: self.reminderClock.now)
+            self.applyBoardMutation(update)
+            if !update.boardChanged { self.scheduleReminderExpiry() }
+        })
+    }
+
     private func publishBoardUpdate() {
+        scheduleReminderExpiry()
         updateHostMonitoring()
         syncCommandGateSlice()
         let snapshotChanged = updateSurfaceSnapshot()
@@ -798,7 +834,9 @@ public final class DeckStore: ObservableObject {
         if isMonitorConnected {
             isMonitorConnected = false
             syncMonitorStatusSlice()
-            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false, recoverResults: false)
+            applyEngineReadErrorAndTransitions(
+                engine.disconnectMonitor(now: reminderClock.now), updateLastRefresh: false, recoverResults: false
+            )
             publishBoardUpdate()
         } else {
             syncMonitorStatusSlice()
@@ -875,7 +913,7 @@ public final class DeckStore: ObservableObject {
             } else {
                 hostResolutionGeneration &+= 1
             }
-            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false)
+            applyEngineReadErrorAndTransitions(engine.disconnectMonitor(now: reminderClock.now), updateLastRefresh: false)
             if let reason, !reason.isEmpty {
                 let next = [reason]
                 if errors != next { errors = next }
@@ -942,7 +980,7 @@ public final class DeckStore: ObservableObject {
             projects: configuredProjects,
             favorites: preferences.favorites,
             autoSort: true,
-            disconnected: disconnected
+            disconnected: disconnected, now: reminderClock.now
         )
         handleIngestionUpdate(update, isFirstSnapshot: isFirstSnapshot)
         harnessOnboarding?.observeHeartbeats(in: snapshot)
@@ -965,7 +1003,7 @@ public final class DeckStore: ObservableObject {
             projects: configuredProjects,
             favorites: preferences.favorites,
             t3Enabled: isT3Enabled,
-            autoSort: true
+            autoSort: true, now: reminderClock.now
         )
         handleIngestionUpdate(update, isFirstSnapshot: false)
     }
@@ -1002,7 +1040,7 @@ public final class DeckStore: ObservableObject {
                 projects: self.configuredProjects,
                 favorites: self.preferences.favorites,
                 t3Enabled: self.isT3Enabled,
-                autoSort: true
+                autoSort: true, now: reminderClock.now
             )
             self.handleIngestionUpdate(update, isFirstSnapshot: false)
             return update.boardChanged
@@ -1063,7 +1101,7 @@ public final class DeckStore: ObservableObject {
                       self.canRecover(lookup, current: self.sessions.first { $0.id == lookup.key.sessionID }),
                       let update = self.engine.recoverTurn(
                           sessionID: lookup.key.sessionID, harness: lookup.harness, host: lookup.host,
-                          hasPersistentHost: lookup.hasPersistentHost, result: result
+                          hasPersistentHost: lookup.hasPersistentHost, result: result, now: self.reminderClock.now
                       )
                 else { return }
                 self.handleIngestionUpdate(update, isFirstSnapshot: false)
@@ -1278,7 +1316,7 @@ public final class DeckStore: ObservableObject {
                 favorites: preferences.favorites,
                 removedProjectIDs: removed,
                 t3Enabled: currentT3Enabled,
-                autoSort: true
+                autoSort: true, now: reminderClock.now
             )
             applyEngineReadErrorAndTransitions(update, updateLastRefresh: engine.hasIngestedSnapshot)
             engineChanged = update.boardChanged
@@ -1539,11 +1577,13 @@ private extension DeckSession {
         guard host.hasSameSessionTarget(as: requested.host),
               harness == requested.harness, nativeSessionId == requested.nativeSessionId,
               rootInstanceId == requested.rootInstanceId, groupId == requested.groupId,
-              watermark == requested.watermark,
+              watermark == requested.watermark
+                || (requested.isRetainedReminder && watermark.suppliesMissingCounter(for: requested.watermark)),
               (hasUnseenFinished && requested.hasUnseenFinished) || (hasUnseenError && requested.hasUnseenError)
         else { return false }
-        // T3 owns its lineage. Other hosts use the monitor root, never a child worker.
-        if host.lineageMetadata != nil { return true }
+        // The matching watermarks already include the fork identity when either
+        // side has no live root. T3 also owns its lineage independently of the root.
+        if host.lineageMetadata != nil || isRetainedReminder || requested.isRetainedReminder { return true }
         let rootID = rootInstanceId ?? id
         let root = instances.first { $0.instanceId == rootID }
         let original = requested.instances.first { $0.instanceId == rootID }

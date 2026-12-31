@@ -426,7 +426,8 @@ public struct SessionStateEngine: Sendable {
         favorites: Set<String>? = nil,
         harnessCatalog: HarnessCatalog? = nil,
         autoSort: Bool = true,
-        disconnected: Bool = false
+        disconnected: Bool = false,
+        now: Date = Date()
     ) -> SessionStateUpdate {
         monitorDisconnected = disconnected
         lastSnapshot = snapshot
@@ -448,14 +449,14 @@ public struct SessionStateEngine: Sendable {
             hostFilter: state.hostFilter,
             harnessFilter: state.harnessFilter,
             selectedSessionID: state.selectedSessionID,
-            autoSort: autoSort
+            autoSort: autoSort, now: now
         )
     }
 
     /// Reconnecting the transport alone does not establish liveness for any Session.
-    package mutating func disconnectMonitor() -> SessionStateUpdate {
+    package mutating func disconnectMonitor(now: Date) -> SessionStateUpdate {
         monitorDisconnected = true
-        return reapplyContext()
+        return reapplyContext(now: now)
     }
 
     /// Re-runs projection and board state when preferences, configured projects, favorites,
@@ -468,7 +469,8 @@ public struct SessionStateEngine: Sendable {
         harnessCatalog: HarnessCatalog? = nil,
         removedProjectIDs: Set<UUID> = [],
         t3Enabled: Bool? = nil,
-        autoSort: Bool = true
+        autoSort: Bool = true,
+        now: Date = Date()
     ) -> SessionStateUpdate {
         if let hosts {
             lastHosts = hosts
@@ -500,7 +502,7 @@ public struct SessionStateEngine: Sendable {
                 hostFilter: nextHostFilter,
                 harnessFilter: state.harnessFilter,
                 selectedSessionID: state.selectedSessionID,
-                autoSort: autoSort
+                autoSort: autoSort, now: now
             )
         }
 
@@ -520,6 +522,21 @@ public struct SessionStateEngine: Sendable {
         return SessionStateUpdate(state: state, boardChanged: changed)
     }
 
+    /// A deadline affects the board only. Never replay a snapshot or mark the result as read.
+    package mutating func expireReminders(at now: Date) -> SessionStateUpdate {
+        let remaining = state.sessions.filter { session in
+            guard let deadline = session.reminderDeadline else { return true }
+            return deadline > now
+        }
+        let next = Self.buildBoardState(
+            sessions: remaining, projectFilter: state.projectFilter, hostFilter: state.hostFilter,
+            harnessFilter: state.harnessFilter,
+            selectedSessionID: state.selectedSessionID, favorites: state.favorites
+        )
+        let changed = commitBoardState(next)
+        return SessionStateUpdate(state: state, boardChanged: changed)
+    }
+
     /// Marks an unseen `error` or `finished` Session as read and returns dirty watermarks for async persistence.
     /// `waiting_input` sessions remain in the `Attention Queue` until the monitor resolves the blocker.
     @discardableResult
@@ -529,8 +546,7 @@ public struct SessionStateEngine: Sendable {
             return SessionStateUpdate(state: state, boardChanged: false)
         }
         var nextSessions = state.sessions
-        let watermark = nextSessions[index].acknowledge(preserving: records[sessionID]?.acknowledgement)
-        let dirtyWatermarks = mergeAndPruneWatermarks([sessionID: watermark], activeSessions: nextSessions)
+        let dirtyWatermarks = recordAcknowledgement(at: index, in: &nextSessions)
         let nextState = Self.buildBoardState(
             sessions: nextSessions,
             projectFilter: state.projectFilter,
@@ -549,6 +565,13 @@ public struct SessionStateEngine: Sendable {
             transitionedSessions: [],
             dirtyWatermarks: dirtyWatermarks
         )
+    }
+
+    private mutating func recordAcknowledgement(at index: Int, in sessions: inout [DeckSession]) -> [String: SessionStateWatermark]? {
+        let id = sessions[index].id
+        let watermark = sessions[index].acknowledge(preserving: records[id])
+        if sessions[index].isRetainedReminder { sessions.remove(at: index) }
+        return mergeAndPruneWatermarks([id: watermark], activeSessions: sessions)
     }
 
     /// Selects a Session by ID, clearing only active filters that would hide it,
@@ -585,9 +608,8 @@ public struct SessionStateEngine: Sendable {
         var dirtyWatermarks: [String: SessionStateWatermark]?
         var didAcknowledge = false
         if acknowledge && (nextSessions[index].hasUnseenError || nextSessions[index].hasUnseenFinished) {
-            let watermark = nextSessions[index].acknowledge(preserving: records[sessionID]?.acknowledgement)
             didAcknowledge = true
-            dirtyWatermarks = mergeAndPruneWatermarks([sessionID: watermark], activeSessions: nextSessions)
+            dirtyWatermarks = recordAcknowledgement(at: index, in: &nextSessions)
         }
 
         let nextState = Self.buildBoardState(
@@ -696,7 +718,7 @@ public struct SessionStateEngine: Sendable {
 
     package mutating func recoverTurn(
         sessionID: String, harness: DeckHarness, host: DeckHost, hasPersistentHost: Bool,
-        result: SessionStateWatermark
+        result: SessionStateWatermark, now: Date
     ) -> SessionStateUpdate? {
         guard let snapshot = lastSnapshot else { return nil }
         // Use the same host identity for a result read from history and its live replay.
@@ -707,7 +729,7 @@ public struct SessionStateEngine: Sendable {
             snapshot: snapshot, hosts: lastHosts, projects: configuredProjects, favorites: state.favorites,
             harnessCatalog: harnessCatalog, projectFilter: state.projectFilter, hostFilter: state.hostFilter,
             harnessFilter: state.harnessFilter, selectedSessionID: state.selectedSessionID, autoSort: true,
-            recovered: (sessionID, harness, host, hasPersistentHost, result)
+            now: now, recovered: (sessionID, harness, host, hasPersistentHost, result)
         )
     }
 
@@ -722,11 +744,17 @@ public struct SessionStateEngine: Sendable {
         harnessFilter: DeckHarness?,
         selectedSessionID: String?,
         autoSort: Bool,
+        now: Date,
         recovered: (id: String, harness: DeckHarness, host: DeckHost, persistent: Bool, result: SessionStateWatermark)? = nil
     ) -> SessionStateUpdate {
         let persistent = hosts.persistentHostSessionIDs
         let projectIndex = DeckProjectIndex(projects)
-        let previousIndices = Dictionary(uniqueKeysWithValues: state.sessions.indices.map { (state.sessions[$0].id, $0) })
+        // An independent reminder cannot establish live continuity for a stale scan,
+        // even if the root ID and generation happen to be the same.
+        let previousIndices = Dictionary(uniqueKeysWithValues: state.sessions.indices.compactMap { index in
+            let session = state.sessions[index]
+            return session.isRetainedReminder ? nil : (session.id, index)
+        })
 
         // Stage 1: Deduplicate identical `aggregate.sessionId` (non-stale wins over stale shadow).
         var deduped: [MonitorSessionAggregate] = []
@@ -757,6 +785,7 @@ public struct SessionStateEngine: Sendable {
         var slots: [ProjectionSlot] = []
         slots.reserveCapacity(deduped.count)
         var ownerGroups: [String: [ResolvedAggregateEntry]] = [:]
+        var subagentIDs = Set<String>()
 
         for aggregate in deduped {
             let id = aggregate.sessionId
@@ -766,6 +795,12 @@ public struct SessionStateEngine: Sendable {
             let host = hosts.hostsBySessionID[id] ?? .statusOnly(kind: fallbackHostKind)
             let hasPersistentHost = aggregate.hasPersistentHost(in: persistent)
             let isSubagent = (host.lineageMetadata?.isSubagent == true) || aggregate.isOrphanSubagent
+            // A first scan may have listed a child before the host or native parent
+            // was known. It must not return as an independent reminder later.
+            if isSubagent { subagentIDs.insert(id) }
+            for child in aggregate.instances where child.parentInstanceId != nil && child.instanceId != aggregate.rootInstanceId {
+                subagentIDs.insert(child.instanceId)
+            }
             let entry = ResolvedAggregateEntry(
                 aggregate: aggregate,
                 host: host,
@@ -778,12 +813,18 @@ public struct SessionStateEngine: Sendable {
                 workspaceOverride: nil
             )
 
-            if let ownerKey = host.ownerThreadGroupKey {
+            if !isSubagent, !aggregate.isAlive, !hasPersistentHost {
+                // An ended terminal can deliver its first explicit result in the
+                // same scan that removes it. An exit by itself proves nothing.
+                if aggregate.turnEvidence(after: nil, host: host)?.result(for: aggregate.aggregatedState) != nil {
+                    slots.append(.standalone(entry))
+                }
+            } else if let ownerKey = host.ownerThreadGroupKey {
                 if ownerGroups[ownerKey] == nil {
                     slots.append(.ownerGroup(ownerKey))
                 }
                 ownerGroups[ownerKey, default: []].append(entry)
-            } else if !isSubagent && (aggregate.isAlive || hasPersistentHost) {
+            } else if !isSubagent {
                 slots.append(.standalone(entry))
             }
         }
@@ -824,7 +865,7 @@ public struct SessionStateEngine: Sendable {
         indexByID.reserveCapacity(resolvedEntries.count)
         var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
         var nextHostReadStates: [String: HostCompletionReadState] = [:]
-        var hiddenRecovery: DeckSession?
+        var removedResults: [DeckSession] = []
 
         for entry in resolvedEntries {
             let id = entry.aggregate.sessionId
@@ -846,20 +887,27 @@ public struct SessionStateEngine: Sendable {
                 disconnected: monitorDisconnected,
                 recoveredResult: recovered?.id == id ? recovered?.result : nil
             )
-            // A cold scan may replay an earlier owner turn before reaching the latest
-            // one. A worker error has its own clock and must not suppress the owner.
-            if let latest = records[id]?.latestResult, let event = projectedSession.confirmedResult,
-               latest.errorWatermarks == nil, event.errorWatermarks == nil, event.matchesSource(latest),
-               DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending,
-               hosts.pendingQuestionsBySessionID[id]?.isEmpty != false {
-                continue
-            }
-            if recovered?.id == id && projectedSession.instances.isEmpty && !projectedSession.requiresAttention {
-                // An interruption is a confirmed result even when it has no card.
-                hiddenRecovery = projectedSession
-                continue
-            }
+            // Keep the monitored root and its host questions during an older result replay.
+            // Workers have independent clocks and must keep their own priority.
             var session = projectedSession
+            if let latest = records[id]?.latestResult, let event = session.confirmedResult,
+               latest.errorWatermarks == nil, event.errorWatermarks == nil, event.matchesSource(latest),
+               DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending {
+                guard session.isAlive || (entry.hasPersistentHost && !session.instances.isEmpty) else { continue }
+                session.isEarlierTurnReplay = true
+                session.latestTurnEvidence = nil
+                session.projectedError = nil
+                session.hasUnseenFinished = false
+                session.hasUnseenError = false
+            } else if let reconciledWatermark {
+                newlyReconciledWatermarks[id] = reconciledWatermark
+            }
+            if entry.aggregate.instances.isEmpty || (!entry.aggregate.isAlive && !entry.hasPersistentHost) {
+                // Apply the same retention rules to terminal events and read-only
+                // lookups of missing owners, including concurrent replies.
+                removedResults.append(projectedSession)
+                continue
+            }
             session.monitorDisconnected = monitorDisconnected
             if session.hasUnseenFinished, session.host == entry.host, let result = session.confirmedResult,
                let evidence = hosts.completionEvidenceBySessionID[id] {
@@ -879,21 +927,7 @@ public struct SessionStateEngine: Sendable {
                 indexByID[id] = projected.count
                 projected.append(session)
             }
-            if let reconciledWatermark {
-                newlyReconciledWatermarks[id] = reconciledWatermark
-            }
         }
-
-        // Concurrent answers for the same snapshot must not evict one another.
-        if recovered != nil {
-            for prior in state.sessions where prior.instances.isEmpty && prior.requiresAttention
-                && prior.confirmedResult != nil && indexByID[prior.id] == nil {
-                indexByID[prior.id] = projected.count
-                projected.append(prior)
-                nextHostReadStates[prior.id] = hostReadStates[prior.id]
-            }
-        }
-        hostReadStates = nextHostReadStates
 
         // A host question changes what needs attention, not the underlying
         // monitor instances or their execution counts (ADR-0002).
@@ -901,6 +935,33 @@ public struct SessionStateEngine: Sendable {
             guard let index = indexByID[id], projected[index].canReceiveHostQuestions else { continue }
             projected[index].pendingHostQuestions = questions
         }
+
+        // Compare with the previous result before committing this snapshot's notification baseline.
+        let transitions = detectTransitions(in: projected)
+        let observedSessions = removedResults.isEmpty ? projected : projected + removedResults
+        var resultsChanged = retireSupersededResults(in: observedSessions, subagentIDs: subagentIDs)
+        for session in observedSessions {
+            guard let result = session.confirmedResult else { continue }
+            let previous = records[session.id]?.result
+            if previous == nil, records[session.id]?.acknowledgement == result { continue }
+            // A later host lookup can supply the real jump target for a previously
+            // status-only result. A transient lookup failure must never erase it.
+            if result.matchesAcknowledgement(previous?.watermark),
+               previous?.watermark.resultHost != nil || result.resultHost == nil { continue }
+            guard let saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
+            records[session.id, default: SessionReadRecord()].result = saved
+            resultsChanged = true
+        }
+        let dirtyWatermarks = mergeAndPruneWatermarks(newlyReconciledWatermarks, activeSessions: projected)
+
+        // Only observations can change a turn, its read marker or its notification history.
+        // Fill gaps after reconciliation and pruning, before sorting and building all surfaces.
+        for reminder in independentReminders(at: now, live: projected, indexByID: indexByID) {
+            indexByID[reminder.id] = projected.count
+            projected.append(reminder)
+            nextHostReadStates[reminder.id] = hostReadStates[reminder.id]
+        }
+        hostReadStates = nextHostReadStates
 
         let orderedSessions: [DeckSession]
         if autoSort {
@@ -922,38 +983,12 @@ public struct SessionStateEngine: Sendable {
             orderedSessions = old + added
         }
 
-        // Compare with the previous result before committing this snapshot's notification baseline.
-        let transitions = detectTransitions(in: orderedSessions)
-        let observedSessions = hiddenRecovery.map { orderedSessions + [$0] } ?? orderedSessions
-        var resultsChanged = retireSupersededResults(in: observedSessions)
-        for session in observedSessions {
-            guard let result = session.confirmedResult else { continue }
-            let previous = records[session.id]?.result
-            if previous == nil, records[session.id]?.acknowledgement == result { continue }
-            // A later host lookup can supply the real jump target for a previously
-            // status-only result. A transient lookup failure must never erase it.
-            if result.matchesAcknowledgement(previous?.watermark),
-               previous?.watermark.resultHost != nil || result.resultHost == nil { continue }
-            guard let saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
-            records[session.id, default: SessionReadRecord()].result = saved
-            resultsChanged = true
-        }
-        let dirtyWatermarks = mergeAndPruneWatermarks(newlyReconciledWatermarks, activeSessions: orderedSessions)
-
-        // Pass 4: Auto-clear missing harness filter, build Attention Queue, filtered visible board,
-        // selection sync (never auto-acknowledging), and workspace/host/harness counts.
-        let effectiveHarnessFilter: DeckHarness?
-        if let harnessFilter, !orderedSessions.contains(where: { $0.harness == harnessFilter }) {
-            effectiveHarnessFilter = nil
-        } else {
-            effectiveHarnessFilter = harnessFilter
-        }
-
+        // Build the queue, filtered board, selection and counts from the same list.
         let nextState = Self.buildBoardState(
             sessions: orderedSessions,
             projectFilter: projectFilter,
             hostFilter: hostFilter,
-            harnessFilter: effectiveHarnessFilter,
+            harnessFilter: harnessFilter,
             selectedSessionID: selectedSessionID,
             favorites: favorites
         )
@@ -1020,29 +1055,67 @@ public struct SessionStateEngine: Sendable {
         return SessionStateUpdate(state: state, boardChanged: changed)
     }
 
-    private mutating func retireSupersededResults(in sessions: [DeckSession]) -> Bool {
+    private func independentReminders(
+        at now: Date, live: [DeckSession], indexByID: [String: Int]
+    ) -> [DeckSession] {
+        // A worker-only proxy uses the host thread ID, not the missing root's ID.
+        var visibleOwners: [String: T3ThreadIdentity] = [:]
+        for session in live {
+            if case .t3(let owner) = session.host, let id = owner.threadId { visibleOwners[id] = owner }
+        }
+        var reminders: [String: DeckSession] = [:]
+        var latest: [T3ThreadIdentity: (date: Date, id: String)] = [:]
+        for (id, record) in records where indexByID[id] == nil {
+            let reminder = record.pendingResult(at: now)?.reminder(sessionID: id)
+            // A rotated provider can replay an old result after the current one.
+            // Include handled results so accepting the latest cannot uncover a prior card.
+            if let event = reminder?.confirmedResult ?? record.acknowledgement,
+               let thread = event.resultThread, let date = DeckSession.parseISO8601(event.stateSince),
+               event.rootInstanceId == id, date <= now {
+                if let threadID = thread.threadId, let owner = visibleOwners[threadID],
+                   owner.environmentId == nil || owner.environmentId == thread.environmentId { continue }
+                if let prior = latest[thread] {
+                    if (date, id) <= (prior.date, prior.id) { continue }
+                    reminders[prior.id] = nil
+                }
+                latest[thread] = (date, id)
+            }
+            reminders[id] = reminder
+        }
+        return Array(reminders.values)
+    }
+
+    private mutating func retireSupersededResults(in sessions: [DeckSession], subagentIDs: Set<String>) -> Bool {
         // T3 can rotate its native provider without changing the visible owner.
         // Only the root's turn event can invalidate a reminder. A host question,
         // worker's activity, scan time or stale timestamp cannot.
         var owners: [String: SessionStateWatermark] = [:]
-        var threads: [String: SessionStateWatermark] = [:]
+        var threads: [T3ThreadIdentity: SessionStateWatermark] = [:]
         for session in sessions {
             guard let event = session.latestTurnEvidence,
                   event.state == .working || event.state == .waitingInput || session.confirmedResult != nil,
                   session.instances.isEmpty || session.instances.contains(where: {
                       $0.instanceId == event.rootInstanceId && $0.sessionId == session.id
                   }) else { continue }
-            if let thread = event.hostThreadId { threads[thread] = event }
+            if let thread = event.resultThread { threads[thread] = event }
             if event.state == .working || event.state == .waitingInput { owners[session.id] = event }
         }
-        guard !threads.isEmpty || !owners.isEmpty else { return false }
+        guard !threads.isEmpty || !owners.isEmpty || !subagentIDs.isEmpty else { return false }
         var retired: [String] = []
         for (id, record) in records {
-            guard let saved = record.result?.watermark,
-                  let event = owners[id] ?? saved.hostThreadId.flatMap({ threads[$0] }),
-                  event.hostThreadId == saved.hostThreadId, event.resultHost == saved.resultHost,
+            guard let saved = record.result?.watermark else { continue }
+            if subagentIDs.contains(id), saved.rootInstanceId == id {
+                retired.append(id)
+                continue
+            }
+            guard let event = owners[id] ?? saved.resultThread.flatMap({ threads[$0] }),
                   DeckSession.compareTimestampsDescending(event.stateSince, saved.stateSince) == .orderedAscending
             else { continue }
+            // A missing host index cannot invalidate the native root's own new turn.
+            // A different provider, however, needs positive evidence of the same host.
+            let sameRoot = event.rootInstanceId == saved.rootInstanceId && event.matchesSource(saved)
+            let sameThread = saved.resultThread != nil && event.resultThread == saved.resultThread
+            guard sameRoot || sameThread else { continue }
             retired.append(id)
         }
         for id in retired {
@@ -1582,11 +1655,15 @@ public struct SessionStateEngine: Sendable {
         sessions: [DeckSession],
         projectFilter: UUID?,
         hostFilter: DeckHostKind?,
-        harnessFilter: DeckHarness?,
+        harnessFilter requestedHarness: DeckHarness?,
         selectedSessionID: String?,
         favorites: Set<String>,
         sessionsRevision: UInt64 = 0
     ) -> SessionBoardState {
+        // Ingestion, acceptance and expiry can all remove the last card for a harness.
+        let harnessFilter = requestedHarness.flatMap { harness in
+            sessions.contains { $0.harness == harness } ? harness : nil
+        }
         let unfiltered = (projectFilter == nil && hostFilter == nil && harnessFilter == nil)
         var pending = 0
         var working = 0
@@ -1728,6 +1805,14 @@ public struct SessionStateEngine: Sendable {
     }
 }
 
+private extension SessionStateWatermark {
+    var resultThread: T3ThreadIdentity? {
+        guard case let .t3(environment, parent, source) = resultHost,
+              let hostThreadId, let environment, source == nil || source == hostThreadId else { return nil }
+        return .init(threadId: hostThreadId, forkedFromThreadId: parent, environmentId: environment)
+    }
+}
+
 private extension MonitorSessionAggregate {
     func errorResult(
         from failures: [MonitorInstanceState], owner: SessionStateWatermark?, host: DeckHost, turnGeneration: Int
@@ -1813,14 +1898,23 @@ private extension MonitorSessionAggregate {
 }
 
 extension DeckSession {
-    fileprivate mutating func acknowledge(preserving saved: SessionStateWatermark?) -> SessionStateWatermark {
+    fileprivate mutating func acknowledge(preserving record: SessionReadRecord?) -> SessionStateWatermark {
         hasUnseenError = false
         hasUnseenFinished = false
         // A worker can fail after its owner was accepted. Keep both acknowledgements
         // under the one visible session so removing the worker cannot revive the owner.
         let result = watermark
-        guard let errors = result.errorWatermarks, var owner = latestTurnEvidence,
-              owner.state == .finished, owner.matchesAcknowledgement(saved) else { return result }
+        guard let errors = result.errorWatermarks, let saved = record?.acknowledgement,
+              saved.state == .finished else { return result }
+        var owner: SessionStateWatermark
+        if isRetainedReminder {
+            guard record?.result?.hasObserved(saved) == true else { return result }
+            owner = saved
+        } else {
+            guard let live = latestTurnEvidence, live.state == .finished,
+                  live.matchesAcknowledgement(saved) else { return result }
+            owner = live
+        }
         owner.errorWatermarks = errors
         owner.resultHost = result.resultHost
         return owner

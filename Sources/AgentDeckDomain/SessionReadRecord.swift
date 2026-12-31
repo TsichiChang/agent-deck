@@ -3,6 +3,8 @@ import Foundation
 /// One slot per visible Session. An observed result consumes its notification opportunity
 /// even on a silent initial scan. This is independent of whether the user has read it.
 public struct SessionReadRecord: Codable, Equatable, Sendable {
+    static let retention: TimeInterval = 24 * 60 * 60
+
     var acknowledgement: SessionStateWatermark?
     var result: SavedSessionResult?
 
@@ -11,7 +13,7 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
     package func pendingResult(at now: Date) -> SavedSessionResult? {
         guard let result, result.isValid, result.watermark.state == .finished || result.watermark.state == .error,
               let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
-              now >= occurred, now < occurred.addingTimeInterval(24 * 60 * 60),
+              now >= occurred, now < occurred.addingTimeInterval(Self.retention),
               !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
         return result
     }
@@ -121,6 +123,23 @@ package struct SavedSessionResult: Codable, Equatable, Sendable {
             return watermark.hostThreadId == nil && (watermark.resultHost != nil || fallbackKind != nil)
                 && host.kind != .t3 && host.kind != .codexDesktop
         }
+    }
+
+    func reminder(sessionID: String) -> DeckSession? {
+        // agent-monitor uses the root instance ID as the key for a rooted Session.
+        // Do not recreate a result under another key or contradict its native fork.
+        guard sessionID == watermark.rootInstanceId,
+              watermark.forkedFrom == nil || (isFork && watermark.forkedFrom?.nonEmptyTrimmed != nil),
+              host.kind != .t3 && host.kind != .codexDesktop || host.deepLink != nil else { return nil }
+        var session = DeckSession(
+            sessionId: sessionID, harness: harness, state: .stale, lifecycle: .ended,
+            title: "会话 · " + sessionID.suffix(8), updatedAt: watermark.stateSince,
+            turnGeneration: watermark.turnGeneration, rootInstanceId: watermark.rootInstanceId,
+            groupId: groupId, host: host, hasUnseenError: watermark.state == .error,
+            hasUnseenFinished: watermark.state == .finished
+        )
+        session.latestTurnEvidence = watermark
+        return session
     }
 
     package var host: DeckHost {
