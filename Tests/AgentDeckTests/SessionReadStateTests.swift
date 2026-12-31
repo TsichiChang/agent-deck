@@ -2364,6 +2364,39 @@ extension SessionReadStateTests {
         return (paths.stateDBPath, history)
     }
 
+    func testStaleLiveRowsFollowExactCodexReceiptsAndExplicitHostArchivesWithoutMoreSnapshots() async throws {
+        let root = try fixture()
+        let paths = try codexHistoryFixture(root)
+        let path = try t3Fixture(root)
+        let clock = TestReminderClock()
+        let store = hostReadStore(in: root, withT3: true, clock: clock)
+        let rows = [session("codex:original", .codex), session("codex:fork", .codex, state: .error),
+                    session("claude:native-claude-top", .claude, state: .error)]
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
+        clock.now.addTimeInterval(120)
+        store.ingestSnapshot(.init(capturedAt: lost(rows[0]).updatedAt, sessions: rows.map { lost($0) }))
+        XCTAssertEqual(store.finishedCount, 1)
+        XCTAssertEqual(store.errorCount, 2)
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'",
+                    at: paths.index)
+        await TestSupport.waitUntil { store.finishedCount == 0 }
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertEqual(store.errorCount, 2)
+        try execute("UPDATE threads SET archived=1 WHERE id='fork'", at: paths.index)
+        try execute("""
+            UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-21T07:01:55Z'
+              WHERE thread_id='t3-top-claude'
+            """, at: path)
+        await TestSupport.waitUntil { store.attentionQueue.isEmpty }
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.sessions.map(\.state), [.stale, .stale, .stale])
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: []))
+        XCTAssertTrue(store.sessions.isEmpty)
+    }
+
     func testIndependentCodexReceiptMustIdentifyThisExactCompletedTurnOnFirstEmptyRestart() throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)

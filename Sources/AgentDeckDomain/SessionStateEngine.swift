@@ -934,6 +934,9 @@ public struct SessionStateEngine: Sendable {
                 session.projectedError = nil
                 session.hasUnseenFinished = false
                 session.hasUnseenError = false
+            } else if let event = session.confirmedResult, hosts.retiredReminders.contains(event) {
+                session.hasUnseenFinished = false
+                session.hasUnseenError = false
             } else if let saved = records[id]?.result, saved.retired == true,
                       let event = session.confirmedResult, saved.hasObserved(event) {
                 session.hasUnseenFinished = false
@@ -949,7 +952,7 @@ public struct SessionStateEngine: Sendable {
             }
             session.monitorDisconnected = monitorDisconnected
             if session.hasUnseenFinished, session.host == entry.host, let result = session.confirmedResult,
-               let evidence = hosts.completionEvidenceBySessionID[id] {
+               let evidence = hosts.reminderVisits[result] ?? hosts.completionEvidenceBySessionID[id] {
                 var observation = hostReadStates[id] ?? .init()
                 if observation.confirmsRead(of: result, nativeID: session.nativeSessionId,
                                             host: session.host, evidence: evidence, saved: records[id]?.result) {
@@ -1031,8 +1034,8 @@ public struct SessionStateEngine: Sendable {
             records[id]?.result?.codexReceiptStore = store
         }
         for event in hosts.retiredReminders {
-            guard let id = event.rootInstanceId, indexByID[id] == nil,
-                  records[id]?.pendingResult(at: now)?.watermark == event else { continue }
+            guard let id = event.rootInstanceId,
+                  records[id]?.pendingResult(at: now, listed: indexByID[id] != nil)?.watermark == event else { continue }
             records[id]?.result?.retired = true
             resultsChanged = true
         }

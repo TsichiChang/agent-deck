@@ -937,7 +937,7 @@ public final class DeckStore: ObservableObject {
             }
             let live = Set(snapshot.sessions.lazy.filter { !$0.archived && $0.isAlive }.map(\.sessionId))
             let reminders = records.compactMap { id, record -> SavedSessionResult? in
-                guard !live.contains(id), let result = record.pendingResult(at: now),
+                guard let result = record.pendingResult(at: now, listed: live.contains(id)),
                       result.watermark.rootInstanceId == id else { return nil }
                 return result
             }
@@ -1202,7 +1202,7 @@ public final class DeckStore: ObservableObject {
     private func updateHostMonitoring() {
         let monitoredKinds = hostResolver.monitoredReadStateHostKinds(t3Enabled: isT3Enabled)
         let shouldMonitorVisits = attentionQueue.contains {
-            ($0.hasUnseenFinished || ($0.isRetainedReminder && $0.hasUnseenError)) && (
+            ($0.hasUnseenFinished || $0.hasUnseenError) && (
                 $0.hasPersistentHostEntry
                 || monitoredKinds.contains($0.host.kind)
                 || engine.completionHostKind(for: $0.id).map(monitoredKinds.contains) == true

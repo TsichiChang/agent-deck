@@ -374,7 +374,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
         for (native, id) in session.resultOwners {
             hosts.codexReceiptStores[id] = loaded.value[native]?.receiptStore
         }
-        if !codex.isEmpty { session.reminderGeneration = loaded.generation }
+        session.reminderGeneration = loaded.generation
         for (id, result) in codex {
             let event = result.watermark
             guard let metadata = loaded.value[id] else { continue }

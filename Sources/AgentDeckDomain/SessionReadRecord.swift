@@ -10,11 +10,11 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
 
     /// Eligibility for independent reminders only. A live Session and its read state
     /// are still reconciled against the original result after this window.
-    package func pendingResult(at now: Date) -> SavedSessionResult? {
+    package func pendingResult(at now: Date, listed: Bool = false) -> SavedSessionResult? {
         guard let result, result.retired != true, result.isValid,
               result.watermark.state == .finished || result.watermark.state == .error,
               let occurred = RFC3339DateParser.parse(result.watermark.stateSince),
-              now >= occurred, now < occurred.addingTimeInterval(Self.retention),
+              now >= occurred, listed || now < occurred.addingTimeInterval(Self.retention),
               !result.watermark.matchesAcknowledgement(acknowledgement) else { return nil }
         return result
     }
