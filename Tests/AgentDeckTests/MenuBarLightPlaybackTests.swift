@@ -6,7 +6,6 @@ import XCTest
 
 @MainActor
 final class MenuBarLightPlaybackTests: XCTestCase {
-    private let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
     private var a: ConnectedDisplayInfo { MacLightDisplayFixture.builtIn }
     private var b: ConnectedDisplayInfo { MacLightDisplayFixture.external }
     private let c = ConnectedDisplayInfo(
@@ -23,7 +22,7 @@ final class MenuBarLightPlaybackTests: XCTestCase {
 
     override func setUp() async throws {
         _ = NSApplication.shared
-        try XCTSkipIf(NSScreen.screens.contains { testArea.intersects($0.frame) }, "需要一块不会覆盖真实屏幕的测试区域")
+        try XCTSkipIf(NSScreen.screens.contains { MacLightPanelSamples.area.intersects($0.frame) }, "需要一块不会覆盖真实屏幕的测试区域")
     }
 
     override func tearDown() async throws {
@@ -35,35 +34,15 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         controller.screenInventory.refresh()
     }
 
-    // Freeze only these windows' Core Animation clocks to sample the actual presentation
-    // layers at the requested instant, without sleeping or waiting for a display refresh.
     private func checkBands(
         _ expected: ConnectedDisplayInfo..., check: (CAGradientLayer) throws -> Void = { _ in }
     ) throws {
-        let panels = NSApp.windows.filter { $0 is MenuBarLightPanel && $0.isVisible && testArea.intersects($0.frame) }
-        XCTAssertEqual(panels.count, expected.count)
-        let roots = try expected.map { display in
+        let frames = expected.map { display in
             let screen = display.frame
-            let frame = NSRect(x: screen.minX, y: screen.maxY - 24, width: screen.width, height: 24)
-            return try XCTUnwrap(panels.first { $0.frame == frame }?.contentView?.layer)
+            return NSRect(x: screen.minX, y: screen.maxY - 24, width: screen.width, height: 24)
         }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        for root in roots {
-            root.speed = 0
-            root.timeOffset = now
-        }
-        CATransaction.commit()
-        CATransaction.flush()
-        defer {
-            for root in roots {
-                root.speed = 1
-                root.timeOffset = 0
-            }
-        }
-        for root in roots {
-            try check(XCTUnwrap(root.presentation()?.sublayers?.first as? CAGradientLayer))
-        }
+        XCTAssertEqual(MacLightPanelSamples.visibleFrames.count, frames.count)
+        try MacLightPanelSamples.withPresentation(frames: frames, at: now) { try $0.forEach(check) }
     }
 
     func testJoiningAndLeavingDuringBreathingKeepsEveryScreenInPhase() throws {

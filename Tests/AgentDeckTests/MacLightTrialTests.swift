@@ -360,24 +360,11 @@ private extension MacLightDisplayFixture {
     }
 
     func opacity(at time: CFTimeInterval, frame: NSRect = Self.builtInBar) throws -> Float {
-        let panel = NSApp.windows.first { $0 is MenuBarLightPanel && $0.isVisible && $0.frame == frame }
-        let root = try XCTUnwrap(panel?.contentView?.layer)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        root.speed = 0
-        root.timeOffset = time
-        CATransaction.commit()
-        CATransaction.flush()
-        defer {
-            root.speed = 1
-            root.timeOffset = 0
-        }
-        return try XCTUnwrap(root.presentation()?.sublayers?.first?.opacity)
+        try MacLightPanelSamples.withPresentation(frames: [frame], at: time) { try XCTUnwrap($0.first).opacity }
     }
 
     func stripColor(at frame: NSRect = Self.builtInBar) throws -> String {
-        let panel = NSApp.windows.first { $0 is MenuBarLightPanel && $0.isVisible && $0.frame == frame }
-        let strip = try XCTUnwrap(panel?.contentView?.layer?.sublayers?.first as? CAGradientLayer)
+        let strip = try MacLightPanelSamples.model(at: frame)
         let tint = try XCTUnwrap((strip.colors as? [CGColor])?.first)
         let rgb = try XCTUnwrap(NSColor(cgColor: tint)?.usingColorSpace(.sRGB))
         return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]

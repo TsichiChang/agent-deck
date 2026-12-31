@@ -37,7 +37,6 @@ struct MacLightDisplayFixture {
         }
     }
 
-    private static let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
     let screens: Screens
     let settings: MacMenuBarSettingsFixture
     let inventory: ScreenInventoryMonitor
@@ -48,7 +47,7 @@ struct MacLightDisplayFixture {
         persistence: any PreferenceStoring = InMemoryPreferenceStore(),
         mediaTime: @escaping () -> CFTimeInterval = CACurrentMediaTime
     ) throws {
-        guard !NSScreen.screens.contains(where: { $0.frame.intersects(Self.testArea) }) else {
+        guard !NSScreen.screens.contains(where: { $0.frame.intersects(MacLightPanelSamples.area) }) else {
             throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
         }
         let screens = Screens()
@@ -76,12 +75,7 @@ struct MacLightDisplayFixture {
         ]))
     }
 
-    var visibleFrames: [NSRect] {
-        NSApp.windows
-            .filter { $0 is MenuBarLightPanel && $0.isVisible && Self.testArea.intersects($0.frame) }
-            .map(\.frame)
-            .sorted { $0.minX < $1.minX }
-    }
+    var visibleFrames: [NSRect] { MacLightPanelSamples.visibleFrames }
 
     func shutdown() {
         subscription.cancel()
@@ -249,8 +243,7 @@ extension SettingsConsolidationAndFocusTests {
         func checkTrial(animated: Bool, line: UInt = #line) throws {
             let frame = MacLightDisplayFixture.builtInBar
             XCTAssertEqual(fixture.visibleFrames, [frame], line: line)
-            let panel = NSApp.windows.first { $0 is MenuBarLightPanel && $0.frame == frame && $0.isVisible }
-            let band = try XCTUnwrap((panel?.contentView as? MenuBarLightBandView)?.band)
+            let band = try MacLightPanelSamples.model(at: frame)
             XCTAssertGreaterThan(band.opacity, 0, line: line)
             XCTAssertEqual(band.mask != nil, animated, line: line)
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"), line: line)
