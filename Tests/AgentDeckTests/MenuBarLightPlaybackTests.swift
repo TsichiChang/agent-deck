@@ -6,43 +6,47 @@ import XCTest
 
 @MainActor
 final class MenuBarLightPlaybackTests: XCTestCase {
-    private let a = NSRect(x: -16000, y: -16000, width: 1728, height: 33)
-    private let b = NSRect(x: -17920, y: -16000, width: 1920, height: 24)
-    private let c = NSRect(x: -14272, y: -16000, width: 2560, height: 24)
-    private var frames: [NSRect] = []
+    private let testArea = NSRect(x: -16000, y: -16000, width: 5000, height: 5000)
+    private var a: ConnectedDisplayInfo { MacLightDisplayFixture.builtIn }
+    private var b: ConnectedDisplayInfo { MacLightDisplayFixture.external }
+    private let c = ConnectedDisplayInfo(
+        id: "C", displayID: 3, name: "另一块外接屏幕",
+        frame: NSRect(x: -12900, y: -15000, width: 1728, height: 1117),
+        visibleFrame: NSRect(x: -12900, y: -15000, width: 1728, height: 1093),
+        isPrimary: false, isBuiltIn: false, positionLabel: nil
+    )
+    private lazy var screens = MacLightDisplayFixture.Screens()
+    private lazy var controller = MenuBarLightController(
+        screenInventory: ScreenInventoryMonitor { [screens] in screens.environment }
+    )
     // Start ahead of the real clock so animations cannot expire before we sample them.
     private lazy var now = CACurrentMediaTime() + 60
-    private lazy var controller = MenuBarLightController(frameProvider: { [unowned self] target in
-        frames.enumerated().compactMap { index, frame in
-            target.includes(displayID: "screen-\(index)") ? frame : nil
-        }
-    })
 
     override func setUp() async throws {
         _ = NSApplication.shared
-        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "System motion is disabled")
+        try XCTSkipIf(NSScreen.screens.contains { testArea.intersects($0.frame) }, "需要一块不会覆盖真实屏幕的测试区域")
     }
 
     override func tearDown() async throws {
         controller.update(nil)
     }
 
-    private func connect(_ frames: NSRect...) {
-        self.frames = frames
-        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    private func connect(_ displays: ConnectedDisplayInfo...) {
+        screens.environment.displays = displays
+        controller.screenInventory.refresh()
     }
 
     // Freeze only these windows' Core Animation clocks to sample the actual presentation
     // layers at the requested instant, without sleeping or waiting for a display refresh.
-    private func checkBands(_ expected: NSRect..., check: (CAGradientLayer) throws -> Void) async throws {
-        var panels: [NSWindow] { NSApp.windows.filter { $0 is MenuBarLightPanel && $0.isVisible } }
-        await TestSupport.waitUntil {
-            let visible = panels.map(\.frame)
-            return visible.count == expected.count && expected.allSatisfy(visible.contains)
-        }
+    private func checkBands(
+        _ expected: ConnectedDisplayInfo..., check: (CAGradientLayer) throws -> Void = { _ in }
+    ) throws {
+        let panels = NSApp.windows.filter { $0 is MenuBarLightPanel && $0.isVisible && testArea.intersects($0.frame) }
         XCTAssertEqual(panels.count, expected.count)
-        let roots = try expected.map { frame in
-            try XCTUnwrap(panels.first { $0.frame == frame }?.contentView?.layer)
+        let roots = try expected.map { display in
+            let screen = display.frame
+            let frame = NSRect(x: screen.minX, y: screen.maxY - 24, width: screen.width, height: 24)
+            return try XCTUnwrap(panels.first { $0.frame == frame }?.contentView?.layer)
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -63,53 +67,78 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         }
     }
 
-    func testJoiningAndLeavingDuringBreathingKeepsEveryScreenInPhase() async throws {
+    func testJoiningAndLeavingDuringBreathingKeepsEveryScreenInPhase() throws {
         var config = AmbientLightingConfig.menuBarSoft
         config.brightness = 1
         config.rules["working"]?.periodSeconds = 4
         connect(a, b)
         let light = try XCTUnwrap(MenuBarLight(state: .working, lighting: config))
-        controller.update(light, at: now)
+        controller.update(light, displayTarget: .all, at: now)
         now += 2
         connect(a, b, c)
-        try await checkBands(a, b, c) { band in
+        try checkBands(a, b, c) { band in
             XCTAssertEqual(band.opacity, 0.36, accuracy: 0.001)
         }
         now += 1
-        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["screen-0", "screen-2"])
+        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: [a.id, c.id])
         controller.update(light, displayTarget: pair, at: now)
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
         controller.update(light, displayTarget: .all, at: now)
-        try await checkBands(a, b, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
+        try checkBands(a, b, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
         now += 3
         connect(a, c)
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
     }
 
-    func testSweepUsesRelativePositionAfterResizingMovingAndRestoringScreens() async throws {
+    func testReduceMotionKeepsAllScreensStaticAndResumesAtTheCurrentPhase() throws {
+        var config = AmbientLightingConfig.menuBarSoft
+        config.brightness = 1
+        config.rules["working"]?.periodSeconds = 4
+        connect(a, b)
+        let light = try XCTUnwrap(MenuBarLight(state: .working, lighting: config))
+        controller.update(light, displayTarget: .all, at: now)
+        now += 1
+        screens.environment.reduceMotion = true
+        controller.screenInventory.refresh()
+        connect(a, b, c)
+        now += 1
+        try checkBands(a, b, c) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+        now += 1
+        try checkBands(a, b, c) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+        screens.environment.reduceMotion = false
+        controller.screenInventory.refresh()
+        try checkBands(a, b, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
+    }
+
+    func testSweepUsesRelativePositionAfterResizingMovingAndRestoringScreens() throws {
         var config = AmbientLightingConfig.standard
         config.rules["working"]?.style = .flowRight
         config.rules["working"]?.periodSeconds = 4
         connect(a, b)
-        controller.update(try XCTUnwrap(MenuBarLight(state: .working, lighting: config)), at: now)
+        controller.update(try XCTUnwrap(MenuBarLight(state: .working, lighting: config)), displayTarget: .all, at: now)
         now += 1.5
-        let moved = NSRect(x: -16000, y: -14560, width: 2560, height: 24)
+        let moved = ConnectedDisplayInfo(
+            id: b.id, displayID: b.displayID, name: b.name,
+            frame: NSRect(x: -15400, y: -14200, width: 2560, height: 1440),
+            visibleFrame: NSRect(x: -15400, y: -14200, width: 2560, height: 1416),
+            isPrimary: false, isBuiltIn: false, positionLabel: nil
+        )
         connect(a, moved)
-        try await checkBands(a, moved) { band in
+        try checkBands(a, moved) { band in
             let beam = try XCTUnwrap(band.mask?.sublayers?.first)
             XCTAssertEqual(beam.position.x / band.bounds.width, 0.255, accuracy: 0.001)
         }
         connect()
-        try await checkBands() { _ in XCTFail("All displays are hidden") }
+        try checkBands()
         now += 1
         connect(a, b)
-        try await checkBands(a, b) { band in
+        try checkBands(a, b) { band in
             let beam = try XCTUnwrap(band.mask?.sublayers?.first)
             XCTAssertEqual(beam.position.x / band.bounds.width, 0.745, accuracy: 0.001)
         }
     }
 
-    func testFlashFinishesOnceAcrossReconnectsUntilANewQuestionOrHigherPriorityAlert() async throws {
+    func testFlashFinishesOnceAcrossReconnectsUntilANewQuestionOrHigherPriorityAlert() throws {
         var config = AmbientLightingConfig.standard
         var flash = config.rule(for: .waitingInput)
         flash.style = .flash
@@ -123,7 +152,9 @@ final class MenuBarLightPlaybackTests: XCTestCase {
                 sessions: [session], attentionQueue: [session], waitingInputCount: 1, unseenErrorCount: errors,
                 menuBarLightEnabled: true, menuBarLighting: config
             ))
-            controller.update(status.lightBar, replay: status.shouldReplayWaitingFlash(after: previous), at: now)
+            controller.update(
+                status.lightBar, displayTarget: .all, replay: status.shouldReplayWaitingFlash(after: previous), at: now
+            )
             previous = status
         }
 
@@ -132,25 +163,25 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         // Two gentle 1.5 s pulses. Join at the second minimum and sample one cycle later.
         now += 2.25
         connect(a, c)
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
         now += 1.5
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
         connect(a)
-        try await checkBands(a) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+        try checkBands(a) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
         connect(a, c)
         now += 0.75
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
 
         show("second")
         now += 0.75
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
         now += 3
         show("second", errors: 1)
         now += 0.75
-        try await checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
+        try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.36, accuracy: 0.001) }
     }
 
-    func testNewScreenJoinsTheTransitionToTheHighestEnabledState() async throws {
+    func testNewScreenJoinsTheTransitionToTheHighestEnabledState() throws {
         var config = AmbientLightingConfig.minimal
         config.urgentTransitionSeconds = 0.5
         config.rules["working"]?.color = "FF0000"
@@ -162,7 +193,7 @@ final class MenuBarLightPlaybackTests: XCTestCase {
                 sessions: [], attentionQueue: [], unseenErrorCount: 1, workingCount: 1,
                 menuBarLightEnabled: true, menuBarLighting: config
             ))
-            controller.update(status.lightBar, at: now)
+            controller.update(status.lightBar, displayTarget: .all, at: now)
         }
         func tint(_ band: CAGradientLayer) throws -> NSColor {
             let color = try XCTUnwrap((band.colors as? [CGColor])?.first)
@@ -170,20 +201,20 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         }
         connect(a, b)
         show()
-        try await checkBands(a, b) { XCTAssertEqual(try tint($0).redComponent, 1, accuracy: 0.001) }
+        try checkBands(a, b) { XCTAssertEqual(try tint($0).redComponent, 1, accuracy: 0.001) }
         now += 1
         config.brightness = 0.65
         config.rules["error"]?.enabled = true
         show()
         now += 0.25
         connect(a, b, c)
-        try await checkBands(a, b, c) { band in
+        try checkBands(a, b, c) { band in
             let color = try tint(band)
             XCTAssertEqual(color.redComponent, color.blueComponent, accuracy: 0.01)
             XCTAssertGreaterThan(color.blueComponent, 0.25)
             XCTAssertEqual(band.opacity, 0.65, accuracy: 0.001)
         }
         now += 0.5
-        try await checkBands(a, b, c) { XCTAssertEqual(try tint($0).blueComponent, 1, accuracy: 0.001) }
+        try checkBands(a, b, c) { XCTAssertEqual(try tint($0).blueComponent, 1, accuracy: 0.001) }
     }
 }
