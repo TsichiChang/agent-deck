@@ -9,6 +9,7 @@ import Foundation
 /// non-active state (`未开启`) and never renders a contradictory green `展示中` badge.
 public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     case disabled
+    case standby
     case active
     case menuBarHidden
     case systemHidden
@@ -18,6 +19,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     public var badgeTitle: String {
         switch self {
         case .disabled: "未开启"
+        case .standby: "待机"
         case .active: "展示中"
         case .menuBarHidden: "菜单栏已隐藏"
         case .systemHidden: "系统已隐藏"
@@ -36,7 +38,8 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         isPrimary: Bool,
         hasMenuBar: Bool,
         screensHaveSeparateSpaces: Bool,
-        reduceTransparency: Bool = false
+        reduceTransparency: Bool = false,
+        isVisible: Bool = false
     ) -> ScreenLightDisplayRowStatus {
         guard isLightEnabled else { return .disabled }
         guard isTargeted else { return .unselected }
@@ -47,7 +50,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         if !hasMenuBar {
             return .menuBarHidden
         }
-        return .active
+        return isVisible ? .active : .standby
     }
 }
 
