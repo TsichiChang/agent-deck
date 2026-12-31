@@ -13,6 +13,21 @@ public struct HostCommandResult: Equatable, Sendable {
     }
 }
 
+extension DeckHost {
+    /// A rename or workspace change does not move a conversation to another thread.
+    func hasSameSessionTarget(as other: DeckHost) -> Bool {
+        switch (self, other) {
+        case (.t3(let lhs), .t3(let rhs)):
+            lhs.environmentId == rhs.environmentId && lhs.threadId == rhs.threadId
+                && lhs.sourceThreadId == rhs.sourceThreadId && lhs.forkedFromThreadId == rhs.forkedFromThreadId
+        case (.codexDesktop(let lhs, _), .codexDesktop(let rhs, _)):
+            lhs == rhs
+        default:
+            self == other
+        }
+    }
+}
+
 public enum HostJumpOutcome: Equatable, Sendable {
     public enum Destination: Equatable, Sendable {
         case session(DeckHost)
@@ -33,20 +48,17 @@ public enum HostJumpOutcome: Equatable, Sendable {
 
     /// A workspace or app can open successfully without showing the requested conversation.
     public func openedSession(_ session: DeckSession) -> Bool {
-        guard case .jumped(let kind, _, .session(let target)) = self, kind == session.host.kind else { return false }
-        switch (target, session.host) {
-        case (.t3(let opened), .t3(let expected)):
+        guard case .jumped(let kind, _, .session(let target)) = self, kind == session.host.kind,
+              target.hasSameSessionTarget(as: session.host) else { return false }
+        switch target {
+        case .t3(let opened):
             return opened.deepLink != nil
-                && opened.environmentId == expected.environmentId
-                && opened.threadId == expected.threadId
-                && opened.sourceThreadId == expected.sourceThreadId
-                && opened.forkedFromThreadId == expected.forkedFromThreadId
-        case (.codexDesktop(let opened, _), .codexDesktop(let expected, _)):
-            return target.deepLink != nil && opened == expected && opened == session.nativeSessionId
-        case (.cmux(let workspace, let pane, _), _):
-            return workspace.nonEmptyTrimmed != nil && pane?.nonEmptyTrimmed != nil && target == session.host
-        case (.tmux(let id, _, _), _), (.wezterm(let id, _), _), (.kitty(let id, _), _):
-            return id.nonEmptyTrimmed != nil && target == session.host
+        case .codexDesktop(let opened, _):
+            return target.deepLink != nil && opened == session.nativeSessionId
+        case .cmux(let workspace, let pane, _):
+            return workspace.nonEmptyTrimmed != nil && pane?.nonEmptyTrimmed != nil
+        case .tmux(let id, _, _), .wezterm(let id, _), .kitty(let id, _):
+            return id.nonEmptyTrimmed != nil
         default:
             return false
         }

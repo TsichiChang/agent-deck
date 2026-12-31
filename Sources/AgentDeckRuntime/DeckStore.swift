@@ -1161,6 +1161,16 @@ public final class DeckStore: ObservableObject {
         applyBoardMutation(engine.acknowledge(sessionID: id))
     }
 
+    /// A displayed result can be older than the current turn when the action runs.
+    public func acknowledgeSession(_ displayed: DeckSession) {
+        guard let current = pendingResult(matching: displayed) else { return }
+        acknowledgeSession(current.id)
+    }
+
+    private func pendingResult(matching requested: DeckSession) -> DeckSession? {
+        sessions.first { $0.id == requested.id && $0.hasSamePendingResult(as: requested) }
+    }
+
     @discardableResult
     public func activateNextAttentionSession() -> DeckSession? {
         guard let chosen = attentionNavigator.nextSession(from: attentionQueue) else {
@@ -1486,8 +1496,7 @@ public final class DeckStore: ObservableObject {
         if feedbackBannerSlice.retrySessionID == session.id { message = nil }
         let outcome = await hostRouter.jump(to: session, t3Enabled: isT3Enabled)
         // The host can finish opening after a newer turn has already reported an alert.
-        if outcome.didJump, let current = sessions.first(where: { $0.id == session.id }),
-           current.hasSamePendingResult(as: session) {
+        if outcome.didJump, let current = pendingResult(matching: session) {
             if outcome.openedSession(session), outcome.openedSession(current) {
                 acknowledgeSession(session.id)
             } else if current.host == session.host {
@@ -1527,7 +1536,8 @@ public final class DeckStore: ObservableObject {
 
 private extension DeckSession {
     func hasSamePendingResult(as requested: DeckSession) -> Bool {
-        guard harness == requested.harness, nativeSessionId == requested.nativeSessionId,
+        guard host.hasSameSessionTarget(as: requested.host),
+              harness == requested.harness, nativeSessionId == requested.nativeSessionId,
               rootInstanceId == requested.rootInstanceId, groupId == requested.groupId,
               watermark == requested.watermark,
               (hasUnseenFinished && requested.hasUnseenFinished) || (hasUnseenError && requested.hasUnseenError)
