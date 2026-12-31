@@ -1058,7 +1058,7 @@ public final class DeckStore: ObservableObject {
     }
 
     // Hosts conforming to `HostReadStateProvider` (e.g. T3 Code, Codex Desktop) may mark a result read
-    // while the monitor stream is quiet. Poll `hasVisitChanges` and re-resolve hosts off `@MainActor`,
+    // or receive/resolve a T3 question while the monitor stream is quiet. Poll `hasVisitChanges` and re-resolve hosts off `@MainActor`,
     // backing off (1x -> 2x -> 4x) when unrelated WAL writes produce no board/visit changes.
     private func updateHostVisitMonitoring() {
         let monitoredKinds = hostResolver.monitoredReadStateHostKinds(t3Enabled: isT3Enabled)
@@ -1068,7 +1068,11 @@ public final class DeckStore: ObservableObject {
                 || monitoredKinds.contains($0.host.kind)
             )
         }
-        guard monitoringRequested, shouldMonitorVisits else {
+        let shouldMonitorQuestions = monitoredKinds.contains(.t3) && boardState.sessions.contains {
+            $0.host.kind == .t3 && $0.harness.rawValue == "codex" && $0.isAlive
+                && ($0.state == .working || $0.state == .waitingInput)
+        }
+        guard monitoringRequested, shouldMonitorVisits || shouldMonitorQuestions else {
             hostVisitTask?.cancel()
             hostVisitTask = nil
             return

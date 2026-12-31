@@ -762,17 +762,20 @@ public struct ResolvedSnapshotHosts: Equatable, Sendable {
     public var persistentHostSessionIDs: Set<String>
     public var externalLinksBySessionID: [String: String]
     public var lastVisitedAtBySessionID: [String: Date]
+    public var pendingQuestionsBySessionID: [String: [MonitorPendingBlocker]]
 
     public init(
         hostsBySessionID: [String: DeckHost] = [:],
         persistentHostSessionIDs: Set<String> = [],
         externalLinksBySessionID: [String: String] = [:],
-        lastVisitedAtBySessionID: [String: Date] = [:]
+        lastVisitedAtBySessionID: [String: Date] = [:],
+        pendingQuestionsBySessionID: [String: [MonitorPendingBlocker]] = [:]
     ) {
         self.hostsBySessionID = hostsBySessionID
         self.persistentHostSessionIDs = persistentHostSessionIDs
         self.externalLinksBySessionID = externalLinksBySessionID
         self.lastVisitedAtBySessionID = lastVisitedAtBySessionID
+        self.pendingQuestionsBySessionID = pendingQuestionsBySessionID
     }
 }
 

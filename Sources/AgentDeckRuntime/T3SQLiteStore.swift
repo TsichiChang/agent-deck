@@ -8,6 +8,7 @@ public struct T3IdentityMatch: Equatable, Sendable {
     public var nativeId: String
     public var identity: T3ThreadIdentity
     public var lastVisitedAt: Date?
+    var pendingQuestions: [MonitorPendingBlocker] = []
     public var isArchived: Bool
     public var isDeleted: Bool
 
@@ -99,8 +100,8 @@ public struct T3IdentityCatalog: Equatable, Sendable {
 /// thread/fork/subagent/visit correlation AND active `projection_projects` discovery from one
 /// shared `ReadOnlySQLiteSnapshotCache`.
 ///
-/// Per ADR-0002, this store NEVER reads T3's `status` column so `agent-monitor` remains the
-/// sole canonical 6-state truth.
+/// Per ADR-0002, thread and run statuses never substitute for monitor state.
+/// A pending input request is independent of whether the agent is still working.
 public final class T3SQLiteStore: @unchecked Sendable {
     private struct CachedStateSnapshot: Sendable {
         var catalog: T3IdentityCatalog
@@ -240,6 +241,13 @@ public final class T3SQLiteStore: @unchecked Sendable {
         )
     }
 
+    private static let nativeIDSQL = """
+        COALESCE(
+          CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END,
+          pt.provider_session_id
+        )
+        """
+
     private static func queryIdentityMatches(db: OpaquePointer, environmentId: String?) -> [T3IdentityMatch] {
         // Some T3 databases only expose the thread projection. Keep identity resolution
         // and the monitor timestamp comparison available without the run projection.
@@ -259,7 +267,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
         // visible thread. Materialize `lineage` once so SQLite never flattens it
         // into an O(N^2) per-row full table JSON scan inside the recursive step.
         // Walk down from owners so cycles cannot recurse.
-        // Intentionally omits any T3 `status` column (ADR-0002).
+        // Thread and provider status are intentionally omitted (ADR-0002).
         let sql = """
         WITH RECURSIVE lineage(thread_id, parent_id, fork_source) AS MATERIALIZED (
           SELECT thread_id, CASE WHEN json_valid(payload_json) THEN
@@ -285,10 +293,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
           FROM owners owner JOIN subagents child ON child.parent_id = owner.thread_id
         )
         SELECT
-          COALESCE(
-            CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.nativeId') END,
-            pt.provider_session_id
-          ) AS native_id,
+          \(nativeIDSQL) AS native_id,
           COALESCE(
             pt.driver,
             CASE WHEN json_valid(pt.payload_json) THEN json_extract(pt.payload_json, '$.nativeThreadRef.driver') END
@@ -373,6 +378,7 @@ public final class T3SQLiteStore: @unchecked Sendable {
             return effectiveVisit
         }
 
+        let questions = pendingQuestionsBySession(db: db)
         var loaded: [T3IdentityMatch] = []
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard let nativeId = columnText(0),
@@ -393,17 +399,58 @@ public final class T3SQLiteStore: @unchecked Sendable {
             )
             let isArchived = sqlite3_column_int(stmt, 8) != 0
             let isDeleted = sqlite3_column_int(stmt, 9) != 0
-            loaded.append(
-                T3IdentityMatch(
-                    nativeId: nativeId,
-                    identity: identity,
-                    lastVisitedAt: resultVisit(),
-                    isArchived: isArchived,
-                    isDeleted: isDeleted
-                )
+            var match = T3IdentityMatch(
+                nativeId: nativeId,
+                identity: identity,
+                lastVisitedAt: resultVisit(),
+                isArchived: isArchived,
+                isDeleted: isDeleted
             )
+            if !questions.isEmpty, let source = identity.sourceThreadId,
+               let pending = questions[SessionKey(threadID: source, nativeID: nativeId)] {
+                match.pendingQuestions = pending
+            }
+            loaded.append(match)
         }
         return loaded
+    }
+
+    private struct SessionKey: Hashable {
+        let threadID: String
+        let nativeID: String
+    }
+
+    // Start with the indexed pending requests. Older T3 databases can lack these
+    // projections, so keep the optional query independent of identity resolution.
+    private static func pendingQuestionsBySession(db: OpaquePointer) -> [SessionKey: [MonitorPendingBlocker]] {
+        let sql = """
+        SELECT q.thread_id, \(nativeIDSQL), q.runtime_request_id, q.created_at
+        FROM orchestration_v2_projection_runtime_requests q
+        JOIN orchestration_v2_projection_nodes n ON n.node_id = q.node_id AND n.thread_id = q.thread_id
+        JOIN orchestration_v2_projection_runs r ON r.run_id = n.run_id AND r.thread_id = q.thread_id
+        JOIN orchestration_v2_projection_provider_threads pt
+          ON pt.provider_thread_id = r.provider_thread_id AND pt.thread_id = q.thread_id
+        JOIN orchestration_v2_projection_threads t
+          ON t.thread_id = q.thread_id AND t.active_provider_thread_id = pt.provider_thread_id
+        WHERE q.status = 'pending' AND q.kind = 'user_input' AND q.resolved_at IS NULL
+          AND r.completed_at IS NULL AND r.ordinal = pt.last_run_ordinal
+        ORDER BY q.created_at, q.runtime_request_id
+        """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [:] }
+        defer { sqlite3_finalize(stmt) }
+        var result: [SessionKey: [MonitorPendingBlocker]] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let thread = sqlite3_column_text(stmt, 0),
+                  let native = sqlite3_column_text(stmt, 1),
+                  let request = sqlite3_column_text(stmt, 2),
+                  let created = sqlite3_column_text(stmt, 3) else { continue }
+            let key = SessionKey(threadID: String(cString: thread), nativeID: String(cString: native))
+            result[key, default: []].append(MonitorPendingBlocker(
+                blockerId: "t3:" + String(cString: request), kind: "user_question", requestedAt: String(cString: created)
+            ))
+        }
+        return result
     }
 
     private static func queryRawProjects(db: OpaquePointer) -> [DeckProject] {

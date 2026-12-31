@@ -647,6 +647,7 @@ public struct SessionStateEngine: Sendable {
         selectedSessionID: String?,
         autoSort: Bool
     ) -> SessionStateUpdate {
+        let snapshot = snapshot.includingPendingQuestions(hosts.pendingQuestionsBySessionID)
         let persistent = hosts.persistentHostSessionIDs
         let projectIndex = DeckProjectIndex(projects)
 
@@ -1175,5 +1176,43 @@ extension DeckSession {
             hasPersistentHostEntry: hasPersistentHostEntry,
             externalLink: externalLink
         ).session
+    }
+}
+
+private extension MonitorSnapshot {
+    // Project only onto a copy. Reapplying host changes after an answer must
+    // restore the original monitor state even when the stream has been quiet.
+    func includingPendingQuestions(_ questions: [String: [MonitorPendingBlocker]]) -> Self {
+        guard !questions.isEmpty else { return self }
+        var snapshot = self
+        for index in sessions.indices {
+            let session = sessions[index]
+            guard let pending = questions[session.sessionId], let first = pending.first,
+                  session.aggregatedState == .working || session.aggregatedState == .waitingInput,
+                  let root = session.rootInstance, root.lifecycle == .alive,
+                  root.primaryState == .working || root.primaryState == .waitingInput,
+                  let i = session.instances.firstIndex(where: { $0.instanceId == root.instanceId }) else { continue }
+
+            var projected = session
+            projected.instances[i].pendingBlockers += pending
+            if root.primaryState == .waitingInput {
+                // Keep the monitor's original approval reason, timestamp and counts.
+                snapshot.sessions[index] = projected
+                continue
+            }
+            projected.instances[i].primaryState = .waitingInput
+            projected.instances[i].reason = "user_question"
+            projected.instances[i].stateSince = first.requestedAt ?? root.stateSince
+            projected.rootState = .waitingInput
+            projected.rootReason = "user_question"
+            projected.aggregatedState = .waitingInput
+            projected.countsByState.working = max(0, session.countsByState.working - 1)
+            projected.countsByState.waitingInput += 1
+            if !projected.attentionInstances.contains(root.instanceId) {
+                projected.attentionInstances.append(root.instanceId)
+            }
+            snapshot.sessions[index] = projected
+        }
+        return snapshot
     }
 }

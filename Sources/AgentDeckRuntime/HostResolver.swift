@@ -125,6 +125,7 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
         var persistentIDs: Set<String> = []
         var externalLinks: [String: String] = [:]
         var visits: [String: Date] = [:]
+        var questions: [String: [MonitorPendingBlocker]] = [:]
         var activeCacheKeys = Set<ProcessCacheKey>()
 
         var loadedCodexOriginators: [String: String]?
@@ -149,6 +150,9 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
                 hostsBySessionID[aggregate.sessionId] = host
                 persistentIDs.insert(aggregate.sessionId)
                 visits[aggregate.sessionId] = match.lastVisitedAt
+                if aggregate.harness.rawValue == "codex", !match.pendingQuestions.isEmpty {
+                    questions[aggregate.sessionId] = match.pendingQuestions
+                }
                 if let link = match.identity.deepLink {
                     externalLinks[aggregate.sessionId] = link
                 }
@@ -231,7 +235,8 @@ public final class HostResolver: SessionHostResolving, @unchecked Sendable {
             hostsBySessionID: hostsBySessionID,
             persistentHostSessionIDs: persistentIDs,
             externalLinksBySessionID: externalLinks,
-            lastVisitedAtBySessionID: visits
+            lastVisitedAtBySessionID: visits,
+            pendingQuestionsBySessionID: questions
         )
     }
 
