@@ -298,6 +298,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     private let statusItem: NSStatusItem
     private var firstCloseHint: NonActivatingFloatingPanel?
     private let lightBar = MenuBarLightController()
+    package var screenInventory: ScreenInventoryMonitor { lightBar.screenInventory }
     private let interaction = PopoverInteractionModel()
     private let panelHost: FloatingPanelHost<TopAnchoredHostingController<MenuBarPopoverView>>
     private var lastSignature: MenuBarStatusSignature?

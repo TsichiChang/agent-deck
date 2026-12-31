@@ -2,7 +2,6 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import AppKit
 import ColorSync
-import Combine
 import CoreGraphics
 import QuartzCore
 
@@ -51,10 +50,6 @@ struct ConnectedDisplayInfo: Identifiable, Equatable, Sendable {
     let isBuiltIn: Bool
     let positionLabel: String?
 
-    var hasMenuBar: Bool {
-        MenuBarLightController.frame(screen: frame, visible: visibleFrame) != nil
-    }
-
     var resolutionText: String {
         "\(Int(frame.width.rounded())) × \(Int(frame.height.rounded()))"
     }
@@ -94,18 +89,6 @@ enum ScreenDisplayIdentity {
                 isPrimary: item.isPrimary,
                 isBuiltIn: item.isBuiltIn,
                 positionLabel: labels[idx]
-            )
-        }
-    }
-
-    @MainActor
-    static func screenGeometries(screens: [NSScreen] = NSScreen.screens) -> [MenuBarLightController.ScreenGeometry] {
-        screens.enumerated().map { index, screen in
-            let number = displayNumber(for: screen)
-            return MenuBarLightController.ScreenGeometry(
-                id: persistentID(for: number, fallbackIndex: index),
-                frame: screen.frame,
-                visible: screen.visibleFrame
             )
         }
     }
@@ -174,36 +157,6 @@ enum ScreenDisplayIdentity {
 }
 
 @MainActor
-final class ScreenInventoryMonitor: ObservableObject {
-    @Published private(set) var displays: [ConnectedDisplayInfo] = []
-    @Published private(set) var screensHaveSeparateSpaces: Bool = true
-    private var cancellables: Set<AnyCancellable> = []
-
-    init() {
-        refresh()
-        NotificationCenter.default
-            .publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .sink { [weak self] _ in self?.refresh() }
-            .store(in: &cancellables)
-        NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.didWakeNotification)
-            .sink { [weak self] _ in self?.refresh() }
-            .store(in: &cancellables)
-    }
-
-    func refresh() {
-        let nextDisplays = ScreenDisplayIdentity.connectedDisplays()
-        let nextSeparate = NSScreen.screensHaveSeparateSpaces
-        if displays != nextDisplays {
-            displays = nextDisplays
-        }
-        if screensHaveSeparateSpaces != nextSeparate {
-            screensHaveSeparateSpaces = nextSeparate
-        }
-    }
-}
-
-@MainActor
 final class MenuBarLightController: NSObject {
     struct ScreenGeometry: Equatable, Sendable {
         let id: String
@@ -213,21 +166,22 @@ final class MenuBarLightController: NSObject {
 
     private var light: MenuBarLight?
     private var timing: MenuBarLightTiming?
-    private var displayTarget: ScreenLightDisplayTarget = .all
+    private var displayTarget: ScreenLightDisplayTarget { screenInventory.layout.selection }
     private var panels: [MenuBarLightPanel] = []
-    private let frameProvider: @MainActor (ScreenLightDisplayTarget) -> [NSRect]
+    let screenInventory: ScreenInventoryMonitor
+    private let frameProvider: (@MainActor (ScreenLightDisplayTarget) -> [NSRect])?
     private var reduceMotion = false
-    var isVisible: Bool { !panels.isEmpty }
+    var isVisible: Bool { panels.contains(where: \.isVisible) }
     var visibilityChanged: (() -> Void)?
 
-    init(frameProvider: @escaping @MainActor (ScreenLightDisplayTarget) -> [NSRect] = MenuBarLightController.currentFrames) {
+    init(
+        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
+        frameProvider: (@MainActor (ScreenLightDisplayTarget) -> [NSRect])? = nil
+    ) {
+        self.screenInventory = screenInventory
         self.frameProvider = frameProvider
         super.init()
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        screenInventory.environmentChanged = { [weak self] in self?.environmentChanged() }
     }
 
     func update(
@@ -239,23 +193,12 @@ final class MenuBarLightController: NSObject {
         let normalizedTarget = nextTarget.normalized()
         guard replay || next != light || normalizedTarget != displayTarget else { return }
         let lightChanged = next != light
-        displayTarget = normalizedTarget
+        screenInventory.setSelection(normalizedTarget)
         guard let next else {
             light = nil
             timing = nil
-            NotificationCenter.default.removeObserver(self)
-            NSWorkspace.shared.notificationCenter.removeObserver(self)
             removePanels()
             return
-        }
-        if light == nil {
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(environmentChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil
-            )
-            for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
-                         NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
-                NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(environmentChanged), name: name, object: nil)
-            }
         }
         // Joining or moving a display never starts a new occurrence.
         if lightChanged || replay {
@@ -265,7 +208,7 @@ final class MenuBarLightController: NSObject {
         refresh(lightChanged: lightChanged, replay: replay)
     }
 
-    @objc private func environmentChanged() {
+    private func environmentChanged() {
         let wasVisible = isVisible
         refresh(lightChanged: false)
         if wasVisible != isVisible { visibilityChanged?() }
@@ -285,20 +228,9 @@ final class MenuBarLightController: NSObject {
         menuBarVisible: Bool,
         target: ScreenLightDisplayTarget = .all
     ) -> [NSRect] {
-        // With independent Spaces, one display can enter full screen while another
-        // keeps its menu bar. NSMenu's app-wide flag cannot describe both.
-        let independent = separateSpaces && screens.count > 1
-        guard independent || menuBarVisible else { return [] }
-        let normalizedTarget = target.normalized()
-        var bars: [NSRect] = []
-        // NSScreen.screens puts the primary display first. Mirrors share a frame.
-        for screen in screens.prefix(independent ? screens.count : 1) {
-            guard normalizedTarget.includes(displayID: screen.id),
-                  let bar = frame(screen: screen.frame, visible: screen.visible),
-                  !bars.contains(bar) else { continue }
-            bars.append(bar)
-        }
-        return bars
+        ScreenLightLayout(
+            screens: screens, separateSpaces: separateSpaces, menuBarVisible: menuBarVisible, selection: target
+        ).frames
     }
 
     nonisolated static func frames(
@@ -315,22 +247,11 @@ final class MenuBarLightController: NSObject {
         )
     }
 
-    private static func currentFrames(_ target: ScreenLightDisplayTarget) -> [NSRect] {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return [] }
-        return frames(
-            screens: ScreenDisplayIdentity.screenGeometries(),
-            separateSpaces: NSScreen.screensHaveSeparateSpaces,
-            menuBarVisible: NSMenu.menuBarVisible(),
-            target: target
-        )
-    }
-
     private func refresh(lightChanged: Bool, replay: Bool = false) {
         guard let light else { return }
-        let workspace = NSWorkspace.shared
-        let frames = frameProvider(displayTarget)
-        let motionChanged = reduceMotion != workspace.accessibilityDisplayShouldReduceMotion
-        reduceMotion = workspace.accessibilityDisplayShouldReduceMotion
+        let frames = frameProvider?(displayTarget) ?? screenInventory.layout.frames
+        let motionChanged = reduceMotion != screenInventory.environment.reduceMotion
+        reduceMotion = screenInventory.environment.reduceMotion
 
         // Reuse existing panels whose frame is unchanged to avoid flickering active animations
         // when another screen is toggled or plugged in.
@@ -357,11 +278,13 @@ final class MenuBarLightController: NSObject {
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
+        screenInventory.recordVisibleFrames(panels.filter(\.isVisible).map(\.frame))
     }
 
     private func removePanels() {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
+        screenInventory.recordVisibleFrames([])
     }
 }
 

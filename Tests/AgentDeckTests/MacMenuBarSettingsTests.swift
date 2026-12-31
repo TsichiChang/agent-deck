@@ -41,13 +41,15 @@ struct MacMenuBarSettingsFixture {
 
     func host(
         size: NSSize = Self.minimum,
-        appearance: NSAppearance.Name? = nil
+        appearance: NSAppearance.Name? = nil,
+        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor()
     ) -> OffscreenViewHost<SettingsWindowView> {
         OffscreenViewHost(
             rootView: SettingsWindowView(
                 store: store, permissions: permissions, hotkeyCenter: hotkeys,
                 navigation: navigation, loginManager: login, harnessOnboarding: onboarding,
-                updater: updater, visibility: DeckWindowVisibility(isVisible: true)
+                updater: updater, visibility: DeckWindowVisibility(isVisible: true),
+                screenInventory: screenInventory
             ),
             size: size, appearance: appearance
         )

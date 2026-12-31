@@ -216,13 +216,14 @@ final class LightingStudioSignalTruthTests: XCTestCase {
             }
         }
 
-        // Master switch ON + targeted + primary + menu bar visible -> green "展示中"
+        // The controller confirms that the target has a visible light panel.
         let activePrimary = ScreenLightDisplayRowStatus.resolve(
             isLightEnabled: true,
             isTargeted: true,
             isPrimary: true,
             hasMenuBar: true,
-            screensHaveSeparateSpaces: true
+            screensHaveSeparateSpaces: true,
+            isVisible: true
         )
         XCTAssertEqual(activePrimary, .active)
         XCTAssertEqual(activePrimary.badgeTitle, "展示中")

@@ -347,6 +347,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let harnessOnboarding: HarnessOnboardingController
     private let updater: AppUpdater
     private let visibility = DeckWindowVisibility(isVisible: false)
+    private let screenInventory: ScreenInventoryMonitor
     private let onOpenQuickSwitcher: () -> Void
     private var appDidBecomeActiveCancellable: AnyCancellable?
     private let frameAutosaveName: String
@@ -362,6 +363,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         hotkeyCenter: HotkeyCenter,
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
+        screenInventory: ScreenInventoryMonitor? = nil,
         onOpenQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.init(
@@ -370,6 +372,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: harnessOnboarding,
             updater: updater,
+            screenInventory: screenInventory ?? ScreenInventoryMonitor(),
             navigation: SettingsNavigationState(),
             loginManager: LaunchAtLoginManager(),
             notificationCenter: .default,
@@ -383,6 +386,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         hotkeyCenter: HotkeyCenter,
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
+        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
         navigation: SettingsNavigationState = SettingsNavigationState(),
         loginManager: LaunchAtLoginManager,
         notificationCenter: NotificationCenter = .default,
@@ -394,6 +398,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.hotkeyCenter = hotkeyCenter
         self.harnessOnboarding = harnessOnboarding
         self.updater = updater
+        self.screenInventory = screenInventory
         self.navigation = navigation
         self.loginManager = loginManager
         self.frameAutosaveName = frameAutosaveName
@@ -447,6 +452,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
             harnessOnboarding: harnessOnboarding,
             updater: updater,
             visibility: visibility,
+            screenInventory: screenInventory,
             openQuickSwitcher: { [weak self] in self?.onOpenQuickSwitcher() }
         )
         // The sidebar leaves space for the window buttons. Keep the title bar inside
