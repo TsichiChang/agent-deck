@@ -839,6 +839,85 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         XCTAssertGreaterThan(try workspaceFrame().minX, width * 3 / 4)
     }
 
+    func testPopoverKeepsHarnessLabelsVisibleAndTitlesAlignedAt376pt() throws {
+        let project = DeckProject(path: "/Users/dev/example_monorepo")
+        let harnesses: [DeckHarness] = [.agy, .codex, .claude, try XCTUnwrap(DeckHarness(rawValue: "dsh-desktop"))]
+        let hosts = Dictionary(uniqueKeysWithValues: harnesses.map { harness in
+            ("\(harness.id):layout", DeckHost.t3(T3ThreadIdentity(threadId: harness.id, workspaceRoot: project.path)))
+        })
+        let store = makeStore(hosts: hosts, projects: [project])
+        let interaction = PopoverInteractionModel()
+        let now = Date().ISO8601Format()
+
+        func updateCodex(_ state: DeckState) {
+            let sessions = harnesses.map { harness in
+                TestSupport.aggregate(
+                    id: "\(harness.id):layout",
+                    harness: harness,
+                    state: harness == .codex ? state : .working,
+                    reason: harness == .codex && state == .finished ? "turn_completed" : "running",
+                    cwd: project.path,
+                    title: "\(harness.id) 检查长标题和工作区名称在菜单栏会话列表中的显示位置",
+                    updatedAt: now
+                )
+            }
+            store.ingestSnapshot(MonitorSnapshot(capturedAt: now, sessions: sessions))
+            interaction.render(snapshot: store.surfaceSnapshot)
+        }
+
+        updateCodex(.working)
+        let probe = PopoverQuietRowLayoutProbe()
+        let host = makePopoverHost(store: store, interaction: interaction, height: 540, probe: probe)
+        defer { host.teardown() }
+
+        var titleLeading: CGFloat?
+        func checkRows() throws {
+            host.pumpLayout()
+            for harness in harnesses {
+                let button = try XCTUnwrap(host.findAccessibilityElements(
+                    role: .button, labelContains: "\(harness.id) 检查长标题"
+                ).first)
+                let rect = host.window.convertFromScreen(button.accessibilityFrame())
+                let bounds = host.controller.view.convert(rect, from: nil)
+                let frames = probe.textFrames.filter { bounds.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                let label = try XCTUnwrap(frames.min { $0.minX < $1.minX })
+                // The long title starts the first line to the right of the tool name.
+                let title = try XCTUnwrap(frames.filter { $0.minX > label.minX }.min {
+                    ($0.minY, $0.minX) < ($1.minY, $1.minX)
+                })
+                let naturalWidth = (harness.shortLabel as NSString).size(withAttributes: [
+                    .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .semibold)
+                ]).width
+                XCTAssertEqual(label.width, naturalWidth, accuracy: 1, harness.shortLabel)
+                XCTAssertLessThan(label.maxX, title.minX, harness.shortLabel)
+                // Leave room for at least ten 12 pt Chinese characters and an ellipsis, even with the command button.
+                XCTAssertGreaterThanOrEqual(title.width, 132, harness.shortLabel)
+                XCTAssertLessThanOrEqual(title.maxX, bounds.maxX, harness.shortLabel)
+                if let titleLeading {
+                    XCTAssertEqual(title.minX, titleLeading, accuracy: 1, harness.shortLabel)
+                } else {
+                    titleLeading = title.minX
+                }
+            }
+        }
+
+        try checkRows()
+        updateCodex(.finished)
+        try checkRows()
+
+        store.acknowledgeSession("codex:layout")
+        interaction.render(snapshot: store.surfaceSnapshot)
+        let codex = try XCTUnwrap(interaction.snapshot.sessions.first { $0.id == "codex:layout" })
+        XCTAssertEqual(codex.state, .finished)
+        XCTAssertFalse(codex.hasUnseenFinished)
+        try checkRows()
+
+        // Focus shows the same quick-command button that consumes space on hover.
+        interaction.focusedSessionID = "codex:layout"
+        try checkRows()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
+    }
+
     func testPopoverQuietRowPrioritizesReadableTitleWidthAt376px() throws {
         let project = DeckProject(path: "/Users/dev/agent-deck")
         let mediumTitle = "统一主控制台状态术语与窄宽排版"
@@ -1009,6 +1088,19 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             )
             .onPreferenceChange(PopoverQuietRowTitleWidthKey.self) { widths in
                 probe?.titleWidths = widths
+            }
+            // Read visible glyph widths and positions, independent of the frame reserved for each column.
+            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { proxy in
+                    let frames = layouts.compactMap { entry -> CGRect? in
+                        guard let line = entry.layout.first else { return nil }
+                        let origin = proxy[entry.origin]
+                        return line.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
+                    }
+                    Color.clear.onChange(of: frames, initial: true) { _, frames in
+                        probe?.textFrames = frames
+                    }
+                }
             },
             size: NSSize(width: 376, height: height),
             appearance: .aqua
@@ -1029,4 +1121,5 @@ private final class HarnessPillFrameProbe {
 @MainActor
 private final class PopoverQuietRowLayoutProbe {
     var titleWidths: [String: CGFloat] = [:]
+    var textFrames: [CGRect] = []
 }
