@@ -146,6 +146,7 @@ struct CodexTurnLookup: Sendable {
         switch metadata.status {
         case "completed": state = .finished
         case "failed": state = .error
+        case "interrupted": state = .idle
         default: return nil
         }
         let timestamp = Date(timeIntervalSince1970: Double(metadata.completedAt))
@@ -153,7 +154,8 @@ struct CodexTurnLookup: Sendable {
         return SessionStateWatermark(
             state: state, stateSince: timestamp.ISO8601Format(.init(includingFractionalSeconds: true)),
             turnGeneration: evidence.turnGeneration, rootInstanceId: evidence.rootInstanceId,
-            hostThreadId: evidence.hostThreadId, forkedFrom: evidence.forkedFrom
+            hostThreadId: evidence.hostThreadId, forkedFrom: evidence.forkedFrom,
+            reason: metadata.status == "interrupted" ? "user_interrupted" : nil
         )
     }
 }

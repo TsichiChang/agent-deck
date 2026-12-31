@@ -410,4 +410,24 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(alerts, [.error])
         XCTAssertEqual(reader.queriedThreads, ["original"])
     }
+
+    func testExplicitInterruptedTurnIsCancelledWithoutAttentionOrCompletionNotification() async {
+        let reader = Reader { thread in
+            .init(threadID: thread, turnID: "t", status: "interrupted", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        let row = working()
+        var alerts: [DeckState] = []
+        store.didTransition = { alerts.append($0.displayState) }
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
+        let missing = MonitorSnapshot(capturedAt: loss, sessions: [lost(row)])
+        await store.ingestSnapshotAsync(missing)
+        store.ingestSnapshot(missing)
+        XCTAssertEqual(store.selection?.displayStateTitle, "已取消")
+        XCTAssertEqual(store.selection?.stateSince, finish)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertNotEqual(store.surfaceSnapshot.macroState, .finished)
+        XCTAssertTrue(alerts.isEmpty)
+    }
 }
