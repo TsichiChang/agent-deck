@@ -545,6 +545,12 @@ public struct HostDescriptor: Equatable, Hashable, Sendable {
     }
 }
 
+/// A host identifier must occupy exactly one segment in a thread deep link.
+private func threadPathComponent(_ value: String?) -> String? {
+    guard let id = value?.nonEmptyTrimmed, id != ".", id != "..", !id.contains("/") else { return nil }
+    return id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+}
+
 /// Read-only T3 thread identity correlated from `statev2.sqlite` (`provider_threads` -> `threads` -> `projects`).
 public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     public var threadId: String?
@@ -583,7 +589,7 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     }
 
     public var deepLink: String? {
-        guard let env = environmentId, let tid = threadId else { return nil }
+        guard let env = threadPathComponent(environmentId), let tid = threadPathComponent(threadId) else { return nil }
         return "t3code://threads/\(env)/\(tid)"
     }
 
@@ -745,8 +751,8 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
         case .t3(let identity):
             return identity.deepLink
         case .codexDesktop(let nativeId, _):
-            guard let id = nativeId.nonEmptyTrimmed else { return nil }
-            return "codex://threads/\(id)"
+            guard let encoded = threadPathComponent(nativeId), encoded != "new" else { return nil }
+            return "codex://threads/\(encoded)"
         default:
             return nil
         }

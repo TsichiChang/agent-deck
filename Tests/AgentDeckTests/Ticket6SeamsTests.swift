@@ -191,7 +191,7 @@ final class Ticket6SeamsTests: XCTestCase {
             "pi:101:wait-newer": .kitty(windowId: "11", listenOn: "unix:/tmp/k1"),
             "claude:wait-older": .tmux(paneId: "%2", socketPath: "/tmp/tmux-1", outerAppBundleId: "com.github.wez.wezterm"),
             "codex:err-1": .codexDesktop(nativeSessionId: "err-1", workspacePath: "/tmp/cx"),
-            "agy:fin-1": .cursor(workspacePath: "/tmp/agy"),
+            "agy:fin-1": .wezterm(paneId: "17", unixSocket: nil),
             "claude:wait-status-only": .statusOnly(kind: .terminalApp)
         ])
         let prefStore = PreferenceStore(url: sandbox.appendingPathComponent("preferences.json"))
@@ -244,6 +244,8 @@ final class Ticket6SeamsTests: XCTestCase {
 
         // AgentDeck's main window was NEVER opened or focused during any silent jump!
         XCTAssertEqual(dashboardToggleCount, 0)
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertEqual(store.finishedCount, 0)
     }
 
     // MARK: - Seam 3: 0…N Variable Spatial Anchors (Workspace Urgency Jump, Empty Workspace CLI Launch & Pinned Session)
@@ -1129,13 +1131,15 @@ final class RecordingSilentHostRouter: HostRouting {
     private(set) var jumpedSessionIDs: [String] = []
     private(set) var jumpedT3ThreadIDs: [String] = []
     private(set) var openedWorkspaces: [OpenedWorkspace] = []
+    var jumpResult: ((DeckSession) async -> HostJumpOutcome)?
 
     func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
         guard session.host.supportsJump else {
             return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
         }
         jumpedSessionIDs.append(session.id)
-        return .jumped(host: session.host.kind, detail: session.id)
+        if let jumpResult { return await jumpResult(session) }
+        return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
     }
 
     func jumpToT3Thread(

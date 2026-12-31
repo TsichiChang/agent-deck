@@ -1431,11 +1431,15 @@ public final class DeckStore: ObservableObject {
         if feedbackBannerSlice.retrySessionID == session.id { message = nil }
         let outcome = await hostRouter.jump(to: session, t3Enabled: isT3Enabled)
         // The host can finish opening after a newer turn has already reported an alert.
-        if outcome.didJump, session.hasUnseenError || session.hasUnseenFinished,
-           sessions.first(where: { $0.id == session.id })?.watermark == session.watermark {
-            acknowledgeSession(session.id)
-        }
-        if let msg = outcome.userMessage {
+        if outcome.didJump, let current = sessions.first(where: { $0.id == session.id }),
+           current.hasSamePendingResult(as: session) {
+            if outcome.openedSession(session), outcome.openedSession(current) {
+                acknowledgeSession(session.id)
+            } else if current.host == session.host {
+                message = outcome.userMessage ?? "未能确认已打开原会话，已保留提醒。"
+                feedbackBannerSlice.retrySessionID = session.id
+            }
+        } else if let msg = outcome.userMessage {
             message = msg
             if case .failed = outcome { feedbackBannerSlice.retrySessionID = session.id }
         }
@@ -1463,5 +1467,21 @@ public final class DeckStore: ObservableObject {
     public func openSelection() {
         guard let session = selection else { return }
         openSession(session)
+    }
+}
+
+private extension DeckSession {
+    func hasSamePendingResult(as requested: DeckSession) -> Bool {
+        guard harness == requested.harness, nativeSessionId == requested.nativeSessionId,
+              rootInstanceId == requested.rootInstanceId, groupId == requested.groupId,
+              watermark == requested.watermark,
+              (hasUnseenFinished && requested.hasUnseenFinished) || (hasUnseenError && requested.hasUnseenError)
+        else { return false }
+        // T3 owns its lineage. Other hosts use the monitor root, never a child worker.
+        if host.lineageMetadata != nil { return true }
+        let rootID = rootInstanceId ?? id
+        let root = instances.first { $0.instanceId == rootID }
+        let original = requested.instances.first { $0.instanceId == rootID }
+        return root?.forkedFrom == original?.forkedFrom && (root?.role == "fork") == (original?.role == "fork")
     }
 }
