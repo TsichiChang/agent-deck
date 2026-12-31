@@ -7,6 +7,57 @@ import XCTest
 final class SessionCompletionLightTests: XCTestCase {
     private let completedAt = "2026-12-31T04:12:30.000Z"
 
+    func testManualAcceptanceDuringARescanClearsLightsAndSurvivesTheLiveResultReturning() throws {
+        let id = "codex:owner"
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: preferences), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [id: .t3(.init(threadId: "owner", environmentId: "local"))])
+        )
+        let switcher = QuickSwitcherModel(store: store)
+        let done = TestSupport.aggregate(
+            id: id, harness: .codex, state: .finished, cwd: "/tmp/alpha", title: "主任务",
+            updatedAt: completedAt, turnGeneration: 3
+        )
+        var scan = done
+        scan.instances[0].turnGeneration = 0
+        let lost = TestSupport.aggregate(
+            id: id, harness: .codex, state: .stale, reason: "process_lost", cwd: "/tmp/alpha",
+            title: "主任务", updatedAt: "2026-12-31T04:14:00Z", turnGeneration: 0
+        )
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
+        }
+        ingest(done)
+        ingest(scan)
+        ingest(lost)
+        let pending = try XCTUnwrap(store.dashboardSurface.items.first?.session)
+        XCTAssertEqual(DeckSessionSignal(session: pending).detailLabel, "待验收")
+        XCTAssertEqual(switcher.results.first?.projected.attentionRank, 1)
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [completedAt])
+        let menu = MenuBarStatusSignature(snapshot: store.surfaceSnapshot)
+        XCTAssertEqual(menu.finished, 1)
+        XCTAssertEqual(menu.unknown, 0)
+        XCTAssertEqual(menu.lightBar?.rule, preferences.menuBarLighting.rule(for: .finished))
+        XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .finished)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+
+        store.acknowledgeSession(pending)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        for row in [nil, lost, scan, done] {
+            if let row { ingest(row) }
+            let accepted = try XCTUnwrap(store.dashboardSurface.items.first?.session)
+            XCTAssertEqual(DeckSessionSignal(session: accepted).detailLabel, "已完成")
+            XCTAssertEqual(switcher.results.first?.session.hasUnseenFinished, false)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertEqual(store.finishedCount, 0)
+            XCTAssertNil(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar)
+            XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .idle)
+        }
+    }
+
     func testReplayingACompletionWithoutTheLiveTurnCounterDoesNotNotifyAgain() throws {
         let id = "codex:owner"
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,

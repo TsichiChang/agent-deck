@@ -1552,12 +1552,19 @@ private extension MonitorSessionAggregate {
         )
         if root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
             || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
+            // A disk scan can replay the very same completion without the live turn counter.
+            // Keep the stronger evidence for acceptance while that scan is on screen.
+            if observed.state == .finished, observed.turnGeneration == 0, let previous, previous.harness == harness,
+               let prior = previous.latestTurnEvidence, prior.turnGeneration != 0,
+               observed.hostThreadId == prior.hostThreadId, observed.matchesAcknowledgement(prior) {
+                return prior
+            }
             return observed
         }
         guard root.primaryState == .stale || (root.primaryState == .finished && root.reason == "exited"),
               let previous, previous.harness == harness,
               let prior = previous.latestTurnEvidence, observed.matchesSource(prior),
-              prior.turnGeneration == root.turnGeneration else { return nil }
+              prior.turnGeneration == root.turnGeneration || previous.turnGeneration == root.turnGeneration else { return nil }
         if let process = root.process,
            let original = previous.instances.first(where: { $0.instanceId == root.instanceId })?.process,
            process.pid != original.pid || process.startedAt != original.startedAt { return nil }
