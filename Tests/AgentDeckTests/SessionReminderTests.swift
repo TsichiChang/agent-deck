@@ -383,6 +383,77 @@ final class SessionReminderTests: XCTestCase {
         }
     }
 
+    func testCompactingBeforeOrAfterAGapPreservesTheSameCompletionAndAcceptance() {
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        let hosts = Hosts(hosts: [completion.sessionId: .t3(.init(threadId: "main", environmentId: "local"))])
+        let compact = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                                            reason: "compacting", cwd: "/tmp", title: "Task",
+                                            updatedAt: "2026-12-21T07:02:00Z")
+        let post = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+                                         cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:03:00Z")
+        for handled in [false, true] {
+            for path in ["gap before", "restart before", "gap during", "restart during"] {
+                let local = fileStore()
+                var store = makeStore(local, hosts: hosts)
+                report([completion], to: store)
+                if handled { store.acknowledgeSession(completion.sessionId) }
+                if path.hasSuffix("during") { report([compact], to: store) }
+                if path.hasPrefix("restart") {
+                    store.flushPersistence()
+                    store = makeStore(local, hosts: hosts)
+                } else {
+                    report([], to: store)
+                }
+                var alerts = [DeckState]()
+                store.didTransition = { alerts.append($0.displayState) }
+                report([compact], to: store)
+                XCTAssertEqual(store.runningCount, 1, path)
+                XCTAssertTrue(store.attentionQueue.isEmpty, path)
+                report([], to: store)
+                XCTAssertEqual(store.attentionQueue.map(\.stateSince), handled ? [] : [completion.updatedAt], path)
+                report([post], to: store)
+                XCTAssertEqual(store.selection?.stateSince, completion.updatedAt, path)
+                XCTAssertEqual(store.finishedCount, handled ? 0 : 1, path)
+                XCTAssertTrue(alerts.isEmpty, path)
+            }
+        }
+    }
+
+    func testCompactionCannotReuseAnAcknowledgementAfterAHostForkOrTaskChange() {
+        let main = DeckHost.t3(.init(threadId: "main", environmentId: "local"))
+        let fork = DeckHost.t3(.init(threadId: "branch", forkedFromThreadId: "main", environmentId: "local"))
+        let app = DeckHost.codexDesktop(nativeSessionId: "done", workspacePath: nil)
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        for target in [app, fork, main] {
+            let local = fileStore()
+            var store = makeStore(local, hosts: Hosts(hosts: [completion.sessionId: main]))
+            report([completion], to: store)
+            store.acknowledgeSession(completion.sessionId)
+            store.flushPersistence()
+            let hosts = Hosts(hosts: [completion.sessionId: target])
+            store = makeStore(local, hosts: hosts)
+            // A fresh monitor may reuse the previous counter even for a different task.
+            if target == main {
+                let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                                                 reason: "running", cwd: "/tmp", title: "Task",
+                                                 updatedAt: "2026-12-21T07:01:00Z")
+                report([next], to: store)
+                report([], to: store)
+                store.flushPersistence()
+                store = makeStore(local, hosts: hosts)
+            }
+            let compact = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                                                reason: "compacting", cwd: "/tmp", title: "Task",
+                                                updatedAt: "2026-12-21T07:02:00Z")
+            let done = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+                                             cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:03:00Z")
+            report([compact], to: store)
+            report([done], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), [done.updatedAt], "\(target)")
+            XCTAssertEqual(store.selection?.stateSince, done.updatedAt, "\(target)")
+        }
+    }
+
     func testQuickSwitcherReadOnlyRowsAnnounceBothThePendingResultAndLostMonitoring() throws {
         let store = makeStore()
         report([completion, failure], to: store)
