@@ -468,6 +468,7 @@ public final class DeckStore: ObservableObject {
             menuBarIconEnabled: preferences.menuBarIconEnabled,
             menuBarStyle: preferences.menuBarStyle,
             menuBarLightEnabled: preferences.menuBarLightEnabled,
+            menuBarLightHeight: preferences.menuBarLightHeight,
             screenLightTrial: screenLightTrial,
             menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
             ambientEnabled: preferences.ambientEnabled,
@@ -1430,6 +1431,7 @@ public final class DeckStore: ObservableObject {
             || previous.menuBarIconEnabled != preferences.menuBarIconEnabled
             || previous.menuBarStyle != preferences.menuBarStyle
             || previous.menuBarLightEnabled != preferences.menuBarLightEnabled
+            || previous.menuBarLightHeight != preferences.menuBarLightHeight
             || previous.menuBarLightDisplayTarget != preferences.menuBarLightDisplayTarget
             || previous.lighting != preferences.lighting
             || previous.menuBarLighting != preferences.menuBarLighting

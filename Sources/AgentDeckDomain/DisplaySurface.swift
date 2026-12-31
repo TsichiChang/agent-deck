@@ -76,6 +76,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
     public var menuBarLightPreview: AmbientStateKey? { screenLightTrial?.state }
     package let screenLightTrial: ScreenLightTrial?
     public let menuBarLightEnabled: Bool
+    public let menuBarLightHeight: Int
     public let menuBarLightDisplayTarget: ScreenLightDisplayTarget
     public let ambientEnabled: Bool
     public let nativeAmbientEnabled: Bool
@@ -115,6 +116,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         menuBarIconEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
         menuBarLightEnabled: Bool = false,
+        menuBarLightHeight: Int = ScreenLightHeight.standard,
         menuBarLightPreview: AmbientStateKey? = nil,
         menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientEnabled: Bool = true,
@@ -141,6 +143,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             menuBarIconEnabled: menuBarIconEnabled,
             menuBarStyle: menuBarStyle,
             menuBarLightEnabled: menuBarLightEnabled,
+            menuBarLightHeight: menuBarLightHeight,
             screenLightTrial: menuBarLightPreview.map {
                 ScreenLightTrial(state: $0, lighting: menuBarLighting ?? lighting, enabled: menuBarLightEnabled,
                                  activity: AmbientActivity(sessions))
@@ -173,6 +176,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         menuBarIconEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
         menuBarLightEnabled: Bool = false,
+        menuBarLightHeight: Int = ScreenLightHeight.standard,
         screenLightTrial: ScreenLightTrial? = nil,
         menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientEnabled: Bool = true,
@@ -266,6 +270,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         self.menuBarIconEnabled = menuBarIconEnabled
         self.menuBarStyle = menuBarStyle
         self.menuBarLightEnabled = menuBarLightEnabled
+        self.menuBarLightHeight = ScreenLightHeight.normalized(menuBarLightHeight)
         self.screenLightTrial = screenLightTrial
         self.menuBarLightDisplayTarget = menuBarLightDisplayTarget.normalized()
         self.ambientEnabled = ambientEnabled
@@ -298,6 +303,7 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
               lhs.menuBarIconEnabled == rhs.menuBarIconEnabled,
               lhs.menuBarStyle == rhs.menuBarStyle,
               lhs.menuBarLightEnabled == rhs.menuBarLightEnabled,
+              lhs.menuBarLightHeight == rhs.menuBarLightHeight,
               lhs.screenLightTrial == rhs.screenLightTrial,
               lhs.menuBarLightDisplayTarget == rhs.menuBarLightDisplayTarget,
               lhs.ambientEnabled == rhs.ambientEnabled,

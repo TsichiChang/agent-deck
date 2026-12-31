@@ -68,10 +68,11 @@ struct MacMenuBarLightStudioContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsSimulatedMenuBarPreview(
+            SettingsTopLightPreview(
                 surface: store.dashboardSurface,
-                menuBarIconEnabled: preferences.menuBarIconEnabled,
-                menuBarStyle: preferences.menuBarStyle,
+                height: CGFloat(preferences.menuBarLightHeight),
+                reduceMotion: screenInventory.environment.reduceMotion,
+                reduceTransparency: screenInventory.environment.reduceTransparency,
                 menuBarLighting: menuBarLighting,
                 isEnabled: isEnabled,
                 trial: trial
@@ -117,7 +118,7 @@ struct MacMenuBarLightStudioContent: View {
     private var masterCard: some View {
         StudioSectionCard(
             "屏幕顶部灯带",
-            subtitle: "灯带显示在屏幕顶部的菜单栏内，可独立于菜单栏图标和 MADE90 键盘灯光使用。",
+            subtitle: "灯带贴着屏幕顶边显示。隐藏菜单栏或关闭菜单栏图标后，灯带仍能正常显示。",
             icon: "rectangle.topthird.inset.filled",
             trailing: {
                 Button("恢复默认") {
@@ -203,6 +204,25 @@ struct MacMenuBarLightStudioContent: View {
                         .foregroundStyle(DeckPalette.textPrimary)
                         .frame(width: 38, alignment: .trailing)
                 }
+
+                HStack(spacing: 10) {
+                    Text("灯带高度")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(DeckPalette.textSecondary)
+                        .frame(width: 64, alignment: .leading)
+                    Slider(value: Binding(
+                        get: { Double(preferences.menuBarLightHeight) },
+                        set: { _ = store.edit(.menuBarLightHeight(Int($0.rounded()))) }
+                    ), in: Double(ScreenLightHeight.range.lowerBound)...Double(ScreenLightHeight.range.upperBound), step: 1)
+                    .accessibilityLabel("灯带高度")
+                    .accessibilityValue("\(preferences.menuBarLightHeight) pt")
+
+                    Text("\(preferences.menuBarLightHeight) pt")
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(DeckPalette.textPrimary)
+                        .frame(width: 42, alignment: .trailing)
+                }
+                .settingsSearchHighlight([SettingsSearchID.menuBarLightHeight], highlightedID: highlightedEntryID, cornerRadius: 6)
             }
         }
     }
@@ -246,14 +266,6 @@ struct MacMenuBarLightStudioContent: View {
                         .font(.system(size: 11))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if !screenInventory.screensHaveSeparateSpaces && displays.count > 1 {
-                    inlineNoticeRow(
-                        icon: "info.circle.fill",
-                        color: DeckPalette.signalAmber,
-                        text: "系统已关闭「显示器具有单独的空间」，macOS 仅在主显示器显示菜单栏，副屏无法展示顶部灯带。"
-                    )
                 }
 
                 if displayTarget.mode == .specific && displays.isEmpty {
@@ -354,20 +366,9 @@ struct MacMenuBarLightStudioContent: View {
                     }
                 }
 
-                HStack(spacing: 5) {
-                    Text(display.resolutionText)
-                        .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
-                        .foregroundStyle(DeckPalette.textTertiary)
-                    if rowStatus == .ineligible {
-                        Text("· 无独立菜单栏")
-                            .font(.system(size: DeckTypography.minimumMetadataSize))
-                            .foregroundStyle(DeckPalette.signalAmber)
-                    } else if rowStatus == .menuBarHidden {
-                        Text("· 菜单栏当前隐藏")
-                            .font(.system(size: DeckTypography.minimumMetadataSize))
-                            .foregroundStyle(DeckPalette.textTertiary)
-                    }
-                }
+                Text(display.resolutionText)
+                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
+                    .foregroundStyle(DeckPalette.textTertiary)
             }
 
             Spacer(minLength: 8)
@@ -410,8 +411,8 @@ struct MacMenuBarLightStudioContent: View {
     private func displayStatusBadge(_ status: ScreenLightDisplayRowStatus, display: ConnectedDisplayInfo) -> some View {
         let color: Color = switch status {
         case .active: DeckPalette.signalGreen
-        case .ineligible, .systemHidden: DeckPalette.signalAmber
-        case .disabled, .standby, .menuBarHidden, .unselected: DeckPalette.textSecondary
+        case .systemHidden: DeckPalette.signalAmber
+        case .disabled, .standby, .unselected: DeckPalette.textSecondary
         }
         return Text(status.badgeTitle)
             .font(.system(size: DeckTypography.minimumMetadataSize, weight: status.isActiveGreen ? .semibold : .medium))
@@ -659,22 +660,24 @@ struct MacMenuBarLightStudioContent: View {
     }
 }
 
-private struct SettingsSimulatedMenuBarPreview: View {
-    @Environment(\.colorScheme) private var scheme
+private struct SettingsTopLightPreview: View {
     @ObservedObject var surface: DashboardSurfaceModel
-    let menuBarIconEnabled: Bool
-    let menuBarStyle: MenuBarDisplayStyle
+    let height: CGFloat
+    let reduceMotion: Bool
+    let reduceTransparency: Bool
     let menuBarLighting: AmbientLightingConfig
     let isEnabled: Bool
     let trial: MenuBarLightTrial?
 
     private func caption(for state: AmbientStateKey, light: MenuBarLight?) -> String {
+        if reduceTransparency { return "已开启「降低透明度」，系统已隐藏灯带" }
         if !isEnabled && trial == nil {
-            return "Mac 顶部灯带未开启，可在下方试灯"
+            return "Mac 顶部灯带未开启，可在下方预览各状态的灯效"
         }
         guard state != .idle else { return "当前无活跃状态，灯带熄灭" }
         guard let light else { return "当前预览：\(state.title)已关闭，灯带熄灭" }
-        return "当前预览：\(state.title)（\(light.rule.style.title) · \(Int((light.brightness * 100).rounded()))%）"
+        let style = reduceMotion ? "静态" : light.rule.style.title
+        return "当前预览：\(state.title)（\(style) · \(Int((light.brightness * 100).rounded()))%）"
     }
 
     var body: some View {
@@ -683,71 +686,39 @@ private struct SettingsSimulatedMenuBarPreview: View {
         let light = isEnabled || trial != nil ? MenuBarLight(state: state, lighting: menuBarLighting) : nil
 
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "apple.logo")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text("AgentDeck")
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text("文件  编辑  显示")
-                        .font(.system(size: 10))
-                        .opacity(0.75)
+            ZStack(alignment: .top) {
+                DeckPalette.surfaceRecessed
+                if !reduceTransparency, let light {
+                    MenuBarLightPreviewBand(reduceMotion: reduceMotion, light: light, trialID: trial?.id)
+                        .frame(height: height)
+                        .allowsHitTesting(false)
                 }
-                .foregroundStyle(DeckPalette.textPrimary)
-
-                Spacer(minLength: 4)
-
-                HStack(spacing: 6) {
-                    if menuBarIconEnabled {
-                        HStack(spacing: 3) {
-                            MenuBarMarkPreview(tone: indicator.tone, style: menuBarStyle, height: 13)
-                            if menuBarStyle.showsCount && indicator.count > 0 {
-                                Text("\(indicator.count)")
-                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            }
-                        }
-                    }
-                    Text("19:42")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                }
-                .foregroundStyle(DeckPalette.textPrimary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background {
-                ZStack {
-                    scheme == .dark ? Color.black.opacity(0.45) : Color.black.opacity(0.06)
-                    if let light {
-                        MenuBarLightPreviewBand(light: light, trialID: trial?.id)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
+            .frame(height: max(30, height))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(DeckPalette.borderStrong, lineWidth: 0.75)
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Mac 顶部灯带预览")
+            .accessibilityValue("\(Int(height)) pt")
 
             HStack {
                 Text(caption(for: state, light: light))
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
-                if trial != nil {
-                    Text(isEnabled ? "预览中" : "仅预览，灯带未开启")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(DeckPalette.accent)
-                }
+                Text("窗口预览 · \(Int(height)) pt")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(DeckPalette.textSecondary)
             }
         }
     }
 }
 
 private struct MenuBarLightPreviewBand: NSViewRepresentable {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let reduceMotion: Bool
     let light: MenuBarLight
     let trialID: UUID?
 
