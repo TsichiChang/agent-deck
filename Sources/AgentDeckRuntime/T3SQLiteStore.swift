@@ -8,7 +8,8 @@ public struct T3IdentityMatch: Equatable, Sendable {
     public var nativeId: String
     public var identity: T3ThreadIdentity
     public var lastVisitedAt: Date?
-    var runID: String?
+    var run: HostCompletionEvidence.T3Run?
+    var completedAt: Date?
     var pendingQuestions: [MonitorPendingBlocker] = []
     public var isArchived: Bool
     public var isDeleted: Bool
@@ -27,6 +28,15 @@ public struct T3IdentityMatch: Equatable, Sendable {
         self.isDeleted = isDeleted
     }
 
+    func completionEvidence(occurred: Date?, now: Date) -> HostCompletionEvidence {
+        // A monitor completion can arrive before T3 advances its provider ordinal.
+        // Never bind the preceding run to it. Both clocks may have second precision.
+        if let completedAt, let occurred, completedAt.timeIntervalSince(occurred) <= -1 {
+            return .t3(nativeID: nativeId, run: nil, visitedAt: nil)
+        }
+        return .t3(nativeID: nativeId, run: run, visitedAt: lastVisitedAt.flatMap { $0 <= now ? $0 : nil })
+    }
+
     public var isActive: Bool {
         !isArchived && !isDeleted
     }
@@ -34,6 +44,12 @@ public struct T3IdentityMatch: Equatable, Sendable {
 
 public struct T3IdentityCatalog: Equatable, Sendable {
     public var environmentId: String?
+    struct ThreadChange: Equatable, Sendable {
+        var removedAt: Date?
+        var started: HostCompletionEvidence.T3Run?
+        var startedAt: Date?
+    }
+    var threadChanges: [String: ThreadChange] = [:]
     private let byDriverAndNativeId: [String: T3IdentityMatch]
     private let byNativeId: [String: T3IdentityMatch]
 
@@ -87,6 +103,34 @@ public struct T3IdentityCatalog: Equatable, Sendable {
             }
         }
         return nil
+    }
+
+    func resolveReminders(_ reminders: [SavedSessionResult], at now: Date, hosts: inout ResolvedSnapshotHosts) {
+        for result in reminders {
+            guard case .t3(let owner) = result.host, owner.environmentId == environmentId,
+                  let root = result.watermark.rootInstanceId, let id = owner.threadId,
+                  let occurred = RFC3339DateParser.parse(result.watermark.stateSince) else { continue }
+            if let change = threadChanges[id] {
+                if let removed = change.removedAt, removed <= now {
+                    hosts.retiredReminders.insert(result.watermark)
+                    continue
+                }
+                if let started = change.startedAt, started > occurred, started <= now,
+                   let next = change.started, let prior = result.t3Run,
+                   next.id != prior.id, next.ordinal > prior.ordinal {
+                    hosts.retiredReminders.insert(result.watermark)
+                    continue
+                }
+            }
+            let native = MonitorSessionProjector.extractNativeSessionID(from: root, harness: result.harness)
+            guard let match = self.match(harness: result.harness, nativeSessionIDs: [native]),
+                  match.isActive, !match.identity.isSubagent, match.identity.threadId == owner.threadId,
+                  match.identity.forkedFromThreadId == owner.forkedFromThreadId,
+                  result.t3Run == nil || match.run == result.t3Run else { continue }
+            if let completed = match.completedAt, result.t3Run == nil,
+               completed.timeIntervalSince(occurred) >= 1 { continue }
+            hosts.reminderVisits[result.watermark] = match.completionEvidence(occurred: occurred, now: now)
+        }
     }
 
     public static func expectedT3Drivers(for harness: DeckHarness) -> [String] {
@@ -189,8 +233,10 @@ public final class T3SQLiteStore: @unchecked Sendable {
         loadStateSnapshot().value.catalog
     }
 
-    public func identityCatalogWithGeneration() -> (catalog: T3IdentityCatalog, generation: UInt64) {
-        let loaded = loadStateSnapshot()
+    public func identityCatalogWithGeneration(
+        reminderThreads: Set<String> = []
+    ) -> (catalog: T3IdentityCatalog, generation: UInt64) {
+        let loaded = loadStateSnapshot(reminderThreads: reminderThreads)
         statsLock.withLock { _lastConsumedCatalogGeneration = loaded.generation }
         return (loaded.value.catalog, loaded.generation)
     }
@@ -214,32 +260,72 @@ public final class T3SQLiteStore: @unchecked Sendable {
         }.value
     }
 
-    private func loadStateSnapshot() -> (value: CachedStateSnapshot, generation: UInt64) {
+    private func loadStateSnapshot(
+        reminderThreads: Set<String> = []
+    ) -> (value: CachedStateSnapshot, generation: UInt64) {
         guard !isDisabled else { return (.empty, 0) }
         let dbPath = databasePathProvider()
         let envIdPath = environmentIdPathProvider()
-        return stateCache.valueWithGeneration(watchedPaths: [dbPath, dbPath + "-wal", envIdPath]) {
-            self.readCombinedStateSnapshot(databasePath: dbPath, environmentIdPath: envIdPath)
+        let selection = Dictionary(uniqueKeysWithValues: reminderThreads.map { ($0, "") })
+        return stateCache.valueWithGeneration(watchedPaths: [dbPath, dbPath + "-wal", envIdPath], selection: selection) {
+            let environmentId = T3Paths.readEnvironmentId(at: envIdPath)
+            return ReadOnlySQLiteSnapshotCache<CachedStateSnapshot>.withReadOnlyDatabase(at: dbPath) { db in
+                self.statsLock.withLock { self._databaseOpenCount += 1 }
+                let matches = Self.queryIdentityMatches(db: db, environmentId: environmentId)
+                var catalog = T3IdentityCatalog(environmentId: environmentId, matches: matches)
+                if !reminderThreads.isEmpty {
+                    catalog.threadChanges = Self.threadChanges(db: db, threads: reminderThreads)
+                }
+                return CachedStateSnapshot(catalog: catalog, rawProjects: Self.queryRawProjects(db: db))
+            } ?? .empty
         }
     }
 
-    private func readCombinedStateSnapshot(databasePath: String, environmentIdPath: String) -> CachedStateSnapshot {
-        let environmentId = T3Paths.readEnvironmentId(at: environmentIdPath)
-        let loaded: (matches: [T3IdentityMatch], rawProjects: [DeckProject]) =
-            ReadOnlySQLiteSnapshotCache<CachedStateSnapshot>.withReadOnlyDatabase(
-                at: databasePath,
-                busyTimeoutMs: 200
-            ) { db in
-                self.statsLock.withLock { self._databaseOpenCount += 1 }
-                let matches = Self.queryIdentityMatches(db: db, environmentId: environmentId)
-                let projects = Self.queryRawProjects(db: db)
-                return (matches, projects)
-            } ?? ([], [])
-
-        return CachedStateSnapshot(
-            catalog: T3IdentityCatalog(environmentId: environmentId, matches: loaded.matches),
-            rawProjects: loaded.rawProjects
-        )
+    // Catalog matches also inherit the project's and subagent's status. Only the
+    // visible thread itself can retire a reminder, even after provider cleanup.
+    private static func threadChanges(
+        db: OpaquePointer, threads: Set<String>
+    ) -> [String: T3IdentityCatalog.ThreadChange] {
+        let runs = ["thread_id", "run_id", "ordinal", "status", "payload_json"].allSatisfy { (column: String) in
+            sqlite3_table_column_metadata(db, nil, "orchestration_v2_projection_runs", column,
+                                          nil, nil, nil, nil, nil) == SQLITE_OK
+        }
+        // Run ordinals are per visible thread. A queued/cancelled request may advance
+        // the provider's ordinal without executing, or a new provider may take over.
+        let join = runs ? """
+            LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = (
+              SELECT n.run_id FROM orchestration_v2_projection_runs n
+              WHERE n.thread_id = t.thread_id AND n.status <> 'queued'
+                AND CASE WHEN json_valid(n.payload_json) THEN json_type(n.payload_json, '$.startedAt') END = 'text'
+              ORDER BY n.ordinal DESC LIMIT 1
+            ) AND r.thread_id = t.thread_id
+            """ : ""
+        let sql = """
+            SELECT t.thread_id, t.archived_at, t.deleted_at,
+                   \(runs ? "r.run_id, r.ordinal, json_extract(r.payload_json, '$.startedAt')" : "NULL, NULL, NULL")
+            FROM orchestration_v2_projection_threads t \(join)
+            WHERE t.thread_id = ?1
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [:] }
+        defer { sqlite3_finalize(stmt) }
+        func text(_ column: Int32) -> String? {
+            sqlite3_column_text(stmt, column).map { String(cString: $0) }?.nonEmptyTrimmed
+        }
+        var result: [String: T3IdentityCatalog.ThreadChange] = [:]
+        for id in threads where !id.utf8.contains(0) {
+            guard sqlite3_reset(stmt) == SQLITE_OK,
+                  sqlite3_bind_text(stmt, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self)) == SQLITE_OK,
+                  sqlite3_step(stmt) == SQLITE_ROW, text(0) == id else { continue }
+            let removed = [text(1), text(2)].compactMap(RFC3339DateParser.parse).min()
+            var change = T3IdentityCatalog.ThreadChange(removedAt: removed)
+            if let run = text(3), sqlite3_column_type(stmt, 4) == SQLITE_INTEGER {
+                change.started = .init(id: run, ordinal: sqlite3_column_int64(stmt, 4))
+                change.startedAt = RFC3339DateParser.parse(text(5))
+            }
+            if sqlite3_step(stmt) == SQLITE_DONE { result[id] = change }
+        }
+        return result
     }
 
     private static let nativeIDSQL = """
@@ -336,7 +422,8 @@ public final class T3SQLiteStore: @unchecked Sendable {
             THEN 1 ELSE 0
           END AS is_subagent,
           \(hasRunID ? "r.run_id" : "NULL"),
-          \(checkProvider ? "r.provider_thread_id <> pt.provider_thread_id" : "0") AS different_provider
+          \(checkProvider ? "r.provider_thread_id <> pt.provider_thread_id" : "0") AS different_provider,
+          \(hasRunID ? "r.ordinal" : "NULL")
         FROM orchestration_v2_projection_provider_threads pt
         JOIN orchestration_v2_projection_threads t ON t.thread_id = pt.thread_id
         \(runJoin)
@@ -420,7 +507,10 @@ public final class T3SQLiteStore: @unchecked Sendable {
             )
             // A provider rotation can leave two native threads pointing to the same ordinal.
             if sqlite3_column_int(stmt, 18) == 0 {
-                match.runID = columnText(17)
+                if let runID = columnText(17), sqlite3_column_type(stmt, 19) == SQLITE_INTEGER {
+                    match.run = .init(id: runID, ordinal: sqlite3_column_int64(stmt, 19))
+                }
+                match.completedAt = RFC3339DateParser.parse(columnText(12))
                 match.lastVisitedAt = resultVisit()
             }
             if !questions.isEmpty, let source = identity.sourceThreadId,

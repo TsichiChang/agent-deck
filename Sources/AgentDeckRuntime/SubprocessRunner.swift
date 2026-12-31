@@ -1004,6 +1004,10 @@ public enum DarwinProcessAncestry {
 
 struct SQLiteFileStamp: Equatable, Sendable {
     var exists: Bool
+    var fileID: String?
+    // Restoring read permissions changes ctime without touching mtime or file size.
+    var ctimeSec: Int = 0
+    var ctimeNsec: Int = 0
     var mtimeSec: Int
     var mtimeNsec: Int
     var size: Int64
@@ -1015,6 +1019,9 @@ struct SQLiteFileStamp: Equatable, Sendable {
         }
         return Self(
             exists: true,
+            fileID: "\(info.st_dev):\(info.st_ino):\(info.st_birthtimespec.tv_sec):\(info.st_birthtimespec.tv_nsec)",
+            ctimeSec: info.st_ctimespec.tv_sec,
+            ctimeNsec: info.st_ctimespec.tv_nsec,
             mtimeSec: info.st_mtimespec.tv_sec,
             mtimeNsec: info.st_mtimespec.tv_nsec,
             size: info.st_size
@@ -1026,6 +1033,7 @@ final class ReadOnlySQLiteSnapshotCache<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private let reloadLock = NSLock()
     private var lastStamps: [SQLiteFileStamp]?
+    private var lastSelection: [String: String] = [:]
     private var cachedValue: Value
     private var _generation: UInt64 = 0
 
@@ -1046,10 +1054,12 @@ final class ReadOnlySQLiteSnapshotCache<Value: Sendable>: @unchecked Sendable {
         valueWithGeneration(watchedPaths: watchedPaths, reload: reload).value
     }
 
-    func valueWithGeneration(watchedPaths: [String], reload: () -> Value) -> (value: Value, generation: UInt64) {
+    func valueWithGeneration(
+        watchedPaths: [String], selection: [String: String] = [:], reload: () -> Value
+    ) -> (value: Value, generation: UInt64) {
         let initialStamps = watchedPaths.map(SQLiteFileStamp.inspect)
         if let hit: (Value, UInt64) = lock.withLock({
-            guard lastStamps == initialStamps else { return nil }
+            guard lastStamps == initialStamps, lastSelection == selection else { return nil }
             return (cachedValue, _generation)
         }) {
             return hit
@@ -1058,7 +1068,7 @@ final class ReadOnlySQLiteSnapshotCache<Value: Sendable>: @unchecked Sendable {
         return reloadLock.withLock {
             let stamps = watchedPaths.map(SQLiteFileStamp.inspect)
             if let hit: (Value, UInt64) = lock.withLock({
-                guard lastStamps == stamps else { return nil }
+                guard lastStamps == stamps, lastSelection == selection else { return nil }
                 return (cachedValue, _generation)
             }) {
                 return hit
@@ -1067,6 +1077,7 @@ final class ReadOnlySQLiteSnapshotCache<Value: Sendable>: @unchecked Sendable {
             let loaded = reload()
             return lock.withLock {
                 lastStamps = stamps
+                lastSelection = selection
                 cachedValue = loaded
                 _generation &+= 1
                 return (loaded, _generation)

@@ -35,6 +35,7 @@ public final class CodexSQLiteOriginatorReader: @unchecked Sendable {
 
     public let databaseURL: URL?
     private let cache = ReadOnlySQLiteSnapshotCache<[String: String]>(initialValue: [:])
+    let reminderCache = ReadOnlySQLiteSnapshotCache<[String: ReminderMetadata]>(initialValue: [:])
     private let desktopReadCache = ReadOnlySQLiteSnapshotCache<DesktopDatabaseReadState>(initialValue: .empty)
     private let globalReadStateCache = ReadOnlySQLiteSnapshotCache<GlobalReadState>(initialValue: .unavailable)
     private let statsLock = NSLock()
@@ -298,6 +299,8 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
 
     struct ResolutionSession {
         var originatorGeneration: UInt64?
+        var reminderGeneration: UInt64?
+        var resultOwners: [String: String] = [:]
         var loadedReadState: (
             desktop: CodexSQLiteOriginatorReader.DesktopDatabaseReadState,
             global: CodexSQLiteOriginatorReader.GlobalReadState,
@@ -312,6 +315,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     private let lock = NSLock()
     private var hasActiveSessions = false
     private var lastOriginatorGeneration: UInt64?
+    private var lastReminderGeneration: UInt64?
     private var lastConsumedGeneration = CodexSQLiteOriginatorReader.ReadStateGeneration()
 
     /// Keep the graceInterval label for callers of the previous initializer. It no longer implies a read.
@@ -325,9 +329,10 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
     }
 
     public var hasVisitChanges: Bool {
-        let (active, seenGen, originators) = lock.withLock {
-            (hasActiveSessions, lastConsumedGeneration, lastOriginatorGeneration)
+        let (active, seenGen, originators, reminders) = lock.withLock {
+            (hasActiveSessions, lastConsumedGeneration, lastOriginatorGeneration, lastReminderGeneration)
         }
+        if let reminders, reader.hasReminderChanges(since: reminders) { return true }
         if let originators, reader.hasOriginatorChanges(since: originators) { return true }
         return active && reader.hasReadStateChanges(since: seenGen)
     }
@@ -352,9 +357,49 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
         return .codex(nativeID: threadID, readAt: readAt, unreadByIdentity: unread)
     }
 
+    func resolveReminders(
+        _ reminders: [SavedSessionResult], at now: Date,
+        session: inout ResolutionSession, hosts: inout ResolvedSnapshotHosts
+    ) {
+        let codex = reminders.compactMap { result -> (String, SavedSessionResult)? in
+            guard case .codexDesktop(let id, _) = result.host else { return nil }
+            return (id, result)
+        }
+        // Capture an existing receipt while the owner is still visible. The
+        // thread can be deleted before the first scan without its writer.
+        var selection = session.resultOwners.mapValues { _ in "" }
+        for (id, result) in codex { selection[id] = result.watermark.stateSince }
+        guard !selection.isEmpty else { return }
+        let loaded = reader.reminderMetadata(for: selection)
+        for (native, id) in session.resultOwners {
+            hosts.codexReceiptStores[id] = loaded.value[native]?.receiptStore
+        }
+        if !codex.isEmpty { session.reminderGeneration = loaded.generation }
+        for (id, result) in codex {
+            let event = result.watermark
+            guard let metadata = loaded.value[id] else { continue }
+            if let source = metadata.missingFromStore {
+                if result.codexReceiptStore == source { hosts.retiredReminders.insert(event) }
+                continue
+            }
+            if let root = event.rootInstanceId { hosts.codexReceiptStores[root] = metadata.receiptStore }
+            let newer = metadata.resultState == event.state && metadata.newerStart.map { $0 <= now } == true
+            if metadata.archived || newer {
+                hosts.retiredReminders.insert(event)
+            } else if event.state == .finished && metadata.confirmedRead {
+                hosts.reminderVisits[event] = .codexReceipt(nativeID: id)
+            } else if event.state == .finished {
+                hosts.reminderVisits[event] = completionEvidence(
+                    nativeThreadID: id, session: &session
+                )
+            }
+        }
+    }
+
     func finishResolutionSession(_ session: ResolutionSession) {
         lock.withLock {
             lastOriginatorGeneration = session.originatorGeneration
+            lastReminderGeneration = session.reminderGeneration
             hasActiveSessions = session.loadedReadState != nil
             if let loaded = session.loadedReadState {
                 lastConsumedGeneration = loaded.generation

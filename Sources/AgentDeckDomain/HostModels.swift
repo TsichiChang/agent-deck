@@ -837,6 +837,9 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
 }
 
 public struct ResolvedSnapshotHosts: Equatable, Sendable {
+    package var codexReceiptStores: [String: String] = [:]
+    package var retiredReminders: Set<SessionStateWatermark> = []
+    package var reminderVisits: [SessionStateWatermark: HostCompletionEvidence] = [:]
     package var completionEvidenceBySessionID: [String: HostCompletionEvidence] = [:]
     public var hostsBySessionID: [String: DeckHost]
     public var persistentHostSessionIDs: Set<String>

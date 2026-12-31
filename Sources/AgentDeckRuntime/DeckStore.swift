@@ -648,10 +648,7 @@ public final class DeckStore: ObservableObject {
         while let snapshot = engine.lastSnapshot {
             let capturedResGen = hostResolutionGeneration
             let targetEnabled = preferences.isT3Enabled(detectedAvailable: next.isAvailable)
-            let resolver = hostResolver
-            let candidate = await HostBackgroundExecutor.run {
-                resolver.resolveHosts(for: snapshot, t3Enabled: targetEnabled)
-            }
+            let candidate = await HostBackgroundExecutor.run(hostResolution(for: snapshot, t3Enabled: targetEnabled))
             guard !Task.isCancelled, t3AvailabilityGeneration == generation else { return }
             guard t3Availability != next else { return }
             if hostResolutionGeneration == capturedResGen
@@ -923,6 +920,27 @@ public final class DeckStore: ObservableObject {
         }
     }
 
+    /// Capture the records with the scan. Host I/O stays on the existing resolver executor.
+    private func hostResolution(
+        for snapshot: MonitorSnapshot, t3Enabled: Bool
+    ) -> @Sendable () -> ResolvedSnapshotHosts {
+        let resolver = hostResolver
+        let records = engine.records
+        let now = reminderClock.now
+        return {
+            guard let resolver = resolver as? any ReminderHostResolving else {
+                return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
+            }
+            let live = Set(snapshot.sessions.lazy.filter { !$0.archived && $0.isAlive }.map(\.sessionId))
+            let reminders = records.compactMap { id, record -> SavedSessionResult? in
+                guard !live.contains(id), let result = record.pendingResult(at: now),
+                      result.watermark.rootInstanceId == id else { return nil }
+                return result
+            }
+            return resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: reminders)
+        }
+    }
+
     /// Synchronous snapshot ingestion preserved for direct unit tests and `ProjectionPerformanceTests`.
     /// Cancels any older in-flight async host resolution via generation bump so out-of-order commits cannot occur.
     public func ingestSnapshot(_ snapshot: MonitorSnapshot) {
@@ -931,7 +949,7 @@ public final class DeckStore: ObservableObject {
         contextReapplyTask?.cancel()
         contextReapplyTask = nil
         hostResolutionGeneration &+= 1
-        let hosts = hostResolver.resolveHosts(for: snapshot, t3Enabled: isT3Enabled)
+        let hosts = hostResolution(for: snapshot, t3Enabled: isT3Enabled)()
         commitResolvedSnapshot(snapshot, hosts: hosts)
     }
 
@@ -960,11 +978,9 @@ public final class DeckStore: ObservableObject {
         hostResolutionGeneration &+= 1
         let generation = hostResolutionGeneration
         let t3Enabled = isT3Enabled
-        let resolver = hostResolver
+        let resolve = hostResolution(for: snapshot, t3Enabled: t3Enabled)
         hostResolutionTask = Task { [weak self] in
-            let hosts = await HostBackgroundExecutor.run {
-                resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-            }
+            let hosts = await HostBackgroundExecutor.run(resolve)
             guard let self, self.hostResolutionGeneration == generation else { return }
             self.hostResolutionTask = nil
             guard !Task.isCancelled, let hosts else { return }
@@ -996,7 +1012,7 @@ public final class DeckStore: ObservableObject {
             hostResolutionGeneration &+= 1
         }
         let hosts: ResolvedSnapshotHosts? = reResolveHosts
-            ? engine.lastSnapshot.map { hostResolver.resolveHosts(for: $0, t3Enabled: isT3Enabled) }
+            ? engine.lastSnapshot.map { hostResolution(for: $0, t3Enabled: isT3Enabled)() }
             : nil
         let update = engine.reapplyContext(
             hosts: hosts,
@@ -1022,11 +1038,9 @@ public final class DeckStore: ObservableObject {
         hostResolutionGeneration &+= 1
         let generation = hostResolutionGeneration
         let t3Enabled = isT3Enabled
-        let resolver = hostResolver
+        let resolve = hostResolution(for: snapshot, t3Enabled: t3Enabled)
         let task = Task<Bool, Never> { [weak self] in
-            guard let hosts = await HostBackgroundExecutor.run({
-                resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-            }) else {
+            guard let hosts = await HostBackgroundExecutor.run(resolve) else {
                 return false
             }
             guard !Task.isCancelled,
@@ -1105,6 +1119,12 @@ public final class DeckStore: ObservableObject {
                       )
                 else { return }
                 self.handleIngestionUpdate(update, isFirstSnapshot: false)
+                // The empty scan preceded this lookup, so it couldn't watch the
+                // recovered reminder's host yet. Register it on the existing path.
+                if self.hostResolver is any ReminderHostResolving,
+                   self.attentionQueue.contains(where: { $0.id == lookup.key.sessionID && $0.isRetainedReminder }) {
+                    await self.reapplyEngineContextAsync(reResolveHosts: true)
+                }
             }
             turnLookups[lookup.key] = (lookup, task)
         }
@@ -1154,7 +1174,7 @@ public final class DeckStore: ObservableObject {
     private func updateHostMonitoring() {
         let monitoredKinds = hostResolver.monitoredReadStateHostKinds(t3Enabled: isT3Enabled)
         let shouldMonitorVisits = attentionQueue.contains {
-            $0.hasUnseenFinished && (
+            ($0.hasUnseenFinished || ($0.isRetainedReminder && $0.hasUnseenError)) && (
                 $0.hasPersistentHostEntry
                 || monitoredKinds.contains($0.host.kind)
                 || engine.completionHostKind(for: $0.id).map(monitoredKinds.contains) == true
@@ -1308,7 +1328,7 @@ public final class DeckStore: ObservableObject {
                 hostResolutionGeneration &+= 1
             }
             let resolvedHosts: ResolvedSnapshotHosts? = (previousT3Enabled != currentT3Enabled)
-                ? engine.lastSnapshot.map { hostResolver.resolveHosts(for: $0, t3Enabled: currentT3Enabled) }
+                ? engine.lastSnapshot.map { hostResolution(for: $0, t3Enabled: currentT3Enabled)() }
                 : nil
             let update = engine.reapplyContext(
                 hosts: resolvedHosts,

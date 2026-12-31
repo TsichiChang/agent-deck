@@ -12,11 +12,23 @@ package enum HostCompletionEvidence: Equatable, Sendable {
         }
     }
 
-    case t3(nativeID: String, runID: String?, visitedAt: Date?)
+    package struct T3Run: Equatable, Codable, Sendable {
+        package let id: String
+        package let ordinal: Int64
+
+        package init(id: String, ordinal: Int64) {
+            self.id = id
+            self.ordinal = ordinal
+        }
+    }
+
+    case t3(nativeID: String, run: T3Run?, visitedAt: Date?)
+    case codexReceipt(nativeID: String)
     case codex(nativeID: String, readAt: Date?, unreadByIdentity: [LocalIdentity: Bool])
 
     package var visitTimestamp: Date? {
         switch self {
+        case .codexReceipt: nil
         case .t3(_, _, let date), .codex(_, let date, _): date
         }
     }
@@ -30,7 +42,7 @@ struct HostCompletionReadState: Sendable {
     }
 
     private var target: Target?
-    private var t3RunID: String?
+    private(set) var t3RunID: String?
     private var previousRunID: String?
     private var completion: SessionStateWatermark?
     private var observedUnread: Set<HostCompletionEvidence.LocalIdentity> = []
@@ -53,18 +65,24 @@ struct HostCompletionReadState: Sendable {
     }
 
     mutating func confirmsRead(
-        of result: SessionStateWatermark, nativeID: String, host: DeckHost, evidence: HostCompletionEvidence
+        of result: SessionStateWatermark, nativeID: String, host: DeckHost, evidence: HostCompletionEvidence,
+        saved: SavedSessionResult?
     ) -> Bool {
         guard result.state == .finished, let completed = DeckSession.parseISO8601(result.stateSince) else { return false }
         if completion != result {
             previousRunID = t3RunID ?? previousRunID
             t3RunID = nil
+            if let saved, saved.watermark == result {
+                t3RunID = saved.t3Run?.id
+                previousRunID = saved.previousT3RunID ?? previousRunID
+            }
             target = nil
             observedUnread.removeAll()
             completion = result
         }
         switch (host, evidence) {
-        case let (.t3(identity), .t3(source, runID, visitedAt)):
+        case let (.t3(identity), .t3(source, run, visitedAt)):
+            let runID = run?.id
             guard source == nativeID, !identity.isSubagent, let threadID = identity.threadId,
                   result.hostThreadId == nil || result.hostThreadId == threadID else { return false }
             let current = Target.t3(environmentID: identity.environmentId, threadID: threadID,
@@ -76,6 +94,8 @@ struct HostCompletionReadState: Sendable {
             if t3RunID == nil { t3RunID = runID }
             guard t3RunID == runID else { return false }
             return consume(visitedAt, after: completed)
+        case let (.codexDesktop(threadID, _), .codexReceipt(source)):
+            return threadID == nativeID && source == nativeID && result.hostThreadId == nil
         case let (.codexDesktop(threadID, _), .codex(source, readAt, unread)):
             guard threadID == nativeID, source == nativeID, result.hostThreadId == nil else { return false }
             if target == nil { target = .codex(nativeID: threadID) }
