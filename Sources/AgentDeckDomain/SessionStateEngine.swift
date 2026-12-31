@@ -1249,7 +1249,15 @@ public struct SessionStateEngine: Sendable {
         }
         let rootInstance = aggregate.rootInstance
         let state = aggregate.aggregatedState
-        let matchingStateInstances = aggregate.instances.filter { $0.primaryState == state }
+        let matchingStateInstances = aggregate.instances.filter { instance in
+            guard instance.primaryState == state else { return false }
+            guard state == .error else { return true }
+            // Native groups retain ended workers after the owner has handled their errors.
+            return instance.participation != "auxiliary" && (
+                instance.lifecycle == .alive || instance.instanceId == aggregate.rootInstanceId
+                || aggregate.attentionInstances.contains(instance.instanceId)
+            )
+        }
         let representative = (rootInstance?.primaryState == state ? rootInstance : nil)
             ?? matchingStateInstances.first
             ?? rootInstance
@@ -1293,7 +1301,7 @@ public struct SessionStateEngine: Sendable {
             ?? matchingStateInstances.map(\.turnGeneration).max()
             ?? 0
         let result = state == .error
-            ? aggregate.errorResult(owner: evidence, host: host, turnGeneration: turnGeneration)
+            ? aggregate.errorResult(from: matchingStateInstances, owner: evidence, host: host, turnGeneration: turnGeneration)
             : evidence?.result(for: state)
         let stateSince = result?.stateSince ?? aggregate.effectiveStateSince
         let process = aggregate.activeProcessFingerprint
@@ -1540,9 +1548,11 @@ public struct SessionStateEngine: Sendable {
 }
 
 private extension MonitorSessionAggregate {
-    func errorResult(owner: SessionStateWatermark?, host: DeckHost, turnGeneration: Int) -> SessionStateWatermark {
+    func errorResult(
+        from failures: [MonitorInstanceState], owner: SessionStateWatermark?, host: DeckHost, turnGeneration: Int
+    ) -> SessionStateWatermark {
         var errors: [String: SessionStateWatermark.InstanceError] = [:]
-        for instance in instances where instance.primaryState == .error && instance.participation != "auxiliary" {
+        for instance in failures {
             errors[instance.instanceId] = .init(stateSince: instance.stateSince, turnGeneration: instance.turnGeneration)
         }
         // The owner's live state can change to stale/exited while a worker is still failing.
@@ -1551,7 +1561,8 @@ private extension MonitorSessionAggregate {
             if errors.count == 1 { return owner }
         }
         let latest = errors.values.map(\.stateSince).min {
-            DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending
+            let order = DeckSession.compareTimestampsDescending($0, $1)
+            return order == .orderedSame ? $0 < $1 : order == .orderedAscending
         }
         var result = SessionStateWatermark(
             state: .error, stateSince: latest ?? effectiveStateSince, turnGeneration: turnGeneration,

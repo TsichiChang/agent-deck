@@ -419,6 +419,28 @@ final class SubagentAggregationTests: XCTestCase {
     }
 
     @MainActor
+    func testRescanningAnEndedNativeErrorOutsideAttentionDoesNotReopenTheOwnersReadError() {
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
+        var owner = makeAggregate(sessionId: "codex:owner", harness: .codex, state: .error, reason: "api_error",
+                                  errorMessage: "owner failed")
+        store.ingestSnapshot(.init(capturedAt: owner.updatedAt, sessions: [owner]))
+        store.acknowledgeSession(owner.sessionId)
+
+        // The monitor keeps the retired worker in instances but excludes it from attention_instances.
+        var worker = makeAggregate(sessionId: "codex:worker", harness: .codex, state: .error, reason: "runtime_error",
+                                   lifecycle: .ended, stateSince: "2026-12-30T11:00:00Z",
+                                   parentInstanceId: owner.sessionId, errorMessage: "previous failure").instances[0]
+        worker.sessionId = owner.sessionId
+        owner.instances.insert(worker, at: 0)
+        owner.countsByState.error += 1
+        store.ingestSnapshot(.init(capturedAt: owner.updatedAt, sessions: [owner]))
+        XCTAssertEqual(store.selection?.summary, "owner failed")
+        XCTAssertEqual(store.selection?.displayState, .error)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
+    }
+
+    @MainActor
     func testReadingTheOwnerErrorDoesNotReadANewDelegatedErrorAtTheSameInstant() throws {
         let owner = makeAggregate(sessionId: "codex:fork", harness: .codex, state: .error, reason: "api_error")
         let worker = makeAggregate(sessionId: "agy:worker", harness: .agy, state: .error, reason: "runtime_error")
@@ -436,13 +458,13 @@ final class SubagentAggregationTests: XCTestCase {
             XCTAssertEqual(store.selection?.displayState, .error)
         }
         ingest([owner])
-        store.acknowledgeSession(owner.sessionId)
+        store.acknowledgeSession(try XCTUnwrap(store.selection))
         ingest([lost])
         XCTAssertTrue(store.attentionQueue.isEmpty)
         ingest([lost, worker])
         XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
-        store.acknowledgeSession(owner.sessionId)
+        store.acknowledgeSession(try XCTUnwrap(store.selection))
         for rows in [[owner, worker], [lost, worker], [owner], [lost], [worker, owner]] {
             ingest(rows)
             XCTAssertEqual(store.errorCount, 0)

@@ -228,8 +228,9 @@ final class SessionReadStateTests: XCTestCase {
                 if unread { XCTAssertEqual(store.surfaceSnapshot.ambientActivity, originalLighting) }
                 XCTAssertEqual(alerts, [.error])
             }
+            let displayed = try XCTUnwrap(store.selection)
             ingest(lost)
-            store.acknowledgeSession(id)
+            store.acknowledgeSession(displayed)
             XCTAssertEqual(store.selection?.displayState, .error)
             XCTAssertTrue(store.attentionQueue.isEmpty)
             XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
