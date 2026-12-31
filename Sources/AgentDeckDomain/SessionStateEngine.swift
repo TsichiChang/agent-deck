@@ -1812,12 +1812,14 @@ public struct SessionStateEngine: Sendable {
         guard !activeSubagents.isEmpty else { return nil }
 
         let primary = activeSubagents.min(by: activeSubagentEarlier) ?? activeSubagents[0]
+        let ownerHost = primary.host.owningHost
+        let proxyHarness = ownerHost.preferredOwnerHarness ?? primary.aggregate.harness
         let merged = synthesizeOwnerProxy(
             ownerKey: ownerKey,
+            harness: proxyHarness,
             primary: primary.aggregate,
             activeSubagents: activeSubagents.map(\.aggregate)
         )
-        let ownerHost = primary.host.owningHost
         return ResolvedAggregateEntry(
             aggregate: merged,
             host: ownerHost,
@@ -1918,13 +1920,14 @@ public struct SessionStateEngine: Sendable {
 
     private static func synthesizeOwnerProxy(
         ownerKey: String,
+        harness: DeckHarness,
         primary: MonitorSessionAggregate,
         activeSubagents: [MonitorSessionAggregate]
     ) -> MonitorSessionAggregate {
         // activeSubagentEarlier has already selected the highest-priority worker.
         let proxy = MonitorSessionAggregate(
             sessionId: ownerKey,
-            harness: primary.harness,
+            harness: harness,
             rootInstanceId: primary.rootInstanceId ?? primary.sessionId,
             groupId: primary.groupId,
             // Only a pending question can keep a completed delegate's proxy visible.
@@ -2536,6 +2539,7 @@ extension DeckSession {
         guard harness.supportsT3AsyncQuestions,
               !isCancelled, !isTerminalExitReason, state.canHaveHostQuestions,
               let root = rootInstanceId.flatMap({ id in instances.first { $0.instanceId == id } }) ?? instances.first,
+              root.harness.supportsT3AsyncQuestions,
               root.primaryState.canHaveHostQuestions, !Self.isTerminalExitReason(root.reason)
         else { return false }
         if state == .stale || root.primaryState == .stale { return hasPersistentHostEntry }

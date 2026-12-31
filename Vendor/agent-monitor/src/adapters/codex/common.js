@@ -51,7 +51,9 @@ export function threadDetails(thread) {
   const spawn = (thread.source?.subAgent ?? thread.source?.subagent)?.thread_spawn
   const parent = thread.parentThreadId ?? spawn?.parent_thread_id
   if (parent || spawn || thread.threadSource === 'subagent') {
-    details.topology = childTopology(thread.id, parent, thread.sessionId, thread.agentRole ?? spawn?.agent_role)
+    const role = text(thread.agentRole, 64) ?? text(spawn?.agent_role, 64)
+      ?? (thread.threadSource === 'subagent' ? 'subagent' : undefined)
+    details.topology = childTopology(thread.id, parent, thread.sessionId, role)
   } else {
     const forkedFrom = instance(thread.forkedFromId)
     if (forkedFrom) details.topology = { forked_from: forkedFrom }

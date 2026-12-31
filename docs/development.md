@@ -65,7 +65,7 @@ swift test -c release --filter ProjectionPerformanceTests
 
 [`agent-monitor`](https://github.com/TsichiChang/agent-monitor) 是独立仓库。AgentDeck 直接跟踪 [`Vendor/agent-monitor/`](../Vendor/agent-monitor/) 下的源码副本，构建时随应用打包；两个仓库的提交与推送互相独立。
 
-- 内置监控基于上游 [`13e196a`](https://github.com/TsichiChang/agent-monitor/commit/13e196a43e4295fa91513a5bcdd8d0a5f8324d96)（`src/`、`bin/`、`schemas/` 与上游零差异）。
+- 内置监控基于上游 [`3df06e9`](https://github.com/TsichiChang/agent-monitor/commit/3df06e970eecd981a85c44679e4353ae334a83a5)（`src/`、`bin/`、`schemas/` 与上游零差异）。
 - 修改通用监控逻辑时，先在独立仓库运行 `npm test` 与 `npm run conformance`，镜像同步到 `Vendor/agent-monitor/` 后仅保留 AgentDeck 专属的 `agentdeck-*.mjs` 宿主入口，再在 AgentDeck 运行 `./test.sh`。
 
 ### 核对 T3 / Codex / Antigravity 状态

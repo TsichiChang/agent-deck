@@ -565,6 +565,9 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     public var workspaceRoot: String?
     public var worktreePath: String?
     public var driver: String?
+    /// The owning visible parent thread's own recent/active T3 provider driver (independent of
+    /// a subagent row's own `driver`, which remains preserved for catalog matching).
+    public var ownerDriver: String?
     public var environmentId: String?
 
     public init(
@@ -578,6 +581,7 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
         workspaceRoot: String? = nil,
         worktreePath: String? = nil,
         driver: String? = nil,
+        ownerDriver: String? = nil,
         environmentId: String? = nil
     ) {
         self.threadId = threadId?.nonEmptyTrimmed
@@ -590,6 +594,7 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
         self.workspaceRoot = workspaceRoot?.nonEmptyTrimmed
         self.worktreePath = worktreePath?.nonEmptyTrimmed
         self.driver = driver?.nonEmptyTrimmed
+        self.ownerDriver = ownerDriver?.nonEmptyTrimmed
         self.environmentId = environmentId?.nonEmptyTrimmed
     }
 
@@ -608,12 +613,14 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     }
 
     /// Projects this identity onto its owning visible top-level or fork T3 thread (clearing
-    /// subagent source markers per ADR-0007).
+    /// subagent source markers per ADR-0007 and replacing the subagent's own driver with the
+    /// owning parent thread's driver when known).
     package var owningThreadIdentity: T3ThreadIdentity {
         guard isSubagent else { return self }
         var owner = self
         owner.sourceThreadId = threadId
         owner.isSubagentSource = false
+        owner.driver = ownerDriver
         return owner
     }
 
@@ -771,6 +778,18 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
             return .t3(identity.owningThreadIdentity)
         default:
             return self
+        }
+    }
+
+    /// Preferred Harness attributed to the owning visible Host thread when synthesizing a
+    /// temporary owner proxy while the direct parent is absent from the monitor snapshot.
+    package var preferredOwnerHarness: DeckHarness? {
+        switch self {
+        case .t3(let identity):
+            let rawDriver = identity.isSubagent ? identity.ownerDriver : (identity.ownerDriver ?? identity.driver)
+            return DeckHarness.fromT3Driver(rawDriver)
+        default:
+            return nil
         }
     }
 

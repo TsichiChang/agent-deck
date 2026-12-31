@@ -6,11 +6,13 @@ import { MonitorCore } from '../../../Vendor/agent-monitor/src/core.js'
 import { scan } from '../../../Vendor/agent-monitor/src/observe.js'
 import { encodeMessage } from '../../../Vendor/agent-monitor/src/wire.js'
 
-export function createCodexFixture() {
+export function createCodexFixture({
+  threadId = '019a0000-1111-7222-8333-444455556666',
+  threadSource = 'cli',
+} = {}) {
   const codexHome = realpathSync(mkdtempSync('/tmp/ad-fast-codex-'))
   const locksDir = join(codexHome, 'thread-writer-locks')
   mkdirSync(locksDir, { recursive: true })
-  const threadId = '019a0000-1111-7222-8333-444455556666'
   const lockPath = join(locksDir, `${threadId}.lock`)
   writeFileSync(lockPath, '')
 
@@ -28,7 +30,7 @@ export function createCodexFixture() {
     );
     CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT);
     INSERT INTO threads VALUES (
-      '${threadId}', '${rolloutPath}', 'cli', 'cli', '/tmp/repo', 'gpt-5', '0.1.0',
+      '${threadId}', '${rolloutPath}', 'cli', '${threadSource}', '/tmp/repo', 'gpt-5', '0.1.0',
       '2026-12-21T07:00:02.000Z', 'legacy', 'open'
     );
   `)
@@ -55,8 +57,8 @@ export function createCodexFixture() {
 }
 
 // Exercise the same full-scan reconciliation as the embedded Darwin watcher.
-export async function replayCodexScans() {
-  const fixture = createCodexFixture()
+export async function replayCodexScans(options = {}) {
+  const fixture = createCodexFixture(options)
   const core = new MonitorCore({ mergeBufferMs: 0 })
   const source = { harness: 'codex', adapter_id: 'codex-fixture', source_kind: 'poller' }
   let seq = 0
