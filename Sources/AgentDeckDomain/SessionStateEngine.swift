@@ -872,7 +872,7 @@ public struct SessionStateEngine: Sendable {
                 resolvedEntries.append(entry)
             case .ownerGroup(let ownerKey):
                 if let entries = ownerGroups[ownerKey],
-                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries, previous: { id in
+                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries, records: records, previous: { id in
                        previousIndices[id].map { state.sessions[$0] }
                    }) {
                     resolvedEntries.append(folded)
@@ -1317,6 +1317,7 @@ public struct SessionStateEngine: Sendable {
     private static func foldOwnerGroup(
         ownerKey: String,
         entries: [ResolvedAggregateEntry],
+        records: [String: SessionReadRecord],
         previous: (String) -> DeckSession?
     ) -> ResolvedAggregateEntry? {
         var directCandidates = entries.filter { !$0.isSubagent && ($0.aggregate.isAlive || $0.hasPersistentHost) }
@@ -1343,8 +1344,9 @@ public struct SessionStateEngine: Sendable {
             let merged = mergeOwner(
                 primary: primary.aggregate,
                 supporting: subagents.map(\.aggregate) + secondaryDirect.map(\.aggregate),
-                ownerEvent: primary.aggregate.turnEvidence(
-                    after: previous(primary.aggregate.sessionId), host: primary.host
+                ownerCompletedAt: primary.aggregate.lastOwnerCompletion(
+                    after: previous(primary.aggregate.sessionId), host: primary.host,
+                    record: records[primary.aggregate.sessionId]
                 )
             )
             return ResolvedAggregateEntry(
@@ -1422,18 +1424,10 @@ public struct SessionStateEngine: Sendable {
         }
     }
 
-    private static func isUndigestedEndedChildError(
-        child: MonitorSessionAggregate,
-        owner: SessionStateWatermark?
-    ) -> Bool {
-        guard let owner, owner.state == .finished || owner.cancellationReason != nil else { return true }
-        return DeckSession.compareTimestampsDescending(child.effectiveStateSince, owner.stateSince) == .orderedAscending
-    }
-
     private static func mergeOwner(
         primary: MonitorSessionAggregate,
         supporting: [MonitorSessionAggregate],
-        ownerEvent: SessionStateWatermark?
+        ownerCompletedAt: String?
     ) -> MonitorSessionAggregate {
         var contributing: [MonitorSessionAggregate] = []
         var hasAliveWaiting = false
@@ -1448,7 +1442,11 @@ public struct SessionStateEngine: Sendable {
             case .working where child.isAlive:
                 hasAliveWorking = true
                 contributing.append(child)
-            case .error where child.isAlive || isUndigestedEndedChildError(child: child, owner: ownerEvent):
+            case .error:
+                if !child.isAlive, let ownerCompletedAt,
+                   DeckSession.compareTimestampsDescending(child.effectiveStateSince, ownerCompletedAt) != .orderedAscending {
+                    continue
+                }
                 hasContributingError = true
                 contributing.append(child)
             default:
@@ -1920,6 +1918,25 @@ private extension MonitorSessionAggregate {
 
     private var turnOwner: SessionStateWatermark.Owner {
         .init(harness: harness, groupId: groupId, isFork: rootInstance?.role == "fork" || rootInstance?.forkedFrom != nil)
+    }
+
+    private func owns(_ event: SessionStateWatermark, on host: DeckHost) -> Bool {
+        guard let root = rootInstance, root.sessionId == sessionId else { return false }
+        return event.rootInstanceId == root.instanceId && event.owner == turnOwner && event.forkedFrom == root.forkedFrom
+            && event.hostThreadId == host.t3ThreadId && event.resultHost == .init(host)
+    }
+
+    // A previous completion still rules out older worker errors even when this turn
+    // is unknown. Use it only for that comparison, never as a new root result.
+    func lastOwnerCompletion(
+        after previous: DeckSession?, host: DeckHost, record: SessionReadRecord?
+    ) -> String? {
+        let current = turnEvidence(after: previous, host: host, record: record)
+        return [current, record?.result?.watermark, record?.acknowledgement].compactMap { event -> String? in
+            guard let event, event.state == .finished || event.cancellationReason != nil,
+                  owns(event, on: host) else { return nil }
+            return event.stateSince
+        }.min { DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending }
     }
 
     func turnEvidence(

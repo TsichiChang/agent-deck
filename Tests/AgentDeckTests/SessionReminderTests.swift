@@ -146,6 +146,81 @@ final class SessionReminderTests: XCTestCase {
         XCTAssertTrue(alerts.isEmpty)
     }
 
+    func testHandledWorkerErrorsStayFilteredWithoutRevivingAnEarlierOwnerTurn() {
+        let hosts = Hosts(hosts: [
+            completion.sessionId: .t3(.init(threadId: "main", environmentId: "local")),
+            "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
+        ])
+        func endedWorker(_ time: String) -> MonitorSessionAggregate {
+            var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+                                               reason: "runtime_error", cwd: "/tmp", title: "worker", updatedAt: time)
+            worker.attentionInstances = [worker.sessionId]
+            return worker
+        }
+        let old = endedWorker("2026-12-21T06:59:00Z")
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        for path in ["idle", "working", "empty", "restart", "loss then restart"] {
+            let local = fileStore()
+            var store = makeStore(local, hosts: hosts)
+            report([completion, old], to: store)
+            store.acknowledgeSession(completion.sessionId)
+            let generation = path == "working" ? 2 : 1
+            let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                             reason: "process_lost", cwd: "/tmp", title: "owner",
+                                             updatedAt: "2026-12-21T07:03:00Z", turnGeneration: generation)
+            switch path {
+            case "idle", "working":
+                let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex,
+                                                 state: path == "idle" ? .idle : .working, cwd: "/tmp", title: "owner",
+                                                 updatedAt: "2026-12-21T07:01:00Z", turnGeneration: generation)
+                report([next], to: store)
+            case "empty": report([], to: store)
+            default:
+                if path == "loss then restart" { report([lost, old], to: store) }
+                store.flushPersistence()
+                store = makeStore(local, hosts: hosts)
+            }
+            var alerts = [DeckState]()
+            store.didTransition = { alerts.append($0.displayState) }
+            report([lost, old], to: store)
+            XCTAssertEqual(store.selection?.displayState, .stale, path)
+            XCTAssertNil(store.selection?.confirmedResult, path)
+            XCTAssertEqual(store.errorCount, 0, path)
+            report([], to: store)
+            XCTAssertTrue(store.attentionQueue.isEmpty, path)
+            XCTAssertTrue(alerts.isEmpty, path)
+
+            report([lost, endedWorker("2026-12-21T07:02:00Z")], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), ["2026-12-21T07:02:00Z"], path)
+        }
+    }
+
+    func testAnAcceptanceCannotHideWorkerErrorsInAnotherEnvironmentOrFork() {
+        let owner = DeckHost.t3(.init(threadId: "main", environmentId: "local"))
+        let local = fileStore()
+        let store = makeStore(local, hosts: Hosts(hosts: [completion.sessionId: owner]))
+        report([completion], to: store)
+        store.acknowledgeSession(completion.sessionId)
+        store.flushPersistence()
+
+        for (env, thread, parent) in [("remote", "main", nil), ("local", "fork", "main")] {
+            let hosts = Hosts(hosts: [
+                completion.sessionId: .t3(.init(threadId: thread, forkedFromThreadId: parent, environmentId: env)),
+                "agy:worker": .t3(.init(threadId: thread, sourceThreadId: "child", forkedFromThreadId: parent,
+                                         environmentId: env))
+            ])
+            let restarted = makeStore(local, hosts: hosts)
+            let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                             reason: "process_lost", cwd: "/tmp", title: "owner")
+            var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+                                               reason: "runtime_error", cwd: "/tmp", title: "worker",
+                                               updatedAt: "2026-12-21T06:59:00Z")
+            worker.attentionInstances = [worker.sessionId]
+            report([lost, worker], to: restarted)
+            XCTAssertEqual(restarted.attentionQueue.map(\.stateSince), [worker.updatedAt])
+        }
+    }
+
     func testStartingANewTurnAtTheSameInstantRetiresTheOldResultAcrossColdReplay() {
         for later in [completion.updatedAt, "2026-12-21T07:05:00Z"] {
             let local = fileStore()
