@@ -65,6 +65,7 @@ enum ScreenDisplayIdentity {
             let isBuiltIn = number != 0 && CGDisplayIsBuiltin(number) != 0
             let trimmed = screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
             let name = trimmed.isEmpty ? (isBuiltIn ? "内置显示器" : "显示器 \(index + 1)") : trimmed
+            // NSScreen.screens starts with the system primary. NSScreen.main follows keyboard focus.
             raw.append((id, number, name, screen.frame, screen.visibleFrame, index == 0, isBuiltIn))
         }
 
@@ -173,7 +174,7 @@ final class MenuBarLightController: NSObject {
         screenInventory.environmentChanged = { [weak self] in self?.environmentChanged() }
     }
 
-    func update(_ next: MenuBarLight?, displayTarget nextTarget: ScreenLightDisplayTarget = .all, replay: Bool = false) {
+    func update(_ next: MenuBarLight?, displayTarget nextTarget: ScreenLightDisplayTarget = .primary, replay: Bool = false) {
         let normalizedTarget = nextTarget.normalized()
         guard replay || next != light || normalizedTarget != displayTarget else { return }
         let lightChanged = next != light
@@ -205,7 +206,7 @@ final class MenuBarLightController: NSObject {
         screens: [ScreenGeometry],
         separateSpaces: Bool,
         menuBarVisible: Bool,
-        target: ScreenLightDisplayTarget = .all
+        target: ScreenLightDisplayTarget = .primary
     ) -> [NSRect] {
         ScreenLightLayout(
             screens: screens, separateSpaces: separateSpaces, menuBarVisible: menuBarVisible, selection: target

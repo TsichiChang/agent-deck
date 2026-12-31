@@ -218,7 +218,9 @@ struct MacMenuBarLightStudioContent: View {
 
         return StudioSectionCard(
             "显示屏幕",
-            subtitle: "多显示器连接时，可选择在所有屏幕或指定屏幕上展示顶部灯带。",
+            subtitle: displayTarget.mode == .specific
+                ? "全部断开时由主屏幕临时接替。取消勾选或移除最后一项会切回「跟随主屏幕」。"
+                : "默认跟随 macOS 主显示器，切换窗口不会改变灯带位置。",
             icon: "display.2",
             trailing: {
                 Text("已连接 \(displays.count) 台")
@@ -245,15 +247,7 @@ struct MacMenuBarLightStudioContent: View {
                     )
                 }
 
-                if displayTarget.mode == .specific && displayTarget.displayIDs.isEmpty {
-                    inlineNoticeRow(
-                        icon: "exclamationmark.triangle.fill",
-                        color: DeckPalette.signalAmber,
-                        text: "尚未勾选任何屏幕，顶部灯带当前不会在任何屏幕上显示。"
-                    )
-                } else if displayTarget.mode == .specific
-                            && !displayTarget.displayIDs.isEmpty
-                            && screenInventory.layout.targets.isEmpty {
+                if displayTarget.mode == .specific && displays.isEmpty {
                     inlineNoticeRow(
                         icon: "info.circle.fill",
                         color: DeckPalette.signalAmber,
@@ -278,6 +272,11 @@ struct MacMenuBarLightStudioContent: View {
 
     private func displayModeCard(_ mode: ScreenLightDisplayTarget.Mode) -> some View {
         let selected = displayTarget.mode == mode
+        let icon = switch mode {
+        case .primary: "display"
+        case .all: "rectangle.split.2x1"
+        case .specific: "checkmark.rectangle.stack"
+        }
         return SelectableOptionCard(
             selected: selected,
             cornerRadius: 9,
@@ -289,7 +288,7 @@ struct MacMenuBarLightStudioContent: View {
         } content: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
-                    Image(systemName: mode == .all ? "rectangle.split.2x1" : "checkmark.rectangle.stack")
+                    Image(systemName: icon)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(selected ? DeckPalette.accent : DeckPalette.textSecondary)
                     Text(mode.title)
@@ -335,7 +334,9 @@ struct MacMenuBarLightStudioContent: View {
                         .lineLimit(1)
 
                     if display.isPrimary {
-                        Text("主屏幕")
+                        let temporary = screenInventory.layout.isUsingPrimaryFallback
+                        Text(temporary ? "主屏幕临时接替" : "主屏幕")
+                            .accessibilityLabel(temporary ? "\(display.displayLabel)，主屏幕临时接替" : "主屏幕")
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(DeckPalette.accent)
                             .padding(.horizontal, 5.5)
@@ -365,7 +366,7 @@ struct MacMenuBarLightStudioContent: View {
             HStack(spacing: 8) {
                 displayStatusBadge(rowStatus, display: display)
 
-                if displayTarget.mode == .all {
+                if displayTarget.mode != .specific {
                     if totalCount > 1 {
                         Button("仅此屏幕") {
                             focusSingleDisplay(display)
@@ -455,16 +456,13 @@ struct MacMenuBarLightStudioContent: View {
     }
 
     private func selectDisplayMode(_ mode: ScreenLightDisplayTarget.Mode) {
+        if mode == .specific, displayTarget.displayIDs.isEmpty,
+           let primary = screenInventory.displays.first(where: \.isPrimary) {
+            focusSingleDisplay(primary)
+            return
+        }
         var next = displayTarget
         next.mode = mode
-        if mode == .specific {
-            let connectedIDs = Set(screenInventory.displays.map(\.id))
-            let hasConnectedSelection = next.displayIDs.contains { connectedIDs.contains($0) }
-            if !hasConnectedSelection, let primary = screenInventory.displays.first {
-                next.displayIDs.append(primary.id)
-                next.displayNames[primary.id] = primary.displayLabel
-            }
-        }
         _ = store.edit(.menuBarLightDisplayTarget(next))
     }
 
