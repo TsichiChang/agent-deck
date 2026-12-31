@@ -373,6 +373,7 @@ public final class CodexDesktopReadStateProvider: HostReadStateProvider, @unchec
             return loaded
         }()
 
+        let aggregate = aggregate.resolvingNativeCompletion
         let stateSince = aggregate.effectiveStateSince
         let completed = DeckSession.parseISO8601(stateSince)
 

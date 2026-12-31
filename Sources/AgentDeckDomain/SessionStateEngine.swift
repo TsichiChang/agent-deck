@@ -661,7 +661,8 @@ public struct SessionStateEngine: Sendable {
         var newlyReconciledWatermarks: [String: SessionStateWatermark] = [:]
 
         // Pass 1+2 combined: active filtering, stale-shadow dedup, projection, and read/visit reconciliation.
-        for aggregate in snapshot.sessions {
+        for rawAggregate in snapshot.sessions {
+            let aggregate = rawAggregate.resolvingNativeCompletion
             guard !aggregate.archived && (aggregate.isAlive || aggregate.hasPersistentHost(in: persistent)) else {
                 continue
             }
@@ -1173,7 +1174,7 @@ extension DeckSession {
         externalLink: String? = nil
     ) {
         self = SessionStateEngine.projectAndReconcile(
-            aggregate: aggregate,
+            aggregate: aggregate.resolvingNativeCompletion,
             projectIndex: DeckProjectIndex(projects),
             persistedWatermark: acknowledged,
             hostVisitedAt: nil,
