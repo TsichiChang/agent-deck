@@ -400,6 +400,115 @@ final class SubagentAggregationTests: XCTestCase {
     }
 
     @MainActor
+    func testRescannedT3ProviderErrorCannotHideTheCurrentProviderOrItsLostTurn() {
+        let host = DeckHost.t3(.init(threadId: "main", environmentId: "env"))
+        let old = makeAggregate(sessionId: "codex:old", harness: .codex, state: .error, reason: "api_error",
+                                stateSince: "2026-12-30T11:55:00Z", updatedAt: "2026-12-30T12:05:00Z")
+        let current = makeAggregate(sessionId: "codex:new", harness: .codex, state: .working)
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: StaticMapHostResolver(hosts: [old.sessionId: host, current.sessionId: host]))
+        store.ingestSnapshot(.init(capturedAt: current.updatedAt, sessions: [current]))
+        let lost = makeAggregate(sessionId: current.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+                                 stateSince: "2026-12-30T12:04:00Z")
+        for rows in [[old, current], [lost, old], [old, lost]] {
+            store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
+            XCTAssertEqual(store.sessions.map(\.id), [current.sessionId])
+            XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+    }
+
+    @MainActor
+    func testReadingTheOwnerErrorDoesNotReadANewDelegatedErrorAtTheSameInstant() throws {
+        let owner = makeAggregate(sessionId: "codex:fork", harness: .codex, state: .error, reason: "api_error")
+        let worker = makeAggregate(sessionId: "agy:worker", harness: .agy, state: .error, reason: "runtime_error")
+        let lost = makeAggregate(sessionId: owner.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+                                 stateSince: "2026-12-30T12:03:00Z")
+        let resolver = StaticMapHostResolver(hosts: [
+            owner.sessionId: .t3(.init(threadId: "fork", forkedFromThreadId: "parent")),
+            worker.sessionId: .t3(.init(threadId: "fork", sourceThreadId: "worker", isSubagentSource: true,
+                                        forkedFromThreadId: "parent"))
+        ])
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
+        func ingest(_ rows: [MonitorSessionAggregate]) {
+            store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: rows))
+            XCTAssertEqual(store.sessions.map(\.id), [owner.sessionId])
+            XCTAssertEqual(store.selection?.displayState, .error)
+        }
+        ingest([owner])
+        store.acknowledgeSession(owner.sessionId)
+        ingest([lost])
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        ingest([lost, worker])
+        XCTAssertEqual(store.attentionQueue.map(\.id), [owner.sessionId])
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
+        store.acknowledgeSession(owner.sessionId)
+        for rows in [[owner, worker], [lost, worker], [owner], [lost], [worker, owner]] {
+            ingest(rows)
+            XCTAssertEqual(store.errorCount, 0)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+        var retry = worker
+        retry.instances[0].turnGeneration += 1
+        ingest([owner, retry])
+        XCTAssertEqual(store.errorCount, 1)
+    }
+
+    @MainActor
+    func testDelegatedActivityTemporarilyHidesAnUnreadErrorWithoutNotifyingItTwice() {
+        let owner = makeAggregate(sessionId: "codex:main", harness: .codex, state: .error, reason: "runtime_error")
+        let lost = makeAggregate(sessionId: owner.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+                                 stateSince: "2026-12-30T12:03:00Z")
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: StaticMapHostResolver(hosts: [
+                                owner.sessionId: .t3(.init(threadId: "main")),
+                                "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "worker", isSubagentSource: true))
+                              ]))
+        var notifications: [DeckState] = []
+        store.didTransition = { notifications.append($0.displayState) }
+        let running = makeAggregate(sessionId: owner.sessionId, harness: .codex, state: .working,
+                                    stateSince: "2026-12-30T11:59:00Z")
+        store.ingestSnapshot(.init(capturedAt: running.updatedAt, sessions: [running]))
+        store.ingestSnapshot(.init(capturedAt: owner.updatedAt, sessions: [owner]))
+        for state in [DeckState.working, .waitingInput, .finished, .stale] {
+            let worker = makeAggregate(sessionId: "agy:worker", harness: .agy, state: state,
+                                       stateSince: "2026-12-30T12:04:00Z")
+            store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [lost, worker]))
+            let visible = state == .finished || state == .stale ? DeckState.error : state
+            XCTAssertEqual(store.sessions.map(\.displayState), [visible])
+            XCTAssertEqual(store.errorCount, visible == .error ? 1 : 0)
+            XCTAssertEqual(store.attentionQueue.map(\.id), visible == .working ? [] : [owner.sessionId])
+        }
+        store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [owner]))
+        XCTAssertEqual(notifications, [.error, .waitingInput])
+    }
+
+    @MainActor
+    func testReadingADelegatedFailureDoesNotUndoTheOwnersAcceptanceWhenTheWorkerDisappears() {
+        let done = makeAggregate(sessionId: "codex:main", harness: .codex, state: .finished, reason: "turn_completed")
+        let lost = makeAggregate(sessionId: done.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+                                 stateSince: "2026-12-30T12:04:00Z")
+        let worker = makeAggregate(sessionId: "agy:worker", harness: .agy, state: .error, reason: "runtime_error",
+                                   stateSince: "2026-12-30T12:05:00Z")
+        let resolver = StaticMapHostResolver(hosts: [
+            done.sessionId: .t3(.init(threadId: "main")),
+            worker.sessionId: .t3(.init(threadId: "main", sourceThreadId: "worker", isSubagentSource: true))
+        ])
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
+        store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
+        store.acknowledgeSession(done.sessionId)
+        store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: [lost, worker]))
+        XCTAssertEqual(store.errorCount, 1)
+        store.acknowledgeSession(done.sessionId)
+        for rows in [[lost], [done], [done, worker], [lost, worker], [lost]] {
+            store.ingestSnapshot(.init(capturedAt: worker.updatedAt, sessions: rows))
+            XCTAssertEqual(store.sessions.map(\.id), [done.sessionId])
+            XCTAssertEqual(store.selection?.displayState, rows.contains(worker) ? .error : .finished)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+        }
+    }
+
+    @MainActor
     func testAcceptedOwnerResultDoesNotHideDelegatedWorkWhenOwnerLosesMonitoring() throws {
         let root = try makeSandbox()
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)

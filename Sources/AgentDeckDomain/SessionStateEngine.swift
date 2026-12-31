@@ -295,6 +295,7 @@ public struct SessionStateEngine: Sendable {
     private struct TransitionBaseline: Sendable {
         let execution: DeckState
         let display: DeckState
+        let lastError: SessionStateWatermark?
     }
     private var knownStates: [String: TransitionBaseline] = [:]
     private var lastHosts: ResolvedSnapshotHosts = .init()
@@ -489,9 +490,7 @@ public struct SessionStateEngine: Sendable {
             return SessionStateUpdate(state: state, boardChanged: false)
         }
         var nextSessions = state.sessions
-        nextSessions[index].hasUnseenError = false
-        nextSessions[index].hasUnseenFinished = false
-        let watermark = nextSessions[index].watermark
+        let watermark = nextSessions[index].acknowledge(preserving: watermarks[sessionID])
         let dirtyWatermarks = mergeAndPruneWatermarks([sessionID: watermark], activeSessions: nextSessions)
         let nextState = Self.buildBoardState(
             sessions: nextSessions,
@@ -547,10 +546,9 @@ public struct SessionStateEngine: Sendable {
         var dirtyWatermarks: [String: SessionStateWatermark]?
         var didAcknowledge = false
         if acknowledge && (nextSessions[index].hasUnseenError || nextSessions[index].hasUnseenFinished) {
-            nextSessions[index].hasUnseenError = false
-            nextSessions[index].hasUnseenFinished = false
+            let watermark = nextSessions[index].acknowledge(preserving: watermarks[sessionID])
             didAcknowledge = true
-            dirtyWatermarks = mergeAndPruneWatermarks([sessionID: nextSessions[index].watermark], activeSessions: nextSessions)
+            dirtyWatermarks = mergeAndPruneWatermarks([sessionID: watermark], activeSessions: nextSessions)
         }
 
         let nextState = Self.buildBoardState(
@@ -934,14 +932,18 @@ public struct SessionStateEngine: Sendable {
             let previous = knownStates[session.id]
             // A host question can still be visible while the execution source is lost.
             let execution = session.isStale ? previous?.execution ?? .stale : session.state
-            nextKnown[session.id] = TransitionBaseline(execution: execution, display: current)
+            // An active worker or question can temporarily hide a previously reported error.
+            let error = session.confirmedResult.flatMap { $0.state == .error ? $0 : nil }
+            nextKnown[session.id] = TransitionBaseline(
+                execution: execution, display: current, lastError: error ?? previous?.lastError
+            )
             guard let previous, previous.display != current else {
                 continue
             }
             switch current {
             case .waitingInput:
                 changes.append(session)
-            case .error where session.hasUnseenError:
+            case .error where session.hasUnseenError && error?.matchesAcknowledgement(previous.lastError) != true:
                 changes.append(session)
             // Answering a question may uncover an existing result. Only notify a new completion.
             case .finished where previous.execution != .finished && session.isAlive
@@ -970,7 +972,7 @@ public struct SessionStateEngine: Sendable {
             entry.aggregate.turnEvidence(after: previous(entry.aggregate.sessionId), host: entry.host)
         }).map(\.stateSince).min(by: { DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending }) {
             directCandidates.removeAll {
-                $0.aggregate.aggregatedState == .finished
+                ($0.aggregate.aggregatedState == .finished || $0.aggregate.aggregatedState == .error)
                     && DeckSession.compareTimestampsDescending($0.aggregate.effectiveStateSince, latest) == .orderedDescending
             }
         }
@@ -1281,11 +1283,20 @@ public struct SessionStateEngine: Sendable {
             }
         }()
 
-        let result = evidence?.result(for: state)
-        let stateSince = result?.stateSince ?? aggregate.effectiveStateSince
         let turnGeneration = rootInstance?.turnGeneration
             ?? matchingStateInstances.map(\.turnGeneration).max()
             ?? 0
+        var result = state == .error
+            ? aggregate.errorResult(owner: evidence, host: host, turnGeneration: turnGeneration)
+            : evidence?.result(for: state)
+        // A disk replay can reset the counter. Keep the confirmed identity for lights
+        // and actions, but retain the observed counter in evidence for the next loss.
+        if let replay = result, replay.state == .error, replay.turnGeneration == 0,
+           let original = previous?.confirmedResult, replay.matchesAcknowledgement(original),
+           replay.errorWatermarks?.keys == original.errorWatermarks?.keys {
+            result = original
+        }
+        let stateSince = result?.stateSince ?? aggregate.effectiveStateSince
         let process = aggregate.activeProcessFingerprint
 
         let watermark = result ?? SessionStateWatermark(
@@ -1295,7 +1306,7 @@ public struct SessionStateEngine: Sendable {
             rootInstanceId: aggregate.rootInstanceId
         )
         let matchedPersisted = watermark.matchesAcknowledgement(persistedWatermark)
-        let hasUnseenError = (state == .error) && !matchedPersisted
+        let hasUnseenError = watermark.state == .error && !matchedPersisted
 
         let hasUnseenFinished: Bool
         let reconciledWatermark: SessionStateWatermark?
@@ -1362,6 +1373,7 @@ public struct SessionStateEngine: Sendable {
             externalLink: externalLink ?? host.deepLink
         )
         session.latestTurnEvidence = evidence
+        session.confirmedResult = result
         return (session, reconciledWatermark)
     }
 
@@ -1529,25 +1541,51 @@ public struct SessionStateEngine: Sendable {
 }
 
 private extension MonitorSessionAggregate {
+    func errorResult(owner: SessionStateWatermark?, host: DeckHost, turnGeneration: Int) -> SessionStateWatermark {
+        var errors: [String: SessionStateWatermark.InstanceError] = [:]
+        for instance in instances where instance.primaryState == .error && instance.participation != "auxiliary" {
+            errors[instance.instanceId] = .init(stateSince: instance.stateSince, turnGeneration: instance.turnGeneration)
+        }
+        // The owner's live state can change to stale/exited while a worker is still failing.
+        if let owner, owner.state == .error, let id = owner.rootInstanceId {
+            errors[id] = .init(stateSince: owner.stateSince, turnGeneration: owner.turnGeneration)
+            if errors.count == 1 { return owner }
+        }
+        let latest = errors.values.map(\.stateSince).min {
+            DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending
+        }
+        var result = SessionStateWatermark(
+            state: .error, stateSince: latest ?? effectiveStateSince, turnGeneration: turnGeneration,
+            rootInstanceId: rootInstanceId, hostThreadId: host.t3ThreadId, forkedFrom: rootInstance?.forkedFrom
+        )
+        result.errorHost = .init(host)
+        if !errors.isEmpty { result.errorWatermarks = errors }
+        return result
+    }
+
     func isSuperseded(by previous: DeckSession, evidence: SessionStateWatermark?) -> Bool {
         if previous.rootInstanceId != rootInstanceId,
            previous.state == .working || previous.state == .waitingInput || previous.state == .error,
            aggregatedState == .stale || !isAlive {
             return true
         }
-        guard aggregatedState == .finished, let latest = previous.latestTurnEvidence,
-              let evidence, evidence.state == .finished else { return false }
+        guard aggregatedState == .finished || aggregatedState == .error,
+              let latest = previous.latestTurnEvidence, let evidence, evidence.state == aggregatedState else { return false }
         return DeckSession.compareTimestampsDescending(evidence.stateSince, latest.stateSince) == .orderedDescending
     }
 
     func turnEvidence(after previous: DeckSession?, host: DeckHost) -> SessionStateWatermark? {
         guard let root = instances.first(where: { $0.instanceId == (rootInstanceId ?? sessionId) }),
               groupId != nil || root.parentInstanceId == nil else { return nil }
-        let observed = SessionStateWatermark(
+        var observed = SessionStateWatermark(
             state: root.primaryState, stateSince: root.stateSince, turnGeneration: root.turnGeneration,
             rootInstanceId: root.instanceId, hostThreadId: host.t3ThreadId, forkedFrom: root.forkedFrom
         )
+        if root.primaryState == .error || root.primaryState == .stale || root.reason == "exited" {
+            observed.errorHost = .init(host)
+        }
         if root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
+            || root.primaryState == .error
             || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
             return observed
         }
@@ -1563,6 +1601,19 @@ private extension MonitorSessionAggregate {
 }
 
 extension DeckSession {
+    fileprivate mutating func acknowledge(preserving saved: SessionStateWatermark?) -> SessionStateWatermark {
+        hasUnseenError = false
+        hasUnseenFinished = false
+        // A worker can fail after its owner was accepted. Keep both acknowledgements
+        // under the one visible session so removing the worker cannot revive the owner.
+        let result = watermark
+        guard let errors = result.errorWatermarks, var owner = latestTurnEvidence,
+              owner.state == .finished, owner.matchesAcknowledgement(saved) else { return result }
+        owner.errorWatermarks = errors
+        owner.errorHost = result.errorHost
+        return owner
+    }
+
     public init(
         aggregate: MonitorSessionAggregate,
         projects: [DeckProject],

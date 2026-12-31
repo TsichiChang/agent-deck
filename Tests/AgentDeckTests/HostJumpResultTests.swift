@@ -174,6 +174,30 @@ final class HostJumpResultTests: XCTestCase {
         }
     }
 
+    func testAnAcknowledgedErrorCannotMoveToAnotherHostOrForkDuringLossAndRecovery() {
+        let initial = DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "parent", environmentId: "env"))
+        let failed = snapshot(.error)
+        for replacement in [
+            DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "other", environmentId: "env")),
+            .t3(.init(threadId: "fork", forkedFromThreadId: "parent", environmentId: "other")),
+            .t3(.init(threadId: "original", environmentId: "env")),
+            .codexDesktop(nativeSessionId: "branch", workspacePath: nil)
+        ] {
+            let store = DeckStore(
+                persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                hostResolver: RemappedHost(initial: initial, replacement: replacement, firstCapture: failed.capturedAt)
+            )
+            store.ingestSnapshot(failed)
+            store.acknowledgeSession(id)
+            let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                              cwd: "/tmp/repo", title: "部署", updatedAt: "2026-12-21T07:03:00Z")
+            store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+            XCTAssertEqual(store.selection?.displayState, .stale, "\(replacement)")
+            store.ingestSnapshot(.init(capturedAt: "2026-12-21T07:04:00Z", sessions: failed.sessions))
+            XCTAssertEqual(store.attentionQueue.map(\.id), [id], "\(replacement)")
+        }
+    }
+
     func testLateT3SuccessRequiresTheSameEnvironmentThreadAndForkButAllowsARename() async throws {
         let initial = DeckHost.t3(.init(
             threadId: "fork", sourceThreadId: "fork", forkedFromThreadId: "parent", title: "部署", environmentId: "env"
@@ -320,6 +344,37 @@ final class HostJumpResultTests: XCTestCase {
             let target = try XCTUnwrap(store.attentionQueue.first)
             await store.jumpSilently(to: target)
             XCTAssertEqual(store.attentionQueue.map(\.id), [id], "\(host)")
+        }
+    }
+
+    func testOpeningAnErrorAcrossMonitoringChangesReadsOnlyThatResult() async throws {
+        let host = DeckHost.codexDesktop(nativeSessionId: "branch", workspacePath: nil)
+        let failed = snapshot(.error)
+        var lost = snapshot(.stale)
+        lost.sessions[0].instances[0].reason = "heartbeat_timeout"
+        lost.sessions[0].rootReason = "heartbeat_timeout"
+        lost.sessions[0].instances[0].stateSince = "2026-12-21T07:03:00Z"
+        var otherFork = failed
+        otherFork.sessions[0].instances[0].forkedFrom = "another-parent"
+        var nextTurn = snapshot(.error, generation: 2)
+        nextTurn.sessions[0].instances[0].stateSince = "2026-12-21T07:04:00Z"
+        for (before, after, unread) in [(failed, lost, false), (lost, failed, false),
+                                        (lost, otherFork, true), (lost, nextTurn, true)] {
+            let router = RecordingSilentHostRouter()
+            let store = makeStore(host: host, router: router)
+            store.ingestSnapshot(failed)
+            store.ingestSnapshot(before)
+            let target = try XCTUnwrap(store.attentionQueue.first)
+            router.jumpResult = { [unowned store] _ in
+                store.ingestSnapshot(after)
+                return .jumped(host: .codexDesktop, detail: "branch", destination: .session(host))
+            }
+            await store.jumpSilently(to: target)
+            XCTAssertEqual(store.selection?.displayState, .error)
+            XCTAssertEqual(store.errorCount, unread ? 1 : 0)
+            XCTAssertEqual(store.surfaceSnapshot.macroState, unread ? .error : .idle)
+            store.ingestSnapshot(after)
+            XCTAssertEqual(store.attentionQueue.map(\.id), unread ? [id] : [])
         }
     }
 
