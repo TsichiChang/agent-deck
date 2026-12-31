@@ -387,9 +387,10 @@ public struct SessionStateEngine: Sendable {
         projects: [DeckProject]? = nil,
         favorites: Set<String>? = nil,
         harnessCatalog: HarnessCatalog? = nil,
-        autoSort: Bool = true
+        autoSort: Bool = true,
+        disconnected: Bool = false
     ) -> SessionStateUpdate {
-        monitorDisconnected = false
+        monitorDisconnected = disconnected
         lastSnapshot = snapshot
         lastHosts = hosts
         if let projects {
@@ -1286,6 +1287,7 @@ public struct SessionStateEngine: Sendable {
         recoveredResult: SessionStateWatermark? = nil
     ) -> (session: DeckSession, reconciledWatermark: SessionStateWatermark?) {
         let offlineResult = disconnected && previous?.monitorDisconnected == true && previous?.host == host
+            && previous?.instances == aggregate.instances
             ? previous?.confirmedResult : nil
         let evidence = recoveredResult ?? offlineResult ?? aggregate.turnEvidence(after: previous, host: host)
         // A new scan can replay a previous turn even after its successor lost monitoring.

@@ -115,6 +115,7 @@ public final class DeckStore: ObservableObject {
     private var made90DetectionTask: Task<Void, Never>?
     private var monitorTaskGeneration: UInt64 = 0
     private var hostResolutionGeneration: UInt64 = 0
+    private var disconnectedSnapshotGeneration: UInt64?
     private var discoveredProjectsGeneration: UInt64 = 0
     private var t3AvailabilityGeneration: UInt64 = 0
     private var made90DetectionGeneration: UInt64 = 0
@@ -867,8 +868,13 @@ public final class DeckStore: ObservableObject {
             scheduleAsyncSnapshotIngestion(snapshot)
         case .disconnected(let reason):
             isMonitorConnected = false
-            hostResolutionTask?.cancel()
-            hostResolutionGeneration &+= 1
+            // The last snapshot may be the only record of a failure. Keep resolving it,
+            // but a reconnect alone cannot make its instances live again.
+            if hostResolutionTask != nil {
+                disconnectedSnapshotGeneration = hostResolutionGeneration
+            } else {
+                hostResolutionGeneration &+= 1
+            }
             applyEngineReadErrorAndTransitions(engine.disconnectMonitor(), updateLastRefresh: false)
             if let reason, !reason.isEmpty {
                 let next = [reason]
@@ -924,18 +930,19 @@ public final class DeckStore: ObservableObject {
             guard let self, self.hostResolutionGeneration == generation else { return }
             self.hostResolutionTask = nil
             guard !Task.isCancelled, let hosts else { return }
-            self.commitResolvedSnapshot(snapshot, hosts: hosts)
+            self.commitResolvedSnapshot(snapshot, hosts: hosts, disconnected: self.disconnectedSnapshotGeneration == generation)
         }
     }
 
-    private func commitResolvedSnapshot(_ snapshot: MonitorSnapshot, hosts: ResolvedSnapshotHosts) {
+    private func commitResolvedSnapshot(_ snapshot: MonitorSnapshot, hosts: ResolvedSnapshotHosts, disconnected: Bool = false) {
         let isFirstSnapshot = !engine.hasIngestedSnapshot
         let update = engine.ingest(
             snapshot: snapshot,
             hosts: hosts,
             projects: configuredProjects,
             favorites: preferences.favorites,
-            autoSort: true
+            autoSort: true,
+            disconnected: disconnected
         )
         handleIngestionUpdate(update, isFirstSnapshot: isFirstSnapshot)
         harnessOnboarding?.observeHeartbeats(in: snapshot)
