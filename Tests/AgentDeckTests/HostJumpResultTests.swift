@@ -146,10 +146,7 @@ final class HostJumpResultTests: XCTestCase {
         let router = HostRouter(backend: backend)
         let cmux = DeckHost.cmux(workspaceId: "ws", paneId: "pane:1", socketPath: "/tmp/cmux")
         let kitty = DeckHost.kitty(windowId: "12", listenOn: nil)
-        let hosts: [DeckHost] = [
-            cmux, kitty, .wezterm(paneId: "17", unixSocket: nil),
-            .tmux(paneId: "%32", socketPath: nil, outerAppBundleId: nil)
-        ]
+        let hosts: [DeckHost] = [cmux, kitty, .wezterm(paneId: "17", unixSocket: nil)]
         for host in hosts {
             let session = DeckSession(sessionId: id, state: .error, host: host)
             let result = await router.jump(to: session, t3Enabled: true)
@@ -361,5 +358,45 @@ final class HostJumpResultTests: XCTestCase {
         router.jumpResult = nil
         await store.jumpSilently(to: try XCTUnwrap(store.sessions.first))
         XCTAssertEqual(store.errorCount, 0)
+    }
+
+    func testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane() async throws {
+        let backend = RecordingHostExecutionBackend()
+        backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "display-message", result: .init(stdout: "work\t@3\n"))
+        let host = DeckHost.tmux(paneId: "%32", socketPath: nil, outerAppBundleId: nil)
+        let store = makeStore(host: host, router: HostRouter(backend: backend))
+        store.ingestSnapshot(snapshot(.error))
+        let target = try XCTUnwrap(store.attentionQueue.first)
+
+        await store.jumpSilently(to: target)
+        XCTAssertEqual(store.errorCount, 1)
+
+        backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "list-clients", result: .init(stdout: "/dev/ttys004\twork\t91\n"))
+        await store.jumpSilently(to: target)
+        XCTAssertEqual(store.errorCount, 0)
+    }
+
+    func testFailedFocusOnlyReportsActivationIfTheApplicationOpened() async {
+        let backend = RecordingHostExecutionBackend()
+        let router = HostRouter(backend: backend)
+        let cases: [(DeckHost, String, String)] = [
+            (.kitty(windowId: "12", listenOn: nil), "/kitten", "focus-window"),
+            (.wezterm(paneId: "17", unixSocket: nil), "/wezterm", "activate-pane"),
+            (.vscode(workspacePath: "/tmp/repo"), "/code", "-r")
+        ]
+        for (host, executable, command) in cases {
+            backend.stubCLIOutput(executableSuffix: executable, matchingArg: command, result: .init(exitCode: 1))
+            let session = DeckSession(sessionId: id, state: .error, host: host)
+            backend.activationSucceeds = false
+            let failure = await router.jump(to: session, t3Enabled: true)
+            XCTAssertFalse(failure.didJump, "\(host)")
+            backend.activationSucceeds = true
+            let fallback = await router.jump(to: session, t3Enabled: true)
+            guard case .jumped(_, _, .application) = fallback else {
+                XCTFail("Only application activation succeeded for \(host)")
+                continue
+            }
+            XCTAssertNotNil(fallback.userMessage)
+        }
     }
 }

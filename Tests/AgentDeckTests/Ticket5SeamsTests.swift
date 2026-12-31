@@ -1405,6 +1405,7 @@ final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Send
     private(set) var activatedBundles: [String] = []
     private(set) var activatedPIDs: [Int] = []
     @MainActor var acceptsURL: @Sendable (URL) -> Bool = { _ in true }
+    @MainActor var activationSucceeds = true
 
     func stubCLIOutput(executableSuffix: String, matchingArg: String, result: HostCommandResult) {
         lock.withLock {
@@ -1457,7 +1458,7 @@ final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Send
         lock.withLock {
             activatedBundles.append(bundleIdentifier)
         }
-        return true
+        return activationSucceeds
     }
 
     @MainActor

@@ -499,7 +499,12 @@ public struct HostRouter: HostRouting, Sendable {
             }
 
             let target = DeckHost.tmux(paneId: paneId, socketPath: socketPath, outerAppBundleId: outerAppBundleId)
-            return .jumped(host: .tmux, detail: "tmux select-pane -t \(paneId)", destination: .session(target))
+            // A detached session also accepts select-pane, but no client displays the result.
+            let focused = selected != nil && targetSessionName != nil
+            return .jumped(
+                host: .tmux, detail: "tmux select-pane -t \(paneId)",
+                destination: focused ? .session(target) : .unconfirmed
+            )
         } catch {
             return .failed(host: .tmux, message: "tmux 跳转执行失败：\(error.localizedDescription)")
         }
@@ -551,6 +556,29 @@ public struct HostRouter: HostRouting, Sendable {
     }
 
     @MainActor
+    private func finishCLIJump(
+        _ result: HostCommandResult,
+        host: DeckHostKind,
+        detail: String,
+        destination: HostJumpOutcome.Destination,
+        failure: String
+    ) async -> HostJumpOutcome {
+        let activated: Bool
+        if let bundleID = host.bundleIdentifier {
+            activated = await backend.activateApplication(bundleIdentifier: bundleID)
+        } else {
+            activated = false
+        }
+        guard result.exitCode == 0 else {
+            let reason = result.stderr.nonEmptyTrimmed ?? "退出码 \(result.exitCode)"
+            let message = "\(failure)：\(reason)"
+            guard activated else { return .failed(host: host, message: message) }
+            return .jumped(host: host, detail: detail, destination: .application(warning: message))
+        }
+        return .jumped(host: host, detail: detail, destination: destination)
+    }
+
+    @MainActor
     private func jumpToWezTerm(
         paneId: String,
         unixSocket: String?
@@ -569,15 +597,11 @@ public struct HostRouter: HostRouting, Sendable {
                 environmentOverrides: env,
                 timeout: 5
             )
-            if let bundleId = DeckHostKind.wezterm.bundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            guard res.exitCode == 0 else {
-                let err = res.stderr.nonEmptyTrimmed ?? "退出码 \(res.exitCode)"
-                return .failed(host: .wezterm, message: "WezTerm 切换窗格失败：\(err)")
-            }
-            let target = DeckHost.wezterm(paneId: paneId, unixSocket: unixSocket)
-            return .jumped(host: .wezterm, detail: "wezterm cli activate-pane --pane-id \(paneId)", destination: .session(target))
+            return await finishCLIJump(
+                res, host: .wezterm, detail: "wezterm cli activate-pane --pane-id \(paneId)",
+                destination: .session(.wezterm(paneId: paneId, unixSocket: unixSocket)),
+                failure: "WezTerm 切换窗格失败"
+            )
         } catch {
             return .failed(host: .wezterm, message: "WezTerm 跳转失败：\(error.localizedDescription)")
         }
@@ -604,18 +628,11 @@ public struct HostRouter: HostRouting, Sendable {
                 environmentOverrides: [:],
                 timeout: 5
             )
-            if let bundleId = DeckHostKind.kitty.bundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            if res.exitCode != 0 {
-                return .jumped(
-                    host: .kitty,
-                    detail: "kitten \(args.joined(separator: " "))",
-                    destination: .application(warning: "已激活 kitty，但窗口聚焦未生效（请确认 kitty.conf 已开启 allow_remote_control）。")
-                )
-            }
-            let target = DeckHost.kitty(windowId: windowId, listenOn: listenOn)
-            return .jumped(host: .kitty, detail: "kitten \(args.joined(separator: " "))", destination: .session(target))
+            return await finishCLIJump(
+                res, host: .kitty, detail: "kitten \(args.joined(separator: " "))",
+                destination: .session(.kitty(windowId: windowId, listenOn: listenOn)),
+                failure: "kitty 窗口聚焦失败，请确认 kitty.conf 已开启 allow_remote_control"
+            )
         } catch {
             return .failed(host: .kitty, message: "kitty 跳转失败：\(error.localizedDescription)")
         }
@@ -658,14 +675,10 @@ public struct HostRouter: HostRouting, Sendable {
                 environmentOverrides: [:],
                 timeout: 8
             )
-            if let bundleId = descriptor.primaryBundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            guard res.exitCode == 0 else {
-                let err = res.stderr.nonEmptyTrimmed ?? "退出码 \(res.exitCode)"
-                return .failed(host: kind, message: "\(descriptor.displayName) CLI 聚焦失败：\(err)")
-            }
-            return .jumped(host: kind, detail: "\(cli.binaryName) \(args.joined(separator: " "))", destination: .workspace)
+            return await finishCLIJump(
+                res, host: kind, detail: "\(cli.binaryName) \(args.joined(separator: " "))",
+                destination: .workspace, failure: "\(descriptor.displayName) CLI 聚焦失败"
+            )
         } catch {
             return .failed(host: kind, message: "\(descriptor.displayName) 跳转失败：\(error.localizedDescription)")
         }
