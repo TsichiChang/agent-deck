@@ -37,14 +37,6 @@ struct PopoverSessionRow: View {
         DeckSessionSignal(session: session, mutedTextColor: DeckPalette.textTertiary)
     }
 
-    private var isActiveOrUrgent: Bool {
-        emphasized || signal.hasActiveSignal || session.isStale
-    }
-
-    private var isCompactQuietRow: Bool {
-        !isActiveOrUrgent && !focused && !drawerOpen && item.blockingSummary == nil
-    }
-
     private var showQuickCommandTrigger: Bool {
         canSendCommand && (hovered || focused || drawerOpen)
     }
@@ -53,22 +45,13 @@ struct PopoverSessionRow: View {
     private var statusText: String { signal.compactLabel }
     private var statusTextColor: Color { signal.textColor }
 
-    private var subtitleLine: String? {
-        [item.subtitle, DeckTimeFormatter.shortRelative(session.updatedAt)]
-            .compactMap { $0 }.joined(separator: " · ").nonEmptyTrimmed
-    }
-
     var body: some View {
         HStack(spacing: 7) {
             Button(action: onOpenSession) {
                 HStack(spacing: 8) {
                     harnessIndicator
 
-                    if isCompactQuietRow {
-                        compactRowContent
-                    } else {
-                        expandedRowContent
-                    }
+                    rowContent
                 }
                 .contentShape(Rectangle())
             }
@@ -104,7 +87,7 @@ struct PopoverSessionRow: View {
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, isCompactQuietRow ? 6 : 8)
+        .padding(.vertical, 8)
         .background(
             ZStack {
                 RoundedRectangle(cornerRadius: 10.5, style: .continuous)
@@ -153,116 +136,21 @@ struct PopoverSessionRow: View {
     }
 
     @ViewBuilder
-    private var compactRowContent: some View {
-        Group {
-            if let subtitle = item.subtitle {
-                ViewThatFits(in: .horizontal) {
-                    // Preserve ultra-compact single-line height only when full title and subtitle both fit cleanly.
-                    HStack(spacing: 5) {
-                        compactTitleLabel(untruncated: true)
-                        if let firstAnchor = anchorLabels.first {
-                            AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
-                                .fixedSize()
-                        }
-                        Text("· \(subtitle)")
-                            .font(.system(size: DeckTypography.minimumMetadataSize))
-                            .foregroundStyle(DeckPalette.textTertiary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                        if isFavorite {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 7.5))
-                                .foregroundStyle(DeckPalette.textTertiary)
-                                .fixedSize()
-                        }
-                    }
-
-                    // Otherwise give the title full horizontal priority on line 1 and place muted workspace/source below.
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        HStack(spacing: 4) {
-                            compactTitleLabel(untruncated: false)
-                                .layoutPriority(2)
-                            if let firstAnchor = anchorLabels.first {
-                                AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
-                                    .fixedSize()
-                            }
-                            if isFavorite {
-                                Image(systemName: "pin.fill")
-                                    .font(.system(size: 7.5))
-                                    .foregroundStyle(DeckPalette.textTertiary)
-                                    .fixedSize()
-                            }
-                        }
-
-                        Text(subtitle)
-                            .font(.system(size: DeckTypography.minimumMetadataSize))
-                            .foregroundStyle(DeckPalette.textTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-            } else {
-                HStack(spacing: 4) {
-                    compactTitleLabel(untruncated: false)
-                        .layoutPriority(2)
-                    if let firstAnchor = anchorLabels.first {
-                        AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
-                            .fixedSize()
-                    }
-                    if isFavorite {
-                        Image(systemName: "pin.fill")
-                            .font(.system(size: 7.5))
-                            .foregroundStyle(DeckPalette.textTertiary)
-                            .fixedSize()
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .layoutPriority(1)
-
-        Spacer(minLength: 4)
-
-        if !showQuickCommandTrigger {
-            HStack(spacing: 3.5) {
-                if session.state == .finished {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 8.5, weight: .semibold))
-                        .foregroundStyle(DeckPalette.textTertiary)
-                }
-                Text(DeckTimeFormatter.shortRelative(session.updatedAt) ?? session.state.title)
-                    .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
-                    .foregroundStyle(DeckPalette.textTertiary)
-            }
-            .fixedSize()
-        }
-    }
-
-    private func compactTitleLabel(untruncated: Bool) -> some View {
-        Text(session.title)
-            .font(.system(size: 12, weight: .regular))
-            .foregroundStyle(DeckPalette.textPrimary.opacity(0.92))
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .fixedSize(horizontal: untruncated, vertical: false)
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: PopoverQuietRowTitleWidthKey.self,
-                        value: [session.id: proxy.size.width]
-                    )
-                }
-            )
-    }
-
-    @ViewBuilder
-    private var expandedRowContent: some View {
+    private var rowContent: some View {
         VStack(alignment: .leading, spacing: 2.5) {
             HStack(spacing: 4) {
                 Text(session.title)
                     .font(.system(size: 12, weight: emphasized ? .semibold : .medium))
                     .foregroundStyle(DeckPalette.textPrimary)
                     .lineLimit(1)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear.preference(
+                                key: PopoverQuietRowTitleWidthKey.self,
+                                value: [session.id: proxy.size.width]
+                            )
+                        }
+                    )
                 if let firstAnchor = anchorLabels.first {
                     AnchorBadge(label: firstAnchor, fontSize: 9, horizontalPadding: 5, verticalPadding: 1)
                 }
@@ -270,15 +158,39 @@ struct PopoverSessionRow: View {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 8))
                         .foregroundStyle(DeckPalette.textTertiary)
+                        .accessibilityLabel("已置顶")
+                        .fixedSize()
+                }
+                Spacer(minLength: 0)
+                if session.state == .finished && !signal.hasActiveSignal {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(statusTextColor)
+                        .accessibilityLabel("已完成（已读）")
+                        .fixedSize()
+                } else {
+                    QuietStatusLabel(title: statusText, dotColor: signalDotColor, textColor: statusTextColor)
+                        .fixedSize()
                 }
             }
 
-            if let subtitleLine {
-                Text(subtitleLine)
-                    .font(.system(size: DeckTypography.minimumMetadataSize))
-                    .foregroundStyle(DeckPalette.textSecondary)
-                    .lineLimit(1)
+            HStack(spacing: 3) {
+                let time = DeckTimeFormatter.shortRelative(session.updatedAt)
+                if let subtitle = item.subtitle {
+                    Text(subtitle)
+                        .truncationMode(.middle)
+                    if let time {
+                        Text("· \(time)")
+                            .fixedSize()
+                    }
+                } else {
+                    Text(time ?? "")
+                        .lineLimit(1, reservesSpace: true)
+                }
             }
+            .font(.system(size: DeckTypography.minimumMetadataSize))
+            .foregroundStyle(DeckPalette.textSecondary)
+            .lineLimit(1)
 
             if let blocking = item.blockingSummary {
                 Text(blocking)
@@ -291,10 +203,6 @@ struct PopoverSessionRow: View {
                     .lineLimit(1)
             }
         }
-
-        Spacer(minLength: 4)
-
-        QuietStatusLabel(title: statusText, dotColor: signalDotColor, textColor: statusTextColor)
     }
 
     private var harnessIndicator: some View {
