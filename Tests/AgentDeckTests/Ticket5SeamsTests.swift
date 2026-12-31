@@ -1466,6 +1466,6 @@ final class RecordingHostExecutionBackend: HostExecutionBackend, @unchecked Send
         lock.withLock {
             activatedPIDs.append(pid)
         }
-        return true
+        return activationSucceeds
     }
 }

@@ -439,6 +439,30 @@ final class HostJumpResultTests: XCTestCase {
         XCTAssertEqual(store.errorCount, 0)
     }
 
+    func testBackgroundPaneSelectionKeepsErrorsRetryableUntilActivationSucceeds() async throws {
+        let hosts: [DeckHost] = [
+            .tmux(paneId: "%32", socketPath: nil, outerAppBundleId: nil),
+            .cmux(workspaceId: "ws", paneId: "pane:1", socketPath: nil),
+            .wezterm(paneId: "17", unixSocket: nil), .kitty(windowId: "12", listenOn: nil)
+        ]
+        for host in hosts {
+            let backend = RecordingHostExecutionBackend()
+            backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "display-message", result: .init(stdout: "work\t@3\n"))
+            backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "list-clients", result: .init(stdout: "/dev/ttys004\twork\t91\n"))
+            backend.activationSucceeds = false
+            let store = makeStore(host: host, router: HostRouter(backend: backend))
+            store.ingestSnapshot(snapshot(.error))
+            let target = try XCTUnwrap(store.attentionQueue.first)
+            let outcome = await store.jumpSilently(to: target)
+            XCTAssertFalse(outcome.openedSession(target), "\(host)")
+            XCTAssertEqual(store.errorCount, 1)
+            XCTAssertEqual(store.feedbackBannerSlice.retrySessionID, id)
+            backend.activationSucceeds = true
+            await store.jumpSilently(to: target)
+            XCTAssertEqual(store.errorCount, 0)
+        }
+    }
+
     func testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane() async throws {
         let backend = RecordingHostExecutionBackend()
         backend.stubCLIOutput(executableSuffix: "/tmux", matchingArg: "display-message", result: .init(stdout: "work\t@3\n"))

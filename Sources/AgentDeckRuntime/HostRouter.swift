@@ -502,17 +502,18 @@ public struct HostRouter: HostRouting, Sendable {
                 return .failed(host: .tmux, message: "tmux 切换窗格失败：\(err)")
             }
 
-            if let matchedBundle = selected?.matchedBundleId {
-                _ = await backend.activateApplication(bundleIdentifier: matchedBundle)
-            } else if let outerBundle = outerAppBundleId?.nonEmptyTrimmed {
-                _ = await backend.activateApplication(bundleIdentifier: outerBundle)
+            let activated: Bool
+            if let bundle = selected?.matchedBundleId ?? outerAppBundleId?.nonEmptyTrimmed {
+                activated = await backend.activateApplication(bundleIdentifier: bundle)
             } else if let clientPID = selected?.client.pid {
-                _ = await backend.activateApplication(pid: clientPID)
+                activated = await backend.activateApplication(pid: clientPID)
+            } else {
+                activated = false
             }
 
             let target = DeckHost.tmux(paneId: paneId, socketPath: socketPath, outerAppBundleId: outerAppBundleId)
             // A detached session also accepts select-pane, but no client displays the result.
-            let focused = selected != nil && targetSessionName != nil
+            let focused = activated && selected != nil && targetSessionName != nil
             return .jumped(
                 host: .tmux, detail: "tmux select-pane -t \(paneId)",
                 destination: focused ? .session(target) : .unconfirmed
@@ -558,10 +559,10 @@ public struct HostRouter: HostRouting, Sendable {
                     destination = .session(.cmux(workspaceId: workspaceId, paneId: pane, socketPath: socketPath))
                 }
             }
-            if let bundleId = DeckHostKind.cmux.bundleIdentifier {
-                _ = await backend.activateApplication(bundleIdentifier: bundleId)
-            }
-            return .jumped(host: .cmux, detail: "cmux select-workspace --workspace \(workspaceId)", destination: destination)
+            return await finishCLIJump(
+                wsRes, host: .cmux, detail: "cmux select-workspace --workspace \(workspaceId)",
+                destination: destination, failure: "cmux 切换工作区失败"
+            )
         } catch {
             return .failed(host: .cmux, message: "cmux 跳转失败：\(error.localizedDescription)")
         }
@@ -586,6 +587,9 @@ public struct HostRouter: HostRouting, Sendable {
             let message = "\(failure)：\(reason)"
             guard activated else { return .failed(host: host, message: message) }
             return .jumped(host: host, detail: detail, destination: .application(warning: message))
+        }
+        if !activated, case .session = destination {
+            return .jumped(host: host, detail: detail, destination: .unconfirmed)
         }
         return .jumped(host: host, detail: detail, destination: destination)
     }
