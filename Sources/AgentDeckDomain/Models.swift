@@ -201,7 +201,6 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
 
     /// Canonical attention-aware state accounting for acknowledgement watermarks (`hasUnseenError` / `hasUnseenFinished`).
     public var effectiveAttentionState: DeckState {
-        if isStale { return .stale }
         switch displayState {
         case .waitingInput:
             return .waitingInput
@@ -220,7 +219,6 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
 
     /// Returns `true` when this Session belongs in the `Attention Queue` (`waiting_input`, unseen `error`, or unseen `finished`).
     public var requiresAttention: Bool {
-        guard !isStale else { return false }
         switch effectiveAttentionState {
         case .waitingInput, .error, .finished:
             return true

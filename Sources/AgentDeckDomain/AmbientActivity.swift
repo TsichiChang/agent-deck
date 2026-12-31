@@ -3,10 +3,9 @@ import Foundation
 /// The lightbox only needs the current occurrences of each state. Share one
 /// immutable value across the snapshot, hardware and local preview timelines.
 package final class AmbientActivity: Equatable, Sendable {
-    private struct Occurrence: Hashable, Sendable {
-        let id: String
-        // A change in execution state does not restart a pending question's flash.
-        let watermark: SessionStateWatermark?
+    private enum Occurrence: Hashable, Sendable {
+        case monitor(sessionID: String, watermark: SessionStateWatermark)
+        case hostQuestion(sessionID: String, requestID: String)
     }
 
     package static let empty = AmbientActivity([])
@@ -18,10 +17,15 @@ package final class AmbientActivity: Equatable, Sendable {
         for session in sessions {
             let state = session.effectiveAttentionState
             guard state != .idle, let key = AmbientStateKey(rawValue: state.rawValue) else { continue }
-            groups[key, default: []].insert(Occurrence(
-                id: session.id,
-                watermark: session.pendingHostQuestions.isEmpty ? session.watermark : nil
-            ))
+            // Track each question independently. Completing the turn or resolving a
+            // sibling request must not restart the flash for an existing question.
+            for question in session.pendingHostQuestions {
+                guard let id = question.blockerId else { continue }
+                groups[key, default: []].insert(.hostQuestion(sessionID: session.id, requestID: id))
+            }
+            if session.pendingHostQuestions.isEmpty || session.state == .waitingInput {
+                groups[key, default: []].insert(.monitor(sessionID: session.id, watermark: session.watermark))
+            }
         }
         self.groups = groups
     }

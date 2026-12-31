@@ -673,7 +673,7 @@ public final class DeckStore: ObservableObject {
     }
 
     private func publishBoardUpdate() {
-        updateHostVisitMonitoring()
+        updateHostMonitoring()
         syncCommandGateSlice()
         let snapshotChanged = updateSurfaceSnapshot()
         dashboardSurface.render(board: boardState, snapshot: surfaceSnapshot)
@@ -738,7 +738,7 @@ public final class DeckStore: ObservableObject {
 
     public func startMonitoring() {
         monitoringRequested = true
-        updateHostVisitMonitoring()
+        updateHostMonitoring()
         syncMonitorStatusSlice()
         guard monitorTask == nil else { return }
         monitorTaskGeneration &+= 1
@@ -767,7 +767,7 @@ public final class DeckStore: ObservableObject {
 
     public func stopMonitoring(synchronously: Bool = false) {
         monitoringRequested = false
-        updateHostVisitMonitoring()
+        updateHostMonitoring()
         discoveredProjectsGeneration &+= 1
         discoveredProjectsTask?.cancel()
         discoveredProjectsTask = nil
@@ -1059,7 +1059,7 @@ public final class DeckStore: ObservableObject {
 
     // Hosts can acknowledge results or receive/resolve questions while the monitor is quiet.
     // Reuse the host change check off the main actor and back off on unrelated WAL writes.
-    private func updateHostVisitMonitoring() {
+    private func updateHostMonitoring() {
         let monitoredKinds = hostResolver.monitoredReadStateHostKinds(t3Enabled: isT3Enabled)
         let shouldMonitorVisits = attentionQueue.contains {
             $0.hasUnseenFinished && (
@@ -1067,12 +1067,8 @@ public final class DeckStore: ObservableObject {
                 || monitoredKinds.contains($0.host.kind)
             )
         }
-        let shouldMonitorQuestions = monitoredKinds.contains(.t3) && boardState.sessions.contains {
-            !$0.pendingHostQuestions.isEmpty || (
-                $0.host.kind == .t3 && $0.harness.supportsT3AsyncQuestions && $0.isAlive
-                    && ($0.state == .working || $0.state == .waitingInput)
-            )
-        }
+        let shouldMonitorQuestions = monitoredKinds.contains(.t3)
+            && boardState.sessions.contains(where: \.canReceiveHostQuestions)
         guard monitoringRequested, shouldMonitorVisits || shouldMonitorQuestions else {
             hostVisitTask?.cancel()
             hostVisitTask = nil

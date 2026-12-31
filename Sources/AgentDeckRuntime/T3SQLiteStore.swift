@@ -425,13 +425,27 @@ public final class T3SQLiteStore: @unchecked Sendable {
     private static func pendingQuestionsBySession(db: OpaquePointer) -> [SessionKey: [MonitorPendingBlocker]] {
         // Older projections lack run status. Keep their explicit pending requests until
         // resolution or supersession. The monitor still excludes cancelled/exited sessions.
-        let hasStatus = sqlite3_table_column_metadata(
-            db, nil, "orchestration_v2_projection_runs", "status", nil, nil, nil, nil, nil
-        ) == SQLITE_OK
+        func hasRunColumn(_ name: String) -> Bool {
+            sqlite3_table_column_metadata(
+                db, nil, "orchestration_v2_projection_runs", name, nil, nil, nil, nil, nil
+            ) == SQLITE_OK
+        }
+        let hasStatus = hasRunColumn("status")
         let completed = hasStatus ? "r.status = 'completed'" : "r.completed_at IS NOT NULL"
         let eligibleRun = hasStatus
             ? "r.status IN ('preparing', 'starting', 'running', 'waiting', 'completed')"
-            : "1"
+            : "r.ordinal = pt.last_run_ordinal"
+        // A queued message can advance the provider ordinal before the current
+        // run finishes. Only a subsequent executed run supersedes its questions.
+        var supersedes = hasStatus ? "newer.status <> 'queued'" : "1"
+        if hasStatus && hasRunColumn("payload_json") {
+            // Match T3's last-executed-run rule for a cancelled queued message.
+            supersedes += """
+             AND NOT (newer.status = 'cancelled' AND
+                CASE WHEN json_valid(newer.payload_json)
+                    THEN json_extract(newer.payload_json, '$.startedAt') END IS NULL)
+            """
+        }
         let sql = """
         SELECT q.thread_id, \(nativeIDSQL), q.runtime_request_id, q.created_at
         FROM orchestration_v2_projection_runtime_requests q
@@ -447,11 +461,11 @@ public final class T3SQLiteStore: @unchecked Sendable {
           AND CASE WHEN json_valid(q.payload_json)
                    THEN json_extract(q.payload_json, '$.responseCapability.type') END = 'message'
           AND \(eligibleRun)
-          AND r.ordinal = pt.last_run_ordinal
           -- Provider rotation can leave the previous provider's last ordinal unchanged.
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_runs newer
             WHERE newer.thread_id = r.thread_id AND newer.ordinal > r.ordinal
+              AND \(supersedes)
           )
         ORDER BY q.created_at, q.runtime_request_id
         """

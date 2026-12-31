@@ -18,6 +18,12 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     public let priorityOrder: [AmbientStateKey]
     private let resolvedIndicatorState: AmbientStateKey?
     private(set) var lightBar: MenuBarLight?
+    private var waitingFlash: AmbientActivity?
+
+    func shouldReplayWaitingFlash(after previous: Self?) -> Bool {
+        guard let waitingFlash, let prior = previous?.waitingFlash else { return false }
+        return waitingFlash.hasNewOccurrence(of: .waitingInput, since: prior)
+    }
 
     private func count(for key: AmbientStateKey) -> Int {
         switch key {
@@ -112,7 +118,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             pending: snapshot.waitingInputCount,
             errors: snapshot.unseenErrorCount,
             finished: snapshot.unseenFinishedCount,
-            unknown: snapshot.sessions.count(where: \.isStale),
+            unknown: snapshot.sessions.count { $0.displayState == .stale },
             hasSyncError: snapshot.hasMonitorError,
             iconEnabled: snapshot.menuBarIconEnabled,
             style: snapshot.menuBarStyle,
@@ -122,6 +128,10 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             lighting: snapshot.menuBarLighting,
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
+        // A different question can arrive without changing the count or strip color.
+        if snapshot.menuBarLightPreview == nil, resolvedIndicatorState == .waitingInput, lightBar?.rule.style == .flash {
+            waitingFlash = snapshot.ambientActivity
+        }
         // A brief trial overrides only the strip, even if regular lighting is off.
         if let state = snapshot.menuBarLightPreview {
             let liveColor = lightBar?.rule.color
@@ -363,8 +373,9 @@ package final class MenuBarController: NSObject, DisplaySurface {
 
     private func applyStatusSignature(_ signature: MenuBarStatusSignature, force: Bool) {
         if !force, lastSignature == signature { return }
+        let replay = signature.shouldReplayWaitingFlash(after: lastSignature)
         lastSignature = signature
-        lightBar.update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget)
+        lightBar.update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget, replay: replay)
 
         if statusItem.isVisible != signature.iconEnabled {
             if !signature.iconEnabled {

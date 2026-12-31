@@ -217,7 +217,6 @@ struct SessionInspectorPanel: View {
     private func selectedSessionDetails(_ item: DeckSurfaceSessionItem) -> some View {
         let session = item.session
         let isFav = item.isFavorite
-        let pending = session.pendingRequestCount
         let isWaiting = session.displayState == .waitingInput
         let isFailed = session.hasUnseenError || session.displayState == .error
         let signal = DeckSessionSignal(session: session)
@@ -232,7 +231,7 @@ struct SessionInspectorPanel: View {
         return VStack(alignment: .leading, spacing: 11) {
             // Status + Harness + Constant Anchor Badges + Pin
             HStack(spacing: 8) {
-                QuietStatusLabel(title: signal.detailLabel, dotColor: signal.dotColor, textColor: signal.textColor)
+                QuietStatusLabel(title: isWaiting ? signal.compactLabel : signal.detailLabel, dotColor: signal.dotColor, textColor: signal.textColor)
                     .padding(.horizontal, 8.5)
                     .padding(.vertical, 4)
                     .background(DeckPalette.surface, in: Capsule())
@@ -322,7 +321,7 @@ struct SessionInspectorPanel: View {
                 inspectorCallout(
                     icon: "exclamationmark.triangle.fill",
                     iconColor: DeckPalette.signalAmber,
-                    title: pending > 0 ? "\(pending) 项请求需要回复" : "等待你的回复",
+                    title: signal.detailLabel,
                     detail: session.displaySummary ?? "请在原会话中处理。AgentDeck 不会自动批准。"
                 )
             } else if isFailed {

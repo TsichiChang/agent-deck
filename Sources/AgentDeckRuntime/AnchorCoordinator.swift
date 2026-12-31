@@ -65,13 +65,13 @@ public struct AnchorCoordinator: Sendable {
 
     public func matchingSessions(for anchor: DeckAnchor, in sessions: [DeckSession]) -> [DeckSession] {
         let matcher = DeckAnchorMatcher()
-        return Self.sortForPriority(sessions.filter { !$0.isStale && matcher.matches(anchor, $0) })
+        return Self.sortForPriority(sessions.filter { $0.displayState != .stale && matcher.matches(anchor, $0) })
     }
 
     public func primarySession(for anchor: DeckAnchor, in sessions: [DeckSession]) -> DeckSession? {
         let matcher = DeckAnchorMatcher()
         return sessions.lazy
-            .filter { !$0.isStale && matcher.matches(anchor, $0) }
+            .filter { $0.displayState != .stale && matcher.matches(anchor, $0) }
             .min(by: Self.isEarlier)
     }
 
@@ -118,7 +118,7 @@ public struct AnchorCoordinator: Sendable {
                 for session in sessions {
                     guard matcher.matches(anchor, session) else { continue }
                     labelsBySessionID[session.id, default: []].append(anchor.label)
-                    if physicalKey != nil, !session.isStale {
+                    if physicalKey != nil, session.displayState != .stale {
                         if let existingBest = bestForAnchor {
                             if Self.isEarlier(session, existingBest) {
                                 bestForAnchor = session

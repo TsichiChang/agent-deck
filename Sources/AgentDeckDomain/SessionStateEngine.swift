@@ -697,8 +697,8 @@ public struct SessionStateEngine: Sendable {
         // A host question changes what needs attention, not the underlying
         // monitor instances or their execution counts (ADR-0002).
         for (id, questions) in hosts.pendingQuestionsBySessionID {
-            guard let index = indexByID[id] else { continue }
-            projected[index].includeHostQuestions(questions)
+            guard let index = indexByID[id], projected[index].canReceiveHostQuestions else { continue }
+            projected[index].pendingHostQuestions = questions
         }
 
         let orderedSessions: [DeckSession]
@@ -842,7 +842,9 @@ public struct SessionStateEngine: Sendable {
                 continue
             }
             let previous = knownStates[session.id]
-            nextKnown[session.id] = TransitionBaseline(execution: session.state, display: current)
+            // A host question can still be visible while the execution source is lost.
+            let execution = session.isStale ? previous?.execution ?? .stale : session.state
+            nextKnown[session.id] = TransitionBaseline(execution: execution, display: current)
             guard let previous, previous.display != current else {
                 continue
             }
@@ -1039,23 +1041,14 @@ public struct SessionStateEngine: Sendable {
             hostCounts[session.host.kind, default: 0] += 1
             harnessCounts[session.harness, default: 0] += 1
 
-            if !session.isStale {
-                switch session.effectiveAttentionState {
-                case .waitingInput:
-                    pending += 1
-                case .working:
-                    working += 1
-                case .finished:
-                    finished += 1
-                case .error:
-                    errors += 1
-                case .idle, .stale:
-                    break
-                }
-                if session.requiresAttention {
-                    attention.append(session)
-                }
+            switch session.effectiveAttentionState {
+            case .waitingInput: pending += 1
+            case .working: working += 1
+            case .finished: finished += 1
+            case .error: errors += 1
+            case .idle, .stale: break
             }
+            if session.requiresAttention { attention.append(session) }
 
             if !unfiltered && matchesFilters(
                 session,
@@ -1149,7 +1142,7 @@ public struct SessionStateEngine: Sendable {
         let l = favorites.contains(lhs.id)
         let r = favorites.contains(rhs.id)
         if l != r { return l }
-        if lhs.isStale != rhs.isStale { return !lhs.isStale }
+        if (lhs.displayState == .stale) != (rhs.displayState == .stale) { return lhs.displayState != .stale }
         let lActive = lhs.displayState == .waitingInput ? 0 : (lhs.displayState == .working ? 1 : 2)
         let rActive = rhs.displayState == .waitingInput ? 0 : (rhs.displayState == .working ? 1 : 2)
         if lActive != rActive { return lActive < rActive }
@@ -1162,7 +1155,7 @@ public struct SessionStateEngine: Sendable {
         let l = favorites.contains(lhs.id)
         let r = favorites.contains(rhs.id)
         if l != r { return l }
-        if lhs.isStale != rhs.isStale { return !lhs.isStale }
+        if (lhs.displayState == .stale) != (rhs.displayState == .stale) { return lhs.displayState != .stale }
         if lhs.displayState.priority != rhs.displayState.priority { return lhs.displayState.priority < rhs.displayState.priority }
         let cmp = DeckSession.compareUpdatedAtDescending(lhs, rhs)
         if cmp != .orderedSame { return cmp == .orderedAscending }
@@ -1191,19 +1184,22 @@ extension DeckSession {
     }
 }
 
-private extension DeckSession {
-    mutating func includeHostQuestions(_ questions: [MonitorPendingBlocker]) {
-        guard !isTerminalExitReason, state.canHaveHostQuestions,
+extension DeckSession {
+    /// T3 can publish a question after acknowledgement or loss of the Codex writer.
+    /// Use the same eligibility for observing T3 and presenting its pending requests.
+    package var canReceiveHostQuestions: Bool {
+        guard host.kind == .t3, harness.supportsT3AsyncQuestions,
+              !isTerminalExitReason, state.canHaveHostQuestions,
               let root = rootInstanceId.flatMap({ id in instances.first { $0.instanceId == id } }) ?? instances.first,
-              root.primaryState.canHaveHostQuestions, !Self.isTerminalExitReason(root.reason),
-              root.lifecycle == .alive || (root.primaryState == .finished && hasPersistentHostEntry)
-        else { return }
-        pendingHostQuestions = questions
+              root.primaryState.canHaveHostQuestions, !Self.isTerminalExitReason(root.reason)
+        else { return false }
+        if state == .stale || root.primaryState == .stale { return hasPersistentHostEntry }
+        return root.lifecycle == .alive || (root.primaryState == .finished && hasPersistentHostEntry)
     }
 }
 
 private extension DeckState {
     var canHaveHostQuestions: Bool {
-        self == .working || self == .waitingInput || self == .finished
+        self == .working || self == .waitingInput || self == .finished || self == .stale
     }
 }

@@ -219,9 +219,9 @@ final class MenuBarLightController: NSObject {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
-    func update(_ next: MenuBarLight?, displayTarget nextTarget: ScreenLightDisplayTarget = .all) {
+    func update(_ next: MenuBarLight?, displayTarget nextTarget: ScreenLightDisplayTarget = .all, replay: Bool = false) {
         let normalizedTarget = nextTarget.normalized()
-        guard next != light || normalizedTarget != displayTarget else { return }
+        guard replay || next != light || normalizedTarget != displayTarget else { return }
         let lightChanged = next != light
         displayTarget = normalizedTarget
         guard let next else {
@@ -241,7 +241,7 @@ final class MenuBarLightController: NSObject {
             }
         }
         light = next
-        refresh(lightChanged: lightChanged)
+        refresh(lightChanged: lightChanged, replay: replay)
     }
 
     @objc private func environmentChanged() {
@@ -304,7 +304,7 @@ final class MenuBarLightController: NSObject {
         )
     }
 
-    private func refresh(lightChanged: Bool) {
+    private func refresh(lightChanged: Bool, replay: Bool = false) {
         guard let light else { return }
         let workspace = NSWorkspace.shared
         let frames = frameProvider(displayTarget)
@@ -331,8 +331,8 @@ final class MenuBarLightController: NSObject {
         panels = nextPanels
 
         for panel in panels {
-            if lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
-                panel.display(light, reduceMotion: reduceMotion)
+            if replay || lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
+                panel.display(light, reduceMotion: reduceMotion, replay: replay)
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
@@ -374,8 +374,8 @@ final class MenuBarLightPanel: NSPanel {
         setFrame(frame, display: false)
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool) {
-        strip.display(light, reduceMotion: reduceMotion)
+    func display(_ light: MenuBarLight, reduceMotion: Bool, replay: Bool = false) {
+        strip.display(light, reduceMotion: reduceMotion, replay: replay)
     }
 }
 
@@ -408,11 +408,10 @@ final class MenuBarLightBandView: NSView {
         if let currentLight { render(currentLight) }
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil) {
-        // Replaying the same finite flash is an explicit action. Ordinary view refreshes must not restart it.
-        let replay = trialID != nil && trialID != currentTrialID
+    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil, replay: Bool = false) {
+        let newTrial = trialID != nil && trialID != currentTrialID
         currentTrialID = trialID
-        guard replay || currentLight != light || self.reduceMotion != reduceMotion || band.frame != bounds else { return }
+        guard replay || newTrial || currentLight != light || self.reduceMotion != reduceMotion || band.frame != bounds else { return }
         currentLight = light
         self.reduceMotion = reduceMotion
         render(light)

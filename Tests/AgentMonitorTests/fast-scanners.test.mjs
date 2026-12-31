@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { createCodexFixture } from './fixtures/codex-scanner.mjs'
 import { test } from 'node:test'
 import {
   createDarwinHarnessProbe,
   createFastAgyScanner,
   createFastClaudeScanner,
-  createFastCodexScanner,
   summarizeHarnessLsof,
 } from '../../Vendor/agent-monitor/agentdeck-fast-scanners.mjs'
 
@@ -197,51 +196,14 @@ test('createFastAgyScanner ignores T3 ACP handles and triggers on standalone ~/.
 })
 
 test('createFastCodexScanner resolves active writers from shared lsof probe without spawning lsof +d', async t => {
-  const codexHome = realpathSync(mkdtempSync('/tmp/ad-fast-codex-'))
-  t.after(() => rmSync(codexHome, { recursive: true, force: true }))
-  const locksDir = join(codexHome, 'thread-writer-locks')
-  mkdirSync(locksDir, { recursive: true })
-  const threadId = '019a0000-1111-7222-8333-444455556666'
-  const lockPath = join(locksDir, `${threadId}.lock`)
-  writeFileSync(lockPath, '')
-
-  const rolloutPath = join(codexHome, `rollout-${threadId}.jsonl`)
-  writeFileSync(rolloutPath, [
-    JSON.stringify({ timestamp: '2026-12-21T07:00:00.000Z', type: 'session_meta', payload: { id: threadId } }),
-    JSON.stringify({ timestamp: '2026-12-21T07:00:02.000Z', type: 'event_msg', payload: { type: 'turn_started', turn_id: 't1', started_at: '2026-12-21T07:00:02.000Z' } }),
-  ].join('\n') + '\n')
-
-  const stateDb = new DatabaseSync(join(codexHome, 'state_5.sqlite'))
-  stateDb.exec(`
-    CREATE TABLE threads (
-      id TEXT PRIMARY KEY, rollout_path TEXT, source TEXT, thread_source TEXT,
-      cwd TEXT, model TEXT, cli_version TEXT, updated_at TEXT, history_mode TEXT, status TEXT
-    );
-    CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT);
-    INSERT INTO threads VALUES (
-      '${threadId}', '${rolloutPath}', 'cli', 'cli', '/tmp/repo', 'gpt-5', '0.1.0',
-      '2026-12-21T07:00:02.000Z', 'legacy', 'open'
-    );
-  `)
-  stateDb.close()
-
-  let lsofStdout = ''
-  const probe = createDarwinHarnessProbe({ ttlMs: 0, runLsof: async () => lsofStdout })
-  const scanner = createFastCodexScanner({ probe, home: codexHome })
+  const { scanner, threadId, setWriter, cleanup } = createCodexFixture()
+  t.after(cleanup)
 
   // No codex process -> empty full scan
   assert.deepEqual(await scanner.scan({}), { snapshots: [], scope: 'full' })
 
   // Active codex writer in shared lsof -> resolved accurately
-  lsofStdout = [
-    `p${process.pid}`,
-    'ccodex',
-    'f15',
-    'au',
-    'l ',
-    'G0x4003;0x2',
-    `n${lockPath}`,
-  ].join('\n') + '\n'
+  setWriter(true)
   const active = await scanner.scan({})
   assert.equal(active.scope, 'full')
   assert.equal(active.snapshots.length, 1)

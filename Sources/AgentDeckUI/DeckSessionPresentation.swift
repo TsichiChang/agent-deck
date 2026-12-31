@@ -75,8 +75,15 @@ struct DeckSessionSignal {
             dotColor = DeckPalette.signalAmber
             textColor = DeckPalette.signalAmber
             let pending = session.pendingRequestCount
-            compactLabel = pending > 0 ? "等待回复 \(pending)" : displayState.title
-            detailLabel = pending > 0 ? "等待回复 · \(pending)" : displayState.title
+            let approvals = session.pendingBlockers.count { $0.kind == "permission_approval" }
+            let questions = session.pendingHostQuestions.count + session.pendingBlockers.count { $0.kind == "user_question" }
+            if approvals > 0 && questions > 0 {
+                compactLabel = "提问 \(questions) · 审批 \(approvals)"
+                detailLabel = "\(questions) 个提问 · \(approvals) 项审批"
+            } else {
+                compactLabel = pending > 0 ? "等待回复 \(pending)" : displayState.title
+                detailLabel = pending > 0 ? "\(pending) 项请求需要回复" : "等待你的回复"
+            }
             hasActiveSignal = true
         case .working:
             dotColor = DeckPalette.signalBlue

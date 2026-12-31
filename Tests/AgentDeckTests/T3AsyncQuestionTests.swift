@@ -255,6 +255,9 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(store.sessions.first?.pendingHostQuestions.map(\.kind), ["user_question"])
             XCTAssertEqual(store.sessions.first?.pendingRequestCount, 2)
             XCTAssertEqual(store.sessions.first?.reason, "permission_approval")
+            let mixed = try XCTUnwrap(store.sessions.first)
+            XCTAssertEqual(DeckSessionSignal(session: mixed).detailLabel, "1 个提问 · 1 项审批")
+            XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.blockingSummary, "Allow command?")
             store.ingestSnapshot(working)
             XCTAssertEqual(store.sessions.first?.pendingRequestCount, 1)
             XCTAssertEqual(store.pendingCount, 1)
@@ -325,12 +328,61 @@ final class T3AsyncQuestionTests: XCTestCase {
         }
     }
 
-    func testCodexReplayAddsOnlyAsyncQuestionsAndDoesNotDuplicateLiveInput() async throws {
+    private func replaySnapshots(in directory: URL, script: String) throws -> [MonitorSnapshot] {
         let node = try XCTUnwrap(NodeRuntimeResolver.resolve())
         let replay = Process()
         replay.executableURL = URL(fileURLWithPath: node.executablePath)
-        replay.currentDirectoryURL = AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory()
-        replay.arguments = ["--input-type=module", "-e", """
+        replay.currentDirectoryURL = directory
+        replay.arguments = ["--input-type=module", "-e", script]
+        let output = Pipe()
+        replay.standardOutput = output
+        try replay.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        replay.waitUntilExit()
+        XCTAssertEqual(replay.terminationStatus, 0)
+        return try data.split(separator: 10).map { try XCTUnwrap(MonitorSnapshot.decodeNDJSONLine(Data($0))) }
+    }
+
+    func testFastScannerLosingWriterKeepsHostQuestionUntilAnswer() async throws {
+        let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let scans = try replaySnapshots(in: tests.appendingPathComponent("AgentMonitorTests"), script: """
+            import { replayCodexScans } from './fixtures/codex-scanner.mjs'
+            await replayCodexScans()
+            """)
+        let native = try XCTUnwrap(scans.first?.sessions.first?.nativeSessionID)
+        XCTAssertEqual(scans.compactMap { $0.sessions.first?.aggregatedState }, [.working, .finished, .stale])
+        try await withStore { store, _, execute in
+            execute("""
+                UPDATE orchestration_v2_projection_provider_threads
+                SET payload_json=replace(payload_json,'native-codex-ended-active','\(native)') WHERE provider_thread_id='pt-4';
+                """)
+            var transitions: [DeckState] = []
+            store.didTransition = { transitions.append($0.displayState) }
+            store.ingestSnapshot(try XCTUnwrap(scans.first))
+            execute(ask("q1"))
+            for scan in scans {
+                if scan.sessions.first?.aggregatedState == .finished { execute(completeRun) }
+                await store.ingestSnapshotAsync(scan)
+                XCTAssertEqual(store.pendingCount, 1)
+                XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:" + native])
+                XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .waitingInput)
+            }
+            let lost = try XCTUnwrap(store.sessions.first)
+            XCTAssertTrue(lost.isStale)
+            XCTAssertEqual(lost.reason, "process_lost")
+            XCTAssertEqual(lost.displayState, .waitingInput)
+            XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 0)
+            XCTAssertEqual(transitions, [.waitingInput])
+            execute(answer)
+            await TestSupport.waitUntil { store.pendingCount == 0 }
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertEqual(store.sessions.first?.displayState, .stale)
+            XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
+        }
+    }
+
+    func testCodexReplayAddsOnlyAsyncQuestionsAndDoesNotDuplicateLiveInput() async throws {
+        var snapshots = try replaySnapshots(in: AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory(), script: """
             import { createMirror } from './src/adapters/codex.js'
             import { MonitorCore } from './src/core.js'
             import { encodeMessage } from './src/wire.js'
@@ -352,15 +404,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             emit('item/completed', { item: { ...message, questions: [{ title: 'Proceed?', options: ['Yes', 'No'] }] } })
             emit('item/started', { item: { type: 'commandExecution' } })
             emit('item/tool/requestUserInput', { isBlocking: true })
-            """]
-        let output = Pipe()
-        replay.standardOutput = output
-        try replay.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        replay.waitUntilExit()
-        XCTAssertEqual(replay.terminationStatus, 0)
-        var snapshots = try data.split(separator: 10).map { try XCTUnwrap(MonitorSnapshot.decodeNDJSONLine(Data($0))) }
-            .makeIterator()
+            """).makeIterator()
 
         try await withStore { store, _, execute in
             store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
@@ -380,6 +424,105 @@ final class T3AsyncQuestionTests: XCTestCase {
             execute(ask("blocking").replacingOccurrences(of: "message", with: "live"))
             store.ingestSnapshot(try XCTUnwrap(snapshots.next()))
             XCTAssertEqual(store.sessions.first?.pendingBlockers.map(\.kind), ["user_question"])
+        }
+    }
+
+    func testQueuedFollowUpDoesNotSupersedeQuestionUntilExecution() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1"))
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("INSERT INTO orchestration_v2_projection_runs VALUES ('next','t3-codex-persisted',NULL,2,NULL,'queued')")
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("""
+                UPDATE orchestration_v2_projection_provider_threads SET last_run_ordinal=2 WHERE provider_thread_id='pt-4';
+                UPDATE orchestration_v2_projection_runs SET provider_thread_id='pt-4' WHERE run_id='next';
+                """)
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("UPDATE orchestration_v2_projection_runs SET status='running' WHERE run_id='next'")
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 0)
+        }
+    }
+
+    func testCancellingQueuedWorkBeforeItStartsDoesNotClearCurrentQuestion() async throws {
+        try await withStore { store, _, execute in
+            execute(ask("q1"))
+            execute("""
+                ALTER TABLE orchestration_v2_projection_runs ADD COLUMN payload_json TEXT;
+                INSERT INTO orchestration_v2_projection_runs VALUES
+                    ('r2','t3-codex-persisted',NULL,2,'2026-12-21T07:00:02Z','cancelled','{}');
+                """)
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 1)
+            execute("""
+                UPDATE orchestration_v2_projection_runs SET payload_json='{"startedAt":"2026-12-21T07:00:01Z"}'
+                WHERE run_id='r2';
+                """)
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.pendingCount, 0)
+        }
+    }
+
+    func testReplacementQuestionRestartsFlashBetweenSnapshots() async throws {
+        try await withStore { store, _, execute in
+            store.ingestSnapshot(working)
+            execute(ask("q1"))
+            store.ingestSnapshot(working)
+            var lighting = AmbientLightingConfig.standard
+            var rule = lighting.rule(for: .waitingInput)
+            rule.style = .flash
+            lighting.setRule(rule, for: .waitingInput)
+            @MainActor func menuSignature() -> MenuBarStatusSignature {
+                MenuBarStatusSignature(snapshot: DeckSurfaceSnapshot(
+                    sessions: store.sessions, attentionQueue: store.attentionQueue,
+                    waitingInputCount: store.pendingCount, menuBarLightEnabled: true, menuBarLighting: lighting
+                ))
+            }
+            var engine = Made90AmbientEngine()
+            let old = store.surfaceSnapshot.ambientActivity
+            let firstMenu = menuSignature()
+            engine.observe(old, now: 0)
+            let afterFlash = rule.flashBurstDuration + 1
+            XCTAssertNotEqual(engine.activeState(at: afterFlash, config: lighting), .waitingInput)
+            execute(answer + ask("q2").replacingOccurrences(of: "07:00:01", with: "07:00:10"))
+            store.ingestSnapshot(working)
+            XCTAssertEqual(store.sessions.first?.pendingHostQuestions.first?.blockerId, "t3:q2")
+            let replacement = store.surfaceSnapshot.ambientActivity
+            XCTAssertTrue(replacement.hasNewOccurrence(of: .waitingInput, since: old))
+            engine.observe(replacement, now: afterFlash)
+            XCTAssertEqual(engine.activeState(at: afterFlash, config: lighting), .waitingInput)
+            let replacementMenu = menuSignature()
+            XCTAssertNotEqual(replacementMenu, firstMenu)
+            XCTAssertTrue(replacementMenu.shouldReplayWaitingFlash(after: firstMenu))
+            store.ingestSnapshot(working)
+            XCTAssertFalse(menuSignature().shouldReplayWaitingFlash(after: replacementMenu))
+            execute(ask("q3"))
+            store.ingestSnapshot(working)
+            let both = store.surfaceSnapshot.ambientActivity
+            let bothMenu = menuSignature()
+            XCTAssertTrue(both.hasNewOccurrence(of: .waitingInput, since: replacement))
+            execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved' WHERE runtime_request_id='q2'")
+            store.ingestSnapshot(working)
+            XCTAssertFalse(store.surfaceSnapshot.ambientActivity.hasNewOccurrence(of: .waitingInput, since: both))
+            XCTAssertFalse(menuSignature().shouldReplayWaitingFlash(after: bothMenu))
+        }
+    }
+
+    func testLateQuestionAfterVisitAppearsWithoutMonitorRefresh() async throws {
+        try await withStore { store, _, execute in
+            store.ingestSnapshot(working)
+            execute(completeRun)
+            store.ingestSnapshot(finished())
+            store.acknowledgeSession(id)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            execute(ask("q1"))
+            await TestSupport.waitUntil { store.pendingCount == 1 }
+            XCTAssertEqual(store.pendingCount, 1, "delayed T3 projection while monitor quiet")
+            store.ingestSnapshot(finished())
+            XCTAssertEqual(store.pendingCount, 1)
         }
     }
 }
