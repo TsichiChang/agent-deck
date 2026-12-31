@@ -163,6 +163,12 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         // A fresh monitor replays disk snapshots before it has observed any turn.started events.
         return turnGeneration == saved.turnGeneration || turnGeneration == 0
     }
+
+    /// Working, blocked or failed children take precedence over the owner's completion.
+    func result(for aggregateState: DeckState) -> Self? {
+        guard aggregateState == .finished || aggregateState == .stale else { return nil }
+        return state == .finished ? self : nil
+    }
 }
 
 public struct DeckSession: Identifiable, Hashable, Sendable {
@@ -222,7 +228,7 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     /// The last observed turn activity survives observation loss, never list removal.
     package internal(set) var latestTurnEvidence: SessionStateWatermark?
     public var confirmedResult: SessionStateWatermark? {
-        latestTurnEvidence?.state == .finished ? latestTurnEvidence : nil
+        latestTurnEvidence?.result(for: state)
     }
 
     public var watermark: SessionStateWatermark {

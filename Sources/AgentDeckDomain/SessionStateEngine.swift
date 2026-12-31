@@ -739,7 +739,9 @@ public struct SessionStateEngine: Sendable {
                 resolvedEntries.append(entry)
             case .ownerGroup(let ownerKey):
                 if let entries = ownerGroups[ownerKey],
-                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries) {
+                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries, previous: { id in
+                       previousIndices[id].map { state.sessions[$0] }
+                   }) {
                     resolvedEntries.append(folded)
                 }
             }
@@ -958,9 +960,20 @@ public struct SessionStateEngine: Sendable {
 
     private static func foldOwnerGroup(
         ownerKey: String,
-        entries: [ResolvedAggregateEntry]
+        entries: [ResolvedAggregateEntry],
+        previous: (String) -> DeckSession?
     ) -> ResolvedAggregateEntry? {
-        let directCandidates = entries.filter { !$0.isSubagent && ($0.aggregate.isAlive || $0.hasPersistentHost) }
+        var directCandidates = entries.filter { !$0.isSubagent && ($0.aggregate.isAlive || $0.hasPersistentHost) }
+        // A rescan can refresh an old provider's updatedAt after a newer provider
+        // started its turn. Compare turn events before choosing the visible owner.
+        if directCandidates.count > 1, let latest = directCandidates.compactMap({ entry in
+            entry.aggregate.turnEvidence(after: previous(entry.aggregate.sessionId), host: entry.host)
+        }).map(\.stateSince).min(by: { DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending }) {
+            directCandidates.removeAll {
+                $0.aggregate.aggregatedState == .finished
+                    && DeckSession.compareTimestampsDescending($0.aggregate.effectiveStateSince, latest) == .orderedDescending
+            }
+        }
         if !directCandidates.isEmpty {
             let primary = directCandidates.min(by: primaryDirectEarlier) ?? directCandidates[0]
             let subagents = entries.filter { $0.isSubagent }
@@ -1268,7 +1281,7 @@ public struct SessionStateEngine: Sendable {
             }
         }()
 
-        let result = evidence?.state == .finished ? evidence : nil
+        let result = evidence?.result(for: state)
         let stateSince = result?.stateSince ?? aggregate.effectiveStateSince
         let turnGeneration = rootInstance?.turnGeneration
             ?? matchingStateInstances.map(\.turnGeneration).max()
@@ -1522,7 +1535,8 @@ private extension MonitorSessionAggregate {
            aggregatedState == .stale || !isAlive {
             return true
         }
-        guard let latest = previous.latestTurnEvidence, let evidence, evidence.state == .finished else { return false }
+        guard aggregatedState == .finished, let latest = previous.latestTurnEvidence,
+              let evidence, evidence.state == .finished else { return false }
         return DeckSession.compareTimestampsDescending(evidence.stateSince, latest.stateSince) == .orderedDescending
     }
 
@@ -1530,20 +1544,19 @@ private extension MonitorSessionAggregate {
         guard let root = instances.first(where: { $0.instanceId == (rootInstanceId ?? sessionId) }),
               groupId != nil || root.parentInstanceId == nil else { return nil }
         let observed = SessionStateWatermark(
-            state: aggregatedState, stateSince: root.stateSince, turnGeneration: root.turnGeneration,
+            state: root.primaryState, stateSince: root.stateSince, turnGeneration: root.turnGeneration,
             rootInstanceId: root.instanceId, hostThreadId: host.t3ThreadId, forkedFrom: root.forkedFrom
         )
-        if aggregatedState == root.primaryState,
-           aggregatedState == .working || aggregatedState == .waitingInput || aggregatedState == .idle
-            || (aggregatedState == .finished && root.reason == "turn_completed") {
+        if root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
+            || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
             return observed
         }
-        guard (aggregatedState == .stale && root.primaryState == .stale)
-                || (aggregatedState == .finished && root.reason == "exited"),
+        guard root.primaryState == .stale || (root.primaryState == .finished && root.reason == "exited"),
               let previous, previous.harness == harness,
               let prior = previous.latestTurnEvidence, observed.matchesSource(prior),
               prior.turnGeneration == root.turnGeneration else { return nil }
-        if let process = root.process, let original = previous.process,
+        if let process = root.process,
+           let original = previous.instances.first(where: { $0.instanceId == root.instanceId })?.process,
            process.pid != original.pid || process.startedAt != original.startedAt { return nil }
         return prior
     }
