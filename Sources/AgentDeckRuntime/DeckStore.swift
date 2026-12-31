@@ -891,21 +891,16 @@ public final class DeckStore: ObservableObject {
     /// Resolves host metadata off `@MainActor` (on a dedicated utility executor) before committing
     /// the snapshot on `@MainActor`, dropping stale out-of-order resolutions via generation counter.
     public func ingestSnapshotAsync(_ snapshot: MonitorSnapshot) async {
-        hostResolutionTask?.cancel()
-        hostResolutionTask = nil
-        contextReapplyTask?.cancel()
-        contextReapplyTask = nil
-        hostResolutionGeneration &+= 1
-        let generation = hostResolutionGeneration
-        let t3Enabled = isT3Enabled
-        let resolver = hostResolver
-        guard let hosts = await HostBackgroundExecutor.run({
-            resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-        }) else {
-            return
+        guard !Task.isCancelled else { return }
+        // Register the in-flight scan just like a stream event. A concurrent host refresh
+        // must not supersede the only snapshot containing the result before writer loss.
+        scheduleAsyncSnapshotIngestion(snapshot)
+        guard let task = hostResolutionTask else { return }
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
         }
-        guard !Task.isCancelled, hostResolutionGeneration == generation else { return }
-        commitResolvedSnapshot(snapshot, hosts: hosts)
     }
 
     private func scheduleAsyncSnapshotIngestion(_ snapshot: MonitorSnapshot) {
@@ -917,17 +912,12 @@ public final class DeckStore: ObservableObject {
         let t3Enabled = isT3Enabled
         let resolver = hostResolver
         hostResolutionTask = Task { [weak self] in
-            guard let hosts = await HostBackgroundExecutor.run({
+            let hosts = await HostBackgroundExecutor.run {
                 resolver.resolveHosts(for: snapshot, t3Enabled: t3Enabled)
-            }) else {
-                return
             }
-            guard !Task.isCancelled,
-                  let self,
-                  self.hostResolutionGeneration == generation else {
-                return
-            }
+            guard let self, self.hostResolutionGeneration == generation else { return }
             self.hostResolutionTask = nil
+            guard !Task.isCancelled, let hosts else { return }
             self.commitResolvedSnapshot(snapshot, hosts: hosts)
         }
     }

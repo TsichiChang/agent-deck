@@ -273,6 +273,37 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(store.errorCount, 1)
     }
 
+    func testHostRefreshDuringAsyncErrorIngestionCannotEraseTheResultBeforeLoss() async {
+        final class RefreshingResolver: SessionHostResolving, @unchecked Sendable {
+            private let lock = NSLock()
+            private var refresh: (@Sendable () -> Void)?
+
+            func setWorkspaceProbeUpdatedHandler(_ handler: (@Sendable () -> Void)?) {
+                lock.withLock { refresh = handler }
+            }
+
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                if snapshot.sessions.first?.aggregatedState == .error {
+                    let update = lock.withLock { refresh }
+                    update?()
+                }
+                return .init()
+            }
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: RefreshingResolver())
+        let id = "codex:failed"
+        store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [session(id, .codex, state: .working)]))
+        let failure = TestSupport.aggregate(id: id, harness: .codex, state: .error, reason: "api_error",
+                                            cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:01:00Z")
+        await store.ingestSnapshotAsync(.init(capturedAt: failure.updatedAt, sessions: [failure]))
+        let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+                                         cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:02:00Z")
+        await store.ingestSnapshotAsync(.init(capturedAt: lost.updatedAt, sessions: [lost]))
+        XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+        XCTAssertEqual(store.selection?.displayState, .error)
+        XCTAssertEqual(store.selection?.stateSince, failure.updatedAt)
+    }
+
     func testRescannedErrorCannotReplaceANewerTurnEvenAfterObservationLoss() {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
         let id = "codex:original"
