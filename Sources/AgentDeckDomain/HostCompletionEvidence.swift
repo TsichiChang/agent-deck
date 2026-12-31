@@ -114,6 +114,8 @@ struct HostCompletionReadState: Sendable {
     private var completion: SessionStateWatermark?
     private var observedUnread: Set<HostCompletionEvidence.LocalIdentity> = []
 
+    var observedWatermark: SessionStateWatermark? { completion }
+
     var hostKind: DeckHostKind? {
         switch target {
         case .codex: .codexDesktop

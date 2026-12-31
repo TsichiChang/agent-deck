@@ -632,6 +632,25 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     public var preferredWorkspacePath: String? {
         worktreePath ?? workspaceRoot
     }
+
+    package static let canonicalKeyPrefix = "t3:"
+
+    package static func canonicalKey(forThreadID threadId: String) -> String {
+        "\(canonicalKeyPrefix)\(threadId)"
+    }
+
+    package static func environmentScopedKey(environmentId: String, threadId: String) -> String {
+        "\(canonicalKeyPrefix)\(environmentId):\(threadId)"
+    }
+
+    package static func isCanonicalKey(_ key: String) -> Bool {
+        key.hasPrefix(canonicalKeyPrefix)
+    }
+
+    package static func areEnvironmentsCompatible(_ lhs: String?, _ rhs: String?) -> Bool {
+        guard let lhs, let rhs else { return true }
+        return lhs == rhs
+    }
 }
 
 /// Host-owned conversation lineage metadata (subagent / fork relationship) when the Host
@@ -765,10 +784,21 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
         switch self {
         case .t3(let identity):
             guard let threadId = identity.threadId, identity.hasResolvedOwnerThread else { return nil }
-            return "t3:\(threadId)"
+            return T3ThreadIdentity.canonicalKey(forThreadID: threadId)
         default:
             return nil
         }
+    }
+
+    package var t3EnvironmentId: String? {
+        if case .t3(let identity) = self {
+            return identity.environmentId
+        }
+        return nil
+    }
+
+    package func hasCompatibleT3Environment(with other: DeckHost) -> Bool {
+        T3ThreadIdentity.areEnvironmentsCompatible(t3EnvironmentId, other.t3EnvironmentId)
     }
 
     /// Projects this Host onto its owning visible top-level or fork thread (clearing subagent markers).

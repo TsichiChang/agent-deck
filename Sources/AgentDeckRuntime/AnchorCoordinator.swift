@@ -58,9 +58,41 @@ public struct AnchorCoordinator: Sendable {
         sessions.sorted(by: isEarlier)
     }
 
-    public func anchors(matching session: DeckSession, in anchors: [DeckAnchor]) -> [DeckAnchor] {
+    public func anchors(
+        matching session: DeckSession,
+        in anchors: [DeckAnchor],
+        among sessions: [DeckSession]? = nil
+    ) -> [DeckAnchor] {
         let matcher = DeckAnchorMatcher()
-        return anchors.filter { matcher.matches($0, session) }
+        guard let sessions, !sessions.isEmpty else {
+            return anchors.filter { matcher.matches($0, session) }
+        }
+        let active = sessions.filter { $0.displayState != .stale }
+        return anchors.filter { anchor in
+            attributedSessions(for: anchor, in: sessions, active: active, matcher: matcher)
+                .labelMatches
+                .contains { $0.id == session.id }
+        }
+    }
+
+    /// Computes matched anchors per session ID in a single pass using the same exact-`session.id`-first
+    /// active-before-stale precedence as `matchingSessions`, `primarySession`, and `surfaceMetadata`.
+    public func anchorsBySessionID(
+        anchors: [DeckAnchor],
+        in sessions: [DeckSession]
+    ) -> [String: [DeckAnchor]] {
+        guard !anchors.isEmpty && !sessions.isEmpty else { return [:] }
+        let matcher = DeckAnchorMatcher()
+        let active = sessions.filter { $0.displayState != .stale }
+        var map: [String: [DeckAnchor]] = [:]
+        map.reserveCapacity(sessions.count)
+        for anchor in anchors {
+            let (_, labelMatches) = attributedSessions(for: anchor, in: sessions, active: active, matcher: matcher)
+            for session in labelMatches {
+                map[session.id, default: []].append(anchor)
+            }
+        }
+        return map
     }
 
     private func matchedSessions(
@@ -75,6 +107,25 @@ public struct AnchorCoordinator: Sendable {
             }
         }
         return sessions.filter { matcher.matches(anchor, $0) }
+    }
+
+    private func attributedSessions(
+        for anchor: DeckAnchor,
+        in sessions: [DeckSession],
+        active: [DeckSession],
+        matcher: DeckAnchorMatcher
+    ) -> (activeMatches: [DeckSession], labelMatches: [DeckSession]) {
+        let activeMatches = matchedSessions(for: anchor, in: active, matcher: matcher)
+        switch anchor.target {
+        case .session:
+            let labelMatches = activeMatches.isEmpty
+                ? matchedSessions(for: anchor, in: sessions, matcher: matcher)
+                : activeMatches
+            return (activeMatches, labelMatches)
+        case .workspace:
+            let labelMatches = matchedSessions(for: anchor, in: sessions, matcher: matcher)
+            return (activeMatches, labelMatches)
+        }
     }
 
     public func matchingSessions(for anchor: DeckAnchor, in sessions: [DeckSession]) -> [DeckSession] {
@@ -125,23 +176,20 @@ public struct AnchorCoordinator: Sendable {
 
         if !anchors.isEmpty && !sessions.isEmpty {
             let matcher = DeckAnchorMatcher()
+            let active = sessions.filter { $0.displayState != .stale }
             labelsBySessionID.reserveCapacity(sessions.count)
             for anchor in anchors {
-                let physicalKey = anchor.resolvedKeyCode
-                var bestForAnchor: DeckSession?
-                for session in matchedSessions(for: anchor, in: sessions, matcher: matcher) {
+                let (activeMatches, labelMatches) = attributedSessions(
+                    for: anchor,
+                    in: sessions,
+                    active: active,
+                    matcher: matcher
+                )
+                for session in labelMatches {
                     labelsBySessionID[session.id, default: []].append(anchor.label)
-                    if physicalKey != nil, session.displayState != .stale {
-                        if let existingBest = bestForAnchor {
-                            if Self.isEarlier(session, existingBest) {
-                                bestForAnchor = session
-                            }
-                        } else {
-                            bestForAnchor = session
-                        }
-                    }
                 }
-                if let physicalKey, let top = bestForAnchor {
+                if let physicalKey = anchor.resolvedKeyCode,
+                   let top = activeMatches.min(by: Self.isEarlier) {
                     mergeState(top.effectiveAttentionState, for: physicalKey)
                 }
             }

@@ -42,40 +42,28 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         result?.watermark ?? (acknowledgement?.owner != nil ? acknowledgement : nil)
     }
 
+    private var storedWatermarks: [SessionStateWatermark] {
+        [result?.watermark, acknowledgement].compactMap { $0 }
+    }
+
+    var t3EnvironmentId: String? {
+        result?.watermark.t3EnvironmentId ?? acknowledgement?.t3EnvironmentId
+    }
+
     func matchesHost(_ host: DeckHost) -> Bool {
         guard case .t3(let identity) = host else { return true }
-        let stored = result?.watermark ?? acknowledgement
-        if case let .t3(env, parent, _)? = stored?.resultHost {
-            if let env, let currentEnv = identity.environmentId, env != currentEnv {
-                return false
-            }
-            // Only compare fork lineage when the current Host positively resolved a thread;
-            // an unresolved T3 process-ancestry fallback (`threadId == nil`) omits lineage.
-            if identity.threadId != nil, parent != identity.forkedFromThreadId {
-                return false
-            }
-        }
-        if let storedThread = stored?.hostThreadId, let currentThread = identity.threadId,
-           storedThread != currentThread {
-            return false
-        }
-        return true
+        let watermarks = storedWatermarks
+        guard !watermarks.isEmpty else { return true }
+        return watermarks.allSatisfy { $0.matchesT3Identity(identity, requireThreadId: false) }
     }
 
     func matchesRootInstance(_ rootID: String) -> Bool {
         acknowledgement?.rootInstanceId == rootID || result?.watermark.rootInstanceId == rootID
     }
 
-    func matchesT3Thread(threadId: String, environmentId: String?, forkedFrom: String?) -> Bool {
-        let candidates = [acknowledgement, result?.watermark].compactMap { $0 }
-        return candidates.contains { wm in
-            guard wm.hostThreadId == threadId else { return false }
-            if case let .t3(env, parent, _)? = wm.resultHost {
-                if let env, let environmentId, env != environmentId { return false }
-                if parent != forkedFrom { return false }
-            }
-            return true
-        }
+    func matchesT3Thread(_ identity: T3ThreadIdentity) -> Bool {
+        guard identity.threadId != nil else { return false }
+        return storedWatermarks.contains { $0.matchesT3Identity(identity, requireThreadId: true) }
     }
 
     func isEarlierTurn(_ event: SessionStateWatermark) -> Bool {
