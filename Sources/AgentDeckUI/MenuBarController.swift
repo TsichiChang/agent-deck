@@ -359,6 +359,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         lightBar.visibilityChanged = { [weak self] in self?.updateStatusItem(force: true) }
+        screenInventory.trackSelection(in: store)
         store.registerSurface(interaction)
         store.registerSurface(self)
         updateStatusItem(force: true)

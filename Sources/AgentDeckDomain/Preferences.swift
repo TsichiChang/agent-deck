@@ -174,6 +174,16 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     public var mode: Mode = .primary
     public var displayIDs: [String] = []
     public var displayNames: [String: String] = [:]
+    // Keep original IDs as keys so upgrading never changes an existing selection.
+    package struct DeviceIdentity: Codable, Equatable, Sendable {
+        package var hardwareID: String?
+        package var uuid: String?
+        package var hardwareConflict = false
+        package var uuidConflict = false
+
+        package init() {}
+    }
+    package var identities: [String: DeviceIdentity] = [:]
 
     public static let primary = ScreenLightDisplayTarget(mode: .primary)
     public static let all = ScreenLightDisplayTarget(mode: .all)
@@ -193,6 +203,7 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         mode = try values.decodeIfPresent(Mode.self, forKey: .mode) ?? .primary
         displayIDs = try values.decodeIfPresent([String].self, forKey: .displayIDs) ?? []
         displayNames = try values.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
+        identities = try values.decodeIfPresent([String: DeviceIdentity].self, forKey: .identities) ?? [:]
     }
 
     public func includes(displayID: String, isPrimary: Bool = false) -> Bool {
@@ -219,11 +230,13 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
                 cleanNames[id] = rawName
             }
         }
-        return ScreenLightDisplayTarget(
+        var result = ScreenLightDisplayTarget(
             mode: mode,
             displayIDs: cleanIDs,
             displayNames: cleanNames
         )
+        result.identities = identities.filter { seen.contains($0.key) }
+        return result
     }
 }
 

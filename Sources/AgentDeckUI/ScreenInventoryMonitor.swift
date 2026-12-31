@@ -1,4 +1,5 @@
 import AgentDeckDomain
+import AgentDeckRuntime
 import AppKit
 import Combine
 
@@ -68,7 +69,7 @@ struct ScreenLightLayout {
     private(set) var frames: [NSRect] = []
 
     init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget, height: Int = ScreenLightHeight.standard) {
-        let saved = selection.normalized()
+        let saved = selection.normalized().observing(environment.displays)
         self.selection = saved
         self.height = height
         let screens = environment.displays
@@ -76,7 +77,7 @@ struct ScreenLightLayout {
             switch saved.mode {
             case .primary: screen.isPrimary
             case .all: true
-            case .specific: saved.displayIDs.contains(where: screen.matches)
+            case .specific: saved.isChecked(screen)
             }
         }
         // Only disconnection changes the target. A hidden or idle display is still connected.
@@ -110,6 +111,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private let readEnvironment: @MainActor () -> ScreenEnvironment
     private let readWindows: @MainActor () -> [NSDictionary]?
     private var cancellables: Set<AnyCancellable> = []
+    private weak var store: DeckStore?
 
     var displays: [ConnectedDisplayInfo] { environment.displays }
 
@@ -159,11 +161,21 @@ package final class ScreenInventoryMonitor: ObservableObject {
         return next
     }
 
+    func trackSelection(in store: DeckStore) {
+        self.store = store
+        let target = store.preferences.menuBarLightDisplayTarget
+        let updated = target.observing(displays)
+        if updated != target { store.edit(.menuBarLightDisplayTarget(updated)) }
+    }
+
     func refresh() {
         let next = currentEnvironment()
         if next != environment {
             environment = next
             layout = ScreenLightLayout(environment: next, selection: layout.selection, height: layout.height)
+            if let store, store.preferences.menuBarLightDisplayTarget != layout.selection {
+                store.edit(.menuBarLightDisplayTarget(layout.selection))
+            }
         }
         environmentChanged?()
     }

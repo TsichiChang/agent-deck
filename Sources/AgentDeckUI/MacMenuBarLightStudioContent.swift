@@ -242,7 +242,7 @@ struct MacMenuBarLightStudioContent: View {
     private var displayTargetCard: some View {
         let displays = screenInventory.displays
         let offlineSavedIDs = displayTarget.mode == .specific
-            ? displayTarget.displayIDs.filter { id in !displays.contains { $0.matches(id) } }
+            ? displayTarget.displayIDs.filter { id in !displays.contains { displayTarget.matches(id, display: $0) } }
             : []
 
         return StudioSectionCard(
@@ -404,7 +404,7 @@ struct MacMenuBarLightStudioContent: View {
                         label: "在「\(display.displayLabel)」展示顶部灯带",
                         help: "控制是否在「\(display.displayLabel)」显示 Mac 顶部灯带",
                         isOn: Binding(
-                            get: { displayTarget.displayIDs.contains(where: display.matches) },
+                            get: { displayTarget.isChecked(display) },
                             set: { checked in toggleDisplay(display, selected: checked) }
                         ),
                         mini: true
@@ -489,7 +489,7 @@ struct MacMenuBarLightStudioContent: View {
         }
         var next = displayTarget
         next.mode = mode
-        _ = store.edit(.menuBarLightDisplayTarget(next))
+        _ = store.edit(.menuBarLightDisplayTarget(next.observing(screenInventory.displays)))
     }
 
     private func focusSingleDisplay(_ display: ConnectedDisplayInfo) {
@@ -498,21 +498,21 @@ struct MacMenuBarLightStudioContent: View {
             displayIDs: [display.id],
             displayNames: [display.id: display.displayLabel]
         )
-        _ = store.edit(.menuBarLightDisplayTarget(next))
+        _ = store.edit(.menuBarLightDisplayTarget(next.observing(screenInventory.displays)))
     }
 
     private func toggleDisplay(_ display: ConnectedDisplayInfo, selected: Bool) {
         var next = displayTarget
         next.mode = .specific
         if selected {
-            if !next.displayIDs.contains(where: display.matches) {
+            if !next.isChecked(display) {
                 next.displayIDs.append(display.id)
             }
             next.displayNames[display.id] = display.displayLabel
         } else {
-            next.displayIDs.removeAll(where: display.matches)
+            next.displayIDs.removeAll { displayTarget.matches($0, display: display) }
         }
-        _ = store.edit(.menuBarLightDisplayTarget(next))
+        _ = store.edit(.menuBarLightDisplayTarget(next.observing(screenInventory.displays)))
     }
 
     private func removeOfflineDisplay(id: String) {

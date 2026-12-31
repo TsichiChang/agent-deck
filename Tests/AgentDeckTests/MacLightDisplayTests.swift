@@ -48,6 +48,7 @@ struct MacLightDisplayFixture {
         settings = MacMenuBarSettingsFixture(persistence: persistence)
         inventory = ScreenInventoryMonitor(readEnvironment: { screens.environment }, readWindows: { screens.windows })
         controller = MenuBarLightController(screenInventory: inventory)
+        inventory.trackSelection(in: settings.store)
         var previous: MenuBarStatusSignature?
         subscription = settings.store.$surfaceSnapshot.sink { [controller] snapshot in
             let status = MenuBarStatusSignature(snapshot: snapshot)

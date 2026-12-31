@@ -1,3 +1,4 @@
+import AgentDeckDomain
 import AppKit
 import ColorSync
 import CoreGraphics
@@ -13,16 +14,19 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
     let isBuiltIn: Bool
     let positionLabel: String?
     var canSelect = true
-    var uniqueUUID: String?
+    var hardwareID: String?
+    var uuid: String?
+    var hardwareConflict = false
+    var uuidConflict = false
     var mirrorSource: CGDirectDisplayID?
     var desktopID: CGDirectDisplayID { mirrorSource ?? displayID }
 
-    func matches(_ savedID: String) -> Bool {
-        guard canSelect else { return false }
-        if savedID == id || savedID == uniqueUUID { return true }
+    func matchesHardware(_ savedID: String) -> Bool {
+        guard let hardwareID else { return false }
+        if savedID == hardwareID { return true }
         // Old cg-vendor-model-serial-displayID records contain a temporary last component.
-        guard id.hasPrefix("cg-"), savedID.hasPrefix(id + "-") else { return false }
-        return UInt32(savedID.dropFirst(id.count + 1)) != nil
+        guard savedID.hasPrefix(hardwareID + "-") else { return false }
+        return UInt32(savedID.dropFirst(hardwareID.count + 1)) != nil
     }
 
     var resolutionText: String {
@@ -35,6 +39,61 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
             return "\(name)（\(positionLabel)）"
         }
         return name
+    }
+}
+
+extension ScreenLightDisplayTarget {
+    /// Remember a collision even if only one participant remains after a disconnect or restart.
+    func observing(_ displays: [ConnectedDisplayInfo]) -> Self {
+        var next = self
+        for id in displayIDs {
+            var record = identities[id] ?? DeviceIdentity()
+            if record.hardwareID == nil {
+                if let hardware = displays.first(where: { $0.matchesHardware(id) }) {
+                    record.hardwareID = hardware.hardwareID
+                } else if let byUUID = displays.first(where: { $0.uuid == id }) {
+                    record.uuid = id
+                    record.uuidConflict = record.uuidConflict || byUUID.uuidConflict
+                    // A duplicate UUID is never evidence for learning a serial, even
+                    // once one of the two devices disappears.
+                    if !record.uuidConflict { record.hardwareID = byUUID.hardwareID }
+                }
+            }
+            if let hardware = record.hardwareID,
+               let device = displays.first(where: { $0.hardwareID == hardware }) {
+                record.hardwareConflict = record.hardwareConflict || device.hardwareConflict
+                // A trustworthy serial follows port changes. Once that serial has
+                // collided we can only use a UUID confirmed *before* the conflict.
+                if !record.hardwareConflict, !device.uuidConflict, let uuid = device.uuid, record.uuid != uuid {
+                    record.uuid = uuid
+                    record.uuidConflict = false
+                }
+            }
+            if let uuid = record.uuid, displays.contains(where: { $0.uuid == uuid && $0.uuidConflict }) {
+                record.uuidConflict = true
+            }
+            if record != DeviceIdentity() { next.identities[id] = record }
+        }
+        return next
+    }
+
+    func matches(_ id: String, display: ConnectedDisplayInfo) -> Bool {
+        guard display.canSelect else { return false }
+        let record = identities[id]
+        if record?.hardwareConflict == true {
+            guard let uuid = record?.uuid, record?.uuidConflict == false, !display.uuidConflict else { return false }
+            return display.uuid == uuid && display.hardwareID == record?.hardwareID
+        }
+        if let hardwareID = record?.hardwareID {
+            return !display.hardwareConflict && display.hardwareID == hardwareID
+        }
+        if record?.uuidConflict == true { return false }
+        return display.id == id || (!display.uuidConflict && display.uuid == id)
+            || (!display.hardwareConflict && display.matchesHardware(id))
+    }
+
+    func isChecked(_ display: ConnectedDisplayInfo) -> Bool {
+        displayIDs.contains { matches($0, display: display) }
     }
 }
 
@@ -108,8 +167,9 @@ enum ScreenDisplayIdentity {
         return online.enumerated().map { index, device in
             let name = device.isBuiltIn ? "内置显示器" : "显示器 \(index + 1)"
             let hardwareID = byHardware[device.hardwareID]?.count == 1 ? device.hardwareID : nil
-            let uuid = device.uuid != nilUUID && byUUID[device.uuid]?.count == 1 ? device.uuid?.uuidString : nil
-            let selectionID = hardwareID ?? uuid
+            let uuid = device.uuid != nilUUID ? device.uuid?.uuidString : nil
+            let uuidConflict = uuid != nil && byUUID[device.uuid]?.count != 1
+            let selectionID = hardwareID ?? (uuidConflict ? nil : uuid)
             let members = groups[device.desktopID] ?? []
             let desktop = members.first { $0.displayID == device.desktopID && !$0.frame.isEmpty }
                 ?? members.first { !$0.frame.isEmpty } ?? device
@@ -130,7 +190,8 @@ enum ScreenDisplayIdentity {
                 isBuiltIn: device.isBuiltIn,
                 positionLabel: label,
                 canSelect: selectionID != nil,
-                uniqueUUID: uuid,
+                hardwareID: device.hardwareID, uuid: uuid,
+                hardwareConflict: device.hardwareID != nil && hardwareID == nil, uuidConflict: uuidConflict,
                 mirrorSource: device.mirrorSource
             )
         }
