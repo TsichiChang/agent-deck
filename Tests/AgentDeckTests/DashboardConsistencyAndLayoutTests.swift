@@ -841,7 +841,13 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
 
     func testPopoverKeepsHarnessLabelsVisibleAndTitlesAlignedAt376pt() throws {
         let project = DeckProject(path: "/Users/dev/example_monorepo")
-        let harnesses: [DeckHarness] = [.agy, .codex, .claude, try XCTUnwrap(DeckHarness(rawValue: "dsh-desktop"))]
+        let oversized = try XCTUnwrap(DeckHarness(rawValue: String(repeating: "a", count: 32)))
+        let harnesses: [DeckHarness] = [
+            .agy, .codex, .claude,
+            try XCTUnwrap(DeckHarness(rawValue: "dsh-desktop")),
+            try XCTUnwrap(DeckHarness(rawValue: "future-agent_2")),
+            oversized
+        ]
         let hosts = Dictionary(uniqueKeysWithValues: harnesses.map { harness in
             ("\(harness.id):layout", DeckHost.t3(T3ThreadIdentity(threadId: harness.id, workspaceRoot: project.path)))
         })
@@ -866,7 +872,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         }
 
         updateCodex(.working)
-        let probe = PopoverQuietRowLayoutProbe()
+        let probe = PopoverRowLayoutProbe()
         let host = makePopoverHost(store: store, interaction: interaction, height: 540, probe: probe)
         defer { host.teardown() }
 
@@ -874,12 +880,10 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         func checkRows() throws {
             host.pumpLayout()
             for harness in harnesses {
-                let button = try XCTUnwrap(host.findAccessibilityElements(
-                    role: .button, labelContains: "\(harness.id) 检查长标题"
-                ).first)
-                let rect = host.window.convertFromScreen(button.accessibilityFrame())
-                let bounds = host.controller.view.convert(rect, from: nil)
-                let frames = probe.textFrames.filter { bounds.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                let session = try XCTUnwrap(interaction.snapshot.sessions.first { $0.harness == harness })
+                let button = try host.popoverButton(for: session)
+                let (bounds, lines) = probe.row(for: button, in: host)
+                let frames = lines.map(\.frame)
                 let label = try XCTUnwrap(frames.min { $0.minX < $1.minX })
                 // The long title starts the first line to the right of the tool name.
                 let title = try XCTUnwrap(frames.filter { $0.minX > label.minX }.min {
@@ -888,7 +892,16 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
                 let naturalWidth = (harness.shortLabel as NSString).size(withAttributes: [
                     .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .semibold)
                 ]).width
-                XCTAssertEqual(label.width, naturalWidth, accuracy: 1, harness.shortLabel)
+                if harness == oversized {
+                    XCTAssertLessThan(label.width, naturalWidth)
+                    let status = try XCTUnwrap(lines.first {
+                        $0.frame.minX > title.maxX && abs($0.frame.midY - title.midY) <= 1
+                    })
+                    XCTAssertLessThanOrEqual(status.frame.maxX, bounds.maxX + 1)
+                    if let truncated = status.truncated { XCTAssertFalse(truncated) }
+                } else {
+                    XCTAssertEqual(label.width, naturalWidth, accuracy: 1, harness.shortLabel)
+                }
                 XCTAssertLessThan(label.maxX, title.minX, harness.shortLabel)
                 // Leave room for at least ten 12 pt Chinese characters and an ellipsis, even with the command button.
                 XCTAssertGreaterThanOrEqual(title.width, 132, harness.shortLabel)
@@ -969,7 +982,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         XCTAssertEqual(veryLongItem.subtitle, "agent-deck · VS Code")
         XCTAssertEqual(shortItem.subtitle, "agent-deck · Cursor")
 
-        let layoutProbe = PopoverQuietRowLayoutProbe()
+        let layoutProbe = PopoverRowLayoutProbe()
         let host = OffscreenViewHost(
             rootView: VStack(spacing: 4) {
                 PopoverSessionRow(
@@ -1008,7 +1021,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             }
             .padding(.horizontal, 12)
             .frame(width: 376)
-            .onPreferenceChange(PopoverQuietRowTitleWidthKey.self) { widths in
+            .onPreferenceChange(PopoverRowTitleWidthKey.self) { widths in
                 layoutProbe.titleWidths = widths
             },
             size: NSSize(width: 376, height: 180),
@@ -1052,7 +1065,7 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
         popoverStore.acknowledgeSession("agy:quiet-verylong")
         let interaction = PopoverInteractionModel()
         interaction.render(snapshot: popoverStore.surfaceSnapshot)
-        let fullPopoverProbe = PopoverQuietRowLayoutProbe()
+        let fullPopoverProbe = PopoverRowLayoutProbe()
         let fullPopoverHost = makePopoverHost(
             store: popoverStore, interaction: interaction, height: 460, probe: fullPopoverProbe
         )
@@ -1065,47 +1078,6 @@ final class DashboardConsistencyAndLayoutTests: XCTestCase {
             "Full 376px MenuBarPopoverView quiet row must give long titles >= 200pt width (got \(fullPopoverLongWidth))"
         )
     }
-    private func makePopoverHost(
-        store: DeckStore, interaction: PopoverInteractionModel, height: CGFloat,
-        probe: PopoverQuietRowLayoutProbe? = nil
-    ) -> OffscreenViewHost<some View> {
-        OffscreenViewHost(
-            rootView: MenuBarPopoverView(
-                store: store,
-                visibility: DeckWindowVisibility(isVisible: true),
-                permissions: DeckPermissionsMonitor(
-                    initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
-                    signingStatus: .adHoc
-                ),
-                interaction: interaction,
-                updater: AppUpdater.live(onTerminateForInstall: {}),
-                onOpenDashboard: {},
-                onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
-                onOpenSettings: { _, _ in },
-                onDismissIfUnpinned: {},
-                onQuit: {}
-            )
-            .onPreferenceChange(PopoverQuietRowTitleWidthKey.self) { widths in
-                probe?.titleWidths = widths
-            }
-            // Read visible glyph widths and positions, independent of the frame reserved for each column.
-            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
-                GeometryReader { proxy in
-                    let frames = layouts.compactMap { entry -> CGRect? in
-                        guard let line = entry.layout.first else { return nil }
-                        let origin = proxy[entry.origin]
-                        return line.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y)
-                    }
-                    Color.clear.onChange(of: frames, initial: true) { _, frames in
-                        probe?.textFrames = frames
-                    }
-                }
-            },
-            size: NSSize(width: 376, height: height),
-            appearance: .aqua
-        )
-    }
 }
 
 @MainActor
@@ -1116,10 +1088,4 @@ private final class InspectorMetadataProbe {
 @MainActor
 private final class HarnessPillFrameProbe {
     var frames: [String: CGRect] = [:]
-}
-
-@MainActor
-private final class PopoverQuietRowLayoutProbe {
-    var titleWidths: [String: CGFloat] = [:]
-    var textFrames: [CGRect] = []
 }

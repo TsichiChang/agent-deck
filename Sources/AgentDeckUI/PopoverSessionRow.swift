@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: - Two-Tier Progressive Popover Session Row
 
-package struct PopoverQuietRowTitleWidthKey: PreferenceKey {
+package struct PopoverRowTitleWidthKey: PreferenceKey {
     package static let defaultValue: [String: CGFloat] = [:]
 
     package static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
@@ -147,7 +147,7 @@ struct PopoverSessionRow: View {
                     .background(
                         GeometryReader { proxy in
                             Color.clear.preference(
-                                key: PopoverQuietRowTitleWidthKey.self,
+                                key: PopoverRowTitleWidthKey.self,
                                 value: [session.id: proxy.size.width]
                             )
                         }
@@ -167,7 +167,7 @@ struct PopoverSessionRow: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(statusTextColor)
-                        .accessibilityLabel("已完成（已读）")
+                        .accessibilityLabel(session.isTerminalExitReason ? statusText : "已完成（已读）")
                         .fixedSize()
                 } else {
                     QuietStatusLabel(title: statusText, dotColor: signalDotColor, textColor: statusTextColor)
@@ -193,14 +193,10 @@ struct PopoverSessionRow: View {
             .foregroundStyle(DeckPalette.textSecondary)
             .lineLimit(1)
 
-            if let blocking = item.blockingSummary {
+            if session.state == .waitingInput || session.state == .error, let blocking = item.blockingSummary {
                 Text(blocking)
                     .font(.system(size: DeckTypography.minimumMetadataSize))
-                    .foregroundStyle(
-                        session.state == .error
-                            ? DeckPalette.signalRed
-                            : (session.state == .waitingInput ? DeckPalette.signalAmber : DeckPalette.textTertiary)
-                    )
+                    .foregroundStyle(session.state == .error ? DeckPalette.signalRed : DeckPalette.signalAmber)
                     .lineLimit(1)
             }
         }
@@ -210,8 +206,8 @@ struct PopoverSessionRow: View {
 
     static func harnessLabelWidth(for labels: Set<String>) -> CGFloat {
         let widest = labels.map { ($0 as NSString).size(withAttributes: [.font: harnessFont]).width }.max() ?? 0
-        // DSH Desktop needs 62 pt. Bound custom catalog labels so they cannot displace the title.
-        return min(ceil(widest), 64)
+        // Allow 16 monospaced characters while leaving room for the title and status at 376 pt.
+        return min(ceil(widest), 90)
     }
 
     private var harnessIndicator: some View {

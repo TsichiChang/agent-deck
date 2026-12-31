@@ -598,6 +598,7 @@ struct MenuBarPopoverView: View {
         let partitioned = interaction.partitionItems(in: store)
         let attention = partitioned.attention
         let secondary = partitioned.secondary
+        let rowSpacing: CGFloat = 4
         let harnessLabelWidth = PopoverSessionRow.harnessLabelWidth(
             for: Set(attention.map(\.harnessLabel)).union(secondary.map(\.harnessLabel))
         )
@@ -622,9 +623,9 @@ struct MenuBarPopoverView: View {
                 filteredEmptyState
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: rowSpacing) {
                         if !attention.isEmpty {
-                            VStack(spacing: 4) {
+                            VStack(spacing: rowSpacing) {
                                 ForEach(attention) { item in
                                     sessionItemWithDrawer(item: item, emphasized: true, harnessLabelWidth: harnessLabelWidth)
                                 }
@@ -634,7 +635,7 @@ struct MenuBarPopoverView: View {
                         }
 
                         if !secondary.isEmpty {
-                            VStack(spacing: 2) {
+                            VStack(spacing: rowSpacing) {
                                 ForEach(secondary) { item in
                                     sessionItemWithDrawer(item: item, emphasized: false, harnessLabelWidth: harnessLabelWidth)
                                 }
