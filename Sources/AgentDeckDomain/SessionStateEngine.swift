@@ -872,7 +872,7 @@ public struct SessionStateEngine: Sendable {
                 resolvedEntries.append(entry)
             case .ownerGroup(let ownerKey):
                 if let entries = ownerGroups[ownerKey],
-                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries, previous: { id in
+                   let folded = Self.foldOwnerGroup(ownerKey: ownerKey, entries: entries, records: records, previous: { id in
                        previousIndices[id].map { state.sessions[$0] }
                    }) {
                     resolvedEntries.append(folded)
@@ -922,6 +922,12 @@ public struct SessionStateEngine: Sendable {
                 disconnected: monitorDisconnected,
                 recoveredResult: recovered?.id == id ? recovered?.result : nil
             )
+            // The file omits a redundant copy of an acknowledged result. Restore it
+            // for this owner before tracking compaction or retiring it for a new task.
+            if let record = records[id], record.result == nil, let read = record.latestResult,
+               entry.aggregate.owns(read, on: entry.host) {
+                records[id]?.result = SavedSessionResult(projectedSession, watermark: read, previous: nil)
+            }
             // Keep the monitored root and its host questions during an older result replay.
             // Workers have independent clocks and must keep their own priority.
             var session = projectedSession
@@ -1007,8 +1013,6 @@ public struct SessionStateEngine: Sendable {
                     resultsChanged = true
                 }
             }
-            // Rebuild the in-memory result even when disk only stored the acknowledgement.
-            // A later loss or compaction needs somewhere to record its replay timestamp.
             // A later host lookup can supply the real jump target for a previously
             // status-only result. A transient lookup failure must never erase it.
             if previous?.retired == true, previous?.hasObserved(result) == true { continue }
@@ -1317,6 +1321,7 @@ public struct SessionStateEngine: Sendable {
     private static func foldOwnerGroup(
         ownerKey: String,
         entries: [ResolvedAggregateEntry],
+        records: [String: SessionReadRecord],
         previous: (String) -> DeckSession?
     ) -> ResolvedAggregateEntry? {
         var directCandidates = entries.filter { !$0.isSubagent && ($0.aggregate.isAlive || $0.hasPersistentHost) }
@@ -1343,8 +1348,9 @@ public struct SessionStateEngine: Sendable {
             let merged = mergeOwner(
                 primary: primary.aggregate,
                 supporting: subagents.map(\.aggregate) + secondaryDirect.map(\.aggregate),
-                ownerEvent: primary.aggregate.turnEvidence(
-                    after: previous(primary.aggregate.sessionId), host: primary.host
+                ownerCompletedAt: primary.aggregate.lastOwnerCompletion(
+                    after: previous(primary.aggregate.sessionId), host: primary.host,
+                    record: records[primary.aggregate.sessionId]
                 )
             )
             return ResolvedAggregateEntry(
@@ -1422,18 +1428,10 @@ public struct SessionStateEngine: Sendable {
         }
     }
 
-    private static func isUndigestedEndedChildError(
-        child: MonitorSessionAggregate,
-        owner: SessionStateWatermark?
-    ) -> Bool {
-        guard let owner, owner.state == .finished || owner.cancellationReason != nil else { return true }
-        return DeckSession.compareTimestampsDescending(child.effectiveStateSince, owner.stateSince) == .orderedAscending
-    }
-
     private static func mergeOwner(
         primary: MonitorSessionAggregate,
         supporting: [MonitorSessionAggregate],
-        ownerEvent: SessionStateWatermark?
+        ownerCompletedAt: String?
     ) -> MonitorSessionAggregate {
         var contributing: [MonitorSessionAggregate] = []
         var hasAliveWaiting = false
@@ -1448,7 +1446,11 @@ public struct SessionStateEngine: Sendable {
             case .working where child.isAlive:
                 hasAliveWorking = true
                 contributing.append(child)
-            case .error where child.isAlive || isUndigestedEndedChildError(child: child, owner: ownerEvent):
+            case .error:
+                if !child.isAlive, let ownerCompletedAt,
+                   DeckSession.compareTimestampsDescending(child.effectiveStateSince, ownerCompletedAt) != .orderedAscending {
+                    continue
+                }
                 hasContributingError = true
                 contributing.append(child)
             default:
@@ -1922,6 +1924,26 @@ private extension MonitorSessionAggregate {
         .init(harness: harness, groupId: groupId, isFork: rootInstance?.role == "fork" || rootInstance?.forkedFrom != nil)
     }
 
+    func owns(_ event: SessionStateWatermark, on host: DeckHost) -> Bool {
+        guard let root = rootInstance, root.sessionId == sessionId,
+              root.instanceId == (rootInstanceId ?? sessionId) else { return false }
+        return event.rootInstanceId == root.instanceId && event.owner == turnOwner && event.forkedFrom == root.forkedFrom
+            && event.hostThreadId == host.t3ThreadId && event.resultHost == .init(host)
+    }
+
+    // A previous completion still rules out older worker errors even when this turn
+    // is unknown. Use it only for that comparison, never as a new root result.
+    func lastOwnerCompletion(
+        after previous: DeckSession?, host: DeckHost, record: SessionReadRecord?
+    ) -> String? {
+        let current = turnEvidence(after: previous, host: host, record: record)
+        return [current, record?.result?.watermark, record?.acknowledgement].compactMap { event -> String? in
+            guard let event, event.state == .finished || event.cancellationReason != nil,
+                  owns(event, on: host) else { return nil }
+            return event.stateSince
+        }.min { DeckSession.compareTimestampsDescending($0, $1) == .orderedAscending }
+    }
+
     func turnEvidence(
         after previous: DeckSession?, host: DeckHost, record: SessionReadRecord? = nil
     ) -> SessionStateWatermark? {
@@ -1940,19 +1962,31 @@ private extension MonitorSessionAggregate {
             || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
             // MonitorCore restores the pre-compaction state with PostCompact's timestamp.
             // Preserve the terminal event while the aggregate still displays working.
+            if root.primaryState == .working, root.reason == "compacting",
+               let prior = record?.latestResult, record?.result?.retired != true,
+               prior.errorWatermarks == nil, owns(prior, on: host),
+               observed.turnGeneration == prior.turnGeneration,
+               DeckSession.compareTimestampsDescending(root.stateSince, prior.stateSince) != .orderedDescending {
+                if previous?.latestTurnEvidence == prior || record?.result?.compactingSince == root.stateSince {
+                    return prior
+                }
+                // An explicit PreCompact after a gap can precede any live terminal replay.
+                // A plain working scan or a conflicting intervening turn cannot do this.
+                if previous == nil, prior.state == .finished {
+                    return prior
+                }
+            }
             if let saved = record?.result, observed.matchesSource(saved.watermark),
                observed.rootInstanceId == saved.watermark.rootInstanceId, saved.watermark.errorWatermarks == nil {
                 let sameCounter = observed.turnGeneration == saved.watermark.turnGeneration
-                if root.primaryState == .working, root.reason == "compacting", sameCounter,
-                   saved.retired != true, previous?.latestTurnEvidence == saved.watermark {
-                    return saved.watermark
-                }
                 if observed.state == saved.watermark.state, observed.cancellationReason == saved.watermark.cancellationReason {
                     if saved.replaySince == root.stateSince && (sameCounter || observed.turnGeneration == 0) {
                         return saved.watermark
                     }
+                    // A scan-only monitor can stay at generation zero throughout.
+                    // Bind the restore to the explicit compacting event and its owner.
                     if let start = saved.compactingSince, sameCounter, saved.retired != true,
-                       observed.turnGeneration > 0 || previous?.latestTurnEvidence == saved.watermark,
+                       owns(saved.watermark, on: host), previous == nil || previous?.latestTurnEvidence == saved.watermark,
                        DeckSession.compareTimestampsDescending(root.stateSince, start) != .orderedDescending {
                         return saved.watermark
                     }
