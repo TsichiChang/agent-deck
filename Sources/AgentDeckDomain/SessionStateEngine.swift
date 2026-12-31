@@ -1972,7 +1972,7 @@ private extension MonitorSessionAggregate {
                 }
                 // An explicit PreCompact after a gap can precede any live terminal replay.
                 // A plain working scan or a conflicting intervening turn cannot do this.
-                if previous == nil, prior.state == .finished, prior.turnGeneration > 0 {
+                if previous == nil, prior.state == .finished {
                     return prior
                 }
             }
@@ -1983,8 +1983,10 @@ private extension MonitorSessionAggregate {
                     if saved.replaySince == root.stateSince && (sameCounter || observed.turnGeneration == 0) {
                         return saved.watermark
                     }
-                    if let start = saved.compactingSince, sameCounter, saved.retired != true, owns(saved.watermark, on: host),
-                       observed.turnGeneration > 0 || previous?.latestTurnEvidence == saved.watermark,
+                    // A scan-only monitor can stay at generation zero throughout.
+                    // Bind the restore to the explicit compacting event and its owner.
+                    if let start = saved.compactingSince, sameCounter, saved.retired != true,
+                       owns(saved.watermark, on: host), previous == nil || previous?.latestTurnEvidence == saved.watermark,
                        DeckSession.compareTimestampsDescending(root.stateSince, start) != .orderedDescending {
                         return saved.watermark
                     }

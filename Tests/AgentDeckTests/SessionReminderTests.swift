@@ -384,18 +384,26 @@ final class SessionReminderTests: XCTestCase {
     }
 
     func testCompactingBeforeOrAfterAGapPreservesTheSameCompletionAndAcceptance() {
+        checkCompactingAcrossGaps(generation: 1)
+        checkCompactingAcrossGaps(generation: 0)
+    }
+
+    private func checkCompactingAcrossGaps(generation: Int) {
         clock.now = Date(timeIntervalSince1970: 1797836640)
+        var done = completion
+        done.instances[0].turnGeneration = generation
         let hosts = Hosts(hosts: [completion.sessionId: .t3(.init(threadId: "main", environmentId: "local"))])
         let compact = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
                                             reason: "compacting", cwd: "/tmp", title: "Task",
-                                            updatedAt: "2026-12-21T07:02:00Z")
+                                            updatedAt: "2026-12-21T07:02:00Z", turnGeneration: generation)
         let post = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
-                                         cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:03:00Z")
+                                         cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:03:00Z",
+                                         turnGeneration: generation)
         for handled in [false, true] {
             for path in ["gap before", "restart before", "gap during", "restart during"] {
                 let local = fileStore()
                 var store = makeStore(local, hosts: hosts)
-                report([completion], to: store)
+                report([done], to: store)
                 if handled { store.acknowledgeSession(completion.sessionId) }
                 if path.hasSuffix("during") { report([compact], to: store) }
                 if path.hasPrefix("restart") {
