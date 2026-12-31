@@ -191,6 +191,8 @@ extension SettingsConsolidationAndFocusTests {
                 ("全屏", "menubar-light-full-screen", "全屏时隐藏灯带"),
                 ("临时接替", "menubar-light-displays", "跟随主屏幕"),
                 ("多屏", "menubar-light-displays", "指定屏幕"),
+                ("试灯", "menubar-light-displays", "在选中屏幕试灯"),
+                ("窗口预览", "menubar-light-rules", "预览「工作中」灯效"),
                 ("颜色过渡", "menubar-light-transition", "极柔"),
                 ("顶部灯带", "menubar-light", "启用 Mac 顶部灯带"),
                 ("屏幕灯带", "menubar-light", "启用 Mac 顶部灯带"),

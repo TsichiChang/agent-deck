@@ -162,8 +162,9 @@ package final class ScreenInventoryMonitor: ObservableObject {
         if visibleFrames != frames { visibleFrames = frames }
     }
 
-    func setSelection(_ selection: ScreenLightDisplayTarget, height: Int, hideInFullScreen: Bool) {
-        if self.hideInFullScreen != hideInFullScreen {
+    func setSelection(_ selection: ScreenLightDisplayTarget, height: Int, hideInFullScreen: Bool, startingTrial: Bool) {
+        // A three-second trial can start while a Space change is still settling.
+        if self.hideInFullScreen != hideInFullScreen || (startingTrial && hideInFullScreen) {
             self.hideInFullScreen = hideInFullScreen
             environment = currentEnvironment()
         } else if layout.selection == selection && layout.height == height {

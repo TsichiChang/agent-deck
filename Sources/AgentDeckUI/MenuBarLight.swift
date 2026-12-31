@@ -41,8 +41,13 @@ struct MenuBarLightTiming {
 
 @MainActor
 final class MenuBarLightController: NSObject {
-    private var light: MenuBarLight?
-    private var timing: MenuBarLightTiming?
+    private struct Playback {
+        let light: MenuBarLight
+        let timing: MenuBarLightTiming
+    }
+
+    private var session: Playback?
+    private var trial: Playback?
     private var panels: [MenuBarLightPanel] = []
     let screenInventory: ScreenInventoryMonitor
     private var reduceMotion = false
@@ -55,9 +60,12 @@ final class MenuBarLightController: NSObject {
         screenInventory.environmentChanged = { [weak self] in self?.environmentChanged() }
     }
 
-    func update(_ signature: MenuBarStatusSignature, replay: Bool = false) {
-        update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget,
-               height: signature.lightBarHeight, hideInFullScreen: signature.lightBarHideInFullScreen, replay: replay)
+    func update(
+        _ signature: MenuBarStatusSignature, replay: Bool = false, at mediaTime: CFTimeInterval = CACurrentMediaTime()
+    ) {
+        update(signature.sessionLight, displayTarget: signature.lightBarDisplayTarget,
+               height: signature.lightBarHeight, hideInFullScreen: signature.lightBarHideInFullScreen,
+               trial: signature.trialLight, replay: replay, at: mediaTime)
     }
 
     func update(
@@ -65,27 +73,31 @@ final class MenuBarLightController: NSObject {
         displayTarget nextTarget: ScreenLightDisplayTarget = .primary,
         height: Int = ScreenLightHeight.standard,
         hideInFullScreen: Bool = false,
+        trial nextTrial: MenuBarLight? = nil,
         replay: Bool = false,
         at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
         let normalizedTarget = nextTarget.normalized()
-        let lightChanged = next != light
+        // A trial covers the strip only. Live occurrences keep their own start
+        // times, including a new waiting flash that arrives under the trial.
+        let sessionChanged = replay || next != session?.light
+        let trialChanged = nextTrial != trial?.light
+        if sessionChanged {
+            session = next.map { light in
+                let colors = trial == nil ? panels.first?.currentColors : nil
+                return Playback(light: light, timing: .init(startedAt: mediaTime, fromColors: colors))
+            }
+        }
+        if trialChanged {
+            trial = nextTrial.map { Playback(light: $0, timing: .init(startedAt: mediaTime, fromColors: nil)) }
+        }
+        let lightChanged = trialChanged || (trial == nil && sessionChanged)
         let layout = screenInventory.layout
-        guard replay || lightChanged || normalizedTarget != layout.selection || height != layout.height
+        guard lightChanged || normalizedTarget != layout.selection || height != layout.height
                 || hideInFullScreen != screenInventory.hideInFullScreen else { return }
-        screenInventory.setSelection(normalizedTarget, height: height, hideInFullScreen: hideInFullScreen)
-        guard let next else {
-            light = nil
-            timing = nil
-            removePanels()
-            return
-        }
-        // Joining or moving a display never starts a new occurrence.
-        if lightChanged || replay {
-            timing = MenuBarLightTiming(startedAt: mediaTime, fromColors: panels.first?.currentColors)
-        }
-        light = next
-        refresh(lightChanged: lightChanged, replay: replay)
+        screenInventory.setSelection(normalizedTarget, height: height, hideInFullScreen: hideInFullScreen,
+                                     startingTrial: trialChanged && nextTrial != nil)
+        refresh(lightChanged: lightChanged)
     }
 
     private func environmentChanged() {
@@ -101,8 +113,11 @@ final class MenuBarLightController: NSObject {
         return NSRect(x: screen.minX, y: screen.maxY - height, width: screen.width, height: height)
     }
 
-    private func refresh(lightChanged: Bool, replay: Bool = false) {
-        guard let light else { return }
+    private func refresh(lightChanged: Bool) {
+        guard let playback = trial ?? session else {
+            removePanels()
+            return
+        }
         let frames = screenInventory.layout.frames
         let motionChanged = reduceMotion != screenInventory.environment.reduceMotion
         reduceMotion = screenInventory.environment.reduceMotion
@@ -127,8 +142,8 @@ final class MenuBarLightController: NSObject {
         panels = nextPanels
 
         for panel in panels {
-            if replay || lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
-                panel.display(light, reduceMotion: reduceMotion, timing: timing)
+            if lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
+                panel.display(playback.light, reduceMotion: reduceMotion, timing: playback.timing)
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }

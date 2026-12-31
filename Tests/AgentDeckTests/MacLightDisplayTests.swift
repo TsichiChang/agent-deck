@@ -3,6 +3,7 @@
 @testable import AgentDeckUI
 import AppKit
 import Combine
+import QuartzCore
 import XCTest
 
 @MainActor
@@ -35,7 +36,10 @@ struct MacLightDisplayFixture {
     let controller: MenuBarLightController
     let subscription: AnyCancellable
 
-    init(persistence: any PreferenceStoring = InMemoryPreferenceStore()) throws {
+    init(
+        persistence: any PreferenceStoring = InMemoryPreferenceStore(),
+        mediaTime: @escaping () -> CFTimeInterval = CACurrentMediaTime
+    ) throws {
         guard !NSScreen.screens.contains(where: { $0.frame.intersects(Self.testArea) }) else {
             throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
         }
@@ -44,8 +48,11 @@ struct MacLightDisplayFixture {
         settings = MacMenuBarSettingsFixture(persistence: persistence)
         inventory = ScreenInventoryMonitor(readEnvironment: { screens.environment }, readWindows: { screens.windows })
         controller = MenuBarLightController(screenInventory: inventory)
+        var previous: MenuBarStatusSignature?
         subscription = settings.store.$surfaceSnapshot.sink { [controller] snapshot in
-            controller.update(MenuBarStatusSignature(snapshot: snapshot))
+            let status = MenuBarStatusSignature(snapshot: snapshot)
+            controller.update(status, replay: status.shouldReplayWaitingFlash(after: previous), at: mediaTime())
+            previous = status
         }
         settings.navigation.navigate(to: .macMenuBar)
     }

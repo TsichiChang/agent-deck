@@ -19,7 +19,9 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     public let ambientActive: Bool
     public let priorityOrder: [AmbientStateKey]
     private let resolvedIndicatorState: AmbientStateKey?
-    private(set) var lightBar: MenuBarLight?
+    private(set) var sessionLight: MenuBarLight?
+    private(set) var trialLight: MenuBarLight?
+    var lightBar: MenuBarLight? { trialLight ?? sessionLight }
     private var waitingFlash: AmbientActivity?
 
     func shouldReplayWaitingFlash(after previous: Self?) -> Bool {
@@ -110,7 +112,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         self.resolvedIndicatorState = enabledState ?? fallbackState
 
         if lightBarEnabled, lighting != nil, let enabledState {
-            lightBar = MenuBarLight(state: enabledState, lighting: effectiveConfig)
+            sessionLight = MenuBarLight(state: enabledState, lighting: effectiveConfig)
         }
     }
 
@@ -133,23 +135,22 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         lightBarHeight = snapshot.menuBarLightHeight
         // With the master off, sample windows only for the duration of a real screen trial.
         lightBarHideInFullScreen = snapshot.menuBarLightHideInFullScreen
-            && (snapshot.menuBarLightEnabled || snapshot.menuBarLightPreview != nil)
+            && (snapshot.menuBarLightEnabled || snapshot.screenLightTrial != nil)
         // A different question can arrive without changing the count or strip color.
-        if snapshot.menuBarLightPreview == nil, resolvedIndicatorState == .waitingInput, lightBar?.rule.style == .flash {
+        if resolvedIndicatorState == .waitingInput, sessionLight?.rule.style == .flash {
             waitingFlash = snapshot.ambientActivity
         }
         // A brief trial overrides only the strip, even if regular lighting is off.
-        if let state = snapshot.menuBarLightPreview {
-            let liveColor = lightBar?.rule.color
+        if let trial = snapshot.screenLightTrial {
             // A working session may already be showing the trial color. Try the
             // user's other state first, even if both custom colors are identical.
             let candidates = [
-                MenuBarLight(state: state, lighting: snapshot.menuBarLighting),
-                MenuBarLight(state: .waitingInput, lighting: snapshot.menuBarLighting),
-                MenuBarLight(state: state, lighting: .standard),
+                MenuBarLight(state: trial.state, lighting: trial.lighting),
+                MenuBarLight(state: .waitingInput, lighting: trial.lighting),
+                MenuBarLight(state: trial.state, lighting: .standard),
                 MenuBarLight(state: .waitingInput, lighting: .standard)
             ]
-            lightBar = candidates.compactMap { $0 }.first { $0.rule.color != liveColor && $0.brightness > 0 }
+            trialLight = candidates.compactMap { $0 }.first { $0.rule.color != trial.excludedColor && $0.brightness > 0 }
         }
     }
 }
@@ -303,7 +304,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     private let actions: Actions
     private let statusItem: NSStatusItem
     private var firstCloseHint: NonActivatingFloatingPanel?
-    private let lightBar = MenuBarLightController()
+    private let lightBar: MenuBarLightController
     package var screenInventory: ScreenInventoryMonitor { lightBar.screenInventory }
     private let interaction = PopoverInteractionModel()
     private let panelHost: FloatingPanelHost<TopAnchoredHostingController<MenuBarPopoverView>>
@@ -336,12 +337,14 @@ package final class MenuBarController: NSObject, DisplaySurface {
         permissions: DeckPermissionsMonitor,
         updater: AppUpdater,
         actions: Actions,
+        lightBar: MenuBarLightController = MenuBarLightController(),
         monitorBackend: any DismissMonitorBackend = LiveDismissMonitorBackend.shared
     ) {
         self.store = store
         self.permissions = permissions
         self.updater = updater
         self.actions = actions
+        self.lightBar = lightBar
         self.panelHost = FloatingPanelHost(
             configuration: .menuBarPopover,
             monitorBackend: monitorBackend

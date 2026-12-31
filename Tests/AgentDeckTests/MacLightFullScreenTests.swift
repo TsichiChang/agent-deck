@@ -21,6 +21,30 @@ extension MacLightDisplayFixture {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
+    func testMacLightFullScreenSettingAlsoAppliesDuringThreeSecondTrial() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        fixture.screens.environment.displays.append(MacLightDisplayFixture.external)
+        let clock = TestReminderClock()
+        fixture.settings.store.reminderClock = clock
+        let host = fixture.host()
+        defer { host.teardown() }
+        try host.press("所有屏幕")
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("全屏时隐藏灯带")
+        fixture.screens.windows = [MacLightDisplayFixture.windowB]
+        try host.press("在选中屏幕试灯")
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        clock.now.addTimeInterval(1)
+        try host.press("全屏时隐藏灯带")
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
+        clock.now.addTimeInterval(1)
+        try host.press("全屏时隐藏灯带")
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        clock.now.addTimeInterval(1)
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+    }
+
     func testMacLightFullScreenIsCheckedWhenStartingScreenTrialWithMasterOff() throws {
         var preferences = DeckPreferences(projects: [])
         preferences.menuBarLightHideInFullScreen = true
