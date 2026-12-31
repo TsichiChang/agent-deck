@@ -163,6 +163,17 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
             default: self = .other(host.kind)
             }
         }
+
+        func matches(_ other: Self, threadId: String?) -> Bool {
+            if self == other { return true }
+            guard case let .t3(env, parent, source) = self,
+                  case let .t3(otherEnv, otherParent, otherSource) = other,
+                  env == otherEnv,
+                  parent == otherParent,
+                  let threadId else { return false }
+            return (source == nil || source == threadId)
+                && (otherSource == nil || otherSource == threadId)
+        }
     }
 
     public let state: DeckState
@@ -204,6 +215,13 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         return T3ThreadIdentity.canonicalKey(forThreadID: thread)
     }
 
+    package var environmentScopedT3RecordKey: String? {
+        guard case let .t3(env, _, _) = resultHost,
+              let env = env?.nonEmptyTrimmed,
+              let thread = hostThreadId?.nonEmptyTrimmed else { return nil }
+        return T3ThreadIdentity.environmentScopedKey(environmentId: env, threadId: thread)
+    }
+
     package var t3EnvironmentId: String? {
         if case let .t3(env, _, _)? = resultHost { return env }
         return nil
@@ -237,12 +255,16 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     }
 
     /// True when `recordKey` is an authorized storage key for this watermark's owner:
-    /// either its native `rootInstanceId` (legacy/non-T3) or its canonical `t3:<hostThreadId>` key (T3).
+    /// either its native `rootInstanceId` (legacy/non-T3), its canonical `t3:<hostThreadId>` key,
+    /// or its environment-scoped `t3env:<environmentId>:<hostThreadId>` fallback key.
     package func matchesRecordKey(_ recordKey: String) -> Bool {
         if let root = rootInstanceId?.nonEmptyTrimmed, recordKey == root {
             return true
         }
         if let canonical = canonicalT3RecordKey, recordKey == canonical {
+            return true
+        }
+        if let scoped = environmentScopedT3RecordKey, recordKey == scoped {
             return true
         }
         return false
@@ -252,7 +274,8 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     /// omit its mapping, but a positive mapping to another branch is a different result.
     func matchesSource(_ other: Self) -> Bool {
         if let owner, let otherOwner = other.owner, owner != otherOwner { return false }
-        if let resultHost, let otherHost = other.resultHost, resultHost != otherHost { return false }
+        if let resultHost, let otherHost = other.resultHost,
+           !resultHost.matches(otherHost, threadId: hostThreadId ?? other.hostThreadId) { return false }
         if let rootInstanceId, let otherRoot = other.rootInstanceId, rootInstanceId != otherRoot { return false }
         if let hostThreadId, let otherThread = other.hostThreadId, hostThreadId != otherThread { return false }
         return forkedFrom == other.forkedFrom
@@ -266,8 +289,10 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         let sameT3DelegatedError: Bool = {
             guard !sameSource, state == .error, let errorWatermarks, !errorWatermarks.isEmpty,
                   saved.errorWatermarks != nil,
-                  case .t3 = resultHost, resultHost == saved.resultHost,
                   let hostThreadId, hostThreadId == saved.hostThreadId,
+                  case .t3 = resultHost,
+                  let resultHost, let savedHost = saved.resultHost,
+                  resultHost.matches(savedHost, threadId: hostThreadId),
                   forkedFrom == saved.forkedFrom else { return false }
             return true
         }()
@@ -442,6 +467,7 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     var ownerQuestionSourceID: String?
     // A live delegate may still have an open Host request after its work finished.
     var delegatedQuestionSources: [String] = []
+    var hasDelegatedPendingHostQuestions = false
     package internal(set) var boundT3Run: HostCompletionEvidence.T3Run?
     public internal(set) var pendingHostQuestions: [MonitorPendingBlocker] = []
     public var pendingRequestCount: Int { pendingBlockers.count + pendingHostQuestions.count }

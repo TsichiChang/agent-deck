@@ -42,7 +42,7 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
         result?.watermark ?? (acknowledgement?.owner != nil ? acknowledgement : nil)
     }
 
-    private var storedWatermarks: [SessionStateWatermark] {
+    package var storedWatermarks: [SessionStateWatermark] {
         [result?.watermark, acknowledgement].compactMap { $0 }
     }
 

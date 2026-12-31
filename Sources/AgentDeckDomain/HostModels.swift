@@ -634,17 +634,26 @@ public struct T3ThreadIdentity: Codable, Equatable, Hashable, Sendable {
     }
 
     package static let canonicalKeyPrefix = "t3:"
+    package static let environmentScopedKeyPrefix = "t3env:"
 
     package static func canonicalKey(forThreadID threadId: String) -> String {
         "\(canonicalKeyPrefix)\(threadId)"
     }
 
     package static func environmentScopedKey(environmentId: String, threadId: String) -> String {
-        "\(canonicalKeyPrefix)\(environmentId):\(threadId)"
+        "\(environmentScopedKeyPrefix)\(environmentId):\(threadId)"
     }
 
     package static func isCanonicalKey(_ key: String) -> Bool {
         key.hasPrefix(canonicalKeyPrefix)
+    }
+
+    package static func isEnvironmentScopedKey(_ key: String) -> Bool {
+        key.hasPrefix(environmentScopedKeyPrefix)
+    }
+
+    package static func isT3RecordKey(_ key: String) -> Bool {
+        isCanonicalKey(key) || isEnvironmentScopedKey(key)
     }
 
     package static func areEnvironmentsCompatible(_ lhs: String?, _ rhs: String?) -> Bool {
@@ -785,6 +794,20 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
         case .t3(let identity):
             guard let threadId = identity.threadId, identity.hasResolvedOwnerThread else { return nil }
             return T3ThreadIdentity.canonicalKey(forThreadID: threadId)
+        default:
+            return nil
+        }
+    }
+
+    /// Environment-qualified owner key used only as a non-colliding fallback when two distinct T3
+    /// environments share the exact same `threadId`.
+    package var environmentScopedOwnerKey: String? {
+        switch self {
+        case .t3(let identity):
+            guard let env = identity.environmentId,
+                  let threadId = identity.threadId,
+                  identity.hasResolvedOwnerThread else { return nil }
+            return T3ThreadIdentity.environmentScopedKey(environmentId: env, threadId: threadId)
         default:
             return nil
         }
