@@ -329,7 +329,10 @@ public struct MonitorSessionAggregate: Codable, Equatable, Hashable, Sendable {
     }
 
     package var nativeSessionID: String {
-        MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId ?? sessionId, harness: harness)
+        MonitorSessionProjector.extractNativeSessionID(
+            from: rootInstanceId ?? sessionId,
+            harness: rootInstance?.harness ?? harness
+        )
     }
 
     package func hasPersistentHost(in ids: Set<String>) -> Bool {
