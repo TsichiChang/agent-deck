@@ -199,6 +199,23 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         self.forkedFrom = forkedFrom
     }
 
+    package var canonicalT3RecordKey: String? {
+        guard case .t3 = resultHost, let thread = hostThreadId?.nonEmptyTrimmed else { return nil }
+        return "t3:\(thread)"
+    }
+
+    /// True when `recordKey` is an authorized storage key for this watermark's owner:
+    /// either its native `rootInstanceId` (legacy/non-T3) or its canonical `t3:<hostThreadId>` key (T3).
+    package func matchesRecordKey(_ recordKey: String) -> Bool {
+        if let root = rootInstanceId?.nonEmptyTrimmed, recordKey == root {
+            return true
+        }
+        if let canonical = canonicalT3RecordKey, recordKey == canonical {
+            return true
+        }
+        return false
+    }
+
     /// Legacy acknowledgements predate root IDs. A temporarily unavailable Host can
     /// omit its mapping, but a positive mapping to another branch is a different result.
     func matchesSource(_ other: Self) -> Bool {
@@ -210,15 +227,27 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     }
 
     func matchesAcknowledgement(_ saved: Self?) -> Bool {
-        guard let saved, matchesSource(saved) else { return false }
+        guard let saved else { return false }
+        let sameSource = matchesSource(saved)
+        // A delegated worker error on the exact same resolved T3 thread keeps the same
+        // worker instance errorWatermarks across direct-owner <-> temporary-proxy transitions.
+        let sameT3DelegatedError: Bool = {
+            guard !sameSource, state == .error, let errorWatermarks, !errorWatermarks.isEmpty,
+                  saved.errorWatermarks != nil,
+                  case .t3 = resultHost, resultHost == saved.resultHost,
+                  let hostThreadId, hostThreadId == saved.hostThreadId,
+                  forkedFrom == saved.forkedFrom else { return false }
+            return true
+        }()
+        guard sameSource || sameT3DelegatedError else { return false }
         // A fresh monitor replays disk snapshots before it has observed any turn.started events.
-        guard turnGeneration == saved.turnGeneration || turnGeneration == 0 else { return false }
+        guard sameT3DelegatedError || turnGeneration == saved.turnGeneration || turnGeneration == 0 else { return false }
         if state == .error, let read = saved.errorWatermarks {
             // Workers may disappear while the owner's already-read error is still visible.
             if let errorWatermarks {
                 return errorWatermarks.allSatisfy { id, error in error.matches(read[id]) }
             }
-            guard let rootInstanceId else { return false }
+            guard sameSource, let rootInstanceId else { return false }
             return InstanceEvent(stateSince: stateSince, turnGeneration: turnGeneration).matches(read[rootInstanceId])
         }
         return state == saved.state && errorWatermarks == nil && stateSince == saved.stateSince
@@ -262,13 +291,107 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     }
     var monitorDisconnected = false
     var isEarlierTurnReplay = false
+    /// True only when this Session is a temporary ADR-0007 proxy synthesized for an absent T3 owner
+    /// while its delegated subagents remain active.
+    package internal(set) var isOwnerProxy = false
+    /// Runtime-only fallback identifiers belonging to the same owning Session (e.g. rotated or
+    /// folded T3 provider thread IDs). Never persisted to `read-state.json` (ADR-0008).
+    package internal(set) var associatedSessionIDs: Set<String> = []
     /// A persistent Host can still open a result after the monitored process exits.
     public var isMonitoringAvailable: Bool {
-        guard !monitorDisconnected, isAlive, !isStale, reason != "exited" else { return false }
+        guard !monitorDisconnected, !isOwnerProxy, isAlive, !isStale, reason != "exited" else { return false }
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
         // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
         return root.sessionId == id && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
+    }
+
+    /// All runtime identity keys identifying this Session across canonical `t3:<threadId>`,
+    /// primary root/native identifiers, merged/contributing instance identifiers (prefixed and
+    /// bare native), and associated owning-thread provider identifiers.
+    package var identityMatchKeys: Set<String> {
+        var keys = associatedSessionIDs
+        keys.insert(id)
+        if let ownerKey = host.ownerThreadGroupKey {
+            keys.insert(ownerKey)
+        }
+        if let rootInstanceId = rootInstanceId?.nonEmptyTrimmed {
+            keys.insert(rootInstanceId)
+            let bareRoot = MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId, harness: harness)
+            if !bareRoot.isEmpty {
+                keys.insert(bareRoot)
+            }
+        }
+        if let native = nativeSessionId.nonEmptyTrimmed {
+            keys.insert(native)
+        }
+        for instance in instances {
+            keys.insert(instance.instanceId)
+            keys.insert(instance.sessionId)
+            let bareInstance = MonitorSessionProjector.extractNativeSessionID(
+                from: instance.instanceId,
+                harness: instance.harness
+            )
+            if !bareInstance.isEmpty {
+                keys.insert(bareInstance)
+            }
+            let bareSession = MonitorSessionProjector.extractNativeSessionID(
+                from: instance.sessionId,
+                harness: instance.harness
+            )
+            if !bareSession.isEmpty {
+                keys.insert(bareSession)
+            }
+        }
+        return keys
+    }
+
+    /// Runtime dual-key match prioritizing `session.id`, then falling back to canonical T3 thread
+    /// key, `rootInstanceId` / `nativeSessionId`, merged/contributing instance identifiers (with
+    /// or without Harness prefix), and associated owning-thread provider identifiers.
+    package func matchesSessionKey(_ key: String) -> Bool {
+        guard !key.isEmpty else { return false }
+        if id == key { return true }
+        if let ownerKey = host.ownerThreadGroupKey, ownerKey == key { return true }
+        if rootInstanceId == key || nativeSessionId == key { return true }
+        if let rootInstanceId,
+           MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId, harness: harness) == key {
+            return true
+        }
+        if associatedSessionIDs.contains(key) { return true }
+        for instance in instances {
+            if instance.instanceId == key || instance.sessionId == key { return true }
+            if MonitorSessionProjector.extractNativeSessionID(from: instance.instanceId, harness: instance.harness) == key {
+                return true
+            }
+            if MonitorSessionProjector.extractNativeSessionID(from: instance.sessionId, harness: instance.harness) == key {
+                return true
+            }
+        }
+        return false
+    }
+
+    package func isFavorite(in favorites: Set<String>) -> Bool {
+        guard !favorites.isEmpty else { return false }
+        if favorites.contains(id) { return true }
+        if let ownerKey = host.ownerThreadGroupKey, favorites.contains(ownerKey) { return true }
+        if let rootInstanceId, favorites.contains(rootInstanceId) { return true }
+        if !nativeSessionId.isEmpty && favorites.contains(nativeSessionId) { return true }
+        if let rootInstanceId {
+            let bareRoot = MonitorSessionProjector.extractNativeSessionID(from: rootInstanceId, harness: harness)
+            if !bareRoot.isEmpty && favorites.contains(bareRoot) { return true }
+        }
+        if !associatedSessionIDs.isEmpty && !associatedSessionIDs.isDisjoint(with: favorites) {
+            return true
+        }
+        for instance in instances {
+            if favorites.contains(instance.instanceId) || favorites.contains(instance.sessionId) { return true }
+            let bareInstance = MonitorSessionProjector.extractNativeSessionID(from: instance.instanceId, harness: instance.harness)
+            if !bareInstance.isEmpty && favorites.contains(bareInstance) { return true }
+            let bareSession = MonitorSessionProjector.extractNativeSessionID(from: instance.sessionId, harness: instance.harness)
+            if !bareSession.isEmpty && favorites.contains(bareSession) { return true }
+        }
+        return false
     }
 
     package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {
