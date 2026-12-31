@@ -1477,11 +1477,23 @@ private extension DeckSession {
               watermark == requested.watermark,
               (hasUnseenFinished && requested.hasUnseenFinished) || (hasUnseenError && requested.hasUnseenError)
         else { return false }
+        // A second worker can fail at the same timestamp without changing the owner's watermark.
+        if hasUnseenError, errorWatermarks != requested.errorWatermarks { return false }
         // T3 owns its lineage. Other hosts use the monitor root, never a child worker.
         if host.lineageMetadata != nil { return true }
         let rootID = rootInstanceId ?? id
         let root = instances.first { $0.instanceId == rootID }
         let original = requested.instances.first { $0.instanceId == rootID }
         return root?.forkedFrom == original?.forkedFrom && (root?.role == "fork") == (original?.role == "fork")
+    }
+
+    var errorWatermarks: [String: SessionStateWatermark] {
+        var errors: [String: SessionStateWatermark] = [:]
+        for instance in instances where instance.primaryState == .error {
+            errors[instance.instanceId] = SessionStateWatermark(
+                state: .error, stateSince: instance.stateSince, turnGeneration: instance.turnGeneration
+            )
+        }
+        return errors
     }
 }

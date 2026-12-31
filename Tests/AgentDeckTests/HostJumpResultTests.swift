@@ -325,4 +325,41 @@ final class HostJumpResultTests: XCTestCase {
             XCTAssertEqual(store.attentionQueue.map(\.id), [id], "\(host)")
         }
     }
+
+    func testOpeningAForkDoesNotReadANewChildErrorFoldedIntoTheSameReminder() async throws {
+        let fork = DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "origin", environmentId: "env"))
+        let child = DeckHost.t3(.init(
+            threadId: "fork", sourceThreadId: "worker", isSubagentSource: true,
+            forkedFromThreadId: "origin", environmentId: "env"
+        ))
+        let router = RecordingSilentHostRouter()
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [id: fork, "codex:worker": child]),
+            hostRouter: router
+        )
+        var board = snapshot(.error)
+        store.ingestSnapshot(board)
+        let original = try XCTUnwrap(store.attentionQueue.first)
+        // Two failures reported within one second can have identical Codex timestamps.
+        board.capturedAt = "2026-12-21T07:00:01.000Z"
+        board.sessions.append(TestSupport.aggregate(
+            id: "codex:worker", harness: .codex, state: .error, reason: "tool_failed",
+            cwd: "/tmp/repo", title: "子任务", updatedAt: "2026-12-21T07:00:00.000Z"
+        ))
+        router.jumpResult = { [unowned store] _ in
+            store.ingestSnapshot(board)
+            return .jumped(host: .t3, detail: "fork", destination: .session(fork))
+        }
+        await store.jumpSilently(to: original)
+
+        XCTAssertEqual(store.sessions.map(\.id), [id])
+        XCTAssertEqual(store.attentionQueue.map(\.id), [id])
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
+        router.jumpResult = nil
+        await store.jumpSilently(to: try XCTUnwrap(store.sessions.first))
+        XCTAssertEqual(store.errorCount, 0)
+    }
 }
