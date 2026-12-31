@@ -406,10 +406,12 @@ struct MacMenuBarLightStudioContent: View {
                         .foregroundStyle(DeckPalette.signalAmber)
                 } else if displayTarget.mode != .specific && !choosingFirstDisplay {
                     if totalCount > 1 {
+                        let single = displayTarget.only(display)
                         Button("仅此屏幕") {
-                            saveDisplayTarget(.only(display))
+                            if let single { saveDisplayTarget(single) }
                         }
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                        .disabled(single == nil)
                     }
                 } else {
                     let blocked = !displayTarget.isChecked(display) && displayTarget.availableID(for: display) == nil

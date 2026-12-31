@@ -58,15 +58,23 @@ extension ScreenLightDisplayTarget {
     func switching(to mode: Mode, displays: [ConnectedDisplayInfo]) -> Self? {
         if mode == .specific && displayIDs.isEmpty {
             guard let primary = displays.first(where: { $0.isPrimary && $0.canSelect }) else { return nil }
-            return .only(primary)
+            return only(primary)
         }
         var next = self
         next.mode = mode
         return next
     }
 
-    static func only(_ display: ConnectedDisplayInfo) -> Self {
-        Self(mode: .specific, displayIDs: [display.id], displayNames: [display.id: display.displayLabel])
+    func only(_ display: ConnectedDisplayInfo) -> Self? {
+        // Resolve the choice before dropping offline records. A reused serial must
+        // keep its conflict flag and use the chosen display's own UUID as its key.
+        guard let id = displayIDs.first(where: { matches($0, display: display) }) ?? availableID(for: display)
+        else { return nil }
+        var next = self
+        next.mode = .specific
+        next.displayIDs = [id]
+        next.displayNames = [id: display.displayLabel]
+        return next.observing([display]).normalized()
     }
 
     func availableID(for display: ConnectedDisplayInfo) -> String? {

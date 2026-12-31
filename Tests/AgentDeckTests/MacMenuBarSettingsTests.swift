@@ -30,12 +30,17 @@ struct MacMenuBarSettingsFixture {
         persistence: any PreferenceStoring = InMemoryPreferenceStore(),
         backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()
     ) {
-        store = DeckStore(
+        let store = DeckStore(
             t3Host: .noop(availability: .unavailable),
             persistence: persistence, defaultProject: nil,
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
+        self.init(store: store, backend: backend)
+    }
+
+    init(store: DeckStore, backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()) {
+        self.store = store
         hotkeys = HotkeyCenter(store: store, backend: backend)
     }
 

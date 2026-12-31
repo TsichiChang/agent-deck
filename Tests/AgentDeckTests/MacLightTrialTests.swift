@@ -341,7 +341,7 @@ extension SettingsConsolidationAndFocusTests {
 }
 
 @MainActor
-private extension TestReminderClock {
+extension TestReminderClock {
     // Sample animations ahead of real time, advancing the store timer and Core Animation together.
     func mediaTimeSource() -> () -> CFTimeInterval {
         let origin = now
@@ -351,8 +351,8 @@ private extension TestReminderClock {
 }
 
 @MainActor
-private extension MacLightDisplayFixture {
-    func receiveQuestion(at date: Date) {
+extension MacLightDisplayFixture {
+    fileprivate func receiveQuestion(at date: Date) {
         let timestamp = date.ISO8601Format()
         let question = TestSupport.aggregate(id: "claude:question", harness: .claude, state: .waitingInput,
                                              cwd: "/tmp", title: "Question", updatedAt: timestamp)

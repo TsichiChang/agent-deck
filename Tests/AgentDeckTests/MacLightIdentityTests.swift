@@ -324,6 +324,49 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try host.isChecked("工位屏（右侧）"), false)
     }
 
+    func testMacLightOnlyThisScreenReplacesTheOfflineChoiceWithTheSameSerialAcrossRestart() throws {
+        let url = try temporaryPreferencesURL()
+        var other = Desk.c
+        other.serial = Desk.b.serial
+        do {
+            let fixture = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+            defer { fixture.shutdown() }
+            fixture.connect([Desk.a, Desk.b])
+            fixture.startWork()
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press("启用 Mac 顶部灯带")
+            try host.press("指定屏幕")
+            try host.press("在「工位屏」展示顶部灯带")
+            try host.press("在「内置屏幕」展示顶部灯带")
+            fixture.connect([Desk.a, Desk.b, other])
+            XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
+            fixture.connect([other, Desk.a])
+            host.pumpLayout()
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            try host.press("所有屏幕")
+            // C is the first online row. Its serial is also the key of offline B.
+            try host.press("仅此屏幕")
+            XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+            XCTAssertEqual(try host.isChecked("工位屏"), true)
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: "内置屏幕，主屏幕临时接替"))
+            fixture.connect([Desk.a, Desk.b])
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            fixture.connect([Desk.a, Desk.b, other])
+            host.pumpLayout()
+            XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+            XCTAssertEqual(try host.isChecked("工位屏（左侧）"), false)
+            XCTAssertEqual(try host.isChecked("工位屏（右侧）"), true)
+        }
+        let restarted = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+        defer { restarted.shutdown() }
+        restarted.connect([Desk.a, Desk.b])
+        restarted.startWork()
+        XCTAssertEqual(restarted.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        restarted.connect([Desk.a, Desk.b, other])
+        XCTAssertEqual(restarted.visibleFrames, [Desk.rightBar])
+    }
+
     func testMacLightRemembersACollisionFirstSeenWhileCheckingFullScreenForATrial() throws {
         let url = try temporaryPreferencesURL()
         var other = Desk.c

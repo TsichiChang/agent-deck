@@ -47,7 +47,7 @@ struct ScreenFullScreenWindow {
 
 extension ScreenEnvironment {
     mutating func updateFullScreenWindows(
-        _ metadata: [NSDictionary], frontmostPID: pid_t?, fullScreen: Bool, previous: Self
+        _ metadata: [NSDictionary], frontmostPID: pid_t?, fullScreen: Bool, previous: FullScreenWindows
     ) {
         fullScreenWindows = [:]
         guard let primary, !primary.frame.isEmpty else { return }
@@ -68,7 +68,7 @@ extension ScreenEnvironment {
             else { continue }
             if let front, ids.contains(front.id) {
                 if fullScreen { fullScreenWindows[desktop] = ids }
-            } else if previous.fullScreenWindows[desktop] == ids {
+            } else if previous[desktop] == ids {
                 // Switching focus to another screen does not end this full-screen Space.
                 fullScreenWindows[desktop] = ids
             }

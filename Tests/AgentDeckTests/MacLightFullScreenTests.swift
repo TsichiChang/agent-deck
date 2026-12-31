@@ -64,6 +64,59 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [a, b])
     }
 
+    func testMacLightFullScreenRechecksTheBackgroundWindowAfterSamplingResumes() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        let clock = TestReminderClock()
+        fixture.settings.store.reminderClock = clock
+        let screens = fixture.screens
+        screens.environment.displays.append(MacLightDisplayFixture.external)
+        let ordinary = MacLightDisplayFixture.window(CGRect(x: 0, y: 0, width: 600, height: 500), owner: 43)
+        screens.windows = [ordinary, MacLightDisplayFixture.windowB]
+        fixture.startWork()
+        let host = fixture.host()
+        defer { host.teardown() }
+        let a = MacLightDisplayFixture.builtInBar
+        let both = [a, MacLightDisplayFixture.externalBar]
+        try host.press("所有屏幕")
+        try host.press("启用 Mac 顶部灯带")
+        try host.press("全屏时隐藏灯带")
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        screens.frontmostPID = 43
+        screens.fullScreen = false
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+
+        screens.windowReadsAllowed = false
+        screens.environment.reduceTransparency = true
+        fixture.inventory.refresh()
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        screens.environment.reduceTransparency = false
+        screens.windowReadsAllowed = true
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        try host.press("在选中屏幕试灯")
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        screens.windowReadsAllowed = false
+        try host.press("全屏时隐藏灯带")
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, both)
+        screens.windowReadsAllowed = true
+        try host.press("全屏时隐藏灯带")
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：全屏已隐藏"))
+        clock.now.addTimeInterval(3)
+        XCTAssertEqual(fixture.visibleFrames, [a])
+
+        try host.press("全屏时隐藏灯带")
+        screens.windows = [ordinary]
+        try host.press("全屏时隐藏灯带")
+        XCTAssertEqual(fixture.visibleFrames, both)
+        screens.windows = [ordinary, MacLightDisplayFixture.windowB]
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, both, "窗口消失后不能沿用旧的全屏判断")
+    }
+
     func testMacLightFullScreenRecognizesCameraInsetAndSplitViewWithoutHidingTiledDesktops() throws {
         var preferences = DeckPreferences(projects: [])
         preferences.menuBarLightEnabled = true
