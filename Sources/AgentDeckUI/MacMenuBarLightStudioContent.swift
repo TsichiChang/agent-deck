@@ -28,7 +28,7 @@ struct MacMenuBarLightStudioContent: View {
     @MainActor
     init(
         store: DeckStore,
-        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
+        screenInventory: ScreenInventoryMonitor,
         cardSpacing: CGFloat = 13,
         highlightedEntryID: String? = nil
     ) {

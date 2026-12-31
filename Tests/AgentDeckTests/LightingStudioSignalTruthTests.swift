@@ -237,7 +237,8 @@ final class LightingStudioSignalTruthTests: XCTestCase {
                 navigation: navigation, loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
                 harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
                 updater: AppUpdater.live(onTerminateForInstall: {}),
-                visibility: DeckWindowVisibility(isVisible: true)
+                visibility: DeckWindowVisibility(isVisible: true),
+                screenInventory: ScreenInventoryMonitor()
             ),
             size: NSSize(width: 920, height: 720),
             appearance: .aqua
@@ -983,7 +984,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         )
         // Mac Top Light exposes >= 24x24 pt arrows and persists reorder.
         let host = OffscreenViewHost(
-            rootView: MacMenuBarLightStudioContent(store: store),
+            rootView: MacMenuBarLightStudioContent(store: store, screenInventory: ScreenInventoryMonitor()),
             size: NSSize(width: 920, height: 1200),
             appearance: .aqua
         )

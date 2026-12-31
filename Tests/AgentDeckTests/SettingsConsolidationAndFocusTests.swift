@@ -414,7 +414,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
         func makeController() -> SettingsWindowController {
             SettingsWindowController(
                 store: fixture.store, permissions: fixture.permissions, hotkeyCenter: fixture.hotkeys,
-                harnessOnboarding: fixture.onboarding, updater: fixture.updater, loginManager: fixture.login,
+                harnessOnboarding: fixture.onboarding, updater: fixture.updater,
+                screenInventory: ScreenInventoryMonitor(), loginManager: fixture.login,
                 frameAutosaveName: autosaveName
             )
         }
@@ -558,6 +559,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
             harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
             updater: AppUpdater.live(onTerminateForInstall: {}),
+            screenInventory: ScreenInventoryMonitor(),
             loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
         )
         let host = OffscreenViewHost(rootView: DeckView(
@@ -704,6 +706,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: onboarding,
             updater: updater,
+            screenInventory: ScreenInventoryMonitor(),
             loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
         )
         defer { controller.close() }
@@ -796,6 +799,7 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
             store: store, permissions: permissions,
             hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
             harnessOnboarding: makeOnboarding(in: dir), updater: updater,
+            screenInventory: ScreenInventoryMonitor(),
             loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
         )
         defer { controller.close() }
@@ -1742,7 +1746,8 @@ final class SettingsConsolidationAndFocusTests: XCTestCase {
                 loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
                 harnessOnboarding: makeOnboarding(in: dir),
                 updater: AppUpdater.live(onTerminateForInstall: {}),
-                visibility: DeckWindowVisibility(isVisible: true)
+                visibility: DeckWindowVisibility(isVisible: true),
+                screenInventory: ScreenInventoryMonitor()
             ),
             size: size, appearance: appearance
         )

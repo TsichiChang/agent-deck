@@ -40,6 +40,7 @@ final class DashboardQuickStartTests: XCTestCase {
             store: store, permissions: permissions(),
             hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
             harnessOnboarding: flow.harnesses, updater: AppUpdater.live(onTerminateForInstall: {}),
+            screenInventory: ScreenInventoryMonitor(),
             loginManager: manager
         )
         settings.bindLoginManager(to: flow)

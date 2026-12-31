@@ -311,7 +311,8 @@ final class Wave3UIViewsTests: XCTestCase {
             loginManager: loginManager,
             harnessOnboarding: onboarding,
             updater: updater,
-            visibility: visibility
+            visibility: visibility,
+            screenInventory: ScreenInventoryMonitor()
         )
         _ = SettingsGeneralPane(
             store: store,
@@ -321,7 +322,7 @@ final class Wave3UIViewsTests: XCTestCase {
             updater: updater,
             appearanceRaw: .constant(DeckAppearance.system.rawValue)
         )
-        _ = MacMenuBarLightStudioContent(store: store)
+        _ = MacMenuBarLightStudioContent(store: store, screenInventory: ScreenInventoryMonitor())
         _ = SettingsWorkspacesAndAnchorsPane(
             store: store,
             permissions: permissions,

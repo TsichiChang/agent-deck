@@ -872,7 +872,8 @@ final class InteractiveFunctionalTests: XCTestCase {
                 loginManager: loginManager,
                 harnessOnboarding: onboarding,
                 updater: updater,
-                visibility: visibility
+                visibility: visibility,
+                screenInventory: ScreenInventoryMonitor()
             ),
             size: NSSize(width: 840, height: 660)
         )
@@ -1133,7 +1134,7 @@ final class InteractiveFunctionalTests: XCTestCase {
         )
         let size = NSSize(width: 720, height: 800)
         let makeView = {
-            MacMenuBarLightStudioContent(store: store)
+            MacMenuBarLightStudioContent(store: store, screenInventory: ScreenInventoryMonitor())
                 .environment(\.deckWindowVisible, false)
         }
 
@@ -1473,6 +1474,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: onboarding,
             updater: updater,
+            screenInventory: ScreenInventoryMonitor(),
             loginManager: loginManager,
             notificationCenter: center
         )
@@ -2529,7 +2531,8 @@ final class InteractiveFunctionalTests: XCTestCase {
                 hotkeyCenter: center, navigation: navigation,
                 loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
                 harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
-                updater: AppUpdater.live(onTerminateForInstall: {}), visibility: DeckWindowVisibility(isVisible: true)
+                updater: AppUpdater.live(onTerminateForInstall: {}), visibility: DeckWindowVisibility(isVisible: true),
+                screenInventory: ScreenInventoryMonitor()
             ),
             size: NSSize(width: 740, height: 560)
         )
@@ -2736,6 +2739,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             hotkeyCenter: HotkeyCenter(store: store, backend: InteractiveHotkeyBackend()),
             harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
             updater: AppUpdater.live(onTerminateForInstall: {}),
+            screenInventory: ScreenInventoryMonitor(),
             loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered })
         )
         defer { settings.close() }
@@ -3118,7 +3122,8 @@ final class InteractiveFunctionalTests: XCTestCase {
             permissions: permissions,
             hotkeyCenter: hotkeyCenter,
             harnessOnboarding: onboarding,
-            updater: updater
+            updater: updater,
+            screenInventory: ScreenInventoryMonitor()
         )
         // Navigate via SettingsWindowController across panes and close cleanly
         settingsController.open(pane: .workspaces, highlight: "global-hotkeys")
