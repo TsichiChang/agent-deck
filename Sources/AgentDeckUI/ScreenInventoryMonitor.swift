@@ -24,7 +24,7 @@ struct ScreenEnvironment: Equatable, Sendable {
 /// Keep a target even when its strip is hidden. Visibility must never change the saved selection.
 struct ScreenLightLayout {
     struct Target {
-        let id: String
+        let id: CGDirectDisplayID
         let frame: NSRect?
     }
 
@@ -41,15 +41,22 @@ struct ScreenLightLayout {
         let screens = environment.displays
         let primaryIndex = screens.firstIndex(where: \.isPrimary) ?? 0
         var selected = screens.indices.filter { index in
-            saved.includes(displayID: screens[index].id, isPrimary: index == primaryIndex)
+            switch saved.mode {
+            case .primary: index == primaryIndex
+            case .all: true
+            case .specific: saved.displayIDs.contains(where: screens[index].matches)
+            }
         }
         // Only disconnection changes the target. A hidden or idle display is still connected.
         isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && screens.indices.contains(primaryIndex)
         if isUsingPrimaryFallback { selected.append(primaryIndex) }
+        // Checkboxes follow devices, while all members of a mirror set share one desktop.
+        var desktops = Set<CGDirectDisplayID>()
         for index in selected {
             let screen = screens[index]
+            guard desktops.insert(screen.desktopID).inserted else { continue }
             let frame = environment.reduceTransparency ? nil : MenuBarLightController.frame(screen: screen.frame, height: height)
-            targets.append(Target(id: screen.id, frame: frame))
+            targets.append(Target(id: screen.desktopID, frame: frame))
             if let frame, !frames.contains(frame) { frames.append(frame) }
         }
     }
@@ -105,7 +112,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
-        let target = layout.targets.first { $0.id == display.id }
+        let target = layout.targets.first { $0.id == display.desktopID }
         return .resolve(
             isLightEnabled: isLightEnabled || visibleFrames != nil,
             isTargeted: target != nil,

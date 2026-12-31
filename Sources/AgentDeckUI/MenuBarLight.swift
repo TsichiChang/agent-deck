@@ -1,7 +1,6 @@
 import AgentDeckDomain
 import AgentDeckRuntime
 import AppKit
-import ColorSync
 import CoreGraphics
 import QuartzCore
 
@@ -38,123 +37,6 @@ struct MenuBarLight: Equatable, Sendable {
 struct MenuBarLightTiming {
     let startedAt: CFTimeInterval
     let fromColors: [CGColor]?
-}
-
-struct ConnectedDisplayInfo: Identifiable, Equatable, Sendable {
-    let id: String
-    let displayID: UInt32
-    let name: String
-    let frame: NSRect
-    let visibleFrame: NSRect
-    let isPrimary: Bool
-    let isBuiltIn: Bool
-    let positionLabel: String?
-
-    var resolutionText: String {
-        "\(Int(frame.width.rounded())) × \(Int(frame.height.rounded()))"
-    }
-
-    var displayLabel: String {
-        if let positionLabel {
-            return "\(name)（\(positionLabel)）"
-        }
-        return name
-    }
-}
-
-enum ScreenDisplayIdentity {
-    @MainActor
-    static func connectedDisplays(screens: [NSScreen] = NSScreen.screens) -> [ConnectedDisplayInfo] {
-        var raw: [(id: String, displayID: UInt32, name: String, frame: NSRect, visible: NSRect, isPrimary: Bool, isBuiltIn: Bool)] = []
-        var seenFrames: [NSRect] = []
-        for (index, screen) in screens.enumerated() {
-            if seenFrames.contains(screen.frame) { continue }
-            seenFrames.append(screen.frame)
-            let number = displayNumber(for: screen)
-            let id = persistentID(for: number, fallbackIndex: index)
-            let isBuiltIn = number != 0 && CGDisplayIsBuiltin(number) != 0
-            let trimmed = screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = trimmed.isEmpty ? (isBuiltIn ? "内置显示器" : "显示器 \(index + 1)") : trimmed
-            // NSScreen.screens starts with the system primary. NSScreen.main follows keyboard focus.
-            raw.append((id, number, name, screen.frame, screen.visibleFrame, index == 0, isBuiltIn))
-        }
-
-        let labels = positionLabels(for: raw.map { ($0.name, $0.frame) })
-        return raw.enumerated().map { idx, item in
-            ConnectedDisplayInfo(
-                id: item.id,
-                displayID: item.displayID,
-                name: item.name,
-                frame: item.frame,
-                visibleFrame: item.visible,
-                isPrimary: item.isPrimary,
-                isBuiltIn: item.isBuiltIn,
-                positionLabel: labels[idx]
-            )
-        }
-    }
-
-    @MainActor
-    static func displayNumber(for screen: NSScreen) -> CGDirectDisplayID {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
-    }
-
-    static func persistentID(for displayID: CGDirectDisplayID, fallbackIndex: Int) -> String {
-        guard displayID != 0 else { return "screen-index-\(fallbackIndex)" }
-        if let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
-           let str = CFUUIDCreateString(nil, uuid) as String?,
-           !str.isEmpty {
-            return str
-        }
-        let vendor = CGDisplayVendorNumber(displayID)
-        let model = CGDisplayModelNumber(displayID)
-        let serial = CGDisplaySerialNumber(displayID)
-        if vendor != 0 || model != 0 || serial != 0 {
-            return "cg-\(vendor)-\(model)-\(serial)-\(displayID)"
-        }
-        return "cg-\(displayID)"
-    }
-
-    /// Assigns concise spatial labels (e.g. "左侧" / "右侧" / "上方" / "下方") when multiple
-    /// connected displays share the same localized name.
-    static func positionLabels(for items: [(name: String, frame: NSRect)]) -> [String?] {
-        var result = Array<String?>(repeating: nil, count: items.count)
-        var groups: [String: [Int]] = [:]
-        for (idx, item) in items.enumerated() {
-            groups[item.name, default: []].append(idx)
-        }
-        for (_, indices) in groups where indices.count > 1 {
-            let xs = indices.map { items[$0].frame.midX }
-            let ys = indices.map { items[$0].frame.midY }
-            let xSpread = (xs.max() ?? 0) - (xs.min() ?? 0)
-            let ySpread = (ys.max() ?? 0) - (ys.min() ?? 0)
-            if xSpread >= ySpread {
-                let sorted = indices.sorted { items[$0].frame.midX < items[$1].frame.midX }
-                for (pos, idx) in sorted.enumerated() {
-                    if sorted.count == 2 {
-                        result[idx] = pos == 0 ? "左侧" : "右侧"
-                    } else if sorted.count == 3 {
-                        result[idx] = pos == 0 ? "左侧" : (pos == 1 ? "中间" : "右侧")
-                    } else {
-                        result[idx] = "左 \(pos + 1)"
-                    }
-                }
-            } else {
-                // macOS global screen Y increases upward.
-                let sorted = indices.sorted { items[$0].frame.midY > items[$1].frame.midY }
-                for (pos, idx) in sorted.enumerated() {
-                    if sorted.count == 2 {
-                        result[idx] = pos == 0 ? "上方" : "下方"
-                    } else if sorted.count == 3 {
-                        result[idx] = pos == 0 ? "上方" : (pos == 1 ? "中间" : "下方")
-                    } else {
-                        result[idx] = "上 \(pos + 1)"
-                    }
-                }
-            }
-        }
-        return result
-    }
 }
 
 @MainActor
