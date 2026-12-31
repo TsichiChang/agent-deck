@@ -124,23 +124,42 @@ final class PopoverSessionRowLayoutTests: XCTestCase {
         }
     }
 
-    func testExitAndCancellationDoNotAnnounceAnAcknowledgedCompletion() throws {
-        let tasks = ["exited", "cancelled"].map { reason in
-            var task = session("任务 \(reason)", workspace: "app")
-            task.reason = reason
-            return task
-        }
+    func testBareExitShowsAndAnnouncesUnknownInsteadOfACompletionMark() throws {
+        var task = session("打包任务", workspace: "app")
+        task.reason = "exited"
+        try assertInactiveStatus("状态未知", for: task)
+    }
+
+    func testCancellationAndInterruptionShowAndAnnounceCancellationInsteadOfACompletionMark() throws {
+        var cancelled = session("编译任务", workspace: "app")
+        cancelled.reason = "cancelled"
+        try assertInactiveStatus("已取消", for: cancelled)
+
+        let interrupted = TestSupport.aggregate(
+            id: "codex:task", harness: .codex, state: .idle, reason: "user_interrupted",
+            cwd: "/tmp/app", title: "发布任务"
+        )
+        try assertInactiveStatus("已取消", for: DeckSession(aggregate: interrupted, projects: []))
+    }
+
+    private func assertInactiveStatus(_ expected: String, for task: DeckSession) throws {
         let interaction = PopoverInteractionModel()
-        interaction.render(snapshot: DeckSurfaceSnapshot(sessions: tasks, attentionQueue: []))
-        let host = makePopoverHost(interaction: interaction)
+        interaction.render(snapshot: DeckSurfaceSnapshot(sessions: [task], attentionQueue: []))
+        let probe = PopoverRowLayoutProbe()
+        let host = makePopoverHost(interaction: interaction, probe: probe)
         defer { host.teardown() }
 
-        for task in tasks {
-            let button = try host.popoverButton(for: task)
-            let label = try XCTUnwrap(button.accessibilityLabel())
-            XCTAssertTrue(label.contains("已完成"), label)
-            XCTAssertFalse(label.contains("已读"), label)
-        }
+        let signal = DeckSessionSignal(session: task)
+        XCTAssertEqual(signal.compactLabel, expected)
+        XCTAssertEqual(signal.detailLabel, expected)
+        let button = try host.popoverButton(for: task)
+        let label = try XCTUnwrap(button.accessibilityLabel())
+        XCTAssertTrue(label.contains(expected), label)
+        XCTAssertFalse(label.contains("已完成") || label.contains("已读") || label.contains("待验收"), label)
+        let lines = probe.row(for: button, in: host).lines
+        // A checkmark has no text layout. Require visible text beside the title.
+        let top = try XCTUnwrap(lines.map { $0.frame.midY }.min())
+        XCTAssertGreaterThanOrEqual(lines.filter { abs($0.frame.midY - top) < 3 }.count, 2, "\(lines)")
     }
 
     func testCompletionAndFocusKeepTheSameHeightAndSessionDetails() throws {

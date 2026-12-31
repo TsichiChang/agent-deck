@@ -315,8 +315,8 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
             (session.host.displayName.lowercased(), 85),
             (session.host.shortLabel.lowercased(), 85),
             (session.host.kind.rawValue.lowercased(), 85),
-            (session.displayState.title.lowercased(), 75),
-            (session.displayState.rawValue.lowercased(), 75),
+            (session.displayStateTitle.lowercased(), 75),
+            (session.isCancelled ? "cancelled" : session.displayState.rawValue.lowercased(), 75),
             ((projected.blockingSummary ?? session.summary ?? "").lowercased(), 70),
             (projected.workspacePath.lowercased(), 60)
         ]
@@ -878,7 +878,8 @@ struct QuickSwitcherView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(DeckPalette.surfaceRecessed, in: Capsule())
-                } else {
+                }
+                if session.host.supportsJump || session.isCancelled || session.displayState == .stale {
                     QuietStatusLabel(
                         title: signal.compactLabel,
                         dotColor: signal.dotColor,
