@@ -258,6 +258,18 @@ struct MacMenuBarLightStudioContent: View {
                     }
                 }
 
+                HStack(spacing: 10) {
+                    Button("在选中屏幕试灯") { store.previewMenuBarLight(.working) }
+                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                        .disabled(screenInventory.environment.reduceTransparency)
+                    Text(screenInventory.environment.reduceTransparency
+                         ? "已开启「降低透明度」，暂时无法试灯。"
+                         : "在目标屏幕上同步播放 3 秒，无需开启灯带。结束后按最新会话状态显示。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DeckPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if displayTarget.mode == .specific && displays.isEmpty {
                     inlineNoticeRow(
                         icon: "info.circle.fill",
@@ -567,7 +579,7 @@ struct MacMenuBarLightStudioContent: View {
     private var stateRulesCard: some View {
         StudioSectionCard(
             "状态优先级与灯效",
-            subtitle: "多个会话同时活跃时，顶部灯带与菜单栏图标显示排在最前的状态；可拖拽或用上下箭头调整顺序，无活跃状态时自动熄灭。",
+            subtitle: "拖动规则或点上下箭头调整优先级。灯带显示排在最前的已启用活跃状态。点播放按钮只在设置窗口内预览。",
             icon: "list.number"
         ) {
             VStack(spacing: 8) {
@@ -667,7 +679,9 @@ private struct SettingsTopLightPreview: View {
         if !isEnabled && trial == nil {
             return "Mac 顶部灯带未开启，可在下方预览各状态的灯效"
         }
-        guard state != .idle else { return "当前无活跃状态，灯带熄灭" }
+        guard state != .idle else {
+            return surface.snapshot.menuBarLightPreview == nil ? "当前无活跃状态，灯带熄灭" : "当前无活跃状态"
+        }
         guard let light else { return "当前预览：\(state.title)已关闭，灯带熄灭" }
         let style = reduceMotion ? "静态" : light.rule.style.title
         return "当前预览：\(state.title)（\(style) · \(Int((light.brightness * 100).rounded()))%）"
@@ -702,6 +716,11 @@ private struct SettingsTopLightPreview: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(DeckPalette.textTertiary)
                 Spacer()
+                if !reduceTransparency, surface.snapshot.menuBarLightPreview != nil {
+                    Text("屏幕试灯中")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(DeckPalette.accent)
+                }
                 Text("窗口预览 · \(Int(height)) pt")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(DeckPalette.textSecondary)

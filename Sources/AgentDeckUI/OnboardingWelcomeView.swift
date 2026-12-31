@@ -247,7 +247,7 @@ package struct OnboardingWelcomeView: View {
             }
             .buttonStyle(DeckSecondaryButtonStyle())
         } else {
-            Text("灯带贴着屏幕顶边显示，隐藏菜单栏也能看到。可在「设置 → 灯光 → Mac 顶部灯带」选择屏幕、调节高度和灯效。")
+            Text("灯带贴着屏幕顶边显示，隐藏菜单栏也能看到。点「试灯」可在选中屏幕上同步试灯 3 秒。「设置 → 灯光 → Mac 顶部灯带」中的规则播放按钮只在窗口内预览。")
                 .foregroundStyle(DeckPalette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             DeckPalette.surfaceRecessed
@@ -263,7 +263,7 @@ package struct OnboardingWelcomeView: View {
             HStack(spacing: 18) {
                 StudioToggleRow(
                     title: "Mac 顶部灯带",
-                    subtitle: "试灯时，选中屏幕的顶边会亮起 3 秒，无需先开启灯带。",
+                    subtitle: "无需开启灯带就能试灯。试灯结束后，灯带按最新会话状态和设置显示。",
                     isOn: Binding(
                         get: { coordinator.macLightEnabled },
                         set: { coordinator.setLighting(.mac, enabled: $0) }

@@ -157,8 +157,8 @@ public final class DeckStore: ObservableObject {
     public var didUpdate: (() -> Void)?
     public var didTransition: ((DeckSession) -> Void)?
     public var preferencesChanged: (() -> Void)?
-    private var menuBarLightPreview: AmbientStateKey?
-    private var menuBarPreviewTask: Task<Void, Never>?
+    private var screenLightTrial: ScreenLightTrial?
+    private var menuBarPreviewTimer: AnyCancellable?
     public var ambientPreviewRequested: ((AmbientPreviewRequest) -> Void)?
     var discoverProjectsOverride: (@Sendable () async -> [DeckProject])?
     var hostVisitPollBaseInterval: Duration = .seconds(1)
@@ -469,7 +469,7 @@ public final class DeckStore: ObservableObject {
             menuBarStyle: preferences.menuBarStyle,
             menuBarLightEnabled: preferences.menuBarLightEnabled,
             menuBarLightHeight: preferences.menuBarLightHeight,
-            menuBarLightPreview: menuBarLightPreview,
+            screenLightTrial: screenLightTrial,
             menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
             ambientEnabled: preferences.ambientEnabled,
             nativeAmbientEnabled: preferences.nativeAmbient,
@@ -753,15 +753,18 @@ public final class DeckStore: ObservableObject {
     public var harnessCounts: [DeckHarness: Int] { boardState.harnessCounts }
     public var selection: DeckSession? { boardState.selection }
     public func previewMenuBarLight(_ state: AmbientStateKey, duration: Duration = .seconds(3)) {
-        menuBarPreviewTask?.cancel()
-        menuBarLightPreview = state
-        refreshSurfaceSnapshot(broadcast: true)
-        menuBarPreviewTask = Task { [weak self] in
-            try? await Task.sleep(for: duration)
-            guard let self, !Task.isCancelled else { return }
-            self.menuBarLightPreview = nil
+        let deadline = reminderClock.now.addingTimeInterval(duration / .seconds(1))
+        menuBarPreviewTimer = reminderClock.schedule(at: deadline) { [weak self] in
+            guard let self else { return }
+            self.menuBarPreviewTimer = nil
+            self.screenLightTrial = nil
             self.refreshSurfaceSnapshot(broadcast: true)
         }
+        screenLightTrial = ScreenLightTrial(
+            state: state, lighting: preferences.menuBarLighting, enabled: preferences.menuBarLightEnabled,
+            activity: surfaceSnapshot.ambientActivity
+        )
+        refreshSurfaceSnapshot(broadcast: true)
     }
 
     public func previewAmbient(_ request: AmbientPreviewRequest) {
