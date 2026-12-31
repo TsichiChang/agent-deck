@@ -245,6 +245,30 @@ final class SessionReminderTests: XCTestCase {
         }
     }
 
+    func testAcceptedResultRemainsAcceptedWhenLossAndReplayBothFollowRestart() {
+        let local = fileStore()
+        let first = makeStore(local)
+        report([completion], to: first)
+        first.acknowledgeSession(completion.sessionId)
+        first.flushPersistence()
+
+        let restarted = makeStore(local)
+        var alerts = [DeckState]()
+        restarted.didTransition = { alerts.append($0.displayState) }
+        report([completion], to: restarted)
+        let loss = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+                                         reason: "process_lost", cwd: "/tmp/project", title: "Task",
+                                         updatedAt: "2026-12-21T07:02:00.000Z")
+        var replay = completion
+        replay.instances[0].stateSince = loss.updatedAt
+        clock.now = Date(timeIntervalSince1970: 1797836640)
+        report([loss], to: restarted)
+        report([replay], to: restarted)
+        XCTAssertEqual(restarted.selection?.stateSince, completion.updatedAt)
+        XCTAssertTrue(restarted.attentionQueue.isEmpty)
+        XCTAssertTrue(alerts.isEmpty)
+    }
+
     func testCodexCompactionOnlyTemporarilyHidesTheSameTurn() {
         clock.now = Date(timeIntervalSince1970: 1797836640)
         for handled in [false, true] {

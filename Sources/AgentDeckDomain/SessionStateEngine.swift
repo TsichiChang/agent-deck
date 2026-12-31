@@ -1013,7 +1013,8 @@ public struct SessionStateEngine: Sendable {
                     resultsChanged = true
                 }
             }
-            if previous == nil, records[session.id]?.acknowledgement == result { continue }
+            // Rebuild the in-memory result even when disk only stored the acknowledgement.
+            // A later loss or compaction needs somewhere to record its replay timestamp.
             // A later host lookup can supply the real jump target for a previously
             // status-only result. A transient lookup failure must never erase it.
             if previous?.retired == true, previous?.hasObserved(result) == true { continue }
