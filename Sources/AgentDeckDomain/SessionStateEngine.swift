@@ -925,9 +925,7 @@ public struct SessionStateEngine: Sendable {
             // Keep the monitored root and its host questions during an older result replay.
             // Workers have independent clocks and must keep their own priority.
             var session = projectedSession
-            if let latest = records[id]?.latestResult, let event = session.confirmedResult,
-               latest.errorWatermarks == nil, event.errorWatermarks == nil, event.matchesSource(latest),
-               DeckSession.compareTimestampsDescending(event.stateSince, latest.stateSince) == .orderedDescending {
+            if let event = session.confirmedResult, records[id]?.isEarlierTurn(event) == true {
                 guard session.isAlive || (entry.hasPersistentHost && !session.instances.isEmpty) else { continue }
                 session.isEarlierTurnReplay = true
                 session.latestTurnEvidence = nil
@@ -993,11 +991,7 @@ public struct SessionStateEngine: Sendable {
             // Workers can temporarily hide the root's terminal event from all surfaces.
             guard let result = session.confirmedResult ?? session.latestTurnEvidence?.result(for: .stale) else { continue }
             let previous = records[session.id]?.result
-            if let latest = records[session.id]?.latestResult, latest.errorWatermarks == nil,
-               result.matchesSource(latest), result.errorWatermarks == nil,
-               DeckSession.compareTimestampsDescending(result.stateSince, latest.stateSince) == .orderedDescending {
-                continue
-            }
+            if records[session.id]?.isEarlierTurn(result) == true { continue }
             if var saved = previous, result == saved.watermark,
                let root = session.instances.first(where: { $0.instanceId == result.rootInstanceId }) {
                 if root.primaryState == .working && root.reason == "compacting" {
@@ -1209,11 +1203,11 @@ public struct SessionStateEngine: Sendable {
             if event.state == .working || event.state == .waitingInput { owners[session.id] = event }
         }
         guard !threads.isEmpty || !owners.isEmpty || !subagentIDs.isEmpty else { return false }
-        var retired: [String] = []
+        var retired: [(id: String, supersededAt: String?)] = []
         for (id, record) in records {
             guard let saved = record.result?.watermark, record.result?.retired != true else { continue }
             if subagentIDs.contains(id), saved.rootInstanceId == id {
-                retired.append(id)
+                retired.append((id, nil))
                 continue
             }
             guard let event = owners[id] ?? saved.resultThread.flatMap({ threads[$0] }) else { continue }
@@ -1228,12 +1222,13 @@ public struct SessionStateEngine: Sendable {
             let sameRoot = event.rootInstanceId == saved.rootInstanceId && event.matchesSource(saved)
             let sameThread = saved.resultThread != nil && event.resultThread == saved.resultThread
             guard sameRoot || sameThread else { continue }
-            retired.append(id)
+            retired.append((id, event.stateSince))
         }
-        for id in retired {
-            if !subagentIDs.contains(id) {
+        for (id, supersededAt) in retired {
+            if let supersededAt {
                 // Persist the identity independently of acceptance. A cold replay must stay silent.
                 records[id]?.result?.retired = true
+                records[id]?.result?.supersededAt = supersededAt
             } else if records[id]?.acknowledgement == nil {
                 records.removeValue(forKey: id)
             } else {

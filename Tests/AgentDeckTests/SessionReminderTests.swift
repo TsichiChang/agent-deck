@@ -162,6 +162,8 @@ final class SessionReminderTests: XCTestCase {
             replay.instances[0].turnGeneration = 0
             report([replay], to: reopened)
             XCTAssertTrue(reopened.attentionQueue.isEmpty)
+            XCTAssertEqual(reopened.selection?.displayState, .stale)
+            XCTAssertNil(reopened.selection?.confirmedResult)
             report([], to: reopened)
             XCTAssertTrue(reopened.sessions.isEmpty)
             clock.now.addTimeInterval(600)
