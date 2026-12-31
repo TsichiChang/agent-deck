@@ -935,9 +935,16 @@ public struct SessionStateEngine: Sendable {
 
         // A host question changes what needs attention, not the underlying
         // monitor instances or their execution counts (ADR-0002).
-        for (id, questions) in hosts.pendingQuestionsBySessionID {
-            guard let index = indexByID[id], projected[index].canReceiveHostQuestions else { continue }
-            projected[index].pendingHostQuestions = questions
+        if !hosts.pendingQuestionsBySessionID.isEmpty {
+            for index in projected.indices {
+                let session = projected[index]
+                var seen = Set<String>()
+                projected[index].pendingHostQuestions = session.hostQuestionSources.flatMap {
+                    hosts.pendingQuestionsBySessionID[$0] ?? []
+                }.filter { request in
+                    request.blockerId.map { seen.insert($0).inserted } ?? true
+                }
+            }
         }
 
         // Compare with the previous result before committing this snapshot's notification baseline.
@@ -1984,8 +1991,21 @@ extension DeckSession {
 extension DeckSession {
     /// T3 can publish a question after acknowledgement or loss of the Codex writer.
     /// Use the same eligibility for observing T3 and presenting its pending requests.
-    package var canReceiveHostQuestions: Bool {
-        guard host.kind == .t3, harness.supportsT3AsyncQuestions,
+    package var canReceiveHostQuestions: Bool { !hostQuestionSources.isEmpty }
+
+    fileprivate var hostQuestionSources: [String] {
+        guard host.kind == .t3 else { return [] }
+        var sources = acceptsOwnerQuestions ? [id] : []
+        for worker in instances where worker.sessionId != id && worker.harness.supportsT3AsyncQuestions
+            && worker.lifecycle == .alive && worker.primaryState.canHaveHostQuestions
+            && worker.primaryState != .stale && !Self.isTerminalExitReason(worker.reason) {
+            sources.append(worker.sessionId)
+        }
+        return sources
+    }
+
+    private var acceptsOwnerQuestions: Bool {
+        guard harness.supportsT3AsyncQuestions,
               !isCancelled, !isTerminalExitReason, state.canHaveHostQuestions,
               let root = rootInstanceId.flatMap({ id in instances.first { $0.instanceId == id } }) ?? instances.first,
               root.primaryState.canHaveHostQuestions, !Self.isTerminalExitReason(root.reason)

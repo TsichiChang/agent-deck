@@ -18,8 +18,9 @@ final class SessionReminderTests: XCTestCase {
     private struct Hosts: SessionHostResolving {
         let hosts: [String: DeckHost]
         var persistent: Set<String> = []
+        var questions: [String: [MonitorPendingBlocker]] = [:]
         func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
-            .init(hostsBySessionID: hosts, persistentHostSessionIDs: persistent)
+            .init(hostsBySessionID: hosts, persistentHostSessionIDs: persistent, pendingQuestionsBySessionID: questions)
         }
     }
 
@@ -73,6 +74,28 @@ final class SessionReminderTests: XCTestCase {
         XCTAssertNil(store.intent)
         report([completion, worker], to: store)
         XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+    }
+
+    func testT3WorkerQuestionsFollowTheirOwnerOrForkExactlyOnce() {
+        let request = MonitorPendingBlocker(blockerId: "t3:q", kind: "user_question")
+        let forkRequest = MonitorPendingBlocker(blockerId: "t3:f", kind: "user_question")
+        let hosts = Hosts(hosts: [
+            "agy:owner": .t3(.init(threadId: "main", environmentId: "local")),
+            "codex:c": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local")),
+            "codex:f": .t3(.init(threadId: "fork", sourceThreadId: "forkChild", forkedFromThreadId: "main",
+                                  environmentId: "local"))
+        ], questions: ["codex:c": [request, request], "codex:f": [forkRequest]])
+        let store = makeStore(hosts: hosts)
+        let rows = ["agy:owner", "codex:c", "codex:f"].map {
+            TestSupport.aggregate(id: $0, harness: $0 == "agy:owner" ? .agy : .codex,
+                                  state: .working, cwd: "/tmp", title: $0)
+        }
+        report(rows, to: store)
+        XCTAssertEqual(store.pendingCount, 2)
+        XCTAssertEqual(store.attentionQueue.first { $0.id == "agy:owner" }?.pendingHostQuestions, [request])
+        XCTAssertEqual(store.attentionQueue.first { $0.id == "t3:fork" }?.pendingHostQuestions, [forkRequest])
+        report([rows[0]], to: store)
+        XCTAssertEqual(store.pendingCount, 0)
     }
 
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
