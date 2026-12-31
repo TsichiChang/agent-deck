@@ -1,4 +1,3 @@
-import AgentDeckDomain
 import AppKit
 import ColorSync
 import CoreGraphics
@@ -22,10 +21,6 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
         // Old cg-vendor-model-serial-displayID records contain a temporary last component.
         guard id.hasPrefix("cg-"), savedID.hasPrefix(id + "-") else { return false }
         return UInt32(savedID.dropFirst(id.count + 1)) != nil
-    }
-
-    func layoutID(for target: ScreenLightDisplayTarget) -> String {
-        target.displayIDs.first(where: matches) ?? id
     }
 
     var resolutionText: String {

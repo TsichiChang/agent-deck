@@ -41,42 +41,37 @@ struct MenuBarLightTiming {
 
 @MainActor
 final class MenuBarLightController: NSObject {
-    struct ScreenGeometry: Equatable, Sendable {
-        let id: String
-        let frame: NSRect
-        let visible: NSRect
-    }
-
     private var light: MenuBarLight?
     private var timing: MenuBarLightTiming?
-    private var displayTarget: ScreenLightDisplayTarget { screenInventory.layout.selection }
     private var panels: [MenuBarLightPanel] = []
     let screenInventory: ScreenInventoryMonitor
-    private let frameProvider: (@MainActor (ScreenLightDisplayTarget) -> [NSRect])?
     private var reduceMotion = false
     var isVisible: Bool { panels.contains(where: \.isVisible) }
     var visibilityChanged: (() -> Void)?
 
-    init(
-        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor(),
-        frameProvider: (@MainActor (ScreenLightDisplayTarget) -> [NSRect])? = nil
-    ) {
+    init(screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor()) {
         self.screenInventory = screenInventory
-        self.frameProvider = frameProvider
         super.init()
         screenInventory.environmentChanged = { [weak self] in self?.environmentChanged() }
+    }
+
+    func update(_ signature: MenuBarStatusSignature, replay: Bool = false) {
+        update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget,
+               height: signature.lightBarHeight, replay: replay)
     }
 
     func update(
         _ next: MenuBarLight?,
         displayTarget nextTarget: ScreenLightDisplayTarget = .primary,
+        height: Int = ScreenLightHeight.standard,
         replay: Bool = false,
         at mediaTime: CFTimeInterval = CACurrentMediaTime()
     ) {
         let normalizedTarget = nextTarget.normalized()
-        guard replay || next != light || normalizedTarget != displayTarget else { return }
         let lightChanged = next != light
-        screenInventory.setSelection(normalizedTarget)
+        let layout = screenInventory.layout
+        guard replay || lightChanged || normalizedTarget != layout.selection || height != layout.height else { return }
+        screenInventory.setSelection(normalizedTarget, height: height)
         guard let next else {
             light = nil
             timing = nil
@@ -97,42 +92,16 @@ final class MenuBarLightController: NSObject {
         if wasVisible != isVisible { visibilityChanged?() }
     }
 
-    /// NSScreen uses global bottom-left coordinates. Only the reserved strip
-    /// above the visible frame belongs to the menu bar, including on a notched display.
-    nonisolated static func frame(screen: NSRect, visible: NSRect) -> NSRect? {
-        let height = screen.maxY - visible.maxY
-        guard height >= 16, height <= 64, screen.width > 0 else { return nil }
-        return NSRect(x: screen.minX, y: visible.maxY, width: screen.width, height: height)
-    }
-
-    nonisolated static func frames(
-        screens: [ScreenGeometry],
-        separateSpaces: Bool,
-        menuBarVisible: Bool,
-        target: ScreenLightDisplayTarget = .primary
-    ) -> [NSRect] {
-        ScreenLightLayout(
-            screens: screens, separateSpaces: separateSpaces, menuBarVisible: menuBarVisible, selection: target
-        ).frames
-    }
-
-    nonisolated static func frames(
-        screens: [(frame: NSRect, visible: NSRect)], separateSpaces: Bool, menuBarVisible: Bool
-    ) -> [NSRect] {
-        let geometries = screens.enumerated().map { index, item in
-            ScreenGeometry(id: "screen-\(index)", frame: item.frame, visible: item.visible)
-        }
-        return frames(
-            screens: geometries,
-            separateSpaces: separateSpaces,
-            menuBarVisible: menuBarVisible,
-            target: .all
-        )
+    /// NSScreen frames are in points, with the origin at the bottom left.
+    nonisolated static func frame(screen: NSRect, height: Int = ScreenLightHeight.standard) -> NSRect? {
+        guard !screen.isEmpty else { return nil }
+        let height = min(CGFloat(height), screen.height)
+        return NSRect(x: screen.minX, y: screen.maxY - height, width: screen.width, height: height)
     }
 
     private func refresh(lightChanged: Bool, replay: Bool = false) {
         guard let light else { return }
-        let frames = frameProvider?(displayTarget) ?? screenInventory.layout.frames
+        let frames = screenInventory.layout.frames
         let motionChanged = reduceMotion != screenInventory.environment.reduceMotion
         reduceMotion = screenInventory.environment.reduceMotion
 
@@ -167,11 +136,11 @@ final class MenuBarLightController: NSObject {
     private func removePanels() {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
-        screenInventory.recordVisibleFrames([])
+        screenInventory.recordVisibleFrames(nil)
     }
 }
 
-/// The menu bar keeps all mouse and keyboard input at either window level.
+/// Mouse and keyboard input stays with the controls under the top light.
 /// Core Animation moves the diffuser without a display link or an app-side timer.
 @MainActor
 final class MenuBarLightPanel: NSPanel {

@@ -24,53 +24,36 @@ struct ScreenEnvironment: Equatable, Sendable {
 /// Keep a target even when its strip is hidden. Visibility must never change the saved selection.
 struct ScreenLightLayout {
     struct Target {
-        let id: String
+        let id: CGDirectDisplayID
         let frame: NSRect?
     }
 
     let selection: ScreenLightDisplayTarget
+    let height: Int
     let isUsingPrimaryFallback: Bool
     private(set) var targets: [Target] = []
     private(set) var frames: [NSRect] = []
 
-    init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget) {
-        self.init(
-            screens: environment.displays.map {
-                .init(id: $0.layoutID(for: selection), frame: $0.frame, visible: $0.visibleFrame)
-            },
-            primaryIndex: environment.displays.firstIndex(where: \.isPrimary) ?? 0,
-            separateSpaces: environment.screensHaveSeparateSpaces,
-            menuBarVisible: environment.menuBarVisible,
-            reduceTransparency: environment.reduceTransparency,
-            selection: selection
-        )
-    }
-
-    init(
-        screens: [MenuBarLightController.ScreenGeometry],
-        primaryIndex: Int = 0,
-        separateSpaces: Bool,
-        menuBarVisible: Bool,
-        reduceTransparency: Bool = false,
-        selection: ScreenLightDisplayTarget
-    ) {
+    init(environment: ScreenEnvironment, selection: ScreenLightDisplayTarget, height: Int = ScreenLightHeight.standard) {
         let saved = selection.normalized()
         self.selection = saved
+        self.height = height
+        let screens = environment.displays
+        let primaryIndex = screens.firstIndex(where: \.isPrimary) ?? 0
         var selected = screens.indices.filter { index in
-            saved.includes(displayID: screens[index].id, isPrimary: index == primaryIndex)
+            switch saved.mode {
+            case .primary: index == primaryIndex
+            case .all: true
+            case .specific: saved.displayIDs.contains(where: screens[index].matches)
+            }
         }
         // Only disconnection changes the target. A hidden or idle display is still connected.
         isUsingPrimaryFallback = saved.mode == .specific && selected.isEmpty && screens.indices.contains(primaryIndex)
         if isUsingPrimaryFallback { selected.append(primaryIndex) }
-        // With independent Spaces the app-wide visibility flag cannot describe each screen.
-        let independent = separateSpaces && screens.count > 1
         for index in selected {
             let screen = screens[index]
-            let eligible = independent || (index == primaryIndex && menuBarVisible)
-            let frame = eligible && !reduceTransparency
-                ? MenuBarLightController.frame(screen: screen.frame, visible: screen.visible)
-                : nil
-            targets.append(Target(id: screen.id, frame: frame))
+            let frame = environment.reduceTransparency ? nil : MenuBarLightController.frame(screen: screen.frame, height: height)
+            targets.append(Target(id: screen.displayID, frame: frame))
             if let frame, !frames.contains(frame) { frames.append(frame) }
         }
     }
@@ -80,13 +63,13 @@ struct ScreenLightLayout {
 package final class ScreenInventoryMonitor: ObservableObject {
     private(set) var environment: ScreenEnvironment
     @Published private(set) var layout: ScreenLightLayout
-    @Published private var visibleFrames: [NSRect] = []
+    // nil means no effect. An empty array means a session light or screen trial is currently hidden.
+    @Published private var visibleFrames: [NSRect]?
     var environmentChanged: (() -> Void)?
     private let readEnvironment: @MainActor () -> ScreenEnvironment
     private var cancellables: Set<AnyCancellable> = []
 
     var displays: [ConnectedDisplayInfo] { environment.displays }
-    var screensHaveSeparateSpaces: Bool { environment.screensHaveSeparateSpaces }
 
     init(readEnvironment: @escaping @MainActor () -> ScreenEnvironment = ScreenEnvironment.current) {
         self.readEnvironment = readEnvironment
@@ -111,30 +94,27 @@ package final class ScreenInventoryMonitor: ObservableObject {
         let next = readEnvironment()
         if next != environment {
             environment = next
-            layout = ScreenLightLayout(environment: next, selection: layout.selection)
+            layout = ScreenLightLayout(environment: next, selection: layout.selection, height: layout.height)
         }
         environmentChanged?()
     }
 
-    func recordVisibleFrames(_ frames: [NSRect]) {
+    func recordVisibleFrames(_ frames: [NSRect]?) {
         if visibleFrames != frames { visibleFrames = frames }
     }
 
-    func setSelection(_ selection: ScreenLightDisplayTarget) {
-        guard layout.selection != selection else { return }
-        layout = ScreenLightLayout(environment: environment, selection: selection)
+    func setSelection(_ selection: ScreenLightDisplayTarget, height: Int) {
+        guard layout.selection != selection || layout.height != height else { return }
+        layout = ScreenLightLayout(environment: environment, selection: selection, height: height)
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
-        let target = layout.targets.first { $0.id == display.layoutID(for: layout.selection) }
+        let target = layout.targets.first { $0.id == display.displayID }
         return .resolve(
-            isLightEnabled: isLightEnabled,
+            isLightEnabled: isLightEnabled || visibleFrames != nil,
             isTargeted: target != nil,
-            isPrimary: display.isPrimary,
-            hasMenuBar: target?.frame != nil,
-            screensHaveSeparateSpaces: screensHaveSeparateSpaces,
             reduceTransparency: environment.reduceTransparency,
-            isVisible: target?.frame.map(visibleFrames.contains) ?? false
+            isVisible: target?.frame.map { visibleFrames?.contains($0) == true } ?? false
         )
     }
 }

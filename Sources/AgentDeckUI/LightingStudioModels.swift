@@ -5,15 +5,12 @@ import Foundation
 // MARK: - Mac Top Light Display Row Status Truth
 
 /// Single source of truth for per-display status badges in the Mac Top Light display list.
-/// Guarantees that when the Mac Top Light master switch is OFF, every display reports a muted
-/// non-active state (`未开启`) and never renders a contradictory green `展示中` badge.
+/// A screen trial can temporarily light the selected screens with the master switch off.
 public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     case disabled
     case standby
     case active
-    case menuBarHidden
     case systemHidden
-    case ineligible
     case unselected
 
     public var badgeTitle: String {
@@ -21,9 +18,7 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         case .disabled: "未开启"
         case .standby: "待机"
         case .active: "展示中"
-        case .menuBarHidden: "菜单栏已隐藏"
         case .systemHidden: "系统已隐藏"
-        case .ineligible: "无法展示"
         case .unselected: "未选中"
         }
     }
@@ -35,21 +30,12 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
     public static func resolve(
         isLightEnabled: Bool,
         isTargeted: Bool,
-        isPrimary: Bool,
-        hasMenuBar: Bool,
-        screensHaveSeparateSpaces: Bool,
         reduceTransparency: Bool = false,
         isVisible: Bool = false
     ) -> ScreenLightDisplayRowStatus {
         guard isLightEnabled else { return .disabled }
         guard isTargeted else { return .unselected }
         if reduceTransparency { return .systemHidden }
-        if !screensHaveSeparateSpaces && !isPrimary {
-            return .ineligible
-        }
-        if !hasMenuBar {
-            return .menuBarHidden
-        }
         return isVisible ? .active : .standby
     }
 }
