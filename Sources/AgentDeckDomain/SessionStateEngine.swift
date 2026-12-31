@@ -1474,42 +1474,11 @@ public struct SessionStateEngine: Sendable {
             aggregatedState = primary.aggregatedState
         }
 
-        var mergedInstances = primary.instances
-        var seenInstanceIDs = Set(mergedInstances.map(\.instanceId))
-        var attentionInstances = primary.attentionInstances
-        var seenAttentionIDs = Set(attentionInstances)
-        var counts = primary.countsByState
-        var latestUpdatedAt = primary.updatedAt
-
-        for child in contributing {
-            if DeckSession.compareTimestampsDescending(child.updatedAt, latestUpdatedAt) == .orderedAscending {
-                latestUpdatedAt = child.updatedAt
-            }
-            for inst in child.instances where seenInstanceIDs.insert(inst.instanceId).inserted {
-                mergedInstances.append(inst)
-                incrementCounts(&counts, for: inst)
-            }
-            for attID in child.attentionInstances where seenAttentionIDs.insert(attID).inserted {
-                attentionInstances.append(attID)
-            }
-        }
-
-        return MonitorSessionAggregate(
-            sessionId: primary.sessionId,
-            harness: primary.harness,
-            rootInstanceId: primary.rootInstanceId ?? primary.sessionId,
-            groupId: primary.groupId,
-            aggregatedState: aggregatedState,
-            rootState: primary.rootState,
-            rootReason: primary.rootReason,
-            hasDegradedNodes: primary.hasDegradedNodes || hasContributingError,
-            countsByState: counts,
-            attentionInstances: attentionInstances,
-            archived: false,
-            updatedAt: latestUpdatedAt,
-            evictionScheduledAt: primary.evictionScheduledAt,
-            instances: mergedInstances
-        )
+        var owner = primary
+        owner.aggregatedState = aggregatedState
+        owner.rootInstanceId = primary.rootInstanceId ?? primary.sessionId
+        owner.hasDegradedNodes = primary.hasDegradedNodes || hasContributingError
+        return mergingInstances(from: contributing, into: owner)
     }
 
     private static func synthesizeOwnerProxy(
@@ -1517,52 +1486,41 @@ public struct SessionStateEngine: Sendable {
         primary: MonitorSessionAggregate,
         activeSubagents: [MonitorSessionAggregate]
     ) -> MonitorSessionAggregate {
-        var hasWaiting = false
-        var hasWorking = false
-        var hasError = false
-        var mergedInstances: [MonitorInstanceState] = []
-        var seenInstanceIDs = Set<String>()
-        var attentionInstances: [String] = []
-        var seenAttentionIDs = Set<String>()
-        var counts = MonitorStateCounts.zero
-        var latestUpdatedAt = primary.updatedAt
-
-        for sub in activeSubagents {
-            switch sub.aggregatedState {
-            case .waitingInput: hasWaiting = true
-            case .working: hasWorking = true
-            case .error: hasError = true
-            default: break
-            }
-            if DeckSession.compareTimestampsDescending(sub.updatedAt, latestUpdatedAt) == .orderedAscending {
-                latestUpdatedAt = sub.updatedAt
-            }
-            for inst in sub.instances where seenInstanceIDs.insert(inst.instanceId).inserted {
-                mergedInstances.append(inst)
-                incrementCounts(&counts, for: inst)
-            }
-            for attID in sub.attentionInstances where seenAttentionIDs.insert(attID).inserted {
-                attentionInstances.append(attID)
-            }
-        }
-
-        let aggregatedState: DeckState = hasWaiting ? .waitingInput : (hasWorking ? .working : .error)
-        return MonitorSessionAggregate(
+        // activeSubagentEarlier has already selected the highest-priority worker.
+        let proxy = MonitorSessionAggregate(
             sessionId: ownerKey,
             harness: primary.harness,
             rootInstanceId: primary.rootInstanceId ?? primary.sessionId,
             groupId: primary.groupId,
-            aggregatedState: aggregatedState,
+            aggregatedState: primary.aggregatedState,
             rootState: primary.rootState,
             rootReason: primary.rootReason,
-            hasDegradedNodes: hasError,
-            countsByState: counts,
-            attentionInstances: attentionInstances,
-            archived: false,
-            updatedAt: latestUpdatedAt,
-            evictionScheduledAt: nil,
-            instances: mergedInstances
+            hasDegradedNodes: activeSubagents.contains { $0.aggregatedState == .error },
+            updatedAt: primary.updatedAt,
+            instances: []
         )
+        return mergingInstances(from: activeSubagents, into: proxy)
+    }
+
+    private static func mergingInstances(
+        from contributors: [MonitorSessionAggregate], into owner: MonitorSessionAggregate
+    ) -> MonitorSessionAggregate {
+        var merged = owner
+        var seenInstances = Set(owner.instances.map(\.instanceId))
+        var seenAttention = Set(owner.attentionInstances)
+        for child in contributors {
+            if DeckSession.compareTimestampsDescending(child.updatedAt, merged.updatedAt) == .orderedAscending {
+                merged.updatedAt = child.updatedAt
+            }
+            for instance in child.instances where seenInstances.insert(instance.instanceId).inserted {
+                merged.instances.append(instance)
+                incrementCounts(&merged.countsByState, for: instance)
+            }
+            for id in child.attentionInstances where seenAttention.insert(id).inserted {
+                merged.attentionInstances.append(id)
+            }
+        }
+        return merged
     }
 
     private static func incrementCounts(_ counts: inout MonitorStateCounts, for instance: MonitorInstanceState) {
