@@ -293,8 +293,8 @@ public struct SessionStateEngine: Sendable {
 
     private var watermarks: [String: SessionStateWatermark]
     private struct TransitionBaseline: Sendable {
-        let execution: DeckState
         let display: DeckState
+        let lastCompletion: SessionStateWatermark?
     }
     private var knownStates: [String: TransitionBaseline] = [:]
     private var lastHosts: ResolvedSnapshotHosts = .init()
@@ -932,19 +932,22 @@ public struct SessionStateEngine: Sendable {
                 continue
             }
             let previous = knownStates[session.id]
-            // A host question can still be visible while the execution source is lost.
-            let execution = session.isStale ? previous?.execution ?? .stale : session.state
-            nextKnown[session.id] = TransitionBaseline(execution: execution, display: current)
-            guard let previous, previous.display != current else {
-                continue
+            // Host questions and delegated work can hide a completion and reveal it again.
+            // Remember the result independently of display changes and user acceptance.
+            // A matching disk replay with generation zero must not replace the live turn counter.
+            let newCompletion = session.confirmedResult.flatMap { result in
+                result.state == .finished && !result.matchesAcknowledgement(previous?.lastCompletion) ? result : nil
             }
+            nextKnown[session.id] = TransitionBaseline(
+                display: current, lastCompletion: newCompletion ?? previous?.lastCompletion
+            )
+            guard let previous else { continue }
             switch current {
-            case .waitingInput:
+            case .waitingInput where previous.display != current:
                 changes.append(session)
-            case .error where session.hasUnseenError:
+            case .error where previous.display != current && session.hasUnseenError:
                 changes.append(session)
-            // Answering a question may uncover an existing result. Only notify a new completion.
-            case .finished where previous.execution != .finished && session.isAlive
+            case .finished where newCompletion != nil && session.isAlive
                 && !session.isTerminalExitReason && session.hasUnseenFinished:
                 changes.append(session)
             default:
@@ -1553,12 +1556,19 @@ private extension MonitorSessionAggregate {
         if observed.cancellationReason != nil
             || root.primaryState == .working || root.primaryState == .waitingInput || root.primaryState == .idle
             || (root.primaryState == .finished && root.reason == "turn_completed" && aggregatedState != .stale) {
+            // A disk scan can replay the very same completion without the live turn counter.
+            // Keep the stronger evidence for acceptance while that scan is on screen.
+            if observed.state == .finished, observed.turnGeneration == 0, let previous, previous.harness == harness,
+               let prior = previous.latestTurnEvidence, prior.turnGeneration != 0,
+               observed.hostThreadId == prior.hostThreadId, observed.matchesAcknowledgement(prior) {
+                return prior
+            }
             return observed
         }
         guard root.primaryState == .stale || (root.primaryState == .finished && root.reason == "exited"),
               let previous, previous.harness == harness,
               let prior = previous.latestTurnEvidence, observed.matchesSource(prior),
-              prior.turnGeneration == root.turnGeneration else { return nil }
+              prior.turnGeneration == root.turnGeneration || previous.turnGeneration == root.turnGeneration else { return nil }
         if let process = root.process,
            let original = previous.instances.first(where: { $0.instanceId == root.instanceId })?.process,
            process.pid != original.pid || process.startedAt != original.startedAt { return nil }
