@@ -200,93 +200,43 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertEqual(status().lightBar, status(running: 2).lightBar)
     }
 
-    private func frames(
-        screens: [(frame: NSRect, visible: NSRect)], separateSpaces: Bool, menuBarVisible: Bool,
-        target: ScreenLightDisplayTarget = .all
-    ) -> [NSRect] {
-        let displays = screens.enumerated().map { index, screen in
+    private func frames(screens: [NSRect], target: ScreenLightDisplayTarget = .all) -> [NSRect] {
+        let displays = screens.enumerated().map { index, frame in
             ConnectedDisplayInfo(
                 id: "screen-\(index)", displayID: UInt32(index + 1), name: "显示器 \(index + 1)",
-                frame: screen.frame, visibleFrame: screen.visible,
-                isPrimary: index == 0, isBuiltIn: false, positionLabel: nil
+                frame: frame, isPrimary: index == 0, isBuiltIn: false, positionLabel: nil
             )
         }
-        let environment = ScreenEnvironment(
-            displays: displays, screensHaveSeparateSpaces: separateSpaces, menuBarVisible: menuBarVisible
-        )
-        return ScreenLightLayout(environment: environment, selection: target).frames
+        return ScreenLightLayout(environment: ScreenEnvironment(displays: displays), selection: target).frames
     }
 
     @MainActor
     func testTopLightUses24PointsAcrossTheFullScreenWidthRegardlessOfMenuBarHeight() {
         let laptop = NSRect(x: 0, y: 0, width: 1728, height: 1117)
-        let work = NSRect(x: 0, y: 58, width: 1728, height: 1026)
         let external = NSRect(x: -1920, y: -120, width: 1920, height: 1080)
-        let leftDock = NSRect(x: -1850, y: -120, width: 1850, height: 1056)
-        for available in [leftDock, external] {
-            XCTAssertEqual(frames(
-                screens: [(laptop, work), (external, available)], separateSpaces: true, menuBarVisible: true
-            ), [NSRect(x: 0, y: 1093, width: 1728, height: 24), NSRect(x: -1920, y: 936, width: 1920, height: 24)])
-        }
+        let above = NSRect(x: -180, y: 1117, width: 2560, height: 1440)
+        XCTAssertEqual(frames(screens: [laptop, external, above]), [
+            NSRect(x: 0, y: 1093, width: 1728, height: 24),
+            NSRect(x: -1920, y: 936, width: 1920, height: 24),
+            NSRect(x: -180, y: 2533, width: 2560, height: 24)
+        ])
         XCTAssertNil(MenuBarLightController.frame(screen: .zero))
     }
 
-    @MainActor
-    func testIndependentDisplaysKeepBothStripsWhenEitherMenuBarIsHidden() {
-        let main = NSRect(x: 0, y: 0, width: 1728, height: 1117)
-        let above = NSRect(x: -180, y: 1117, width: 2560, height: 1440)
-        let mainWork = NSRect(x: 0, y: 0, width: 1728, height: 1084)
-        let aboveWork = NSRect(x: -180, y: 1117, width: 2560, height: 1416)
-        let mainBar = NSRect(x: 0, y: 1093, width: 1728, height: 24)
-        let aboveBar = NSRect(x: -180, y: 2533, width: 2560, height: 24)
-
-        XCTAssertEqual(frames(
-            screens: [(main, mainWork), (above, aboveWork)], separateSpaces: true, menuBarVisible: true
-        ), [mainBar, aboveBar])
-        XCTAssertEqual(frames(
-            screens: [(main, main), (above, aboveWork)], separateSpaces: true, menuBarVisible: false
-        ), [mainBar, aboveBar])
-        XCTAssertEqual(frames(
-            screens: [(main, mainWork), (above, above)], separateSpaces: true, menuBarVisible: true
-        ), [mainBar, aboveBar])
-        XCTAssertEqual(frames(
-            screens: [(main, main), (above, above)], separateSpaces: true, menuBarVisible: false
-        ), [mainBar, aboveBar])
-    }
-
-    @MainActor
-    func testSharedSpacesIncludeAllScreensAndMirrorsDoNotDuplicateTheLight() {
-        let laptop = (NSRect(x: 0, y: 0, width: 1728, height: 1117), NSRect(x: 0, y: 0, width: 1728, height: 1084))
-        let external = (NSRect(x: -1920, y: 0, width: 1920, height: 1080), NSRect(x: -1920, y: 0, width: 1920, height: 1056))
+    func testAllScreensDeduplicatesIdenticalDesktopsAndPreservesEachTopEdge() {
+        let laptop = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let external = NSRect(x: -1920, y: 0, width: 1920, height: 1080)
         let laptopBar = NSRect(x: 0, y: 1093, width: 1728, height: 24)
         let externalBar = NSRect(x: -1920, y: 1056, width: 1920, height: 24)
-        XCTAssertEqual(frames(
-            screens: [laptop, laptop], separateSpaces: true, menuBarVisible: true
-        ), [laptopBar])
-        XCTAssertEqual(frames(
-            screens: [laptop, external], separateSpaces: false, menuBarVisible: true
-        ), [laptopBar, externalBar])
-        XCTAssertEqual(frames(
-            screens: [external, laptop], separateSpaces: false, menuBarVisible: false
-        ), [externalBar, laptopBar])
-        XCTAssertEqual(frames(
-            screens: [laptop], separateSpaces: true, menuBarVisible: false
-        ), [laptopBar])
+        XCTAssertEqual(frames(screens: [laptop, laptop]), [laptopBar])
+        XCTAssertEqual(frames(screens: [external, laptop]), [externalBar, laptopBar])
+        XCTAssertEqual(frames(screens: [laptop]), [laptopBar])
     }
 
     func testMultiScreenDisplayTargetFiltersSpecificScreensAllScreensAndNormalizes() throws {
-        let primary = (
-            NSRect(x: 0, y: 0, width: 1728, height: 1117),
-            NSRect(x: 0, y: 0, width: 1728, height: 1084)
-        )
-        let leftExternal = (
-            NSRect(x: -2560, y: 0, width: 2560, height: 1440),
-            NSRect(x: -2560, y: 0, width: 2560, height: 1416)
-        )
-        let rightExternal = (
-            NSRect(x: 1728, y: 0, width: 2560, height: 1440),
-            NSRect(x: 1728, y: 0, width: 2560, height: 1416)
-        )
+        let primary = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let leftExternal = NSRect(x: -2560, y: 0, width: 2560, height: 1440)
+        let rightExternal = NSRect(x: 1728, y: 0, width: 2560, height: 1440)
         let primaryBar = NSRect(x: 0, y: 1093, width: 1728, height: 24)
         let leftBar = NSRect(x: -2560, y: 1416, width: 2560, height: 24)
         let rightBar = NSRect(x: 1728, y: 1416, width: 2560, height: 24)
@@ -294,46 +244,36 @@ final class MenuBarLightTests: XCTestCase {
 
         // .all displays on all 3 screens
         XCTAssertEqual(
-            frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: .all),
+            frames(screens: screens, target: .all),
             [primaryBar, leftBar, rightBar]
         )
 
         // .specific with 1 external display shows only on that display
         let onlyRight = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["screen-2"])
         XCTAssertEqual(
-            frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: onlyRight),
+            frames(screens: screens, target: onlyRight),
             [rightBar]
         )
 
         // .specific with a subset (2 of 3) displays only on the selected pair
         let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["screen-0", "screen-1"])
         XCTAssertEqual(
-            frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: pair),
+            frames(screens: screens, target: pair),
             [primaryBar, leftBar]
         )
 
         // With every chosen display disconnected, only the primary takes over.
         let unplugged = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["UUID-HOME-TV"])
         XCTAssertEqual(
-            frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: unplugged),
+            frames(screens: screens, target: unplugged),
             [primaryBar]
         )
 
         // Clearing the last selection returns to the primary display.
         let noneSelected = ScreenLightDisplayTarget(mode: .specific, displayIDs: [])
         XCTAssertEqual(
-            frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: noneSelected),
+            frames(screens: screens, target: noneSelected),
             [primaryBar]
-        )
-
-        // A display without its own menu bar can be selected alone or as part of a group.
-        XCTAssertEqual(
-            frames(screens: screens, separateSpaces: false, menuBarVisible: true, target: onlyRight),
-            [rightBar]
-        )
-        XCTAssertEqual(
-            frames(screens: screens, separateSpaces: false, menuBarVisible: true, target: pair),
-            [primaryBar, leftBar]
         )
 
         // Normalization deduplicates IDs, trims whitespace, prunes orphan names, and round-trips through JSON.

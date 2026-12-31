@@ -206,13 +206,12 @@ extension SettingsConsolidationAndFocusTests {
         let left = ConnectedDisplayInfo(
             id: "B", displayID: 2, name: "外接屏幕",
             frame: NSRect(x: -15800, y: -14300, width: 800, height: 600),
-            visibleFrame: NSRect(x: -15800, y: -14300, width: 800, height: 600),
             isPrimary: false, isBuiltIn: false, positionLabel: nil
         )
         let leftBar = NSRect(x: -15800, y: -13724, width: 800, height: 24)
         let primaryBar = MacLightDisplayFixture.builtInBar
         fixture.screens.environment = ScreenEnvironment(
-            displays: [left, MacLightDisplayFixture.builtIn], screensHaveSeparateSpaces: false, menuBarVisible: false
+            displays: [left, MacLightDisplayFixture.builtIn]
         )
         fixture.startWork()
         func check(_ windows: [NSDictionary]?, _ expected: [NSRect], line: UInt = #line) {
@@ -245,8 +244,6 @@ extension SettingsConsolidationAndFocusTests {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
         fixture.screens.environment.displays.append(MacLightDisplayFixture.external)
-        fixture.screens.environment.menuBarVisible = false
-        fixture.screens.environment.screensHaveSeparateSpaces = false
         fixture.screens.windows = [MacLightDisplayFixture.windowB]
         fixture.startWork()
         let host = fixture.host()

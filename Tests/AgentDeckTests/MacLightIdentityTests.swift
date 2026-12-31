@@ -9,14 +9,11 @@ private typealias Device = ScreenDisplayIdentity.OnlineDisplay
 @MainActor
 private enum Desk {
     static let a = Device(displayID: 1, vendor: 1, model: 2, serial: 100, isBuiltIn: true,
-                          name: "内置屏幕", frame: MacLightDisplayFixture.builtIn.frame,
-                          visibleFrame: MacLightDisplayFixture.builtIn.visibleFrame)
+                          name: "内置屏幕", frame: MacLightDisplayFixture.builtIn.frame)
     static let b = Device(displayID: 2, vendor: 3, model: 4, serial: 200, uuid: UUID(),
-                          name: "工位屏", frame: MacLightDisplayFixture.external.frame,
-                          visibleFrame: MacLightDisplayFixture.external.visibleFrame)
+                          name: "工位屏", frame: MacLightDisplayFixture.external.frame)
     static let c = Device(displayID: 3, vendor: 3, model: 4, serial: 300, uuid: UUID(),
-                          name: "工位屏", frame: NSRect(x: -12900, y: -15000, width: 1200, height: 800),
-                          visibleFrame: NSRect(x: -12900, y: -15000, width: 1200, height: 776))
+                          name: "工位屏", frame: NSRect(x: -12900, y: -15000, width: 1200, height: 800))
     static let leftBar = MacLightDisplayFixture.externalBar
     static let rightBar = NSRect(x: -12900, y: -14224, width: 1200, height: 24)
 }
@@ -55,7 +52,6 @@ extension SettingsConsolidationAndFocusTests {
         var b = Desk.b
         var c = Desk.c
         swap(&b.frame, &c.frame)
-        swap(&b.visibleFrame, &c.visibleFrame)
         fixture.connect([Desk.a, c, b])
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
@@ -71,7 +67,6 @@ extension SettingsConsolidationAndFocusTests {
         var member = Desk.b
         member.name = ""
         member.frame = .zero
-        member.visibleFrame = .zero
         // The device is identifiable again before the drawable desktop arrives.
         fixture.connect([Desk.a, member])
         host.pumpLayout()
@@ -249,7 +244,6 @@ extension SettingsConsolidationAndFocusTests {
         duplicate.displayID = 4
         duplicate.name = "备用屏"
         duplicate.frame.origin.y += 800
-        duplicate.visibleFrame.origin.y += 800
         fixture.connect([Desk.a, Desk.b, duplicate, Desk.c])
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
@@ -406,12 +400,10 @@ extension SettingsConsolidationAndFocusTests {
         var movedB = Desk.b
         movedB.displayID = 9
         movedB.frame = Desk.c.frame
-        movedB.visibleFrame = Desk.c.visibleFrame
         movedB.uuid = UUID()
         var movedC = Desk.c
         movedC.displayID = Desk.b.displayID
         movedC.frame = Desk.b.frame
-        movedC.visibleFrame = Desk.b.visibleFrame
         movedC.uuid = Desk.b.uuid
         do {
             let fixture = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))

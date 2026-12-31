@@ -6,7 +6,7 @@ import XCTest
 
 private extension ConnectedDisplayInfo {
     func settingPrimary(_ primary: Bool) -> Self {
-        Self(id: id, displayID: displayID, name: name, frame: frame, visibleFrame: visibleFrame,
+        Self(id: id, displayID: displayID, name: name, frame: frame,
              isPrimary: primary, isBuiltIn: isBuiltIn, positionLabel: positionLabel)
     }
 }
@@ -15,7 +15,6 @@ private extension MacLightDisplayFixture {
     static let projector = ConnectedDisplayInfo(
         id: "C", displayID: 3, name: "投影仪",
         frame: NSRect(x: -12900, y: -15000, width: 800, height: 600),
-        visibleFrame: NSRect(x: -12900, y: -15000, width: 800, height: 576),
         isPrimary: false, isBuiltIn: false, positionLabel: nil
     )
     static let projectorBar = NSRect(x: -12900, y: -14424, width: 800, height: 24)
@@ -148,7 +147,6 @@ extension SettingsConsolidationAndFocusTests {
         let d = ConnectedDisplayInfo(
             id: "D", displayID: 4, name: "会议屏",
             frame: NSRect(x: -12100, y: -15000, width: 900, height: 700),
-            visibleFrame: NSRect(x: -12100, y: -15000, width: 900, height: 676),
             isPrimary: false, isBuiltIn: false, positionLabel: nil
         )
         let barA = MacLightDisplayFixture.builtInBar

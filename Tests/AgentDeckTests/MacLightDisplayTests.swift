@@ -11,13 +11,11 @@ struct MacLightDisplayFixture {
     static let builtIn = ConnectedDisplayInfo(
         id: "A", displayID: 1, name: "内置屏幕",
         frame: NSRect(x: -15000, y: -15000, width: 900, height: 700),
-        visibleFrame: NSRect(x: -15000, y: -15000, width: 900, height: 676),
         isPrimary: true, isBuiltIn: true, positionLabel: nil
     )
     static let external = ConnectedDisplayInfo(
         id: "B", displayID: 2, name: "外接屏幕",
         frame: NSRect(x: -14100, y: -15000, width: 1200, height: 800),
-        visibleFrame: NSRect(x: -14100, y: -15000, width: 1200, height: 776),
         isPrimary: false, isBuiltIn: false, positionLabel: nil
     )
     static let externalBar = NSRect(x: -14100, y: -14224, width: 1200, height: 24)
@@ -324,7 +322,6 @@ extension SettingsConsolidationAndFocusTests {
         let resized = ConnectedDisplayInfo(
             id: "A", displayID: 1, name: "内置屏幕",
             frame: NSRect(x: -13200, y: -14200, width: 1100, height: 900),
-            visibleFrame: NSRect(x: -13200, y: -14200, width: 1100, height: 876),
             isPrimary: true, isBuiltIn: true, positionLabel: nil
         )
         let resizedBar = NSRect(x: -13200, y: -13324, width: 1100, height: 24)
@@ -359,7 +356,7 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [originalBar])
     }
 
-    func testMacLightStaysOnBothScreensWithoutMenuBarsOrSeparateSpaces() throws {
+    func testMacLightStaysOnBothScreensWhenTheIconIsDisabledAndTheSpaceChanges() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
         fixture.screens.environment.displays.append(MacLightDisplayFixture.external)
@@ -371,10 +368,11 @@ extension SettingsConsolidationAndFocusTests {
         let all = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "所有屏幕", role: .button))
         XCTAssertTrue(all.accessibilityPerformPress())
         XCTAssertTrue(fixture.settings.store.edit(.menuBarIconEnabled(false)))
-        for (visible, separate) in [(true, true), (false, true), (false, false), (true, false)] {
-            fixture.screens.environment.menuBarVisible = visible
-            fixture.screens.environment.screensHaveSeparateSpaces = separate
-            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        for (center, name) in [
+            (NotificationCenter.default, NSApplication.didChangeScreenParametersNotification),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.activeSpaceDidChangeNotification)
+        ] {
+            center.post(name: name, object: nil)
             host.pumpLayout()
             XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
             for name in ["内置屏幕", "外接屏幕"] {

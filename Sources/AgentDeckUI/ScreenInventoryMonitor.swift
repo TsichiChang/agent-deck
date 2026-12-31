@@ -5,8 +5,6 @@ import Combine
 
 struct ScreenEnvironment: Equatable, Sendable {
     var displays: [ConnectedDisplayInfo]
-    var screensHaveSeparateSpaces = true
-    var menuBarVisible = true
     var reduceTransparency = false
     var reduceMotion = false
     var fullScreenWindows: [CGDirectDisplayID: Set<ScreenFullScreenWindow.ID>] = [:]
@@ -22,8 +20,6 @@ struct ScreenEnvironment: Equatable, Sendable {
     static func current() -> Self {
         ScreenEnvironment(
             displays: ScreenDisplayIdentity.connectedDisplays(),
-            screensHaveSeparateSpaces: NSScreen.screensHaveSeparateSpaces,
-            menuBarVisible: NSMenu.menuBarVisible(),
             reduceTransparency: NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
             reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         )

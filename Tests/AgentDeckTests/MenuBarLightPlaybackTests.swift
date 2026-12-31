@@ -12,7 +12,6 @@ final class MenuBarLightPlaybackTests: XCTestCase {
     private let c = ConnectedDisplayInfo(
         id: "C", displayID: 3, name: "另一块外接屏幕",
         frame: NSRect(x: -12900, y: -15000, width: 1728, height: 1117),
-        visibleFrame: NSRect(x: -12900, y: -15000, width: 1728, height: 1093),
         isPrimary: false, isBuiltIn: false, positionLabel: nil
     )
     private lazy var screens = MacLightDisplayFixture.Screens()
@@ -120,7 +119,6 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         let moved = ConnectedDisplayInfo(
             id: b.id, displayID: b.displayID, name: b.name,
             frame: NSRect(x: -15400, y: -14200, width: 2560, height: 1440),
-            visibleFrame: NSRect(x: -15400, y: -14200, width: 2560, height: 1416),
             isPrimary: false, isBuiltIn: false, positionLabel: nil
         )
         connect(a, moved)
