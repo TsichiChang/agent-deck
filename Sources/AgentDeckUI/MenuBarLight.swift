@@ -8,6 +8,8 @@ import QuartzCore
 /// Keep the menu bar light and badge count aligned with the configured lighting
 /// priority order. Neither an attached keyboard nor an open window is required.
 struct MenuBarLight: Equatable, Sendable {
+    // A higher-priority alert can use exactly the same flash settings.
+    let state: AmbientStateKey
     let rule: AmbientStateRule
     let brightness: Double
     let transition: Double
@@ -17,6 +19,7 @@ struct MenuBarLight: Equatable, Sendable {
         let normalized = lighting.normalized()
         let rule = normalized.rule(for: key)
         guard rule.enabled, rule.style != .releaseNative else { return nil }
+        state = key
         self.rule = rule
         brightness = normalized.brightness
         let urgent = key == .error || key == .waitingInput
@@ -28,6 +31,13 @@ struct MenuBarLight: Equatable, Sendable {
         guard let key = tone.ambientStateKey else { return nil }
         self.init(state: key, lighting: lighting)
     }
+}
+
+/// Core Animation uses the same media clock in every window. A display joining
+/// during a tint change also needs the original gradient, even after a relayout.
+struct MenuBarLightTiming {
+    let startedAt: CFTimeInterval
+    let fromColors: [CGColor]?
 }
 
 struct ConnectedDisplayInfo: Identifiable, Equatable, Sendable {
@@ -155,6 +165,7 @@ final class MenuBarLightController: NSObject {
     }
 
     private var light: MenuBarLight?
+    private var timing: MenuBarLightTiming?
     private var displayTarget: ScreenLightDisplayTarget { screenInventory.layout.selection }
     private var panels: [MenuBarLightPanel] = []
     let screenInventory: ScreenInventoryMonitor
@@ -173,15 +184,25 @@ final class MenuBarLightController: NSObject {
         screenInventory.environmentChanged = { [weak self] in self?.environmentChanged() }
     }
 
-    func update(_ next: MenuBarLight?, displayTarget nextTarget: ScreenLightDisplayTarget = .all, replay: Bool = false) {
+    func update(
+        _ next: MenuBarLight?,
+        displayTarget nextTarget: ScreenLightDisplayTarget = .all,
+        replay: Bool = false,
+        at mediaTime: CFTimeInterval = CACurrentMediaTime()
+    ) {
         let normalizedTarget = nextTarget.normalized()
         guard replay || next != light || normalizedTarget != displayTarget else { return }
         let lightChanged = next != light
         screenInventory.setSelection(normalizedTarget)
         guard let next else {
             light = nil
+            timing = nil
             removePanels()
             return
+        }
+        // Joining or moving a display never starts a new occurrence.
+        if lightChanged || replay {
+            timing = MenuBarLightTiming(startedAt: mediaTime, fromColors: panels.first?.currentColors)
         }
         light = next
         refresh(lightChanged: lightChanged, replay: replay)
@@ -253,7 +274,7 @@ final class MenuBarLightController: NSObject {
 
         for panel in panels {
             if replay || lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
-                panel.display(light, reduceMotion: reduceMotion, replay: replay)
+                panel.display(light, reduceMotion: reduceMotion, timing: timing)
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
@@ -297,8 +318,10 @@ final class MenuBarLightPanel: NSPanel {
         setFrame(frame, display: false)
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, replay: Bool = false) {
-        strip.display(light, reduceMotion: reduceMotion, replay: replay)
+    fileprivate var currentColors: [CGColor]? { strip.currentColors }
+
+    func display(_ light: MenuBarLight, reduceMotion: Bool, timing: MenuBarLightTiming? = nil) {
+        strip.display(light, reduceMotion: reduceMotion, timing: timing)
     }
 }
 
@@ -308,6 +331,7 @@ final class MenuBarLightBandView: NSView {
     let band = CAGradientLayer()
     private let gradientAlphas: [CGFloat]
     private var currentLight: MenuBarLight?
+    private var timing: MenuBarLightTiming?
     private var currentTrialID: UUID?
     private var reduceMotion = false
 
@@ -331,22 +355,27 @@ final class MenuBarLightBandView: NSView {
         if let currentLight { render(currentLight) }
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil, replay: Bool = false) {
+    fileprivate var currentColors: [CGColor]? {
+        (band.presentation()?.colors ?? band.colors) as? [CGColor]
+    }
+
+    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil, timing: MenuBarLightTiming? = nil) {
         let newTrial = trialID != nil && trialID != currentTrialID
         currentTrialID = trialID
-        guard replay || newTrial || currentLight != light || self.reduceMotion != reduceMotion || band.frame != bounds else { return }
+        guard timing != nil || newTrial || currentLight != light ||
+                self.reduceMotion != reduceMotion || band.frame != bounds else { return }
+        self.timing = timing ?? MenuBarLightTiming(startedAt: CACurrentMediaTime(), fromColors: currentColors)
         currentLight = light
         self.reduceMotion = reduceMotion
         render(light)
     }
 
     private func render(_ light: MenuBarLight) {
-        guard let (r, g, b) = DeckColorHex.rgbBytes(light.rule.color) else { return }
+        guard let timing, let (r, g, b) = DeckColorHex.rgbBytes(light.rule.color) else { return }
         let color = NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
         let rule = light.rule
         let peak = Float(light.brightness * rule.maxBrightness)
         let floor = max(0.19, Float(rule.minBrightness / rule.maxBrightness))
-        let oldColors = band.presentation()?.colors ?? band.colors
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -357,8 +386,9 @@ final class MenuBarLightBandView: NSView {
         band.opacity = peak
         guard !reduceMotion else { return }
 
-        if let oldColors, light.transition > 0 {
+        if let oldColors = timing.fromColors, light.transition > 0 {
             let fade = CABasicAnimation(keyPath: "colors")
+            fade.beginTime = band.convertTime(timing.startedAt, from: nil)
             fade.fromValue = oldColors
             fade.toValue = band.colors
             fade.duration = light.transition
@@ -379,6 +409,7 @@ final class MenuBarLightBandView: NSView {
             mask.addSublayer(beam)
             band.mask = mask
             let sweep = CABasicAnimation(keyPath: "position.x")
+            sweep.beginTime = beam.convertTime(timing.startedAt, from: nil)
             sweep.fromValue = width * (returns ? 0.06 : -0.48)
             sweep.toValue = width * (returns ? 0.94 : 1.48)
             sweep.duration = max(3, rule.periodSeconds) / (returns ? 2 : 1)
@@ -391,6 +422,7 @@ final class MenuBarLightBandView: NSView {
             let flash = rule.style == .flash
             let minPulseRatio: Float = (!flash && OpticalLightBarBreathFloor.isWarmAmber(hex: rule.color)) ? 0.50 : 0.36
             let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.beginTime = band.convertTime(timing.startedAt, from: nil)
             pulse.fromValue = peak
             pulse.toValue = peak * max(floor, minPulseRatio)
             pulse.duration = max(1.5, flash ? rule.flashCycleSeconds : rule.periodSeconds) / 2
