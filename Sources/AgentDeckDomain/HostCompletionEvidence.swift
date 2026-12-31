@@ -22,14 +22,14 @@ package enum HostCompletionEvidence: Equatable, Sendable {
         }
     }
 
-    case t3(nativeID: String, run: T3Run?, visitedAt: Date?)
+    case t3(nativeID: String, run: T3Run?, visitedAt: Date?, completedAt: Date? = nil)
     case codexReceipt(nativeID: String)
     case codex(nativeID: String, readAt: Date?, unreadByIdentity: [LocalIdentity: Bool])
 
     package var visitTimestamp: Date? {
         switch self {
         case .codexReceipt: nil
-        case .t3(_, _, let date), .codex(_, let date, _): date
+        case .t3(_, _, let date, _), .codex(_, let date, _): date
         }
     }
 }
@@ -96,7 +96,10 @@ struct HostCompletionReadState: Sendable {
             completion = result
         }
         switch (host, evidence) {
-        case let (.t3(identity), .t3(source, run, visitedAt)):
+        case let (.t3(identity), .t3(source, run, visitedAt, runCompletedAt)):
+            // On a stale frame only the engine still knows the original completion.
+            // Reject a lagging projection before binding its run ID.
+            if let runCompletedAt, runCompletedAt.timeIntervalSince(completed) <= -1 { return false }
             let runID = run?.id
             guard source == nativeID, !identity.isSubagent, let threadID = identity.threadId,
                   result.hostThreadId == nil || result.hostThreadId == threadID else { return false }

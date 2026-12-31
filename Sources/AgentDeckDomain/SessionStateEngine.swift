@@ -1017,9 +1017,10 @@ public struct SessionStateEngine: Sendable {
             if result.matchesAcknowledgement(previous?.watermark),
                previous?.watermark.resultHost != nil || result.resultHost == nil { continue }
             guard var saved = SavedSessionResult(session, watermark: result, previous: previous) else { continue }
-            if case let .t3(native, run?, _) = hosts.completionEvidenceBySessionID[session.id],
-               session.host == hosts.hostsBySessionID[session.id], native == session.nativeSessionId {
-                if result.state == .error { saved.t3Run = run }
+            if case let .t3(native, run?, _, _) = hosts.completionEvidenceBySessionID[session.id],
+               result.state == .error, session.host == hosts.hostsBySessionID[session.id],
+               native == session.nativeSessionId {
+                saved.t3Run = run
             }
             records[session.id, default: SessionReadRecord()].result = saved
             resultsChanged = true

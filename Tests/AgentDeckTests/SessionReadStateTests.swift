@@ -2587,6 +2587,8 @@ extension SessionReadStateTests {
             UPDATE orchestration_v2_projection_threads SET payload_json='{"lastVisitedAt":"2026-12-21T07:00:01Z"}'
               WHERE thread_id='t3-codex-persisted';
             """, at: path)
+        store.ingestSnapshot(.init(capturedAt: lost(row).updatedAt, sessions: [lost(row)]))
+        XCTAssertEqual(store.finishedCount, 1)
         store.ingestSnapshot(empty)
         XCTAssertEqual(store.finishedCount, 1)
         try execute("""

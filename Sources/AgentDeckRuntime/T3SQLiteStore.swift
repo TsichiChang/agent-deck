@@ -34,7 +34,8 @@ public struct T3IdentityMatch: Equatable, Sendable {
         if let completedAt, let occurred, completedAt.timeIntervalSince(occurred) <= -1 {
             return .t3(nativeID: nativeId, run: nil, visitedAt: nil)
         }
-        return .t3(nativeID: nativeId, run: run, visitedAt: lastVisitedAt.flatMap { $0 <= now ? $0 : nil })
+        return .t3(nativeID: nativeId, run: run, visitedAt: lastVisitedAt.flatMap { $0 <= now ? $0 : nil },
+                   completedAt: completedAt)
     }
 
     public var isActive: Bool {
