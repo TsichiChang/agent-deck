@@ -52,8 +52,6 @@ public struct T3IdentityCatalog: Equatable, Sendable {
     private let byNativeId: [String: T3IdentityMatch]
     private let ownerKeysByThreadId: [String: Set<String>]
 
-    private static let t3Harnesses: [DeckHarness] = ["claude", "codex", "agy", "pi"].compactMap(DeckHarness.init(rawValue:))
-
     public static let empty = T3IdentityCatalog(environmentId: nil, matches: [])
 
     public init(environmentId: String?, matches: [T3IdentityMatch]) {
@@ -82,8 +80,7 @@ public struct T3IdentityCatalog: Equatable, Sendable {
             }
             if match.isActive, !match.identity.isSubagent, let threadId = match.identity.threadId {
                 ownerKeys[threadId, default: []].insert(match.nativeId)
-                if let driver = match.identity.driver?.lowercased(),
-                   let harness = Self.t3Harnesses.first(where: { Self.expectedT3Drivers(for: $0).contains(driver) }) {
+                if let harness = DeckHarness.fromT3Driver(match.identity.driver) {
                     ownerKeys[threadId, default: []].insert("\(harness.rawValue):\(match.nativeId)")
                 }
             }

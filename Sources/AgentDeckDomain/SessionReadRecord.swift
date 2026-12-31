@@ -49,7 +49,9 @@ public struct SessionReadRecord: Codable, Equatable, Sendable {
             if let env, let currentEnv = identity.environmentId, env != currentEnv {
                 return false
             }
-            if parent != identity.forkedFromThreadId {
+            // Only compare fork lineage when the current Host positively resolved a thread;
+            // an unresolved T3 process-ancestry fallback (`threadId == nil`) omits lineage.
+            if identity.threadId != nil, parent != identity.forkedFromThreadId {
                 return false
             }
         }
