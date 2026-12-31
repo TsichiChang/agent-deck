@@ -98,6 +98,31 @@ final class Wave2CoreHostTests: XCTestCase {
     }
 
     @MainActor
+    func testDisconnectWhileResolvingLastSnapshotKeepsItsErrorWithoutRestoringMonitoring() async throws {
+        let resolver = GatedAsyncTestHostResolver()
+        let stream = ControlledMonitorStream()
+        let store = DeckStore(monitor: stream, persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: resolver)
+        store.startMonitoring()
+        defer { store.stopMonitoring() }
+        let id = "claude:deploy"
+        let work = makeAggregate(id: id)
+        stream.yield(.snapshot(.init(capturedAt: work.updatedAt, sessions: [work])))
+        await TestSupport.waitUntil { store.runningCount == 1 }
+        let failure = makeAggregate(id: id, state: .error, reason: "runtime_error",
+                                    updatedAt: "2026-12-25T05:30:10.000Z")
+        resolver.blockSnapshot(capturedAt: failure.updatedAt)
+        stream.yield(.snapshot(.init(capturedAt: failure.updatedAt, sessions: [failure])))
+        await TestSupport.waitUntil { resolver.hasEntered(capturedAt: failure.updatedAt) }
+        stream.yield(.disconnected(reason: "offline"))
+        await TestSupport.waitUntil { !store.isMonitorConnected }
+        resolver.releaseSnapshot(capturedAt: failure.updatedAt)
+        await TestSupport.waitUntil { store.errorCount == 1 }
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [failure.updatedAt])
+        XCTAssertFalse(try XCTUnwrap(store.selection).isMonitoringAvailable)
+    }
+
+    @MainActor
     func testRefreshT3AvailabilityRunsOffMainActorAndUpdatesSlices() async throws {
         let dir = try makeTempDir()
         let fakeHome = dir.appendingPathComponent("home", isDirectory: true)

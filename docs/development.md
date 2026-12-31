@@ -72,6 +72,8 @@ swift test -c release --filter ProjectionPerformanceTests
 
 - AgentDeck 通过原生会话编号关联 T3 线程，工作状态以内置监控为准；子代理状态严格按 [ADR-0007](adr/0007-aggregate-subagents-into-owning-top-level-sessions.md) 汇总到所属主会话或分支会话，绝不独立展示。
 - Codex 可能先取得写锁再将线程写入索引；部分线程尚未落盘索引时，监控会先显示已读到的会话并继续重试。
+- Codex 在执行中失联时，AgentDeck 只为能定位本轮的根实例核对一次结果。沿用 `CODEX_HOME`（默认 `~/.codex`），只读检查 `state_5.sqlite` 的 `threads.history_mode = 'paginated'`，再核对 [`thread_history_1.sqlite` 的 `thread_turns`](https://github.com/openai/codex/blob/main/codex-rs/state/thread_history_migrations/0001_thread_history.sql)。不读取对话、错误详情或 JSONL，不唤醒会话。
+- 当前监控快照没有原生轮次编号。只接受 Codex 磁盘扫描中可精确匹配最新一轮的整秒开始时间，并要求上次仍在执行的观测已跨过开始那一秒，结束时间晚于该次观测。旧版 `legacy`、同秒多轮、时间不全、投影滞后或读取失败时保留「状态未知」。用 `swift test --filter CodexTurnRecoveryTests` 在临时库上验证。
 - T3 使用独立的 Antigravity 配置目录。[`Vendor/agent-monitor/agentdeck-t3-agy.mjs`](../Vendor/agent-monitor/agentdeck-t3-agy.mjs) 检查同一 Antigravity 进程是否同时打开索引与会话数据库，再读取原生状态；普通 `agy` 客户端仍按各自活跃列表扫描。
 - 详见 [`docs/agent-runtime-integration.md`](agent-runtime-integration.md) 与 [`docs/dsh-integration-research.md`](dsh-integration-research.md)。
 

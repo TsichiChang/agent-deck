@@ -417,9 +417,10 @@ public struct SessionStateEngine: Sendable {
         projects: [DeckProject]? = nil,
         favorites: Set<String>? = nil,
         harnessCatalog: HarnessCatalog? = nil,
-        autoSort: Bool = true
+        autoSort: Bool = true,
+        disconnected: Bool = false
     ) -> SessionStateUpdate {
-        monitorDisconnected = false
+        monitorDisconnected = disconnected
         lastSnapshot = snapshot
         lastHosts = hosts
         if let projects {
@@ -685,6 +686,22 @@ public struct SessionStateEngine: Sendable {
         let workspaceOverride: String?
     }
 
+    package mutating func recoverTurn(
+        sessionID: String, harness: DeckHarness, host: DeckHost, hasPersistentHost: Bool,
+        result: SessionStateWatermark
+    ) -> SessionStateUpdate? {
+        guard let snapshot = lastSnapshot else { return nil }
+        // Use the same host identity for a result read from history and its live replay.
+        var result = result
+        result.resultHost = .init(host)
+        return runIngestionPipeline(
+            snapshot: snapshot, hosts: lastHosts, projects: configuredProjects, favorites: state.favorites,
+            harnessCatalog: harnessCatalog, projectFilter: state.projectFilter, hostFilter: state.hostFilter,
+            harnessFilter: state.harnessFilter, selectedSessionID: state.selectedSessionID, autoSort: true,
+            recovered: (sessionID, harness, host, hasPersistentHost, result)
+        )
+    }
+
     private mutating func runIngestionPipeline(
         snapshot: MonitorSnapshot,
         hosts: ResolvedSnapshotHosts,
@@ -695,7 +712,8 @@ public struct SessionStateEngine: Sendable {
         hostFilter: DeckHostKind?,
         harnessFilter: DeckHarness?,
         selectedSessionID: String?,
-        autoSort: Bool
+        autoSort: Bool,
+        recovered: (id: String, harness: DeckHarness, host: DeckHost, persistent: Bool, result: SessionStateWatermark)? = nil
     ) -> SessionStateUpdate {
         let persistent = hosts.persistentHostSessionIDs
         let projectIndex = DeckProjectIndex(projects)
@@ -775,6 +793,19 @@ public struct SessionStateEngine: Sendable {
             }
         }
 
+        // A full scan can drop a writer without ever reporting a stale instance.
+        // Reconcile the missing owner's verified result with zero live instances.
+        if let recovered, !resolvedEntries.contains(where: { $0.aggregate.sessionId == recovered.id }) {
+            let missing = MonitorSessionAggregate(
+                sessionId: recovered.id, harness: recovered.harness, rootInstanceId: recovered.result.rootInstanceId,
+                aggregatedState: .stale, updatedAt: recovered.result.stateSince, instances: []
+            )
+            resolvedEntries.append(ResolvedAggregateEntry(
+                aggregate: missing, host: recovered.host, hostVisitedAt: nil, hasPersistentHost: recovered.persistent,
+                externalLink: recovered.host.deepLink, isSubagent: false, workspaceOverride: nil
+            ))
+        }
+
         // Stage 3: Project resolved top-level Sessions and reconcile watermarks / host visits.
         var projected: [DeckSession] = []
         projected.reserveCapacity(resolvedEntries.count)
@@ -798,8 +829,13 @@ public struct SessionStateEngine: Sendable {
                 host: entry.host,
                 hasPersistentHostEntry: entry.hasPersistentHost,
                 externalLink: entry.externalLink,
-                workspaceOverride: entry.workspaceOverride
+                workspaceOverride: entry.workspaceOverride,
+                disconnected: monitorDisconnected,
+                recoveredResult: recovered?.id == id ? recovered?.result : nil
             )
+            if recovered?.id == id && projectedSession.instances.isEmpty && !projectedSession.requiresAttention {
+                continue
+            }
             var session = projectedSession
             session.monitorDisconnected = monitorDisconnected
             if let existingIndex {
@@ -810,6 +846,15 @@ public struct SessionStateEngine: Sendable {
             }
             if let reconciledWatermark {
                 newlyReconciledWatermarks[id] = reconciledWatermark
+            }
+        }
+
+        // Concurrent answers for the same snapshot must not evict one another.
+        if recovered != nil {
+            for prior in state.sessions where prior.instances.isEmpty && prior.requiresAttention
+                && prior.confirmedResult != nil && indexByID[prior.id] == nil {
+                indexByID[prior.id] = projected.count
+                projected.append(prior)
             }
         }
 
@@ -1278,9 +1323,15 @@ public struct SessionStateEngine: Sendable {
         host: DeckHost,
         hasPersistentHostEntry: Bool,
         externalLink: String?,
-        workspaceOverride: String? = nil
+        workspaceOverride: String? = nil,
+        disconnected: Bool = false,
+        recoveredResult: SessionStateWatermark? = nil
     ) -> (session: DeckSession, reconciledWatermark: SessionStateWatermark?) {
-        let evidence = aggregate.turnEvidence(after: previous, host: host, persistedResult: persistedResult)
+        let offlineResult = disconnected && previous?.monitorDisconnected == true && previous?.host == host
+            && previous?.instances == aggregate.instances
+            ? previous?.confirmedResult : nil
+        let evidence = recoveredResult ?? offlineResult
+            ?? aggregate.turnEvidence(after: previous, host: host, persistedResult: persistedResult)
         // A new scan can replay a previous turn even after its successor lost monitoring.
         // Compare event times, never capturedAt, updatedAt or the time of the loss.
         if let previous, aggregate.isSuperseded(by: previous, evidence: evidence) {
@@ -1343,7 +1394,7 @@ public struct SessionStateEngine: Sendable {
             ?? 0
         let result = state == .error
             ? aggregate.errorResult(from: matchingStateInstances, owner: evidence, host: host, turnGeneration: turnGeneration)
-            : evidence?.result(for: state)
+            : evidence?.result(for: DeckSession.resultState(state, disconnected: disconnected, instances: aggregate.instances))
         let stateSince = result?.stateSince ?? aggregate.effectiveStateSince
         let process = aggregate.activeProcessFingerprint
 
@@ -1362,7 +1413,7 @@ public struct SessionStateEngine: Sendable {
             let rootID = aggregate.rootInstanceId ?? aggregate.sessionId
             let confirmedByRoot = aggregate.instances.contains {
                 $0.instanceId == rootID
-                    && $0.primaryState == .finished
+                    && $0.primaryState == .finished && $0.reason == "turn_completed"
                     && $0.metadata.completionRead == true
             }
             let confirmedByHostVisit: Bool

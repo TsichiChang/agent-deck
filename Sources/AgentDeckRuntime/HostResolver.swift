@@ -599,3 +599,11 @@ private extension HostDescriptor {
         }
     }
 }
+
+extension HostResolver: CodexTurnMetadataReading {
+    func latestCodexTurn(threadID: String) async throws -> CodexTurnMetadata? {
+        await HostBackgroundExecutor.run { [codexOriginatorReader] in
+            codexOriginatorReader.latestTurnMetadata(threadID: threadID)
+        } ?? nil
+    }
+}
