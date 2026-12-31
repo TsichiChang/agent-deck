@@ -36,7 +36,7 @@ final class QuickSwitcherAndHotkeyUXTests: XCTestCase {
                 return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
             }
             jumpedSessionIDs.append(session.id)
-            return .jumped(host: session.host.kind, detail: session.id)
+            return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
         }
 
         func jumpToT3Thread(

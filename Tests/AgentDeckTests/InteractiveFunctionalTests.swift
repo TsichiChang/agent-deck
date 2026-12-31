@@ -153,7 +153,7 @@ private final class InteractiveHostRouter: HostRouting, @unchecked Sendable {
                 failNextJump = false
                 return .failed(host: session.host.kind, message: "未能打开窗口")
             }
-            return .jumped(host: session.host.kind, detail: session.id)
+            return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
         }
     }
 
@@ -2385,7 +2385,7 @@ final class InteractiveFunctionalTests: XCTestCase {
                 case "claude:alpha-1":
                     map[agg.sessionId] = .cursor(workspacePath: repoA.path)
                 case "codex:alpha-2":
-                    map[agg.sessionId] = .vscode(workspacePath: repoA.path)
+                    map[agg.sessionId] = .codexDesktop(nativeSessionId: "alpha-2", workspacePath: repoA.path)
                 case "agy:beta-statusonly":
                     map[agg.sessionId] = .statusOnly(kind: .observer)
                 default:
@@ -2406,7 +2406,7 @@ final class InteractiveFunctionalTests: XCTestCase {
             capturedAt: "2026-12-25T13:00:00.000Z",
             sessions: [
                 TestSupport.aggregate(id: "claude:alpha-1", harness: .claude, state: .waitingInput, cwd: repoA.path, title: "Alpha First", updatedAt: "2026-12-25T13:02:00.000Z"),
-                TestSupport.aggregate(id: "codex:alpha-2", harness: .codex, state: .finished, cwd: repoA.path, title: "Alpha Second", updatedAt: "2026-12-25T13:01:00.000Z"),
+                TestSupport.aggregate(id: "codex:alpha-2", harness: .codex, state: .finished, reason: "turn_completed", cwd: repoA.path, title: "Alpha Second", updatedAt: "2026-12-25T13:01:00.000Z"),
                 TestSupport.aggregate(id: "agy:beta-statusonly", harness: .agy, state: .working, cwd: repoB.path, title: "Beta Observer", updatedAt: "2026-12-25T13:00:00.000Z")
             ]
         ))
