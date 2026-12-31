@@ -167,7 +167,7 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
     /// Working, blocked or failed children take precedence over the owner's completion.
     func result(for aggregateState: DeckState) -> Self? {
         guard aggregateState == .finished || aggregateState == .stale else { return nil }
-        return state == .finished ? self : nil
+        return state == .finished || state == .error ? self : nil
     }
 }
 

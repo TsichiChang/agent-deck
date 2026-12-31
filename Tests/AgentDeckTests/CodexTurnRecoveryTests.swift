@@ -381,4 +381,33 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:exit"])
         XCTAssertEqual(store.sessions.first?.stateSince, finish)
     }
+
+    func testRecoveredFailureUsesOriginalErrorTimeAndSurvivesReadAndRepeatedLoss() async {
+        let row = working()
+        let hosts = ResolvedSnapshotHosts(lastVisitedAtBySessionID: [row.sessionId: Date(timeIntervalSince1970: 1797836429)])
+        let reader = Reader(hosts: hosts) { thread in
+            .init(threadID: thread, turnID: "t", status: "failed", startedAt: 1797836400, completedAt: 1797836420)
+        }
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
+        var alerts: [DeckState] = []
+        store.didTransition = { alerts.append($0.displayState) }
+        store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
+        let missing = MonitorSnapshot(capturedAt: loss, sessions: [lost(row)])
+        await store.ingestSnapshotAsync(missing)
+        store.ingestSnapshot(missing)
+        XCTAssertEqual(store.attentionQueue.map(\.id), [row.sessionId])
+        XCTAssertEqual(store.selection?.state, .stale)
+        XCTAssertEqual(store.selection?.displayState, .error)
+        XCTAssertEqual(store.selection?.stateSince, finish)
+        XCTAssertEqual(store.errorCount, 1)
+        XCTAssertEqual(store.finishedCount, 0)
+        XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
+        store.acknowledgeSession(row.sessionId)
+        store.ingestSnapshot(missing)
+        XCTAssertTrue(store.attentionQueue.isEmpty)
+        XCTAssertEqual(store.errorCount, 0)
+        XCTAssertEqual(store.selection?.displayState, .error)
+        XCTAssertEqual(alerts, [.error])
+        XCTAssertEqual(reader.queriedThreads, ["original"])
+    }
 }

@@ -141,11 +141,17 @@ struct CodexTurnLookup: Sendable {
     func result(from metadata: CodexTurnMetadata) -> SessionStateWatermark? {
         guard metadata.threadID == threadID, metadata.turnID.nonEmptyTrimmed != nil,
               Double(metadata.startedAt) == start, Double(metadata.completedAt) > lastSeen,
-              metadata.completedAt < 253402300800, metadata.status == "completed" else { return nil }
+              metadata.completedAt < 253402300800 else { return nil }
+        let state: DeckState
+        switch metadata.status {
+        case "completed": state = .finished
+        case "failed": state = .error
+        default: return nil
+        }
         let timestamp = Date(timeIntervalSince1970: Double(metadata.completedAt))
         let evidence = key.evidence
         return SessionStateWatermark(
-            state: .finished, stateSince: timestamp.ISO8601Format(.init(includingFractionalSeconds: true)),
+            state: state, stateSince: timestamp.ISO8601Format(.init(includingFractionalSeconds: true)),
             turnGeneration: evidence.turnGeneration, rootInstanceId: evidence.rootInstanceId,
             hostThreadId: evidence.hostThreadId, forkedFrom: evidence.forkedFrom
         )

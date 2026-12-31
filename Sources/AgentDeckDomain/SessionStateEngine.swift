@@ -1340,7 +1340,7 @@ public struct SessionStateEngine: Sendable {
             rootInstanceId: aggregate.rootInstanceId
         )
         let matchedPersisted = watermark.matchesAcknowledgement(persistedWatermark)
-        let hasUnseenError = (state == .error) && !matchedPersisted
+        let hasUnseenError = watermark.state == .error && !matchedPersisted
 
         let hasUnseenFinished: Bool
         let reconciledWatermark: SessionStateWatermark?
