@@ -155,6 +155,8 @@ public struct SessionStateWatermark: Codable, Equatable, Hashable, Sendable {
         init?(_ host: DeckHost) {
             switch host {
             case .t3(let thread):
+                // Process ancestry alone identifies the app, never a thread or a branch.
+                guard thread.threadId != nil else { return nil }
                 self = .t3(environment: thread.environmentId, parent: thread.forkedFromThreadId, source: thread.sourceThreadId)
             case .codexDesktop(let id, _): self = .codexDesktop(nativeID: id)
             case .statusOnly: return nil

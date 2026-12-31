@@ -173,6 +173,37 @@ final class SessionReminderTests: XCTestCase {
         }
     }
 
+    func testTemporaryT3ProviderGapCannotEraseTheKnownTargetOrProveAVisit() {
+        struct PartialT3: SessionHostResolving {
+            let first: String
+            func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+                let known = snapshot.capturedAt == first
+                let host = DeckHost.t3(.init(threadId: known ? "fork" : nil, sourceThreadId: known ? "fork" : nil,
+                                             forkedFromThreadId: known ? "parent" : nil, environmentId: "local"))
+                let ids = snapshot.sessions.map(\.sessionId)
+                return .init(hostsBySessionID: Dictionary(uniqueKeysWithValues: ids.map { ($0, host) }),
+                             lastVisitedAtBySessionID: known ? [:] : Dictionary(uniqueKeysWithValues: ids.map {
+                                ($0, Date(timeIntervalSince1970: 1797836401))
+                             }))
+            }
+        }
+        for row in [completion, failure] {
+            let local = fileStore()
+            let store = makeStore(local, hosts: PartialT3(first: clock.now.ISO8601Format()))
+            report([row], to: store)
+            clock.now.addTimeInterval(60)
+            report([row], to: store)
+            XCTAssertEqual(store.attentionQueue.map(\.id), [row.sessionId])
+            report([], to: store)
+            store.flushPersistence()
+            let restarted = makeStore(local)
+            report([], to: restarted)
+            XCTAssertEqual(restarted.selection?.externalLink ?? restarted.selection?.host.deepLink,
+                           "t3code://threads/local/fork")
+            XCTAssertEqual(restarted.attentionQueue.map(\.displayState), [row.aggregatedState])
+        }
+    }
+
     func testEarlyRemovalKeepsOnlyPendingResultsOnAllSurfacesWithoutLiveInstances() throws {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)

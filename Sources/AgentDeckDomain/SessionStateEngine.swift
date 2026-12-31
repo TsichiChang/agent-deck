@@ -1663,7 +1663,7 @@ public struct SessionStateEngine: Sendable {
             let confirmedByHostVisit: Bool
             if confirmedByRoot {
                 confirmedByHostVisit = false
-            } else if !keepOriginalHost, let hostVisitedAt,
+            } else if !keepOriginalHost, host.kind != .t3 || host.t3ThreadId != nil, let hostVisitedAt,
                       let completed = RFC3339DateParser.parse(stateSince),
                       hostVisitedAt >= completed {
                 confirmedByHostVisit = true
