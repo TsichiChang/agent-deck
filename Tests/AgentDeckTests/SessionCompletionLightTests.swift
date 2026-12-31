@@ -7,6 +7,119 @@ import XCTest
 final class SessionCompletionLightTests: XCTestCase {
     private let completedAt = "2026-12-31T04:12:30.000Z"
 
+    func testManualAcceptanceDuringARescanClearsLightsAndSurvivesTheLiveResultReturning() throws {
+        let id = "codex:owner"
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        let store = DeckStore(
+            t3Host: .noop(availability: .available()),
+            persistence: InMemoryPreferenceStore(initial: preferences), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [id: .t3(.init(threadId: "owner", environmentId: "local"))])
+        )
+        let switcher = QuickSwitcherModel(store: store)
+        let done = TestSupport.aggregate(
+            id: id, harness: .codex, state: .finished, cwd: "/tmp/alpha", title: "主任务",
+            updatedAt: completedAt, turnGeneration: 3
+        )
+        var scan = done
+        scan.instances[0].turnGeneration = 0
+        let lost = TestSupport.aggregate(
+            id: id, harness: .codex, state: .stale, reason: "process_lost", cwd: "/tmp/alpha",
+            title: "主任务", updatedAt: "2026-12-31T04:14:00Z", turnGeneration: 0
+        )
+        func ingest(_ row: MonitorSessionAggregate) {
+            store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
+        }
+        ingest(done)
+        ingest(scan)
+        ingest(lost)
+        let pending = try XCTUnwrap(store.dashboardSurface.items.first?.session)
+        XCTAssertEqual(DeckSessionSignal(session: pending).detailLabel, "待验收")
+        XCTAssertEqual(switcher.results.first?.projected.attentionRank, 1)
+        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [completedAt])
+        let menu = MenuBarStatusSignature(snapshot: store.surfaceSnapshot)
+        XCTAssertEqual(menu.finished, 1)
+        XCTAssertEqual(menu.unknown, 0)
+        XCTAssertEqual(menu.lightBar?.rule, preferences.menuBarLighting.rule(for: .finished))
+        XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .finished)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+
+        store.acknowledgeSession(pending)
+        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        for row in [nil, lost, scan, done] {
+            if let row { ingest(row) }
+            let accepted = try XCTUnwrap(store.dashboardSurface.items.first?.session)
+            XCTAssertEqual(DeckSessionSignal(session: accepted).detailLabel, "已完成")
+            XCTAssertEqual(switcher.results.first?.session.hasUnseenFinished, false)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertEqual(store.finishedCount, 0)
+            XCTAssertNil(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar)
+            XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .idle)
+        }
+    }
+
+    func testReplayingACompletionWithoutTheLiveTurnCounterDoesNotNotifyAgain() throws {
+        let id = "codex:owner"
+        let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                              hostResolver: StaticMapHostResolver(hosts: [:]))
+        var alerts: [String] = []
+        store.didTransition = { alerts.append($0.stateSince) }
+        func report(_ state: DeckState, at time: String, generation: Int) {
+            let row = TestSupport.aggregate(
+                id: id, harness: .codex, state: state, reason: state == .stale ? "process_lost" : nil,
+                cwd: "/tmp/alpha", title: "主任务", updatedAt: time, turnGeneration: generation
+            )
+            store.ingestSnapshot(.init(capturedAt: time, sessions: [row]))
+        }
+        report(.working, at: "2026-12-31T04:11:00Z", generation: 3)
+        for generation in [3, 0, 3] {
+            report(.finished, at: completedAt, generation: generation)
+            report(.stale, at: "2026-12-31T04:14:00Z", generation: generation)
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), [completedAt])
+            XCTAssertEqual(alerts, [completedAt])
+        }
+        report(.finished, at: completedAt, generation: 4)
+        XCTAssertEqual(alerts.count, 2, "A confirmed different turn can complete within the same second")
+    }
+
+    func testCompletionNotifiesOnceWhenDelegatedWorkTemporarilyHidesTheLostResult() {
+        let id = "codex:owner"
+        let worker = TestSupport.aggregate(
+            id: "codex:worker", harness: .codex, state: .working, cwd: "/tmp/alpha",
+            title: "子任务", updatedAt: "2026-12-31T04:14:00Z"
+        )
+        let store = DeckStore(
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            hostResolver: StaticMapHostResolver(hosts: [
+                id: .t3(.init(threadId: "owner")),
+                worker.sessionId: .t3(.init(threadId: "owner", sourceThreadId: "worker", isSubagentSource: true))
+            ])
+        )
+        var alerts: [String] = []
+        store.didTransition = { alerts.append($0.stateSince) }
+        func report(_ state: DeckState, _ time: String, withWorker: Bool = false) {
+            let row = TestSupport.aggregate(
+                id: id, harness: .codex, state: state, reason: state == .stale ? "process_lost" : nil,
+                cwd: "/tmp/alpha", title: "主任务", updatedAt: time
+            )
+            store.ingestSnapshot(.init(capturedAt: time, sessions: withWorker ? [row, worker] : [row]))
+        }
+
+        report(.working, "2026-12-31T04:11:00Z")
+        report(.finished, completedAt)
+        XCTAssertEqual(alerts, [completedAt])
+        for _ in 0..<2 {
+            report(.stale, "2026-12-31T04:13:00Z")
+            report(.stale, "2026-12-31T04:13:00Z", withWorker: true)
+            XCTAssertEqual(store.runningCount, 1)
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            report(.stale, "2026-12-31T04:13:00Z")
+            XCTAssertEqual(store.attentionQueue.map(\.stateSince), [completedAt])
+            report(.finished, completedAt)
+            XCTAssertEqual(alerts, [completedAt])
+        }
+    }
+
     // A full Codex scan loses the worker's writer lock. The monitor retains it
     // in the same aggregate and ranks its stale state above the root's result.
     private func completedWithLostWorker() -> MonitorSessionAggregate {
@@ -69,7 +182,10 @@ final class SessionCompletionLightTests: XCTestCase {
         var next = snapshot
         next.sessions[0].instances[0].stateSince = "2026-12-31T04:15:10.000Z"
         store.ingestSnapshot(next)
+        store.ingestSnapshot(next)
         XCTAssertEqual(store.finishedCount, 1)
+        // The scanner can miss the intervening working state and report generation zero for both turns.
+        XCTAssertEqual(transitions, [.finished, .finished])
     }
 
     func testWorkerReappearingAfterAcknowledgementCannotChangeTheCompletionTime() {

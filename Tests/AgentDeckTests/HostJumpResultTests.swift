@@ -198,6 +198,30 @@ final class HostJumpResultTests: XCTestCase {
         }
     }
 
+    func testManualAcceptanceChecksHostAndForkEvenWhenTheNativeResultIsUnchanged() throws {
+        let initial = DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "parent", environmentId: "env"))
+        let first = snapshot(.finished)
+        for (replacement, pending) in [
+            (DeckHost.t3(.init(threadId: "fork", forkedFromThreadId: "parent", title: "新名称", environmentId: "env")), 0),
+            (.t3(.init(threadId: "fork", forkedFromThreadId: "parent", environmentId: "other")), 1),
+            (.t3(.init(threadId: "fork", forkedFromThreadId: "other", environmentId: "env")), 1),
+            (.codexDesktop(nativeSessionId: "branch", workspacePath: nil), 1)
+        ] {
+            let store = DeckStore(
+                t3Host: .noop(availability: .available()), persistence: InMemoryPreferenceStore(), defaultProject: nil,
+                hostResolver: RemappedHost(initial: initial, replacement: replacement, firstCapture: first.capturedAt)
+            )
+            store.ingestSnapshot(first)
+            let displayed = try XCTUnwrap(store.attentionQueue.first)
+            var next = first
+            next.capturedAt = "2026-12-21T07:00:01.000Z"
+            store.ingestSnapshot(next)
+            store.acknowledgeSession(displayed)
+            XCTAssertEqual(store.finishedCount, pending, "\(replacement)")
+            XCTAssertEqual(store.attentionQueue.count, pending)
+        }
+    }
+
     func testLateT3SuccessRequiresTheSameEnvironmentThreadAndForkButAllowsARename() async throws {
         let initial = DeckHost.t3(.init(
             threadId: "fork", sourceThreadId: "fork", forkedFromThreadId: "parent", title: "部署", environmentId: "env"
