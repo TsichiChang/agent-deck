@@ -178,7 +178,8 @@ struct SettingsGeneralPane: View {
                     isOn: Binding(
                         get: { preferences.notifications },
                         set: { value in store.edit(.notifications(value)) }
-                    )
+                    ),
+                    accessibilityIdentifier: DeckAccessibilityID.settingsNotificationsToggle
                 )
 
                 if preferences.notifications && !permissions.snapshot.notifications.isGranted {
@@ -220,7 +221,8 @@ struct SettingsGeneralPane: View {
                                 navigation.showNotice(value ? "已开启自动检查更新" : "已关闭自动检查更新")
                             }
                         }
-                    )
+                    ),
+                    accessibilityIdentifier: DeckAccessibilityID.settingsAutoCheckUpdatesToggle
                 )
 
                 StudioDivider()

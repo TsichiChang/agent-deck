@@ -24,4 +24,16 @@ public enum DeckAccessibilityID {
     // Dashboard Quick Start
     public static let dashboardQuickStartCard = "dashboard.quickStart.card"
     public static let dashboardQuickStartDismissButton = "dashboard.quickStart.dismissButton"
+
+    // Settings Window & Leaf Controls
+    public static let settingsWindow = "settings.window"
+    public static let settingsSearchField = "settings.searchField"
+    public static let settingsMenuBarLightFullScreenSearchResult = "settings.searchResult.menubar-light-full-screen"
+    public static let settingsMenuBarLightHideInFullScreenToggle = "settings.macMenuBar.hideInFullScreenToggle"
+    public static let settingsNotificationsToggle = "settings.general.notificationsToggle"
+    public static let settingsAutoCheckUpdatesToggle = "settings.general.autoCheckUpdatesToggle"
+
+    public static func settingsSearchResult(_ entryID: String) -> String {
+        "settings.searchResult.\(entryID)"
+    }
 }
