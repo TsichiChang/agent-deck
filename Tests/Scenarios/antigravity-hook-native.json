@@ -1,0 +1,861 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "antigravity-hook-native",
+  "title": "Antigravity Hook native event replay across lifecycle, Stop boundaries, and no-guessing blind spots",
+  "description": "Drives real Vendor/agent-monitor/src/adapters/agy.js hook() and neutralResult() with sanitized Antigravity Hook JSON payloads across idle, working, waiting_input (ask_question), Stop with active tasks (fullyIdle=false), single completion reminder (fullyIdle=true), USER_CANCELED, runtime limit & quota errors, and lost monitoring (stale).",
+  "harness": "agy",
+  "entryMethod": "hook",
+  "entryPoint": "hook",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "vscode",
+    "workspacePath": "/Users/dev/agy-project",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "agy:conv-hook-1",
+      "instanceId": "agy:conv-hook-1",
+      "harness": "agy",
+      "title": "Antigravity Hook Replay",
+      "cwd": "/Users/dev/agy-project",
+      "workspaceRoot": "/Users/dev/agy-project",
+      "adapterId": "agy-hook",
+      "sourceKind": "hook",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agy-project",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "agy:conv-hook-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: working -> ask_question -> Stop(missing) -> Stop(fullyIdle=false) -> resume -> Stop(fullyIdle=true) -> acknowledged",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "turn-2",
+      "sessionId": "agy:conv-hook-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: working -> Stop(USER_CANCELED)",
+      "expectedOutcome": "cancelled"
+    },
+    {
+      "turnId": "turn-3",
+      "sessionId": "agy:conv-hook-1",
+      "turnGeneration": 3,
+      "label": "Turn 3: working -> Stop(MAX_INVOCATIONS + error) -> acknowledged",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "turn-4",
+      "sessionId": "agy:conv-hook-1",
+      "turnGeneration": 4,
+      "label": "Turn 4: working -> Stop(ERROR + quota) -> acknowledged",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "turn-5",
+      "sessionId": "agy:conv-hook-1",
+      "turnGeneration": 5,
+      "label": "Turn 5: working -> silent hook timeout -> stale (lost monitoring)",
+      "expectedOutcome": "stale"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "hook-session-start",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "SessionStart hook initializes Antigravity session in idle state with HOOK_GAPS declared",
+      "advanceMs": 0,
+      "nativeHookInput": {
+        "hookEventName": "SessionStart",
+        "conversationId": "conv-hook-1",
+        "cwd": "/Users/dev/agy-project",
+        "workspacePaths": ["/Users/dev/agy-project"],
+        "modelName": "gemini-2.5-pro"
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "instance.started",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "metadata": {
+              "cwd": "/Users/dev/agy-project",
+              "model": "gemini-2.5-pro",
+              "workspace_root": "/Users/dev/agy-project"
+            },
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "subagent_topology",
+              "transient_retry",
+              "background_tasks",
+              "process_liveness"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0,
+          "blindSpotsIncludes": ["approval_state", "subagent_topology", "process_liveness"]
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-start",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PreInvocation(invocationNum=0) starts Turn 1 in working state",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreInvocation",
+        "conversationId": "conv-hook-1",
+        "invocationNum": 0
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "runningCount": 1,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-tool-run-command",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PreToolUse for ordinary run_command emits turn.activity without guessing approval_state",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreToolUse",
+        "conversationId": "conv-hook-1",
+        "toolCall": {
+          "id": "tc-cmd-1",
+          "name": "run_command"
+        }
+      },
+      "expectedNeutralResult": { "decision": "allow" },
+      "protocolEvents": [
+        {
+          "type": "turn.activity",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "tool_name": "run_command"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "blindSpotsIncludes": ["approval_state"]
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-ask-question-pre",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PreToolUse(ask_question) emits scoped inferred waiting_input/user_question",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreToolUse",
+        "conversationId": "conv-hook-1",
+        "toolCall": {
+          "id": "q-1",
+          "name": "ask_question"
+        }
+      },
+      "expectedNeutralResult": { "decision": "allow" },
+      "protocolEvents": [
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook-5f0c93d344eef422",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "primary_state": "waiting_input",
+            "reason": "user_question",
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "subagent_topology",
+              "transient_retry",
+              "background_tasks",
+              "process_liveness"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "user_question",
+          "confidence": "inferred",
+          "pendingBlockerCount": 0,
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "waiting_input",
+          "inAttentionQueue": true,
+          "pendingCount": 1,
+          "runningCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-ask-question-post",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PostToolUse(ask_question) with matching scope clears inferred waiting_input and resumes working",
+      "advanceMs": 3000,
+      "nativeHookInput": {
+        "hookEventName": "PostToolUse",
+        "conversationId": "conv-hook-1",
+        "toolCall": {
+          "id": "q-1",
+          "name": "ask_question"
+        }
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.activity",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook-5f0c93d344eef422",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "tool_name": "ask_question"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "inAttentionQueue": false,
+          "pendingCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-stop-missing-reason",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Stop without terminationReason produces no events, retains working state, and does not guess finished",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "Stop",
+        "conversationId": "conv-hook-1",
+        "terminationReason": ""
+      },
+      "expectedNeutralResult": { "decision": "stop" },
+      "protocolEvents": [],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-stop-not-fully-idle",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Stop(NO_TOOL_CALL, fullyIdle=false) when continuation/tasks remain MUST NOT prematurely finish or emit a completion reminder",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "Stop",
+        "conversationId": "conv-hook-1",
+        "terminationReason": "NO_TOOL_CALL",
+        "fullyIdle": false,
+        "continuationActive": true
+      },
+      "expectedNeutralResult": { "decision": "stop" },
+      "protocolEvents": [
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "primary_state": "idle",
+            "reason": "unknown",
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "subagent_topology",
+              "transient_retry",
+              "background_tasks",
+              "process_liveness",
+              "turn_boundary"
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "unknown",
+          "confidence": "inferred",
+          "turnGeneration": 1,
+          "blindSpotsIncludes": ["turn_boundary", "background_tasks"]
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-continuation-resumes",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PreInvocation(invocationNum=1) resumes Turn 1 working without guessing retry or incrementing turnGeneration",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreInvocation",
+        "conversationId": "conv-hook-1",
+        "invocationNum": 1
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.activity",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "hasUnseenFinished": false,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-stop-fully-idle",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Final Stop(NO_TOOL_CALL, fullyIdle=true) finishes Turn 1 and emits exactly one completion reminder",
+      "advanceMs": 3000,
+      "nativeHookInput": {
+        "hookEventName": "Stop",
+        "conversationId": "conv-hook-1",
+        "terminationReason": "NO_TOOL_CALL",
+        "fullyIdle": true
+      },
+      "expectedNeutralResult": { "decision": "stop" },
+      "protocolEvents": [
+        {
+          "type": "turn.ended",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "skip_classifier": true
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-duplicate-snapshot",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Duplicate Turn 1 finished snapshot does not emit a second reminder",
+      "advanceMs": 1000,
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-acknowledged",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 completion",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "agy:conv-hook-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-start",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 starts running",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreInvocation",
+        "conversationId": "conv-hook-1",
+        "invocationNum": 0
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "turnGeneration": 2,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-user-canceled",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Stop(USER_CANCELED) emits turn.interrupted (idle/user_interrupted) with zero completion reminder",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "Stop",
+        "conversationId": "conv-hook-1",
+        "terminationReason": "USER_CANCELED"
+      },
+      "expectedNeutralResult": { "decision": "stop" },
+      "protocolEvents": [
+        {
+          "type": "turn.interrupted",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "user_interrupted",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-3-start",
+      "turnId": "turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 3 starts running",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreInvocation",
+        "conversationId": "conv-hook-1",
+        "invocationNum": 0
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 3
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-3-runtime-limit-error",
+      "turnId": "turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Stop(MAX_INVOCATIONS + error) emits runtime_error with error_code=MAX_INVOCATIONS",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "Stop",
+        "conversationId": "conv-hook-1",
+        "terminationReason": "MAX_INVOCATIONS",
+        "error": "Reached maximum invocation limit"
+      },
+      "expectedNeutralResult": { "decision": "stop" },
+      "protocolEvents": [
+        {
+          "type": "error.occurred",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "kind": "runtime_error",
+            "fatal": false,
+            "error_code": "MAX_INVOCATIONS"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "runtime_error",
+          "errorCode": "MAX_INVOCATIONS",
+          "turnGeneration": 3
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "errorCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-3-error-acknowledged",
+      "turnId": "turn-3",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 3 runtime error",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "agy:conv-hook-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-4-start",
+      "turnId": "turn-4",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 4 starts running",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreInvocation",
+        "conversationId": "conv-hook-1",
+        "invocationNum": 0
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 4
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-4-quota-error",
+      "turnId": "turn-4",
+      "checkLocation": "adapter_translation",
+      "description": "Stop(ERROR + quota exhausted message) classifies error as quota_exhausted",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "Stop",
+        "conversationId": "conv-hook-1",
+        "terminationReason": "ERROR",
+        "error": "Model quota exceeded for project"
+      },
+      "expectedNeutralResult": { "decision": "stop" },
+      "protocolEvents": [
+        {
+          "type": "error.occurred",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {
+            "kind": "quota_exhausted",
+            "fatal": false
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "quota_exhausted",
+          "turnGeneration": 4
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "errorCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-4-error-acknowledged",
+      "turnId": "turn-4",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 4 quota error",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "agy:conv-hook-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-5-start",
+      "turnId": "turn-5",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 5 starts running before hook channel goes silent",
+      "advanceMs": 2000,
+      "nativeHookInput": {
+        "hookEventName": "PreInvocation",
+        "conversationId": "conv-hook-1",
+        "invocationNum": 0
+      },
+      "expectedNeutralResult": {},
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "agy:conv-hook-1",
+          "adapter_id": "agy-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "payload": {}
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 5
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "working",
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-5-lost-monitoring",
+      "turnId": "turn-5",
+      "checkLocation": "protocol_reduction",
+      "description": "Without process fingerprint, silent working hook transitions to stale/heartbeat_timeout after 30 minutes",
+      "advanceMs": 1800000,
+      "ingestTickSnapshot": true,
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:conv-hook-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "heartbeat_timeout",
+          "turnGeneration": 5
+        },
+        "store": {
+          "sessionId": "agy:conv-hook-1",
+          "displayState": "stale",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "runningCount": 0
+        }
+      }
+    }
+  ]
+}

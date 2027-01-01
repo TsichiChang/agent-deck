@@ -55,14 +55,43 @@
       "enum": [
         "protocol",
         "hook",
+        "independent_scan",
         "disk_scan",
         "status_bar",
         "extension",
         "gateway",
         "plugin",
         "t3_sqlite",
+        "t3_host_correlation",
         "ui_preset"
       ]
+    },
+    "secondaryEntryMethods": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "hook",
+          "independent_scan",
+          "disk_scan",
+          "status_bar",
+          "extension",
+          "gateway",
+          "plugin",
+          "t3_sqlite",
+          "t3_host_correlation"
+        ]
+      }
+    },
+    "entryPoint": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entryPointId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Independent harness entry point identifier matching Tests/Scenarios/declarations/<harness>.json (e.g. interactive_terminal_plugin)."
     },
     "countsTowardNativeCoverage": {
       "type": "boolean",
@@ -173,6 +202,10 @@
           "type": "string",
           "enum": ["daemon", "extension", "acp", "hook", "file_watcher", "poller"]
         },
+        "nativeObserver": {
+          "type": "object",
+          "description": "Optional configuration for driving a real bundled native adapter observer (e.g. Pi extension observer)."
+        },
         "host": { "$ref": "#/$defs/HostSpec" }
       }
     },
@@ -245,9 +278,39 @@
         "checkLocation": { "$ref": "#/$defs/CheckLocation" },
         "description": { "type": "string", "minLength": 1 },
         "advanceMs": { "type": "integer", "minimum": 0 },
+        "nativeEvents": {
+          "type": "array",
+          "description": "Sanitized raw native adapter events fed into the real bundled adapter.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sessionId": { "type": "string" },
+              "occurred_at": { "type": "string" },
+              "occurredAtOffsetMs": { "type": "integer" },
+              "event": { "type": "object" }
+            }
+          }
+        },
+        "connectionAction": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["eof", "disconnect"] },
+            "sessionId": { "type": "string" }
+          }
+        },
         "protocolEvents": {
           "type": "array",
           "items": { "$ref": "#/$defs/ProtocolEventInput" }
+        },
+        "claudeHookEvents": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Sanitized raw Claude Code hook payloads passed directly into Vendor/agent-monitor/src/adapters/claude.js hook(input)."
+        },
+        "claudeScan": {
+          "type": "object",
+          "description": "Sanitized isolated Claude Code scan fixture (CLI agents rows, sessions/<pid>.json host registrations, process fingerprints) passed into Vendor/agent-monitor/src/adapters/claude/scan.js scan(options)."
         },
         "duplicateSnapshot": { "type": "boolean" },
         "captureSessionRef": {
@@ -262,7 +325,9 @@
         "expect": {
           "type": "object",
           "properties": {
+            "adapter": { "type": "object" },
             "protocol": { "type": "object" },
+            "provenance": { "type": "object" },
             "store": { "type": "object" }
           }
         }

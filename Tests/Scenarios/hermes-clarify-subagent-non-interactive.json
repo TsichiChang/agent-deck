@@ -1,0 +1,643 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "hermes-clarify-subagent-non-interactive",
+  "title": "Hermes subagent delegation/blocking priority, zero independent subagent cards, cron/non-interactive filtering, and reconnect dedup",
+  "description": "Drives the real bundled Vendor/agent-monitor/src/adapters/hermes.py plugin across two interactive sessions to verify subagent attachment and clarify-blocking priority elevation in Attention Queue, zero independent subagent completion cards on return, complete rejection of scheduled/cron and non-interactive invocations at both register(ctx) and hook boundaries, and duplicate event/reconnect reminder deduplication.",
+  "harness": "hermes",
+  "entryMethod": "plugin",
+  "entryPointId": "interactive_terminal_plugin",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "tmux",
+    "workspacePath": "/Users/dev/hermes-workspace",
+    "paneId": "%11",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-22T10:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "hermes:hm-alpha",
+      "instanceId": "hermes:hm-alpha",
+      "harness": "hermes",
+      "title": "Hermes Alpha Review",
+      "cwd": "/Users/dev/hermes-workspace",
+      "workspaceRoot": "/Users/dev/hermes-workspace",
+      "adapterId": "hermes-interactive-plugin",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "tmux",
+        "workspacePath": "/Users/dev/hermes-workspace",
+        "paneId": "%11",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "hermes:hm-beta",
+      "instanceId": "hermes:hm-beta",
+      "harness": "hermes",
+      "title": "Hermes Beta Subagent Task",
+      "cwd": "/Users/dev/hermes-workspace",
+      "workspaceRoot": "/Users/dev/hermes-workspace",
+      "adapterId": "hermes-interactive-plugin",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "kitty",
+        "workspacePath": "/Users/dev/hermes-workspace",
+        "paneId": "22",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "alpha-t1",
+      "sessionId": "hermes:hm-alpha",
+      "turnGeneration": 1,
+      "label": "Alpha Turn 1 completes first and enters Attention Queue as pending acceptance",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "beta-t1",
+      "sessionId": "hermes:hm-beta",
+      "turnGeneration": 1,
+      "label": "Beta Turn 1 delegates subagent, subagent blocks on clarify elevating Beta above Alpha, returns cleanly without independent card, then Beta completes",
+      "expectedOutcome": "accepted"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "alpha-starts-working",
+      "turnId": "alpha-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Interactive session Alpha starts and begins Turn 1",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-alpha",
+            "platform": "cli",
+            "title": "Hermes Alpha Review",
+            "cwd": "/Users/dev/hermes-workspace",
+            "workspace_root": "/Users/dev/hermes-workspace",
+            "model": "claude-sonnet-4"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-alpha",
+            "turn_id": "alpha-t1",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "hermes:hm-alpha",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "blindSpots": ["approval_state"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "hermes:hm-alpha",
+          "displayState": "working",
+          "runningCount": 1,
+          "inAttentionQueue": false,
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "alpha-completes-turn-1",
+      "turnId": "alpha-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Interactive session Alpha completes Turn 1 and enters Attention Queue with 1 notification",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "post_llm_call",
+          "args": {
+            "session_id": "hm-alpha",
+            "turn_id": "alpha-t1",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "hermes:hm-alpha",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "blindSpots": ["approval_state"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "hermes:hm-alpha",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "beta-starts-working",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Interactive session Beta starts working on Turn 1 while Alpha remains pending acceptance",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-beta",
+            "platform": "tui",
+            "title": "Hermes Beta Subagent Task",
+            "cwd": "/Users/dev/hermes-workspace",
+            "workspace_root": "/Users/dev/hermes-workspace",
+            "model": "claude-sonnet-4"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-beta",
+            "turn_id": "beta-t1",
+            "platform": "tui"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "instanceCount": 1
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "working",
+          "instanceCount": 1,
+          "inAttentionQueue": false,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "runningCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "subagent-delegated-attached-to-owner",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Beta delegates subagent hm-beta-worker-1; subagent attaches to owning session Beta and never creates a 3rd Session",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "subagent_start",
+          "args": {
+            "parent_session_id": "hm-beta",
+            "parent_turn_id": "beta-t1",
+            "child_session_id": "hm-beta-worker-1",
+            "child_role": "researcher",
+            "cwd": "/Users/dev/hermes-workspace",
+            "platform": "tui"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "instanceCount": 2
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "working",
+          "instanceCount": 2,
+          "inAttentionQueue": false,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "runningCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "subagent-clarify-elevates-owner",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Subagent requests clarify; owning session Beta elevates to waiting_input above finished Alpha in Attention Queue; duplicate clarify hook does not duplicate reminder",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-beta-worker-1",
+            "tool_name": "clarify",
+            "tool_call_id": "sub-clarify-1",
+            "platform": "tui",
+            "args": {
+              "questions": [
+                {
+                  "question": "Approve schema migration strategy?"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-beta-worker-1",
+            "tool_name": "clarify",
+            "tool_call_id": "sub-clarify-1",
+            "platform": "tui"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "waiting_input",
+          "rootState": "working",
+          "instanceCount": 2,
+          "aggregatedPendingBlockerCount": 1,
+          "attentionInstances": ["hermes:hm-beta-worker-1"]
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "waiting_input",
+          "instanceCount": 2,
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 2,
+          "attentionQueueIds": ["hermes:hm-beta", "hermes:hm-alpha"],
+          "pendingCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "subagent-clarify-answered-restores-working",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Answering subagent clarify restores owning session Beta to working and removes Beta from Attention Queue",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "post_tool_call",
+          "args": {
+            "session_id": "hm-beta-worker-1",
+            "tool_name": "clarify",
+            "tool_call_id": "sub-clarify-1",
+            "status": "ok",
+            "platform": "tui"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "instanceCount": 2,
+          "aggregatedPendingBlockerCount": 0,
+          "attentionInstances": []
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "pendingCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "subagent-stopped-no-independent-card",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Subagent completes and returns to owning session Beta; MUST NOT create an independent subagent completion card or fire completion notification",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "subagent_stop",
+          "args": {
+            "parent_session_id": "hm-beta",
+            "parent_turn_id": "beta-t1",
+            "child_session_id": "hm-beta-worker-1",
+            "child_status": "completed",
+            "platform": "tui"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "instanceCount": 2
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "working",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "finishedCount": 1,
+          "runningCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "non-interactive-and-cron-produce-zero-sessions",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Scheduled cron, gateway, kanban, worker, and non-interactive CLI invocations produce ZERO hooks, ZERO protocol frames, ZERO user Sessions, ZERO queue items, and ZERO notifications",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "non_interactive_probe",
+          "probes": [
+            { "id": "cron-job-env", "env": { "HERMES_INTERACTIVE": "1", "HERMES_CRON_JOB": "nightly-summary" } },
+            { "id": "cron-exec-env", "env": { "HERMES_INTERACTIVE": "1", "HERMES_CRON_EXECUTION": "exec-99" } },
+            { "id": "cron-ctx-active", "env": { "HERMES_INTERACTIVE": "1" }, "cronExecution": "cron-run-7" },
+            { "id": "cron-role", "env": { "HERMES_INTERACTIVE": "1" }, "role": "cron" },
+            { "id": "gateway-env", "env": { "HERMES_INTERACTIVE": "1", "_HERMES_GATEWAY": "1" } },
+            { "id": "gateway-role", "env": { "HERMES_INTERACTIVE": "1" }, "role": "gateway" },
+            { "id": "worker-role", "env": { "HERMES_INTERACTIVE": "1" }, "role": "worker" },
+            { "id": "kanban-env", "env": { "HERMES_INTERACTIVE": "1", "HERMES_KANBAN_TASK": "kb-42" } },
+            { "id": "cli-query-flag", "env": { "HERMES_INTERACTIVE": "1" }, "argv": ["-q", "one-shot prompt"] },
+            { "id": "cli-oneshot-flag", "env": { "HERMES_INTERACTIVE": "1" }, "argv": ["--oneshot"] },
+            { "id": "cli-cron-subcommand", "env": { "HERMES_INTERACTIVE": "1" }, "argv": ["cron", "run"] },
+            { "id": "cli-source-cron", "env": { "HERMES_INTERACTIVE": "1" }, "argv": ["--source=cron"] },
+            { "id": "non-tty-default", "env": {} }
+          ]
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-cron-1",
+            "platform": "cron",
+            "title": "Nightly Cron Job"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-cron-1",
+            "turn_id": "cron-t1"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-cron-1",
+            "tool_name": "clarify",
+            "tool_call_id": "cron-q-1"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-telegram-1",
+            "platform": "telegram",
+            "title": "Gateway Chat"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-webhook-1",
+            "platform": "webhook",
+            "title": "Webhook Task"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "cronExecution": "scheduled-exec-1",
+          "args": {
+            "session_id": "hm-scheduled-ctx",
+            "platform": "cli",
+            "title": "Scheduled Context Run"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "nativeFrameCount": 0,
+          "nonInteractiveProbesAllRejected": true,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "working"
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "working",
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "finishedCount": 1,
+          "pendingCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "owner-turn-finished-no-subagent-card",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Owning session Beta completes Turn 1; duplicate on_session_end(completed=true) produces zero duplicate notifications; still only 2 user Sessions",
+      "advanceMs": 4000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "post_llm_call",
+          "args": {
+            "session_id": "hm-beta",
+            "turn_id": "beta-t1",
+            "platform": "tui"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_end",
+          "args": {
+            "session_id": "hm-beta",
+            "turn_id": "beta-t1",
+            "completed": true,
+            "failed": false,
+            "interrupted": false,
+            "turn_exit_reason": "completed",
+            "platform": "tui"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed"
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 2,
+          "finishedCount": 2,
+          "runningCount": 0,
+          "notificationDelta": 1,
+          "notificationCountTotal": 3
+        }
+      }
+    },
+    {
+      "stepId": "reconnect-sync-no-duplicate-reminders",
+      "turnId": "beta-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Plugin disconnects and reconnects over UDS, sending full reconnect sync snapshots for both sessions; produces ZERO duplicate reminders",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "disconnect",
+          "allowReconnect": false
+        },
+        {
+          "kind": "reconnect"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "attentionQueueCount": 2,
+          "finishedCount": 2,
+          "notificationDelta": 0,
+          "notificationCountTotal": 3
+        }
+      }
+    },
+    {
+      "stepId": "accept-beta-and-alpha",
+      "turnId": "beta-t1",
+      "checkLocation": "host_action",
+      "description": "Acknowledging Beta removes it from Attention Queue while Alpha remains pending",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "hermes:hm-beta",
+        "receiptId": "receipt-beta-t1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-beta",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["hermes:hm-alpha"],
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 3
+        }
+      }
+    },
+    {
+      "stepId": "accept-alpha-clears-queue",
+      "turnId": "alpha-t1",
+      "checkLocation": "host_action",
+      "description": "Acknowledging Alpha clears the remaining Attention Queue entry",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "hermes:hm-alpha",
+        "receiptId": "receipt-alpha-t1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "hermes:hm-alpha",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "jumpCountTotal": 2,
+          "notificationDelta": 0,
+          "notificationCountTotal": 3
+        }
+      }
+    }
+  ]
+}

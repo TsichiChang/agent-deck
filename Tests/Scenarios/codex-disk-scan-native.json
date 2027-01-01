@@ -1,0 +1,795 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "codex-disk-scan-native",
+  "title": "Codex Disk Scan native replay: real createFastCodexScanner, blind spots, partial degradation, hook dedup, writer loss, error, and interrupt",
+  "description": "Drives real Vendor/agent-monitor/agentdeck-fast-scanners.mjs createFastCodexScanner + src/adapters/codex/scan.js against an isolated temp CODEX_HOME (state_5.sqlite + rollout JSONL + writer locks + fake lsof probe) and verifies MonitorCore + DeckStore.",
+  "harness": "codex",
+  "entryMethod": "disk_scan",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "codexDesktop",
+    "workspacePath": "/workspace/demo-repo",
+    "nativeSessionId": "019a0000-2000-7000-8000-000000000002",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T07:10:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+      "instanceId": "codex:019a0000-2000-7000-8000-000000000002",
+      "harness": "codex",
+      "title": "Codex Disk Scan Native Session",
+      "cwd": "/workspace/demo-repo",
+      "workspaceRoot": "/workspace/demo-repo",
+      "adapterId": "codex-disk-scan-native",
+      "sourceKind": "poller",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/workspace/demo-repo",
+        "nativeSessionId": "019a0000-2000-7000-8000-000000000002",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+      "turnGeneration": 1,
+      "label": "Turn 1: working -> mid-write partial -> hook+scan dedup -> finished -> writer lost retains pending",
+      "expectedOutcome": "superseded_by_turn_2"
+    },
+    {
+      "turnId": "turn-2",
+      "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+      "turnGeneration": 2,
+      "label": "Turn 2: working -> writer lost shows unknown -> writer returns & completes -> protected from stale Turn 1 signals -> accepted",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "turn-3",
+      "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+      "turnGeneration": 3,
+      "label": "Turn 3: rateLimitExceeded error",
+      "expectedOutcome": "error"
+    },
+    {
+      "turnId": "turn-4",
+      "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+      "turnGeneration": 4,
+      "label": "Turn 4: turn_aborted interrupted classified as cancelled",
+      "expectedOutcome": "cancelled"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "scan-session-idle",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Disk scan initializes user thread in idle state and filters out internal guardian_review thread",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "create_thread",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "threadSource": "cli",
+          "cwd": "/workspace/demo-repo",
+          "updatedAt": "2026-12-21T07:10:00.000Z",
+          "initialRolloutLines": [
+            {
+              "timestamp": "2026-12-21T07:10:00.000Z",
+              "type": "session_meta",
+              "payload": { "id": "019a0000-2000-7000-8000-000000000002" }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "create_thread",
+          "threadId": "019a0000-2000-7000-8000-000000000099",
+          "threadSource": "guardian_review",
+          "cwd": "/workspace/demo-repo",
+          "updatedAt": "2026-12-21T07:10:00.000Z",
+          "initialRolloutLines": [
+            {
+              "timestamp": "2026-12-21T07:10:00.000Z",
+              "type": "session_meta",
+              "payload": { "id": "019a0000-2000-7000-8000-000000000099" }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": [
+            "019a0000-2000-7000-8000-000000000002",
+            "019a0000-2000-7000-8000-000000000099"
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1,
+          "emittedCount": 1,
+          "emittedTypes": ["state.snapshot"],
+          "sourceKinds": ["poller"],
+          "adapterIds": ["codex-disk-scan-native"],
+          "confidence": "authoritative"
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-1-working",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Rollout turn_started transitions to working with confidence=inferred and blind spots (approval_state, user_question, transient_retry) without guessing waiting_input",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:02.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_started",
+                "turn_id": "turn-1",
+                "started_at": "2026-12-21T07:10:02.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1,
+          "confidence": "inferred",
+          "blindSpotsInclude": [
+            "approval_state",
+            "user_question",
+            "transient_retry",
+            "background_tasks"
+          ]
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "lifecycle": "alive",
+          "pendingBlockerCount": 0,
+          "blindSpotsInclude": ["approval_state", "user_question", "transient_retry"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "working",
+          "runningCount": 1,
+          "pendingCount": 0,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-1-mid-write-partial",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Truncated mid-write rollout degrades scan to scope=partial with turn_boundary blind spot without guessing stale or finished",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            "{\"timestamp\":\"2026-12-21T07:10:04.000Z\",\"type\":\"event_msg\",\"payload\":"
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "partial",
+          "scanSnapshotCount": 1,
+          "confidence": "inferred",
+          "blindSpotsInclude": ["turn_boundary"]
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "working",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "working",
+          "runningCount": 1,
+          "finishedCount": 0,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-1-hook-dedup",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Multi-signal deduplication: concurrent hook + disk_scan for same threadId produce ZERO duplicate sessions",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "rewrite_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:00.000Z",
+              "type": "session_meta",
+              "payload": { "id": "019a0000-2000-7000-8000-000000000002" }
+            },
+            {
+              "timestamp": "2026-12-21T07:10:02.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_started",
+                "turn_id": "turn-1",
+                "started_at": "2026-12-21T07:10:02.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_hook",
+          "input": {
+            "hook_event_name": "PostToolUse",
+            "thread_id": "019a0000-2000-7000-8000-000000000002",
+            "turn_id": "turn-1",
+            "tool_name": "apply_patch"
+          }
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "sourceKinds": ["hook", "poller"]
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "instanceCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "working",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "working",
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-1-complete",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Rollout task_complete emits authoritative finished/turn_completed and raises pending acceptance",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:08.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "task_complete",
+                "turn_id": "turn-1",
+                "completed_at": "2026-12-21T07:10:08.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1,
+          "confidence": "authoritative"
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-1-writer-lost-retains-pending",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Writer disappears after Turn 1 finished -> stale/process_lost in monitor, DeckStore retains pending acceptance per ADR-0008, and holds Turn 1 jump receipt",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": []
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "hostAction": {
+        "kind": "start_jump",
+        "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+        "receiptId": "scan-receipt-turn-1",
+        "holdReceipt": true
+      },
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 0
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "process_lost",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "finished",
+          "isStale": true,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "jumpCountTotal": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-2-working",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Writer returns and starts Turn 2 while Turn 1 jump receipt is still held",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": ["019a0000-2000-7000-8000-000000000002"]
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:13.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_started",
+                "turn_id": "turn-2",
+                "started_at": "2026-12-21T07:10:13.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1,
+          "confidence": "inferred"
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "working",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "working",
+          "isStale": false,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-2-writer-lost-while-working-unknown",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Losing writer while Turn 2 is still working yields stale/process_lost and displays unknown state without guessing finished or reviving Turn 1",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": []
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 0
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "stale",
+          "rootReason": "process_lost",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "stale",
+          "displayStateTitle": "状态未知",
+          "isStale": true,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-2-complete",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Writer returns and completes Turn 2, entering pending acceptance with new notification",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": ["019a0000-2000-7000-8000-000000000002"]
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:18.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "task_complete",
+                "turn_id": "turn-2",
+                "completed_at": "2026-12-21T07:10:18.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1,
+          "confidence": "authoritative"
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "finished",
+          "rootReason": "turn_completed",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-1-stale-receipt-and-error-ignored",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Delayed Turn 1 jump success receipt, stale Turn 1 error, and duplicate snapshot cannot overwrite Turn 2",
+      "advanceMs": 2000,
+      "protocolEvents": [
+        {
+          "type": "error.occurred",
+          "instance_id": "codex:019a0000-2000-7000-8000-000000000002",
+          "adapter_id": "codex-stale-scan-error",
+          "source_kind": "poller",
+          "useSequence": false,
+          "occurredAtOffsetMs": 7000,
+          "payload": {
+            "kind": "runtime_error",
+            "error_message": "Stale Turn 1 scan error"
+          }
+        }
+      ],
+      "duplicateSnapshot": true,
+      "hostAction": {
+        "kind": "release_receipt",
+        "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+        "receiptId": "scan-receipt-turn-1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "finished",
+          "rootReason": "turn_completed"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "errorCount": 0,
+          "finishedCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-2-accept",
+      "turnId": "turn-2",
+      "checkLocation": "host_action",
+      "description": "Explicit jump confirmation accepts Turn 2 and clears Attention Queue",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+        "receiptId": "scan-receipt-turn-2",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "jumpCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-3-error",
+      "turnId": "turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Rollout task_complete with rate_limit_exceeded error maps to error/api_error (rateLimitExceeded)",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:22.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_started",
+                "turn_id": "turn-3",
+                "started_at": "2026-12-21T07:10:22.000Z"
+              }
+            },
+            {
+              "timestamp": "2026-12-21T07:10:24.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "task_complete",
+                "turn_id": "turn-3",
+                "error": {
+                  "codex_error_info": { "rate_limit_exceeded": {} }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1,
+          "confidence": "authoritative"
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "errorCode": "rateLimitExceeded"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "errorCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-4-working",
+      "turnId": "turn-4",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 4 starts running after Turn 3 error, clearing the old error state",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:26.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_started",
+                "turn_id": "turn-4",
+                "started_at": "2026-12-21T07:10:26.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "working"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "working",
+          "hasUnseenError": false,
+          "errorCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-turn-4-interrupted",
+      "turnId": "turn-4",
+      "checkLocation": "adapter_translation",
+      "description": "Rollout turn_aborted with reason=interrupted maps to idle/user_interrupted and clears queue without pending acceptance",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-2000-7000-8000-000000000002",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:10:28.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_aborted",
+                "reason": "interrupted"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 1
+        },
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "user_interrupted"
+        },
+        "store": {
+          "sessionId": "codex:019a0000-2000-7000-8000-000000000002",
+          "displayState": "idle",
+          "displayStateTitle": "已取消",
+          "hasUnseenError": false,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0
+        }
+      }
+    }
+  ]
+}

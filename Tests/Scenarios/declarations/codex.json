@@ -1,0 +1,394 @@
+{
+  "schemaVersion": 1,
+  "harness": "codex",
+  "displayName": "Codex",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "entryPoints": [
+    {
+      "entryMethod": "hook",
+      "displayName": "Codex Hook",
+      "sourceKind": "hook",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/codex.js#hook",
+      "countsTowardNativeCoverage": true,
+      "scenarioIds": [
+        "codex-hook-native"
+      ],
+      "observableStates": [
+        {
+          "state": "idle",
+          "signals": [
+            "SessionStart -> instance.started (idle/initialized)",
+            "Interrupt -> turn.interrupted (idle/user_interrupted)"
+          ],
+          "scenarioId": "codex-hook-native",
+          "stepIds": [
+            "hook-session-start",
+            "hook-turn-3-interrupted"
+          ]
+        },
+        {
+          "state": "working",
+          "signals": [
+            "UserPromptSubmit -> turn.started (working/running)",
+            "PreToolUse/PostToolUse -> turn.activity (working)",
+            "PreCompact/PostCompact -> compact.started/compact.ended (working/compacting -> working)"
+          ],
+          "scenarioId": "codex-hook-native",
+          "stepIds": [
+            "hook-turn-1-start",
+            "hook-turn-1-tool-and-compact"
+          ]
+        },
+        {
+          "state": "finished",
+          "signals": [
+            "Stop -> turn.ended (finished/turn_completed)",
+            "agent-turn-complete -> Stop -> turn.ended (finished/turn_completed)"
+          ],
+          "scenarioId": "codex-hook-native",
+          "stepIds": [
+            "hook-turn-1-complete",
+            "hook-turn-2-legacy-complete"
+          ]
+        },
+        {
+          "state": "ended",
+          "signals": [
+            "SessionEnd -> instance.ended (lifecycle=ended, reason=exited)"
+          ],
+          "scenarioId": "codex-hook-native",
+          "stepIds": [
+            "hook-session-end"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "id": "blocked-stop-no-premature-completion",
+          "description": "Stop with decision=block emits zero events and does not prematurely announce completion",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-turn-1-blocked-stop"
+        },
+        {
+          "id": "legacy-agent-turn-complete-translation",
+          "description": "Legacy agent-turn-complete hook payload maps cleanly to turn.ended (finished/turn_completed)",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-turn-2-legacy-complete"
+        },
+        {
+          "id": "internal-and-compact-hooks-ignored",
+          "description": "review_only, guardian_review, compact SessionStart, and background_compaction model hooks emit zero events",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-unobservable-and-internal-ignored"
+        },
+        {
+          "id": "user-interrupt-classified-as-cancelled",
+          "description": "Interrupt hook maps to turn.interrupted (idle/user_interrupted), classified as cancelled without pending acceptance",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-turn-3-interrupted"
+        },
+        {
+          "id": "cross-turn-stale-error-receipt-and-duplicate-protection",
+          "description": "After Turn 2 begins and completes, stale Turn 1 error, delayed Turn 1 jump success receipt, and duplicate snapshots cannot overwrite Turn 2",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-turn-1-delayed-receipt-and-stale-error-ignored"
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "waiting_input.approval_state",
+          "blindSpot": "approval_state",
+          "reason": "Codex Hook payloads never expose interactive approval prompts",
+          "noGuessingAssertion": "PermissionRequest hook payload emits [] and preserves approval_state blind spot without guessing waiting_input",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-unobservable-and-internal-ignored"
+        },
+        {
+          "signal": "waiting_input.user_question",
+          "blindSpot": "user_question",
+          "reason": "Codex Hook payloads never expose user question blockers",
+          "noGuessingAssertion": "UserQuestion hook payload emits [] and preserves user_question blind spot without guessing waiting_input",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-unobservable-and-internal-ignored"
+        },
+        {
+          "signal": "error",
+          "blindSpot": "turn_boundary",
+          "reason": "Codex Hook protocol does not define an error event",
+          "noGuessingAssertion": "Error-shaped hook payload emits [] and never guesses error state",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-unobservable-and-internal-ignored"
+        },
+        {
+          "signal": "transient_retry",
+          "blindSpot": "transient_retry",
+          "reason": "Codex Hook cannot directly observe transient model retries",
+          "noGuessingAssertion": "Blocked Stop and model activity hooks keep working state with transient_retry blind spot without premature completion",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-turn-1-blocked-stop"
+        },
+        {
+          "signal": "stale.process_liveness",
+          "blindSpot": "process_liveness",
+          "reason": "Codex Hook provides event callbacks only and cannot prove OS process liveness",
+          "noGuessingAssertion": "SessionStart declares process_liveness blind spot; hook alone never infers process liveness or stale",
+          "scenarioId": "codex-hook-native",
+          "stepId": "hook-session-start"
+        }
+      ]
+    },
+    {
+      "entryMethod": "disk_scan",
+      "displayName": "Codex Disk Scan",
+      "sourceKind": "poller",
+      "adapterModule": "Vendor/agent-monitor/agentdeck-fast-scanners.mjs#createFastCodexScanner",
+      "countsTowardNativeCoverage": true,
+      "scenarioIds": [
+        "codex-disk-scan-native"
+      ],
+      "observableStates": [
+        {
+          "state": "idle",
+          "signals": [
+            "session_meta rollout without turn -> idle/initialized",
+            "turn_aborted (reason=interrupted) -> idle/user_interrupted"
+          ],
+          "scenarioId": "codex-disk-scan-native",
+          "stepIds": [
+            "scan-session-idle",
+            "scan-turn-4-interrupted"
+          ]
+        },
+        {
+          "state": "working",
+          "signals": [
+            "turn_started/task_started in rollout or inProgress in thread_turns -> working (confidence=inferred)"
+          ],
+          "scenarioId": "codex-disk-scan-native",
+          "stepIds": [
+            "scan-turn-1-working",
+            "scan-turn-2-working"
+          ]
+        },
+        {
+          "state": "finished",
+          "signals": [
+            "task_complete without error -> finished/turn_completed (confidence=authoritative)"
+          ],
+          "scenarioId": "codex-disk-scan-native",
+          "stepIds": [
+            "scan-turn-1-complete",
+            "scan-turn-2-complete"
+          ]
+        },
+        {
+          "state": "error",
+          "signals": [
+            "task_complete with codex_error_info -> error (api_error/rateLimitExceeded)"
+          ],
+          "scenarioId": "codex-disk-scan-native",
+          "stepIds": [
+            "scan-turn-3-error"
+          ]
+        },
+        {
+          "state": "stale",
+          "signals": [
+            "writer disappears from lsof during full scan -> adapter.sync_end marks stale/process_lost"
+          ],
+          "scenarioId": "codex-disk-scan-native",
+          "stepIds": [
+            "scan-turn-1-writer-lost-retains-pending",
+            "scan-turn-2-writer-lost-while-working-unknown"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "id": "multi-signal-dedup-hook-and-disk-scan",
+          "description": "Concurrent hook and disk_scan signals for the same Codex threadId produce zero duplicate sessions",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-hook-dedup"
+        },
+        {
+          "id": "mid-write-rollout-partial-scan-degradation",
+          "description": "Truncated mid-write rollout degrades to scope=partial with turn_boundary blind spot instead of guessing stale or finished",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-mid-write-partial"
+        },
+        {
+          "id": "writer-loss-after-finished-retains-pending-acceptance",
+          "description": "Losing writer after Turn 1 completes keeps pending acceptance per ADR-0008",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-writer-lost-retains-pending"
+        },
+        {
+          "id": "writer-loss-while-working-shows-unknown",
+          "description": "Losing writer while Turn 2 is still working yields stale/process_lost and displays unknown state without guessing finished or error",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-2-writer-lost-while-working-unknown"
+        },
+        {
+          "id": "cross-turn-stale-error-receipt-and-duplicate-protection",
+          "description": "After Turn 2 completes, delayed Turn 1 jump success receipt, stale Turn 1 error, and duplicate snapshots cannot overwrite Turn 2",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-stale-receipt-and-error-ignored"
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "waiting_input.approval_state",
+          "blindSpot": "approval_state",
+          "reason": "Codex rollout files and SQLite state do not record live approval waits",
+          "noGuessingAssertion": "Working disk scan snapshot declares approval_state blind spot with confidence=inferred and never guesses waiting_input",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-working"
+        },
+        {
+          "signal": "waiting_input.user_question",
+          "blindSpot": "user_question",
+          "reason": "Codex disk scan cannot observe interactive user questions",
+          "noGuessingAssertion": "Working disk scan snapshot declares user_question blind spot and never guesses waiting_input",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-working"
+        },
+        {
+          "signal": "transient_retry",
+          "blindSpot": "transient_retry",
+          "reason": "Codex rollout JSONL does not expose transient auto-retry attempts",
+          "noGuessingAssertion": "Working disk scan snapshot declares transient_retry blind spot and does not prematurely emit finished or error",
+          "scenarioId": "codex-disk-scan-native",
+          "stepId": "scan-turn-1-working"
+        }
+      ]
+    },
+    {
+      "entryMethod": "t3_host_correlation",
+      "displayName": "Codex T3 Host Correlation",
+      "sourceKind": "daemon",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/codex/daemon.js#createDaemonObserver + Sources/AgentDeckRuntime/T3HostAdapter.swift",
+      "countsTowardNativeCoverage": true,
+      "scenarioIds": [
+        "codex-t3-question-observation-loss"
+      ],
+      "observableStates": [
+        {
+          "state": "idle",
+          "signals": [
+            "thread/started (idle) -> instance.started (idle)"
+          ],
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepIds": [
+            "t3-init-sessions"
+          ]
+        },
+        {
+          "state": "working",
+          "signals": [
+            "turn/started -> working/running",
+            "error (willRetry=true) -> retry.started (working/retrying) -> item/started -> retry.ended (working)"
+          ],
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepIds": [
+            "t3-turn-1-start-and-multi-signal-dedup",
+            "t3-turn-1-auto-retry-no-premature-complete"
+          ]
+        },
+        {
+          "state": "waiting_input",
+          "signals": [
+            "T3 SQLite orchestration_v2_projection_runtime_requests (kind=user_input, status=pending) correlated by nativeThreadRef -> waiting_input"
+          ],
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepIds": [
+            "t3-turn-1-question-projected",
+            "t3-turn-1-complete-question-still-open",
+            "t3-turn-1-observation-lost-question-still-open"
+          ]
+        },
+        {
+          "state": "finished",
+          "signals": [
+            "turn/completed (status=completed) + disk_scan task_complete -> finished/turn_completed; restored to pending acceptance once T3 question resolves"
+          ],
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepIds": [
+            "t3-turn-1-question-answered-restores-pending",
+            "t3-turn-2-complete"
+          ]
+        },
+        {
+          "state": "error",
+          "signals": [
+            "turn/completed (status=failed) or error (willRetry=false) -> error.occurred; stale Turn 1 error after Turn 2 starts is rejected"
+          ],
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepIds": [
+            "t3-turn-2-stale-error-and-receipt-rejected"
+          ]
+        },
+        {
+          "state": "stale",
+          "signals": [
+            "Codex writer disappears on full disk_scan while daemon disconnected -> stale/process_lost"
+          ],
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepIds": [
+            "t3-turn-1-observation-lost-question-still-open"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "id": "signature-adr0010-question-survives-completion-and-observation-loss",
+          "description": "Turn 1 completes while T3 question remains unresolved -> Codex monitoring lost -> Attention Queue shows ONLY 1 waiting_input item -> answering T3 question restores Turn 1 pending acceptance -> ONLY user acceptance removes it from queue",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-turn-1-question-answered-restores-pending"
+        },
+        {
+          "id": "auto-retry-no-premature-completion",
+          "description": "Codex daemon error with willRetry=true enters working/retrying and resumes on item/started without prematurely announcing completion or error",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-turn-1-auto-retry-no-premature-complete"
+        },
+        {
+          "id": "t3-question-exact-session-and-turn-binding",
+          "description": "T3 question binds strictly to owning canonical session t3:t3-codex-alpha and Turn 1 (r1), never leaking to sibling session t3:t3-codex-beta or superseding Turn 2 (r2)",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-turn-1-question-projected"
+        },
+        {
+          "id": "multi-signal-dedup-across-daemon-hook-and-disk-scan",
+          "description": "Daemon, hook, and disk_scan signals for the same Codex thread merge into a single canonical T3 session with zero duplicates",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-turn-1-start-and-multi-signal-dedup"
+        },
+        {
+          "id": "cross-turn-stale-error-receipt-and-duplicate-protection",
+          "description": "After Turn 2 begins and completes, delayed Turn 1 jump success receipt, stale Turn 1 error, and duplicate snapshots cannot overwrite Turn 2",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-turn-2-stale-error-and-receipt-rejected"
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "non_blocking_user_input_and_async_text",
+          "blindSpot": "user_question",
+          "reason": "Codex daemon async agentMessage text and non-blocking requestUserInput (isBlocking=false) cannot independently prove an unresolved host question without a T3 runtime_request row",
+          "noGuessingAssertion": "Async agentMessage 'Proceed?' and isBlocking=false requestUserInput never guess waiting_input until T3 SQLite projects a pending user_input request",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-turn-1-async-text-no-guess"
+        },
+        {
+          "signal": "daemon.process_liveness",
+          "blindSpot": "process_liveness",
+          "reason": "Codex daemon mirror declares process_liveness blind spot and relies on writer/lease loss rather than guessing liveness from idle silence",
+          "noGuessingAssertion": "Daemon mirror snapshots preserve process_liveness blind spot and do not guess stale while connected",
+          "scenarioId": "codex-t3-question-observation-loss",
+          "stepId": "t3-init-sessions"
+        }
+      ]
+    }
+  ]
+}

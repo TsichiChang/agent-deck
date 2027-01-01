@@ -1,0 +1,686 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "dsh-dual-host-concurrent",
+  "title": "DSH Web & Desktop concurrent dual-host replay with identical native session ID, approval/question isolation, and restart",
+  "description": "Drives BOTH real bundled Vendor/agent-monitor/src/adapters/dsh.js plugins (profile='web' and profile='desktop') simultaneously using the exact same native session ID ('shared-sess-01') and workspace ('/workspace/dsh-shared'). Verifies 2 distinct Sessions, simultaneous Desktop question + Web approval, answering Desktop keeps Web approval intact, approving or rejecting Web leaves Desktop's pending result and read state intact, and monitor/store restart preserves request counts, notification counts, and host ownership.",
+  "harness": "multi",
+  "entryMethod": "plugin",
+  "entryPoint": "dsh_web_plugin+dsh_desktop_plugin",
+  "dshProfiles": ["web", "desktop"],
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "statusOnly",
+    "workspacePath": "/workspace/dsh-shared",
+    "supportsJump": false
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T11:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "dsh:shared-sess-01",
+      "instanceId": "dsh:shared-sess-01",
+      "harness": "dsh",
+      "title": "Shared Native Session (Web)",
+      "cwd": "/workspace/dsh-shared",
+      "workspaceRoot": "/workspace/dsh-shared",
+      "adapterId": "dsh-plugin",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "statusOnly",
+        "workspacePath": "/workspace/dsh-shared",
+        "supportsJump": false
+      }
+    },
+    {
+      "sessionId": "dsh-desktop:shared-sess-01",
+      "instanceId": "dsh-desktop:shared-sess-01",
+      "harness": "dsh-desktop",
+      "title": "Shared Native Session (Desktop)",
+      "cwd": "/workspace/dsh-shared",
+      "workspaceRoot": "/workspace/dsh-shared",
+      "adapterId": "dsh-desktop-plugin",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "statusOnly",
+        "workspacePath": "/workspace/dsh-shared",
+        "supportsJump": false
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "desktop-turn-1",
+      "sessionId": "dsh-desktop:shared-sess-01",
+      "turnGeneration": 1,
+      "label": "Desktop Turn 1: user_question -> answered -> finished -> acknowledged",
+      "expectedOutcome": "acknowledged"
+    },
+    {
+      "turnId": "web-turn-1",
+      "sessionId": "dsh:shared-sess-01",
+      "turnGeneration": 1,
+      "label": "Web Turn 1: permission_approval -> approved -> finished",
+      "expectedOutcome": "finished"
+    },
+    {
+      "turnId": "web-turn-2",
+      "sessionId": "dsh:shared-sess-01",
+      "turnGeneration": 2,
+      "label": "Web Turn 2: permission_approval -> rejected (aborted)",
+      "expectedOutcome": "cancelled"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "dual-sessions-created-same-native-id",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Web and Desktop both open the exact same native session ID ('shared-sess-01') in the same workspace, producing two distinct observer-only sessions",
+      "advanceMs": 0,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "agent_created",
+          "sessionId": "shared-sess-01",
+          "status": "idle",
+          "header": { "cwd": "/workspace/dsh-shared" }
+        },
+        {
+          "profile": "web",
+          "kind": "agent_created",
+          "sessionId": "shared-sess-01",
+          "status": "idle",
+          "header": { "cwd": "/workspace/dsh-shared" }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "aggregatedState": "idle",
+              "lifecycle": "alive"
+            },
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "aggregatedState": "idle",
+              "lifecycle": "alive"
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "attentionQueueCount": 0,
+          "sessions": [
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "displayState": "idle",
+              "hostKind": "observer",
+              "supportsJump": false,
+              "supportsHostActions": false
+            },
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "displayState": "idle",
+              "hostKind": "observer",
+              "supportsJump": false,
+              "supportsHostActions": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-simultaneous-question-and-approval",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Desktop raises user_question while Web simultaneously raises permission_approval on the same native session ID",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_start",
+          "sessionId": "shared-sess-01",
+          "seq": 1,
+          "turn": 1
+        },
+        {
+          "profile": "web",
+          "kind": "turn_start",
+          "sessionId": "shared-sess-01",
+          "seq": 1,
+          "turn": 1
+        },
+        {
+          "profile": "desktop",
+          "kind": "gateway_pending",
+          "events": [
+            { "agentId": "shared-sess-01", "event": "user-questions/request" }
+          ],
+          "expectedFrames": 1
+        },
+        {
+          "profile": "web",
+          "kind": "gateway_pending",
+          "events": [
+            { "agentId": "shared-sess-01", "event": "approval/request" }
+          ],
+          "expectedFrames": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "aggregatedState": "waiting_input",
+              "rootReason": "user_question",
+              "pendingBlockerCount": 1,
+              "pendingBlockerKinds": ["user_question"]
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1,
+              "pendingBlockerKinds": ["permission_approval"]
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 2,
+          "attentionQueueCount": 2,
+          "notificationCountTotal": 2,
+          "notificationDelta": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "inAttentionQueue": true
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "inAttentionQueue": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-monitor-restart-during-concurrent-requests",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Monitor and DeckStore restart while both requests are live: both plugins reconnect and resync exact blocker counts, original timestamps, and host ownership",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "kind": "monitor_restart"
+        }
+      ],
+      "hostAction": {
+        "kind": "restart_store"
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "aggregatedState": "waiting_input",
+              "rootReason": "user_question",
+              "pendingBlockerCount": 1,
+              "pendingBlockerKinds": ["user_question"],
+              "stateSinceMatchesStep": "dual-simultaneous-question-and-approval"
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1,
+              "pendingBlockerKinds": ["permission_approval"],
+              "stateSinceMatchesStep": "dual-simultaneous-question-and-approval"
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 2,
+          "attentionQueueCount": 2,
+          "notificationCountTotal": 2,
+          "notificationDelta": 0,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "hostKind": "observer"
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "hostKind": "observer"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-desktop-question-answered-keeps-web-approval",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Answering Desktop's question resolves Desktop back to working while Web's permission_approval stays completely intact",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "gateway_pending",
+          "events": [],
+          "expectedFrames": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "aggregatedState": "working",
+              "pendingBlockerCount": 0
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1,
+              "pendingBlockerKinds": ["permission_approval"]
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 1,
+          "runningCount": 1,
+          "attentionQueueCount": 1,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "working",
+              "pendingBlockerCount": 0,
+              "inAttentionQueue": false
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "inAttentionQueue": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-desktop-turn-1-completed-web-approval-intact",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Desktop completes turn 1 with pending acceptance while Web's permission_approval remains active",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "shared-sess-01",
+          "seq": 2,
+          "turn": 1,
+          "reasonKind": "completed"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "aggregatedState": "finished",
+              "completionRead": false
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 1,
+          "finishedCount": 1,
+          "attentionQueueCount": 2,
+          "notificationCountTotal": 3,
+          "notificationDelta": 1,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": true,
+              "inAttentionQueue": true
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "inAttentionQueue": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-web-approved-preserves-desktop-pending-result",
+      "turnId": "web-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Approving Web's request and completing Web turn 1 leaves Desktop's unseen pending result completely intact",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "web",
+          "kind": "gateway_pending",
+          "events": [],
+          "expectedFrames": 1
+        },
+        {
+          "profile": "web",
+          "kind": "turn_end",
+          "sessionId": "shared-sess-01",
+          "seq": 2,
+          "turn": 1,
+          "reasonKind": "completed"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "aggregatedState": "finished",
+              "pendingBlockerCount": 0,
+              "completionRead": false
+            },
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "aggregatedState": "finished",
+              "completionRead": false,
+              "stateSinceMatchesStep": "dual-desktop-turn-1-completed-web-approval-intact"
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 0,
+          "finishedCount": 2,
+          "attentionQueueCount": 2,
+          "notificationCountTotal": 4,
+          "notificationDelta": 1,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": true,
+              "inAttentionQueue": true
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": true,
+              "inAttentionQueue": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-desktop-acknowledged-read-saved",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Desktop result in DeckStore; Desktop becomes read while Web's pending acceptance stays intact",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "dsh-desktop:shared-sess-01"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "finishedCount": 1,
+          "attentionQueueCount": 1,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": false,
+              "inAttentionQueue": false
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": true,
+              "inAttentionQueue": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-web-turn-2-approval-duplicate",
+      "turnId": "web-turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Web starts turn 2 and replays duplicate approval/request entries (deduplicated to 1 blocker); Desktop remains finished & read",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "web",
+          "kind": "turn_start",
+          "sessionId": "shared-sess-01",
+          "seq": 3,
+          "turn": 2
+        },
+        {
+          "profile": "web",
+          "kind": "gateway_pending",
+          "events": [
+            { "agentId": "shared-sess-01", "event": "approval/request" },
+            { "agentId": "shared-sess-01", "event": "approval/request" }
+          ],
+          "expectedFrames": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1
+            },
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "aggregatedState": "finished",
+              "pendingBlockerCount": 0
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 1,
+          "finishedCount": 0,
+          "attentionQueueCount": 1,
+          "notificationCountTotal": 5,
+          "notificationDelta": 1,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": false,
+              "inAttentionQueue": false
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "inAttentionQueue": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-web-turn-2-rejected-preserves-desktop-read-state",
+      "turnId": "web-turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Rejecting Web's approval (clearing request + aborting turn 2) returns Web to idle without altering Desktop's read state or emitting extra notifications",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "web",
+          "kind": "gateway_pending",
+          "events": [],
+          "expectedFrames": 1
+        },
+        {
+          "profile": "web",
+          "kind": "turn_end",
+          "sessionId": "shared-sess-01",
+          "seq": 4,
+          "turn": 2,
+          "reasonKind": "aborted"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "aggregatedState": "idle",
+              "rootReason": "user_interrupted",
+              "pendingBlockerCount": 0
+            },
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "aggregatedState": "finished",
+              "pendingBlockerCount": 0,
+              "stateSinceMatchesStep": "dual-desktop-turn-1-completed-web-approval-intact"
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "attentionQueueCount": 0,
+          "notificationCountTotal": 5,
+          "notificationDelta": 0,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "displayState": "finished",
+              "hasUnseenFinished": false,
+              "inAttentionQueue": false
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "displayState": "idle",
+              "pendingBlockerCount": 0,
+              "inAttentionQueue": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "stepId": "dual-restart-after-read-and-reject",
+      "turnId": "web-turn-2",
+      "checkLocation": "host_action",
+      "description": "Restarting MonitorCore and DeckStore with temp read-state storage preserves Desktop's read watermark, Web's idle state, exact request counts, zero spurious notifications, and exact host ownership",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "kind": "monitor_restart"
+        }
+      ],
+      "hostAction": {
+        "kind": "restart_store"
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "aggregatedState": "idle",
+              "rootReason": "user_interrupted",
+              "pendingBlockerCount": 0
+            },
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "aggregatedState": "finished",
+              "pendingBlockerCount": 0,
+              "stateSinceMatchesStep": "dual-desktop-turn-1-completed-web-approval-intact"
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "attentionQueueCount": 0,
+          "notificationCountTotal": 5,
+          "notificationDelta": 0,
+          "sessions": [
+            {
+              "sessionId": "dsh-desktop:shared-sess-01",
+              "harness": "dsh-desktop",
+              "displayState": "finished",
+              "hasUnseenFinished": false,
+              "hostKind": "observer"
+            },
+            {
+              "sessionId": "dsh:shared-sess-01",
+              "harness": "dsh",
+              "displayState": "idle",
+              "pendingBlockerCount": 0,
+              "hostKind": "observer"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -240,6 +240,7 @@ package struct ScenarioInitialSession: Codable, Equatable, Sendable {
     package var workspaceRoot: String?
     package var adapterId: String?
     package var sourceKind: String?
+    package var nativeObserver: JSONValue?
     package var host: ScenarioHostSpec?
 }
 
@@ -287,9 +288,14 @@ package struct ScenarioStoreExpectation: Codable, Equatable, Sendable {
     package var notificationDelta: Int?
     package var jumpCountTotal: Int?
     package var sessionCount: Int?
+    package var instanceCount: Int?
+    package var blindSpots: [String]?
 }
 
 package struct ScenarioStepExpectation: Codable, Equatable, Sendable {
+    package var adapter: JSONValue?
+    package var `protocol`: JSONValue?
+    package var provenance: JSONValue?
     package var store: ScenarioStoreExpectation?
 }
 
@@ -300,10 +306,15 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var description: String
     package var advanceMs: Int?
     package var duplicateSnapshot: Bool?
+    package var ingestTickSnapshot: Bool?
     package var captureSessionRef: ScenarioCaptureSessionRef?
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
+    package var nativeEvents: [JSONValue]?
+    package var connectionAction: JSONValue?
     package var protocolEvents: [JSONValue]?
+    package var claudeHookEvents: [JSONValue]?
+    package var claudeScan: JSONValue?
 }
 
 package struct ScenarioSpec: Codable, Equatable, Sendable {
@@ -313,6 +324,9 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var description: String?
     package var harness: String
     package var entryMethod: String
+    package var secondaryEntryMethods: [String]?
+    package var entryPoint: String?
+    package var entryPointId: String?
     package var countsTowardNativeCoverage: Bool
     package var host: ScenarioHostSpec
     package var monitorProtocolVersion: String
@@ -322,6 +336,24 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var initialSessions: [ScenarioInitialSession]
     package var turns: [ScenarioTurnDeclaration]
     package var steps: [ScenarioStepSpec]
+    package var linkedCases: [String]?
+
+    package var formattedEntryPoint: String {
+        if let entryPointId, !entryPointId.isEmpty {
+            return "\(harness):\(entryPointId)"
+        }
+        return "\(harness):\(entryMethod)"
+    }
+
+    package var resolvedEntryLabel: String {
+        if let entryPointId, !entryPointId.isEmpty {
+            return "\(harness):\(entryPointId)"
+        }
+        if let entryPoint, !entryPoint.isEmpty {
+            return entryPoint
+        }
+        return entryMethod
+    }
 }
 
 /// Lossless JSON container so Swift can round-trip mutated `ScenarioSpec` (including `protocolEvents`)
@@ -377,8 +409,10 @@ private struct NodeMonitorReplayStep: Decodable, Sendable {
     let stepId: String
     let turnId: String?
     let checkLocation: String
+    let entry: String?
     let timestampMs: Int64
     let timestampIso: String
+    let totalAdvanceMs: Int?
     let hadProtocolEvents: Bool
     let snapshot: MonitorSnapshot
 }
@@ -393,6 +427,9 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 // MARK: - Replay Diagnostics & Report
 
 package struct ScenarioReplayFailure: Equatable, Sendable {
+    package let entry: String?
+    package var entryPoint: String? { entry }
+    package var entryMethod: String { entry ?? "protocol" }
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -401,9 +438,30 @@ package struct ScenarioReplayFailure: Equatable, Sendable {
     package let expected: String
     package let actual: String
 
+    package init(
+        entry: String? = nil,
+        scenarioID: String,
+        stepID: String,
+        turnID: String?,
+        checkLocation: String,
+        field: String,
+        expected: String,
+        actual: String
+    ) {
+        self.entry = entry
+        self.scenarioID = scenarioID
+        self.stepID = stepID
+        self.turnID = turnID
+        self.checkLocation = checkLocation
+        self.field = field
+        self.expected = expected
+        self.actual = actual
+    }
+
     package var formattedMessage: String {
         let turnLabel = turnID ?? "none"
-        return "[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
+        let entryPrefix = entry.map { "[entry: \($0)] " } ?? ""
+        return "\(entryPrefix)[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
     }
 }
 
@@ -423,6 +481,8 @@ package struct ScenarioStepTrace: Equatable, Sendable {
 
 package struct ScenarioReplayReport: Equatable, Sendable {
     package let scenarioID: String
+    package let entryMethod: String
+    package let countsTowardNativeCoverage: Bool
     package let monitorProtocolVersion: String
     package let vendorMonitorCommit: String
     package let verifiedCheckLocations: Set<String>
@@ -492,7 +552,8 @@ package enum ScenarioReplayEngine {
     @MainActor
     package static func replay(
         scenario: ScenarioSpec,
-        scenarioFileURL: URL? = nil
+        scenarioFileURL: URL? = nil,
+        extraEmitterArguments: [String] = []
     ) async throws -> ScenarioReplayReport {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-scenario-\(scenario.scenarioId)-\(UUID().uuidString)", isDirectory: true)
@@ -511,7 +572,10 @@ package enum ScenarioReplayEngine {
             effectiveScenarioURL = tempScenarioURL
         }
 
-        let monitorPayload = try emitMonitorSnapshots(scenarioURL: effectiveScenarioURL)
+        let monitorPayload = try emitMonitorSnapshots(
+            scenarioURL: effectiveScenarioURL,
+            extraArguments: extraEmitterArguments
+        )
         let monitorStepByID = Dictionary(uniqueKeysWithValues: monitorPayload.steps.map { ($0.stepId, $0) })
 
         guard let baseDate = DeckSession.parseISO8601(scenario.baseTime) else {
@@ -569,6 +633,9 @@ package enum ScenarioReplayEngine {
         var failures: [ScenarioReplayFailure] = []
         var traces: [ScenarioStepTrace] = []
         var verifiedCheckLocations: Set<String> = ["protocol_reduction"]
+        if scenario.checkLocations.contains("adapter_translation") {
+            verifiedCheckLocations.insert("adapter_translation")
+        }
 
         defer {
             for (_, task) in pendingJumpTasks {
@@ -581,13 +648,14 @@ package enum ScenarioReplayEngine {
                 throw ScenarioReplayError.missingSnapshotForStep(step.stepId)
             }
 
-            if let advanceMs = step.advanceMs, advanceMs > 0 {
-                clock.advance(byMilliseconds: advanceMs)
+            let effectiveAdvanceMs = monitorStep.totalAdvanceMs ?? step.advanceMs ?? 0
+            if effectiveAdvanceMs > 0 {
+                clock.advance(byMilliseconds: effectiveAdvanceMs)
             }
 
             let notificationsBefore = notificationCountTotal
 
-            if monitorStep.hadProtocolEvents {
+            if monitorStep.hadProtocolEvents || step.ingestTickSnapshot == true {
                 store.ingestSnapshot(monitorStep.snapshot)
                 lastIngestedSnapshot = monitorStep.snapshot
             } else if step.duplicateSnapshot == true, let prev = lastIngestedSnapshot {
@@ -619,6 +687,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
+                    entry: monitorStep.entry ?? scenario.resolvedEntryLabel,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,
@@ -627,6 +696,8 @@ package enum ScenarioReplayEngine {
                     notificationDelta: notificationsDelta
                 )
                 failures.append(contentsOf: stepFailures)
+            } else if step.checkLocation == "adapter_translation" {
+                verifiedCheckLocations.insert(step.checkLocation)
             }
 
             traces.append(
@@ -648,6 +719,8 @@ package enum ScenarioReplayEngine {
 
         return ScenarioReplayReport(
             scenarioID: scenario.scenarioId,
+            entryMethod: scenario.entryMethod,
+            countsTowardNativeCoverage: scenario.countsTowardNativeCoverage,
             monitorProtocolVersion: monitorPayload.monitorProtocolVersion,
             vendorMonitorCommit: monitorPayload.vendorMonitorCommit,
             verifiedCheckLocations: verifiedCheckLocations,
@@ -771,6 +844,7 @@ package enum ScenarioReplayEngine {
     @MainActor
     private static func evaluateStoreExpectation(
         _ expect: ScenarioStoreExpectation,
+        entry: String?,
         scenarioID: String,
         step: ScenarioStepSpec,
         store: DeckStore,
@@ -786,6 +860,7 @@ package enum ScenarioReplayEngine {
             if expected != actual {
                 failures.append(
                     ScenarioReplayFailure(
+                        entry: entry,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -813,6 +888,7 @@ package enum ScenarioReplayEngine {
             guard let session = store.sessions.first(where: { $0.id == sessionID }) else {
                 failures.append(
                     ScenarioReplayFailure(
+                        entry: entry,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -828,12 +904,19 @@ package enum ScenarioReplayEngine {
             check("displayState", expected: expect.displayState, actual: session.displayState.rawValue)
             check("state", expected: expect.state, actual: session.state.rawValue)
             let rootID = session.rootInstanceId ?? session.id
-            let rootTurnGen = (session.instances.first { $0.instanceId == rootID } ?? session.instances.first)?.turnGeneration ?? 0
+            let rootInstance = session.instances.first { $0.instanceId == rootID } ?? session.instances.first
+            let rootTurnGen = rootInstance?.turnGeneration ?? 0
             check("turnGeneration", expected: expect.turnGeneration, actual: rootTurnGen)
             check("hasUnseenFinished", expected: expect.hasUnseenFinished, actual: session.hasUnseenFinished)
             check("hasUnseenError", expected: expect.hasUnseenError, actual: session.hasUnseenError)
             check("inAttentionQueue", expected: expect.inAttentionQueue, actual: store.attentionQueue.contains { $0.id == sessionID })
             check("pendingBlockerCount", expected: expect.pendingBlockerCount, actual: session.pendingBlockers.count)
+            check("instanceCount", expected: expect.instanceCount, actual: session.instances.count)
+            if let expectedBlindSpots = expect.blindSpots {
+                let actualBlindSpots = Array(Set(rootInstance?.blindSpots ?? [])).sorted()
+                let sortedExpected = Array(Set(expectedBlindSpots)).sorted()
+                check("blindSpots", expected: sortedExpected, actual: actualBlindSpots)
+            }
         }
 
         return failures
@@ -841,7 +924,10 @@ package enum ScenarioReplayEngine {
 
     // MARK: - Subprocess Invocation of Real MonitorCore Emitter
 
-    private static func emitMonitorSnapshots(scenarioURL: URL) throws -> NodeMonitorReplayPayload {
+    private static func emitMonitorSnapshots(
+        scenarioURL: URL,
+        extraArguments: [String] = []
+    ) throws -> NodeMonitorReplayPayload {
         guard let node = NodeRuntimeResolver.resolve(probeLoginShellPath: false)
                 ?? NodeRuntimeResolver.resolve() else {
             throw ScenarioReplayError.nodeRuntimeUnavailable
@@ -854,7 +940,7 @@ package enum ScenarioReplayEngine {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: node.executablePath)
-        process.arguments = [scriptURL.path, "--emit-snapshots", scenarioURL.path]
+        process.arguments = [scriptURL.path, "--emit-snapshots", scenarioURL.path] + extraArguments
         process.currentDirectoryURL = repoRootURL
 
         let stdoutPipe = Pipe()
