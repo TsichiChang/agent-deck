@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "declarationId": "cross-harness-multi-agent",
+  "title": "Cross-harness multi-agent concurrency, subagent folding, and explicit branch isolation",
+  "ticket": 90,
+  "scope": "multi_agent_concurrency",
+  "countsTowardNativeCoverage": false,
+  "scenarioIds": [
+    "subagent-branch-multi-agent"
+  ],
+  "harnessesCovered": [
+    "codex",
+    "claude",
+    "agy"
+  ],
+  "hostsCovered": [
+    "codexDesktop",
+    "kitty",
+    "tmux",
+    "t3"
+  ],
+  "checkLocations": [
+    "protocol_reduction",
+    "host_action"
+  ],
+  "nonObservableSignals": [
+    {
+      "signal": "delegated_subagent_internal_progress_without_monitor_or_t3_edge",
+      "guardrail": "Unlinked orphan subagent processes with subagent/worker/child role never create standalone Session cards or completion reminders."
+    }
+  ],
+  "coveredBoundaries": [
+    {
+      "id": "subagent_blocking_elevates_owner_only",
+      "summary": "Subagent blocking elevates only its owning Session priority without creating an independent card.",
+      "checkLocations": ["protocol_reduction", "host_action"],
+      "linkedCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::scenario[subagent-branch-multi-agent] folds subagents into owners, isolates explicit branch, and preserves multi-request count",
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testSubagentBlockingAndMultiRequests_aggregateIntoOwnerAcrossAllDisplaySurfaces"
+      ]
+    },
+    {
+      "id": "subagent_completion_no_independent_card_or_reminder",
+      "summary": "Subagent finishing or exiting never creates a standalone Session card or independent completion notification.",
+      "checkLocations": ["protocol_reduction", "host_action"],
+      "linkedCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::scenario[subagent-branch-multi-agent] folds subagents into owners, isolates explicit branch, and preserves multi-request count",
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testScenario_subagentBranchMultiAgent_replaysDeterministicallyThroughMonitorCoreAndStore"
+      ]
+    },
+    {
+      "id": "multi_request_single_session_count_and_single_queue_entry",
+      "summary": "Multiple concurrent requests on one Session report the exact request count while appearing once in Attention Queue and top-bar waiting count.",
+      "checkLocations": ["protocol_reduction", "host_action"],
+      "linkedCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::scenario[subagent-branch-multi-agent] folds subagents into owners, isolates explicit branch, and preserves multi-request count",
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testSubagentBlockingAndMultiRequests_aggregateIntoOwnerAcrossAllDisplaySurfaces"
+      ]
+    },
+    {
+      "id": "explicit_branch_isolation_and_subagent_non_leakage",
+      "summary": "Explicit branch sessions remain independent top-level Sessions and their subagents never leak back to the origin branch.",
+      "checkLocations": ["protocol_reduction", "host_action"],
+      "linkedCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::scenario[subagent-branch-multi-agent] folds subagents into owners, isolates explicit branch, and preserves multi-request count",
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testExplicitBranchIsolationAndIdentityRotation_anchorsAndReadStateNeverMisroute"
+      ]
+    },
+    {
+      "id": "identity_rotation_anchor_and_read_state_isolation",
+      "summary": "After provider/session identity rotation, Anchors and read-state watermarks continue pointing only to their owning Session and never misroute across branches.",
+      "checkLocations": ["host_action"],
+      "linkedCases": [
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testExplicitBranchIsolationAndIdentityRotation_anchorsAndReadStateNeverMisroute"
+      ]
+    },
+    {
+      "id": "mixed_state_display_surface_and_lighting_priority_consistency",
+      "summary": "Mixed unread error, waiting_input, pending-acceptance finished, and working sessions stay consistent across Dashboard, Menu Bar Popover, Quick Switcher, Attention Queue ordering, group counts, notifications, and highest-priority mock ambient lighting.",
+      "checkLocations": ["host_action"],
+      "linkedCases": [
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testSubagentBlockingAndMultiRequests_aggregateIntoOwnerAcrossAllDisplaySurfaces"
+      ]
+    },
+    {
+      "id": "incremental_resolution_and_removal_sync_across_surfaces",
+      "summary": "Resolving or removing one attention item updates all Display Surfaces synchronously to reflect remaining items and steps down ambient lighting priority.",
+      "checkLocations": ["protocol_reduction", "host_action"],
+      "linkedCases": [
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testSubagentBlockingAndMultiRequests_aggregateIntoOwnerAcrossAllDisplaySurfaces"
+      ]
+    },
+    {
+      "id": "out_of_order_duplicate_snapshot_and_restart_idempotency",
+      "summary": "Reordering snapshot/event arrival, injecting duplicate snapshots, and restarting read-state storage produce zero duplicate reminders and zero cross-session clearing.",
+      "checkLocations": ["protocol_reduction", "host_action"],
+      "linkedCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::MonitorCore converges identically under reordered subagent/session arrival and duplicate protocol frames",
+        "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testReorderedSnapshotsDuplicateSnapshotsAndStorageRestart_zeroDuplicateRemindersOrCrossSessionClearing"
+      ]
+    }
+  ]
+}
