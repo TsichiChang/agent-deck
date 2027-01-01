@@ -71,6 +71,12 @@ function renderCaseDetailCard(c) {
   const screenshotsHtml = screenshotList.length > 0
     ? `<div class="kv"><strong>Test Window Screenshots:</strong> ${screenshotList.map(p => `<code>${escapeHtml(p)}</code>`).join(' · ')}</div>`
     : ''
+  const turnHtml = c.turnId
+    ? `<div class="kv"><strong>Turn:</strong> <code>${escapeHtml(c.turnId)}</code></div>`
+    : ''
+  const checkLocationHtml = c.checkLocation
+    ? `<div class="kv"><strong>Check Location:</strong> <code>${escapeHtml(c.checkLocation)}</code></div>`
+    : ''
   return `<article class="case-card" data-case-id="${escapeHtml(c.id)}" data-case-status="${escapeHtml(c.status)}">
   <header class="case-card-header">
     <div>${renderStatusBadge(c.status)} <code>${escapeHtml(c.id)}</code></div>
@@ -78,6 +84,8 @@ function renderCaseDetailCard(c) {
   </header>
   <div class="kv"><strong>Scenario:</strong> ${escapeHtml(c.scenario)}</div>
   <div class="kv"><strong>Step:</strong> ${escapeHtml(c.step)}</div>
+  ${turnHtml}
+  ${checkLocationHtml}
   <div class="kv"><strong>Expected:</strong> ${escapeHtml(c.expected ?? '—')}</div>
   <div class="kv"><strong>Actual:</strong> ${escapeHtml(c.actual ?? '—')}</div>
   ${skipHtml}
@@ -349,6 +357,17 @@ export function renderHtmlReport(report) {
   const xcresultSummaryHtml = xcresultPaths.length > 0
     ? `<p class="muted">Xcode Result Bundles: ${xcresultPaths.map(p => `<code>${escapeHtml(p)}</code>`).join(' · ')}</p>`
     : ''
+  const scenarioMeta = report.scenarioMetadata
+  const scenarioMetaHtml = scenarioMeta
+    ? `<p class="muted" data-scenario-id="${escapeHtml(scenarioMeta.scenarioId)}">
+    Scenario: <code>${escapeHtml(scenarioMeta.scenarioId)}</code> ·
+    Harness: <code>${escapeHtml(scenarioMeta.harness)}</code> ·
+    Entry: <code>${escapeHtml(scenarioMeta.entryMethod)}</code> ·
+    Native Adapter Coverage: <strong>${escapeHtml(scenarioMeta.countsTowardNativeCoverage ? 'yes' : 'no')}</strong> ·
+    Check Locations: ${(scenarioMeta.checkLocations ?? []).map(loc => `<code>${escapeHtml(loc)}</code>`).join(', ')} ·
+    Monitor Protocol: <code>v${escapeHtml(scenarioMeta.monitorProtocolVersion)}</code>
+  </p>`
+    : ''
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -402,6 +421,7 @@ export function renderHtmlReport(report) {
     Generated: ${escapeHtml(report.generatedAt ?? '')}
   </p>
   ${xcresultSummaryHtml}
+  ${scenarioMetaHtml}
   ${affectedSection}
 
   <section class="summary-grid" aria-label="Summary">

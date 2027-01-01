@@ -1,0 +1,508 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "cross-turn-delayed-receipt",
+  "title": "Cross-turn delayed host jump receipt preserves Turn 2 reminder and rejects stale receipts/errors",
+  "description": "Primary #88 scenario: Turn 1 completes -> duplicate snapshot does not re-notify -> jump initiated on Turn 1 with held host receipt -> Turn 2 starts & completes -> delayed Turn 1 success receipt, stale Turn 1 displayed acknowledge, stale Turn 1 host read receipt, stale Turn 1 error, and stale Turn 1 finished frame MUST all leave Turn 2 intact -> only accepting Turn 2 removes Turn 2's reminder.",
+  "harness": "codex",
+  "entryMethod": "protocol",
+  "countsTowardNativeCoverage": false,
+  "host": {
+    "kind": "codexDesktop",
+    "workspacePath": "/Users/dev/agent-deck",
+    "nativeSessionId": "cross-turn-1",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T07:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "codex:cross-turn-1",
+      "instanceId": "codex:cross-turn-1",
+      "harness": "codex",
+      "title": "Cross-Turn Delayed Receipt",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "codex-protocol-replay",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "cross-turn-1",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "codex:cross-turn-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: completed then jumped with delayed host receipt",
+      "expectedOutcome": "superseded_by_turn_2"
+    },
+    {
+      "turnId": "turn-2",
+      "sessionId": "codex:cross-turn-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: starts and completes before Turn 1 receipt arrives; accepted explicitly",
+      "expectedOutcome": "accepted_on_turn_2_jump"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "init-session",
+      "turnId": null,
+      "checkLocation": "protocol_reduction",
+      "description": "Initialize live Codex session in idle state",
+      "advanceMs": 0,
+      "protocolEvents": [
+        {
+          "type": "instance.started",
+          "instance_id": "codex:cross-turn-1",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "workspace_root": "/Users/dev/agent-deck",
+              "title": "Cross-Turn Delayed Receipt",
+              "model": "gpt-5.4"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-start",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 1 begins executing",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "codex:cross-turn-1",
+          "payload": {
+            "turn_id": "turn-1",
+            "activity_summary": "Running turn 1"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-complete",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 1 completes normally and enters pending acceptance",
+      "advanceMs": 10000,
+      "protocolEvents": [
+        {
+          "type": "turn.ended",
+          "instance_id": "codex:cross-turn-1",
+          "payload": {
+            "turn_id": "turn-1",
+            "skip_classifier": true
+          }
+        }
+      ],
+      "captureSessionRef": {
+        "ref": "turn-1-finished",
+        "sessionId": "codex:cross-turn-1"
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-duplicate-snapshot",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Re-ingesting duplicate Turn 1 finished snapshot must not duplicate notifications",
+      "advanceMs": 1000,
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-jump-held",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "User initiates jump on Turn 1 pending result while host receipt is held in flight",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "start_jump",
+        "sessionId": "codex:cross-turn-1",
+        "receiptId": "receipt-turn-1",
+        "holdReceipt": true
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "jumpCountTotal": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-start",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Same session starts Turn 2 while Turn 1 jump receipt is still pending",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "codex:cross-turn-1",
+          "payload": {
+            "turn_id": "turn-2",
+            "activity_summary": "Running turn 2"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "working",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-complete",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 2 completes normally and becomes the new pending-acceptance result",
+      "advanceMs": 10000,
+      "protocolEvents": [
+        {
+          "type": "turn.ended",
+          "instance_id": "codex:cross-turn-1",
+          "payload": {
+            "turn_id": "turn-2",
+            "skip_classifier": true
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-duplicate-snapshot",
+      "turnId": "turn-2",
+      "checkLocation": "host_action",
+      "description": "Re-ingesting duplicate Turn 2 snapshot does not re-notify",
+      "advanceMs": 1000,
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-delayed-receipt-arrives",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Delayed Turn 1 host jump success receipt arrives; Turn 2 reminder, queue entry, and unread state MUST remain intact",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "release_receipt",
+        "sessionId": "codex:cross-turn-1",
+        "receiptId": "receipt-turn-1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-stale-displayed-acknowledge",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Stale manual acknowledge carrying Turn 1 displayed session snapshot cannot clear Turn 2",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge_displayed",
+        "sessionId": "codex:cross-turn-1",
+        "capturedSessionRef": "turn-1-finished"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-stale-host-read-receipt",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Stale Codex Desktop read receipt timestamped after Turn 1 (before Turn 2 completed) cannot clear Turn 2",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "stale_host_read_receipt",
+        "sessionId": "codex:cross-turn-1",
+        "readAtOffsetMsFromBase": 16000
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-stale-error-rejected",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Out-of-order stale error from Turn 1 cannot overwrite Turn 2's completed state",
+      "advanceMs": 1000,
+      "protocolEvents": [
+        {
+          "type": "error.occurred",
+          "instance_id": "codex:cross-turn-1",
+          "adapter_id": "codex-stale-hook",
+          "source_kind": "hook",
+          "useSequence": false,
+          "occurredAtOffsetMs": 14000,
+          "payload": {
+            "kind": "runtime_error",
+            "error_message": "Stale Turn 1 error"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "errorCount": 0,
+          "finishedCount": 1,
+          "inAttentionQueue": true,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-stale-finished-rejected",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Out-of-order stale finished snapshot from Turn 1 cannot overwrite Turn 2 or re-notify",
+      "advanceMs": 1000,
+      "protocolEvents": [
+        {
+          "type": "state.snapshot",
+          "instance_id": "codex:cross-turn-1",
+          "adapter_id": "codex-stale-poller",
+          "source_kind": "poller",
+          "useSequence": false,
+          "occurredAtOffsetMs": 15000,
+          "payload": {
+            "primary_state": "finished",
+            "reason": "turn_completed",
+            "lifecycle": "alive"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cross-turn-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "finishedCount": 1,
+          "inAttentionQueue": true,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-accept-removes-reminder",
+      "turnId": "turn-2",
+      "checkLocation": "host_action",
+      "description": "Jumping to and confirming Turn 2 removes Turn 2's reminder and clears Attention Queue",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "codex:cross-turn-1",
+        "receiptId": "receipt-turn-2",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:cross-turn-1",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "jumpCountTotal": 2,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    }
+  ]
+}
