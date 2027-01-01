@@ -9,7 +9,7 @@ import { reconcileRun } from '../../scripts/testing/reconcile.mjs'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const hookDir = join(repoRoot, 'Tests/AgentDeckTestObserverHook')
-const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTests/TestSupport/XCTestEventObserver.swift')
+const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTestSupport/XCTestEventObserver.swift')
 
 function parseNdjson(raw) {
   return raw

@@ -1,9 +1,44 @@
 import { spawnSync } from 'node:child_process'
-import { readdir } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { join, posix, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const workerPath = fileURLToPath(new URL('./node-discovery-worker.mjs', import.meta.url))
+export const DEFAULT_MIGRATION_LEDGER_PATH = 'docs/testing/migration-ledger.json'
+
+export const VALID_LAYERS = ['L1', 'L2', 'L3', 'L4', 'legacy', 'node']
+
+export function normalizeLayer(raw) {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  const lower = trimmed.toLowerCase()
+  if (lower === 'l1' || lower === 'unit') return 'L1'
+  if (lower === 'l2' || lower === 'integration') return 'L2'
+  if (lower === 'l3' || lower === 'component') return 'L3'
+  if (lower === 'l4' || lower === 'ui' || lower === 'xcuitest') return 'L4'
+  if (lower === 'legacy') return 'legacy'
+  if (lower === 'node') return 'node'
+  return null
+}
+
+export function classifyLayer(entry) {
+  if (entry?.layer && VALID_LAYERS.includes(entry.layer)) return entry.layer
+  const suite = entry?.suite ?? entry?.id ?? ''
+  const target = entry?.target ?? ''
+  if (suite === 'swift:AgentDeckUnitTests' || target === 'AgentDeckUnitTests') return 'L1'
+  if (suite === 'swift:AgentDeckIntegrationTests' || target === 'AgentDeckIntegrationTests') return 'L2'
+  if (suite === 'swift:AgentDeckComponentTests' || target === 'AgentDeckComponentTests') return 'L3'
+  if (
+    suite === 'swift:AgentDeckUITests' ||
+    target === 'AgentDeckUITests' ||
+    suite.startsWith('xcuitest:')
+  ) {
+    return 'L4'
+  }
+  if (entry?.runner === 'node' || suite.startsWith('node:')) return 'node'
+  if (entry?.runner === 'swift' || suite.startsWith('swift:')) return 'legacy'
+  return 'unknown'
+}
 
 export function compareStrings(a, b) {
   return a < b ? -1 : a > b ? 1 : 0
@@ -158,6 +193,7 @@ export async function discoverNodeSuite({
       id: caseId,
       suite: id,
       runner: 'node',
+      layer: 'node',
       file: relFile,
       container: relFile,
       suitePath: [...item.suitePath],
@@ -189,6 +225,7 @@ export async function discoverNodeSuite({
       id,
       runner: 'node',
       target,
+      layer: 'node',
       status: 'ok',
       reason: null,
       discoveredCount: cases.length,
@@ -300,11 +337,13 @@ export function discoverSwiftSuites({
       }
     }
     const suiteId = `swift:${parsed.target}`
+    const layer = classifyLayer({ id: suiteId, target: parsed.target, runner: 'swift' })
     if (!byTarget.has(parsed.target)) {
       byTarget.set(parsed.target, {
         id: suiteId,
         runner: 'swift',
         target: parsed.target,
+        layer,
         status: 'ok',
         reason: null,
         discoveredCount: 0,
@@ -319,6 +358,7 @@ export function discoverSwiftSuites({
       suite: suiteId,
       runner: 'swift',
       target: parsed.target,
+      layer,
       container: parsed.container,
       name: parsed.name,
       swiftIdentifier: parsed.swiftIdentifier,
@@ -395,9 +435,55 @@ function makeManifestError({ commit, selection, reason }) {
   }
 }
 
+function normalizeScenarioToken(value) {
+  return String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+}
+
+async function resolveScenarioCaseIds(cwd, scenario, ledgerPath = DEFAULT_MIGRATION_LEDGER_PATH) {
+  const absPath = join(cwd, ledgerPath)
+  let ledger
+  try {
+    ledger = JSON.parse(await readFile(absPath, 'utf8'))
+  } catch (error) {
+    if (error?.code === 'ENOENT') return null
+    throw error
+  }
+  const matchedIds = new Set()
+  const batches = Array.isArray(ledger?.batches) ? ledger.batches : []
+  for (const batch of batches) {
+    const entries = Array.isArray(batch?.entries) ? batch.entries : []
+    for (const entry of entries) {
+      if (entry?.scenarioId !== scenario) continue
+      const newCases = Array.isArray(entry.newCases) ? entry.newCases : []
+      for (const nc of newCases) {
+        if (typeof nc === 'string') matchedIds.add(nc)
+        else if (nc?.id) matchedIds.add(nc.id)
+      }
+      if (Array.isArray(entry.additionalCaseIds)) {
+        for (const id of entry.additionalCaseIds) {
+          if (id) matchedIds.add(id)
+        }
+      }
+    }
+  }
+  return matchedIds.size > 0 ? matchedIds : null
+}
+
+function caseMatchesScenarioFallback(testCase, scenario) {
+  const targetToken = normalizeScenarioToken(scenario)
+  if (!targetToken) return false
+  return (
+    normalizeScenarioToken(testCase.id).includes(targetToken) ||
+    normalizeScenarioToken(testCase.container).includes(targetToken) ||
+    normalizeScenarioToken(testCase.name).includes(targetToken)
+  )
+}
+
 export async function buildManifest({
   cwd,
   suites: suiteSelectors = ['all'],
+  layers: layerSelectors = [],
+  scenario = null,
   filter = null,
   skipBuild = false,
   commit,
@@ -407,9 +493,32 @@ export async function buildManifest({
   exec = defaultExec,
 }) {
   const normalizedSelectors = suiteSelectors.length > 0 ? [...suiteSelectors] : ['all']
+  const normalizedLayers = []
+  for (const rawLayer of layerSelectors ?? []) {
+    const canonical = normalizeLayer(rawLayer)
+    if (!canonical) {
+      const selection = {
+        suites: normalizedSelectors,
+        filter: filter ?? null,
+        layers: [...(layerSelectors ?? [])],
+        ...(scenario ? { scenario } : {}),
+      }
+      return makeManifestError({
+        commit: commit ?? resolveCommitSha(cwd, exec),
+        selection,
+        reason: `Unknown layer selector: ${rawLayer} (expected one of ${VALID_LAYERS.join(', ')})`,
+      })
+    }
+    if (!normalizedLayers.includes(canonical)) {
+      normalizedLayers.push(canonical)
+    }
+  }
+
   const selection = {
     suites: normalizedSelectors,
     filter: filter ?? null,
+    ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
+    ...(scenario ? { scenario } : {}),
   }
   const resolvedCommit = commit ?? resolveCommitSha(cwd, exec)
 
@@ -428,11 +537,15 @@ export async function buildManifest({
 
   const nodeSuiteMap = new Map(nodeSuites.map(s => [s.id, s]))
   const selectorSet = new Set(normalizedSelectors)
+  const layerSet = normalizedLayers.length > 0 ? new Set(normalizedLayers) : null
   const includeAll = selectorSet.has('all')
   const wantAllSwift = includeAll || selectorSet.has('swift')
   const wantAllNode = includeAll || selectorSet.has('node')
   const explicitSwiftSelectors = normalizedSelectors.filter(s => s.startsWith('swift:'))
   const explicitNodeSelectors = normalizedSelectors.filter(s => s.startsWith('node:'))
+
+  const needSwiftByLayer = !layerSet || [...layerSet].some(l => l !== 'node')
+  const needNodeByLayer = !layerSet || layerSet.has('node')
 
   for (const selector of normalizedSelectors) {
     if (selector === 'all' || selector === 'swift' || selector === 'node') continue
@@ -457,13 +570,17 @@ export async function buildManifest({
   const discoveredSuites = []
   const discoveredCases = []
 
-  if (wantAllSwift || explicitSwiftSelectors.length > 0) {
+  if ((wantAllSwift || explicitSwiftSelectors.length > 0) && needSwiftByLayer) {
     const swiftResult = discoverSwiftSuites({ cwd, skipBuild, swiftBin, exec })
     if (swiftResult.suites.some(s => s.status !== 'ok')) {
       discoveredSuites.push(...swiftResult.suites)
     } else if (wantAllSwift) {
-      discoveredSuites.push(...swiftResult.suites)
-      discoveredCases.push(...swiftResult.cases)
+      const matchedSuites = layerSet
+        ? swiftResult.suites.filter(s => layerSet.has(classifyLayer(s)))
+        : swiftResult.suites
+      const matchedSuiteIds = new Set(matchedSuites.map(s => s.id))
+      discoveredSuites.push(...matchedSuites)
+      discoveredCases.push(...swiftResult.cases.filter(c => matchedSuiteIds.has(c.suite)))
     } else {
       const available = new Set(swiftResult.suites.map(s => s.id))
       const unknownSwift = explicitSwiftSelectors.filter(sel => !available.has(sel))
@@ -475,14 +592,20 @@ export async function buildManifest({
         })
       }
       const wanted = new Set(explicitSwiftSelectors)
-      discoveredSuites.push(...swiftResult.suites.filter(s => wanted.has(s.id)))
-      discoveredCases.push(...swiftResult.cases.filter(c => wanted.has(c.suite)))
+      const matchedSuites = swiftResult.suites.filter(
+        s => wanted.has(s.id) && (!layerSet || layerSet.has(classifyLayer(s))),
+      )
+      const matchedSuiteIds = new Set(matchedSuites.map(s => s.id))
+      discoveredSuites.push(...matchedSuites)
+      discoveredCases.push(...swiftResult.cases.filter(c => matchedSuiteIds.has(c.suite)))
     }
   }
 
-  const selectedNodeDefs = wantAllNode
-    ? [...nodeSuites].sort((a, b) => compareStrings(a.id, b.id))
-    : [...new Set(explicitNodeSelectors)].sort(compareStrings).map(id => nodeSuiteMap.get(id))
+  const selectedNodeDefs = needNodeByLayer
+    ? (wantAllNode
+        ? [...nodeSuites].sort((a, b) => compareStrings(a.id, b.id))
+        : [...new Set(explicitNodeSelectors)].sort(compareStrings).map(id => nodeSuiteMap.get(id)))
+    : []
 
   for (const def of selectedNodeDefs) {
     const nodeResult = await discoverNodeSuite({
@@ -503,9 +626,28 @@ export async function buildManifest({
     return rankDiff !== 0 ? rankDiff : compareStrings(a.id, b.id)
   })
 
-  const selectedCases = filterRegex
-    ? discoveredCases.filter(c => caseMatchesFilter(c, filterRegex))
-    : [...discoveredCases]
+  let scenarioCaseIds = null
+  if (scenario) {
+    try {
+      scenarioCaseIds = await resolveScenarioCaseIds(cwd, scenario)
+    } catch (error) {
+      return makeManifestError({
+        commit: resolvedCommit,
+        selection,
+        reason: `Failed to read migration ledger for scenario ${JSON.stringify(scenario)}: ${error.message}`,
+      })
+    }
+  }
+
+  let selectedCases = [...discoveredCases]
+  if (scenario) {
+    selectedCases = scenarioCaseIds
+      ? selectedCases.filter(c => scenarioCaseIds.has(c.id))
+      : selectedCases.filter(c => caseMatchesScenarioFallback(c, scenario))
+  }
+  if (filterRegex) {
+    selectedCases = selectedCases.filter(c => caseMatchesFilter(c, filterRegex))
+  }
 
   const suiteOrder = new Map(discoveredSuites.map((s, idx) => [s.id, idx]))
   selectedCases.sort((a, b) => {
@@ -518,16 +660,20 @@ export async function buildManifest({
     selectedBySuite.set(c.suite, (selectedBySuite.get(c.suite) ?? 0) + 1)
   }
 
+  const hasNarrowingFilter = Boolean(filterRegex || scenario)
   const finalizedSuites = discoveredSuites.map(s => {
     if (s.status !== 'ok') {
       return { ...s, selectedCount: 0 }
     }
     const selCount = selectedBySuite.get(s.id) ?? 0
-    if (filterRegex && selCount === 0 && s.discoveredCount > 0) {
+    if (hasNarrowingFilter && selCount === 0 && s.discoveredCount > 0) {
+      const desc = scenario && filter
+        ? `Scenario ${JSON.stringify(scenario)} + filter ${JSON.stringify(filter)}`
+        : (scenario ? `Scenario ${JSON.stringify(scenario)}` : `Filter ${JSON.stringify(filter)}`)
       return {
         ...s,
         status: 'filtered_out',
-        reason: `Filter ${JSON.stringify(filter)} matched 0 of ${s.discoveredCount} case(s) in ${s.id}`,
+        reason: `${desc} matched 0 of ${s.discoveredCount} case(s) in ${s.id}`,
         selectedCount: 0,
       }
     }
@@ -551,9 +697,12 @@ export async function buildManifest({
   } else if (emptySuites.length > 0) {
     status = 'empty_suite'
     reason = emptySuites.map(s => s.reason).filter(Boolean).join('; ')
-  } else if (selectedTotal === 0 && discoveredTotal > 0 && filterRegex) {
+  } else if (selectedTotal === 0 && discoveredTotal > 0 && hasNarrowingFilter) {
     status = 'filtered_out'
-    reason = `Filter ${JSON.stringify(filter)} matched 0 of ${discoveredTotal} discovered case(s)`
+    const desc = scenario && filter
+      ? `Scenario ${JSON.stringify(scenario)} + filter ${JSON.stringify(filter)}`
+      : (scenario ? `Scenario ${JSON.stringify(scenario)}` : `Filter ${JSON.stringify(filter)}`)
+    reason = `${desc} matched 0 of ${discoveredTotal} discovered case(s)`
   } else if (selectedTotal === 0) {
     status = 'empty_suite'
     reason = 'Manifest contains 0 selected test cases'

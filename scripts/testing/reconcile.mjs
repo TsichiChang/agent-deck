@@ -1,4 +1,10 @@
-import { EXIT_CODES as INVENTORY_EXIT_CODES, compareStrings } from './inventory.mjs'
+import {
+  EXIT_CODES as INVENTORY_EXIT_CODES,
+  classifyLayer,
+  compareStrings,
+} from './inventory.mjs'
+
+export { classifyLayer }
 
 export const CASE_STATUSES = [
   'passed',
@@ -13,25 +19,6 @@ export const CASE_STATUSES = [
 export const EXIT_CODES = {
   ...INVENTORY_EXIT_CODES,
   ENVIRONMENT_ERROR: 5,
-}
-
-export function classifyLayer(testCase) {
-  if (testCase?.layer) return testCase.layer
-  const suite = testCase?.suite ?? ''
-  const target = testCase?.target ?? ''
-  if (suite === 'swift:AgentDeckUnitTests' || target === 'AgentDeckUnitTests') return 'L1'
-  if (suite === 'swift:AgentDeckIntegrationTests' || target === 'AgentDeckIntegrationTests') return 'L2'
-  if (suite === 'swift:AgentDeckComponentTests' || target === 'AgentDeckComponentTests') return 'L3'
-  if (
-    suite === 'swift:AgentDeckUITests' ||
-    target === 'AgentDeckUITests' ||
-    suite.startsWith('xcuitest:')
-  ) {
-    return 'L4'
-  }
-  if (testCase?.runner === 'node' || suite.startsWith('node:')) return 'node'
-  if (testCase?.runner === 'swift' || suite.startsWith('swift:')) return 'legacy'
-  return 'unknown'
 }
 
 const ASSERTION_PATTERN = /\b(XCTAssert\w*\s+failed|AssertionError|ERR_ASSERTION)\b/i
@@ -801,7 +788,9 @@ export function reconcileRun({
   const caseCounts = summarizeCaseCounts(allReconciledCases)
   const suitesPassed = reconciledSuites.filter(s => s.status === 'passed').length
   const suitesMissing = reconciledSuites.filter(s => s.status === 'suite_missing').length
-  const suitesFailed = reconciledSuites.length - suitesPassed - suitesMissing
+  const suitesFailed = reconciledSuites.filter(
+    s => !['passed', 'suite_missing', 'filtered_out'].includes(s.status),
+  ).length
 
   const summary = {
     ...caseCounts,

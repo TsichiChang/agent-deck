@@ -125,6 +125,8 @@ async function runSwiftSuite({
   manifest,
   cwd,
   filter,
+  scenario,
+  layers,
   suites,
   swiftBin,
   quiet,
@@ -133,13 +135,22 @@ async function runSwiftSuite({
   suiteIndex,
 }) {
   const swiftArgs = ['test', '--skip-build']
+  const suiteCases = manifest.cases.filter(c => c.suite === suite.id)
+  const isSubset = suiteCases.length > 0 && suiteCases.length < suite.discoveredCount
   const totalSwiftSuites = manifest.suites.filter(s => s.runner === 'swift').length
-  if (filter) {
-    const swiftFilter = filter.startsWith('swift:')
-      ? filter.slice('swift:'.length)
-      : filter
-    swiftArgs.push('--filter', swiftFilter)
-  } else if (totalSwiftSuites > 1 || suites.some(sel => sel.startsWith('swift:'))) {
+  const hasExplicitSwiftScope =
+    totalSwiftSuites > 1 ||
+    (layers?.length ?? 0) > 0 ||
+    suites.some(sel => sel.startsWith('swift:'))
+
+  if (isSubset || filter || scenario) {
+    const swiftIdentifiers = suiteCases.map(c => c.swiftIdentifier).filter(Boolean)
+    if (swiftIdentifiers.length > 0 && swiftIdentifiers.length <= 200) {
+      swiftArgs.push('--filter', `^(${swiftIdentifiers.map(escapeRegex).join('|')})$`)
+    } else {
+      swiftArgs.push('--filter', `^${escapeRegex(suite.target)}\\.`)
+    }
+  } else if (hasExplicitSwiftScope) {
     swiftArgs.push('--filter', `^${escapeRegex(suite.target)}\\.`)
   }
 
@@ -167,7 +178,6 @@ async function runSwiftSuite({
   }
 
   if (maxUiRetries > 0 && !run.spawnError) {
-    const suiteCases = manifest.cases.filter(c => c.suite === suite.id)
     const probeReport = reconcileRun({
       manifest: { ...manifest, suites: [suite], cases: suiteCases },
       suiteExecutions: [suiteExec],
@@ -235,6 +245,7 @@ async function runNodeSuite({
   manifest,
   cwd,
   filter,
+  scenario,
   nodeBin,
   quiet,
   maxUiRetries,
@@ -254,7 +265,7 @@ async function runNodeSuite({
     `--test-reporter=${nodeEventReporterPath}`,
     '--test-reporter-destination=stdout',
   ]
-  if (filter) {
+  if (filter || scenario) {
     const exactNames = [...new Set(suiteCases.map(c => escapeRegex(c.name)))]
     nodeArgs.push(`--test-name-pattern=^(${exactNames.join('|')})$`)
   }
@@ -358,6 +369,8 @@ async function runNodeSuite({
 export async function runUnifiedTests({
   cwd = process.cwd(),
   suites = ['all'],
+  layers = [],
+  scenario = null,
   filter = null,
   skipBuild = false,
   commit,
@@ -374,6 +387,8 @@ export async function runUnifiedTests({
   const manifest = await buildManifest({
     cwd,
     suites: normalizedSuites,
+    layers,
+    scenario,
     filter,
     skipBuild,
     commit,
@@ -411,6 +426,8 @@ export async function runUnifiedTests({
         manifest,
         cwd,
         filter,
+        scenario,
+        layers,
         suites: normalizedSuites,
         swiftBin,
         quiet,
@@ -427,6 +444,7 @@ export async function runUnifiedTests({
         manifest,
         cwd,
         filter,
+        scenario,
         nodeBin,
         quiet,
         maxUiRetries,

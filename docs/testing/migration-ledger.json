@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "description": "Structured migration ledger mapping legacy AgentDeckTests cases to layered L1/L2/L3 test cases across P2 batches (#81-#86).",
+  "batches": [
+    {
+      "batchId": "pilot-81-dashboard-status-summary",
+      "ticket": 81,
+      "title": "Pilot layered split: dashboard status summary (4-session scenario)",
+      "status": "verified",
+      "sharedFixture": "Tests/AgentDeckTestSupport/DashboardStatusSummaryScenario.swift",
+      "entries": [
+        {
+          "scenarioId": "dashboard-status-summary",
+          "status": "migrated",
+          "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue",
+          "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift:114-251",
+          "newCases": [
+            {
+              "id": "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testSingleWaitingSessionDisplaysBlockerCountAndAnomalyTerminology",
+              "layer": "L1",
+              "target": "AgentDeckUnitTests",
+              "file": "Tests/AgentDeckUnitTests/DashboardStatusSummaryUnitTests.swift",
+              "verifies": [
+                "Single Codex waiting_input session with 2 pending approvals displays compactLabel '等待回复 2'",
+                "Error session signal and DeckState.error.title display '异常'",
+                "PopoverFilter.attention.title displays '待处理'",
+                "Notification permission scopeSummary, SettingsSearchIndex notifications subtitle, and SessionInspectorPanel.errorCalloutTitle consistently use '异常' rather than '失败'"
+              ]
+            },
+            {
+              "id": "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testTopBarTelemetryLabelsAndTooltipsMatchEachStatus",
+              "layer": "L1",
+              "target": "AgentDeckUnitTests",
+              "file": "Tests/AgentDeckUnitTests/DashboardStatusSummaryUnitTests.swift",
+              "verifies": [
+                "DeckTopBarTelemetryModel produces exact labels ['异常', '等待回复', '工作中'] and counts [1, 1, 1]",
+                "Each top-bar status pill tooltip matches its status copy exactly ('1 个未查看的异常会话（点击定位）', '1 个等待回复会话（点击定位）', '1 个工作中会话（点击定位）')"
+              ]
+            },
+            {
+              "id": "swift:AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testSnapshotAggregationKeepsBothApprovalsOnSingleCodexSessionAndDistinguishesTopBarFromAttentionQueue",
+              "layer": "L2",
+              "target": "AgentDeckIntegrationTests",
+              "file": "Tests/AgentDeckIntegrationTests/DashboardStatusSummaryIntegrationTests.swift",
+              "verifies": [
+                "DeckStore ingests 4-session snapshot and keeps both pending approvals (b-1, b-2) on the single codex:wait-1 session",
+                "Top bar counts error=1, waiting_input=1 (fails if 2 approvals are miscounted as 2 sessions), working=1",
+                "Attention Queue and Popover pending group each contain 3 sessions (unread error, waiting_input, pending-acceptance finished)",
+                "Passive snapshot ingestion invokes zero host router jumps"
+              ]
+            },
+            {
+              "id": "swift:AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testTopBarStatusButtonsNavigateToMatchingSessionsAndPreviewErrorWithoutClearingUnreadCount",
+              "layer": "L3",
+              "target": "AgentDeckComponentTests",
+              "file": "Tests/AgentDeckComponentTests/DashboardStatusSummaryComponentTests.swift",
+              "verifies": [
+                "Offscreen DeckView renders top-bar status locator buttons without activating foreground windows or touching personal config/real hosts",
+                "No legacy '失败' or '等待输入会话' button labels are rendered",
+                "Pressing waiting_input -> working -> error buttons selects codex:wait-1 -> pi:901:work-1 -> t3:t3-err",
+                "Previewing unread error keeps store.errorCount == 1 (fails if clicking error locator clears unread error)"
+              ]
+            }
+          ],
+          "removedRedundantAssertions": [
+            {
+              "legacyLines": "180",
+              "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+              "removedAssertion": "XCTAssertFalse(pills.contains { $0.label.contains(\"失败\") || $0.label == \"待处理\" })",
+              "coveredByCaseIds": [
+                "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testTopBarTelemetryLabelsAndTooltipsMatchEachStatus",
+                "swift:AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testSnapshotAggregationKeepsBothApprovalsOnSingleCodexSessionAndDistinguishesTopBarFromAttentionQueue"
+              ],
+              "rationale": "Exact equality assertion pills.map(\\.label) == [\"异常\", \"等待回复\", \"工作中\"] strictly implies no pill label contains \"失败\" or equals \"待处理\"."
+            },
+            {
+              "legacyLines": "191-195",
+              "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+              "removedAssertion": "XCTAssertNotEqual(store.dashboardSurface.pendingCount, popover.snapshot.attentionQueue.count, ...)",
+              "coveredByCaseIds": [
+                "swift:AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testSnapshotAggregationKeepsBothApprovalsOnSingleCodexSessionAndDistinguishesTopBarFromAttentionQueue"
+              ],
+              "rationale": "Exact equality assertions store.dashboardSurface.pendingCount == 1 and popover.snapshot.attentionQueue.count == 3 strictly imply 1 != 3."
+            },
+            {
+              "legacyLines": "201",
+              "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+              "removedAssertion": "XCTAssertFalse(waitingSignal.compactLabel.contains(\"待处理\"))",
+              "coveredByCaseIds": [
+                "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testSingleWaitingSessionDisplaysBlockerCountAndAnomalyTerminology"
+              ],
+              "rationale": "Exact equality assertion waitingSignal.compactLabel == \"等待回复 2\" strictly implies it does not contain \"待处理\"."
+            }
+          ],
+          "negativeMutationChecks": [
+            {
+              "layer": "L2",
+              "mutation": "Count pendingBlockers.count instead of 1 per waiting_input session in SessionStateEngine",
+              "expectedOutcome": "fails",
+              "verified": true
+            },
+            {
+              "layer": "L3",
+              "mutation": "Acknowledge error session on DeckView top-bar error pill click",
+              "expectedOutcome": "fails",
+              "verified": true
+            }
+          ],
+          "unexpectedSkips": 0
+        }
+      ]
+    }
+  ]
+}
