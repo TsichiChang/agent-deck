@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "harness": "openclaw",
+  "displayName": "OpenClaw",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "entryPoints": [
+    {
+      "id": "local_interactive_plugin",
+      "displayName": "OpenClaw Local Interactive Plugin",
+      "entryMethod": "plugin",
+      "countsTowardNativeCoverage": true,
+      "independentScenarioId": "openclaw-local-plugin-native",
+      "scenarioIds": [
+        "openclaw-local-plugin-native",
+        "openclaw-dual-path-ownership-native"
+      ],
+      "adapterPaths": [
+        "Vendor/agent-monitor/src/adapters/openclaw.js",
+        "Vendor/agent-monitor/src/adapters/openclaw-plugin/index.js",
+        "Vendor/agent-monitor/src/adapters/openclaw-shared.js"
+      ],
+      "observableStates": {
+        "idle": ["initialized", "user_interrupted"],
+        "working": ["running", "compacting"],
+        "finished": ["turn_completed"],
+        "error": ["api_error", "quota_exhausted", "runtime_error"],
+        "stale": ["adapter_disconnected", "heartbeat_timeout", "process_lost"]
+      },
+      "unobservableSignals": [
+        {
+          "signal": "approval_state",
+          "state": "waiting_input",
+          "reasonCode": "permission_approval",
+          "declaredBlindSpot": "approval_state",
+          "reason": "OpenClaw local plugin hooks cannot observe exec or plugin approval prompts; long local tool wait durations MUST NOT guess or synthesize waiting_input / permission_approval.",
+          "antiGuessScenarioId": "openclaw-local-plugin-native",
+          "antiGuessStepId": "local-long-tool-wait-no-guessed-approval"
+        }
+      ],
+      "boundaryScenarios": [
+        {
+          "id": "long_wait_does_not_guess_approval",
+          "description": "Local tool call waiting for 12 minutes remains working without synthesizing an approval waiting_input state.",
+          "scenarioId": "openclaw-local-plugin-native",
+          "stepId": "local-long-tool-wait-no-guessed-approval"
+        },
+        {
+          "id": "non_interactive_cron_and_gateway_context_excluded",
+          "description": "Non-TTY, cron, default non-local tui, OPENCLAW_GATEWAY=1, and gateway_start contexts emit zero user sessions.",
+          "scenarioId": "openclaw-local-plugin-native",
+          "stepId": "local-non-interactive-and-gateway-silenced"
+        },
+        {
+          "id": "observation_loss_transitions_to_stale_without_guessing",
+          "description": "Plugin UDS disconnect after reconnect grace transitions an active turn to stale rather than guessing finished or approval.",
+          "scenarioId": "openclaw-local-plugin-native",
+          "stepId": "local-turn-3-observation-loss"
+        },
+        {
+          "id": "dual_path_single_session_ownership",
+          "description": "Same task observed by both local plugin and Gateway resolves to one Session without clobbering Gateway approvals.",
+          "scenarioId": "openclaw-dual-path-ownership-native",
+          "stepId": "dual-path-gateway-approval-on-shared-session"
+        },
+        {
+          "id": "single_path_isolation",
+          "description": "Receiving events only from local_interactive_plugin never marks gateway_subscription as verified.",
+          "scenarioId": "openclaw-local-plugin-native",
+          "stepId": "local-session-idle"
+        }
+      ]
+    },
+    {
+      "id": "gateway_subscription",
+      "displayName": "OpenClaw Gateway Subscription",
+      "entryMethod": "gateway",
+      "countsTowardNativeCoverage": true,
+      "independentScenarioId": "openclaw-gateway-approvals-native",
+      "scenarioIds": [
+        "openclaw-gateway-approvals-native",
+        "openclaw-dual-path-ownership-native"
+      ],
+      "adapterPaths": [
+        "Vendor/agent-monitor/src/adapters/openclaw-gateway.js",
+        "Vendor/agent-monitor/src/adapters/openclaw-shared.js"
+      ],
+      "observableStates": {
+        "idle": ["initialized", "user_interrupted"],
+        "working": ["running", "compacting", "retrying"],
+        "waiting_input": ["permission_approval"],
+        "finished": ["turn_completed"],
+        "error": ["api_error", "quota_exhausted", "runtime_error"],
+        "stale": ["adapter_disconnected", "heartbeat_timeout", "process_lost"]
+      },
+      "unobservableSignals": [
+        {
+          "signal": "local_embedded_tui_without_gateway",
+          "reason": "Gateway WebSocket subscription cannot observe embedded openclaw tui --local / openclaw chat sessions that never connect to Gateway; those are verified separately via local_interactive_plugin.",
+          "antiGuessScenarioId": "openclaw-gateway-approvals-native",
+          "antiGuessStepId": "gateway-bootstrap-excludes-cron-heartbeat-background"
+        },
+        {
+          "signal": "ambiguous_multi_tui_terminal_pid",
+          "reason": "When multiple default openclaw tui processes exist without deterministic PID or CLI flag binding, Gateway observer degrades process binding to shared/read-only instead of guessing a terminal pane.",
+          "antiGuessScenarioId": "openclaw-gateway-approvals-native",
+          "antiGuessStepId": "gateway-bootstrap-excludes-cron-heartbeat-background"
+        }
+      ],
+      "boundaryScenarios": [
+        {
+          "id": "explicit_gateway_approval_triggers_waiting_input",
+          "description": "Explicit exec.approval.requested / plugin.approval.requested events transition the session to waiting_input (permission_approval).",
+          "scenarioId": "openclaw-gateway-approvals-native",
+          "stepId": "gateway-two-approvals-requested"
+        },
+        {
+          "id": "selective_approval_resolution_updates_only_target",
+          "description": "Resolving one approval removes only that blocker and preserves remaining pending approvals.",
+          "scenarioId": "openclaw-gateway-approvals-native",
+          "stepId": "gateway-resolve-first-approval-keeps-second"
+        },
+        {
+          "id": "duplicate_approval_and_gateway_reconnect_zero_duplicate_reminders",
+          "description": "Duplicate approval events and Gateway WebSocket disconnect/stale/reconnect replay produce zero duplicate reminders.",
+          "scenarioId": "openclaw-gateway-approvals-native",
+          "stepId": "gateway-reconnect-replays-pending-approval"
+        },
+        {
+          "id": "cron_heartbeat_channel_and_background_tasks_excluded",
+          "description": "Cron, heartbeat, webchat, telegram channel, and background Gateway tasks never enter user Sessions or Attention Queue.",
+          "scenarioId": "openclaw-gateway-approvals-native",
+          "stepId": "gateway-bootstrap-excludes-cron-heartbeat-background"
+        },
+        {
+          "id": "dual_path_single_session_ownership",
+          "description": "Same task observed by both local plugin and Gateway resolves to one Session and resolving its approval leaves peer sessions intact.",
+          "scenarioId": "openclaw-dual-path-ownership-native",
+          "stepId": "dual-path-resolve-shared-approval-only-updates-target"
+        },
+        {
+          "id": "single_path_isolation",
+          "description": "Receiving events only from gateway_subscription never marks local_interactive_plugin as verified.",
+          "scenarioId": "openclaw-gateway-approvals-native",
+          "stepId": "gateway-bootstrap-excludes-cron-heartbeat-background"
+        }
+      ]
+    }
+  ],
+  "crossEntryInvariants": {
+    "independentVerificationRequired": true,
+    "dualPathOwnershipScenarioId": "openclaw-dual-path-ownership-native",
+    "excludedNonInteractiveSources": [
+      "cron",
+      "heartbeat",
+      "webchat",
+      "telegram",
+      "channel",
+      "background",
+      "non_tty_cli"
+    ]
+  }
+}
