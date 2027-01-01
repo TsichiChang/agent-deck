@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "openclaw-dual-path-ownership-native",
+  "title": "OpenClaw dual-path ownership native replay (same task across local plugin and Gateway, selective target resolution, zero duplicate reminders)",
+  "description": "Drives BOTH real bundled OpenClaw adapters (openclaw.js local plugin + openclaw-gateway.js Gateway subscription) against the same MonitorCore UDS endpoint and DeckStore. Verifies single Session ownership when the same task arrives on both paths, selective approval resolution across sessions, cron exclusion, independent entry verification tracking, and zero duplicate completion reminders.",
+  "harness": "openclaw",
+  "entryMethod": "gateway",
+  "entryPoint": "dual_path",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "tmux",
+    "workspacePath": "/Users/dev/openclaw-dual-workspace",
+    "paneId": "%41",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T11:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "openclaw:agent:main:tui-shared",
+      "instanceId": "openclaw:agent:main:tui-shared",
+      "harness": "openclaw",
+      "title": "Shared Interactive Task",
+      "cwd": "/Users/dev/openclaw-dual-workspace",
+      "workspaceRoot": "/Users/dev/openclaw-dual-workspace",
+      "adapterId": "openclaw-local:44001",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "tmux",
+        "workspacePath": "/Users/dev/openclaw-dual-workspace",
+        "paneId": "%41",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "openclaw:agent:main:tui-peer",
+      "instanceId": "openclaw:agent:main:tui-peer",
+      "harness": "openclaw",
+      "title": "Peer Gateway TUI Task",
+      "cwd": "/Users/dev/openclaw-dual-workspace",
+      "workspaceRoot": "/Users/dev/openclaw-dual-workspace",
+      "adapterId": "openclaw-gateway:device",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "tmux",
+        "workspacePath": "/Users/dev/openclaw-dual-workspace",
+        "paneId": "%42",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "run-shared-1",
+      "sessionId": "openclaw:agent:main:tui-shared",
+      "turnGeneration": 1,
+      "label": "Shared task started locally, joined by Gateway, approved, and completed across both paths",
+      "expectedOutcome": "finished_unseen"
+    },
+    {
+      "turnId": "run-peer-1",
+      "sessionId": "openclaw:agent:main:tui-peer",
+      "turnGeneration": 1,
+      "label": "Peer Gateway task stays waiting_input when shared task approval resolves",
+      "expectedOutcome": "waiting_input"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "dual-path-local-starts-shared-task",
+      "turnId": "run-shared-1",
+      "checkLocation": "adapter_translation",
+      "description": "Local interactive plugin starts agent:main:tui-shared; only local_interactive_plugin is verified so far",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "session_start",
+          "pluginId": "dual-local",
+          "pid": 44001,
+          "argv": ["node", "/usr/local/bin/openclaw", "tui", "--local"],
+          "cwd": "/Users/dev/openclaw-dual-workspace",
+          "event": {
+            "sessionKey": "agent:main:tui-shared",
+            "title": "Shared Interactive Task"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:tui-shared",
+            "workspaceDir": "/Users/dev/openclaw-dual-workspace"
+          },
+          "waitForFrameType": "instance.started"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "before_agent_run",
+          "pluginId": "dual-local",
+          "event": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1"
+          },
+          "waitForFrameType": "turn.started"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-shared",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "verifiedEntryPoints": ["local_interactive_plugin"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-shared",
+          "displayState": "working",
+          "runningCount": 1,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "dual-path-gateway-joins-same-task-and-excludes-cron",
+      "turnId": "run-shared-1",
+      "checkLocation": "adapter_translation",
+      "description": "Gateway connects reporting the SAME agent:main:tui-shared task, a peer TUI task, and a cron background job; shared task merges into a single Session and cron is excluded",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_connect",
+          "presence": [
+            {
+              "mode": "tui",
+              "clientId": "openclaw-tui",
+              "sessionKey": "agent:main:tui-shared",
+              "pid": 44001
+            },
+            {
+              "mode": "tui",
+              "clientId": "openclaw-tui",
+              "sessionKey": "agent:main:tui-peer",
+              "pid": 44002
+            }
+          ],
+          "processes": [
+            {
+              "pid": 44001,
+              "started_at": "2026-12-21T11:00:00.000Z",
+              "argv": ["openclaw", "tui", "--session", "agent:main:tui-shared"]
+            },
+            {
+              "pid": 44002,
+              "started_at": "2026-12-21T11:00:00.000Z",
+              "argv": ["openclaw", "tui", "--session", "agent:main:tui-peer"]
+            }
+          ],
+          "sessionsList": [
+            {
+              "key": "agent:main:tui-shared",
+              "label": "Shared Interactive Task",
+              "cwd": "/Users/dev/openclaw-dual-workspace",
+              "workspaceDir": "/Users/dev/openclaw-dual-workspace",
+              "status": "running",
+              "hasActiveRun": true,
+              "lastRunId": "run-shared-1"
+            },
+            {
+              "key": "agent:main:tui-peer",
+              "label": "Peer Gateway TUI Task",
+              "cwd": "/Users/dev/openclaw-dual-workspace",
+              "workspaceDir": "/Users/dev/openclaw-dual-workspace",
+              "status": "running",
+              "hasActiveRun": true,
+              "lastRunId": "run-peer-1"
+            },
+            {
+              "key": "agent:main:cron:bg-job",
+              "label": "Cron Background Job",
+              "createdVia": "cron",
+              "isBackground": true,
+              "status": "running",
+              "hasActiveRun": true
+            }
+          ],
+          "pendingApprovals": []
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "excludedSessionIds": ["openclaw:agent:main:cron:bg-job"],
+          "verifiedEntryPoints": ["local_interactive_plugin", "gateway_subscription"],
+          "sessions": [
+            {
+              "sessionId": "openclaw:agent:main:tui-shared",
+              "aggregatedState": "working"
+            },
+            {
+              "sessionId": "openclaw:agent:main:tui-peer",
+              "aggregatedState": "working"
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "runningCount": 2,
+          "pendingCount": 0,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "dual-path-gateway-approval-on-shared-session",
+      "turnId": "run-shared-1",
+      "checkLocation": "adapter_translation",
+      "description": "Gateway requests approvals on both shared and peer sessions; local plugin tool activity on shared session preserves single Session ownership and Gateway approval state",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.requested",
+          "payload": {
+            "id": "appr-shared-1",
+            "request": {
+              "sessionKey": "agent:main:tui-shared",
+              "runId": "run-shared-1",
+              "toolName": "exec"
+            }
+          },
+          "waitForFrameType": "hitl.requested",
+          "waitForInstanceId": "openclaw:agent:main:tui-shared"
+        },
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.requested",
+          "payload": {
+            "id": "appr-peer-1",
+            "request": {
+              "sessionKey": "agent:main:tui-peer",
+              "runId": "run-peer-1",
+              "toolName": "exec"
+            }
+          },
+          "waitForFrameType": "hitl.requested",
+          "waitForInstanceId": "openclaw:agent:main:tui-peer"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "before_tool_call",
+          "pluginId": "dual-local",
+          "event": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1",
+            "toolName": "exec"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1"
+          },
+          "waitForFrameType": "turn.activity",
+          "waitForInstanceId": "openclaw:agent:main:tui-shared"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "openclaw:agent:main:tui-shared",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1,
+              "remainingBlockerIds": ["approval:appr-shared-1"]
+            },
+            {
+              "sessionId": "openclaw:agent:main:tui-peer",
+              "aggregatedState": "waiting_input",
+              "rootReason": "permission_approval",
+              "pendingBlockerCount": 1,
+              "remainingBlockerIds": ["approval:appr-peer-1"]
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "pendingCount": 2,
+          "attentionQueueCount": 2,
+          "notificationDelta": 2
+        }
+      }
+    },
+    {
+      "stepId": "dual-path-resolve-shared-approval-only-updates-target",
+      "turnId": "run-shared-1",
+      "checkLocation": "adapter_translation",
+      "description": "Resolving appr-shared-1 updates ONLY tui-shared back to working while tui-peer remains waiting_input in Attention Queue",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.resolved",
+          "payload": {
+            "id": "appr-shared-1",
+            "decision": "allow-once",
+            "request": {
+              "sessionKey": "agent:main:tui-shared"
+            }
+          },
+          "waitForFrameType": "hitl.resolved",
+          "waitForInstanceId": "openclaw:agent:main:tui-shared"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "openclaw:agent:main:tui-shared",
+              "aggregatedState": "working",
+              "pendingBlockerCount": 0
+            },
+            {
+              "sessionId": "openclaw:agent:main:tui-peer",
+              "aggregatedState": "waiting_input",
+              "pendingBlockerCount": 1,
+              "remainingBlockerIds": ["approval:appr-peer-1"]
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "openclaw:agent:main:tui-shared",
+          "displayState": "working",
+          "inAttentionQueue": false,
+          "pendingCount": 1,
+          "runningCount": 1,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["openclaw:agent:main:tui-peer"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "dual-path-local-finishes-shared-task",
+      "turnId": "run-shared-1",
+      "checkLocation": "adapter_translation",
+      "description": "Local plugin completes Turn 1 for tui-shared and produces exactly one completion reminder",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "agent_end",
+          "pluginId": "dual-local",
+          "event": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1",
+            "success": true
+          },
+          "ctx": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1"
+          },
+          "waitForFrameType": "turn.ended",
+          "waitForInstanceId": "openclaw:agent:main:tui-shared"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "openclaw:agent:main:tui-shared",
+          "aggregatedState": "finished",
+          "rootReason": "turn_completed"
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "openclaw:agent:main:tui-shared",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "pendingCount": 1,
+          "attentionQueueCount": 2,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "dual-path-gateway-duplicate-final-no-double-reminder",
+      "turnId": "run-shared-1",
+      "checkLocation": "adapter_translation",
+      "description": "Gateway delivers a duplicate chat final for the same completed run-shared-1; session count stays 2 and ZERO duplicate reminders fire",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "chat",
+          "payload": {
+            "sessionKey": "agent:main:tui-shared",
+            "runId": "run-shared-1",
+            "state": "final"
+          },
+          "waitForFrameType": "turn.ended",
+          "waitForInstanceId": "openclaw:agent:main:tui-shared"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessions": [
+            {
+              "sessionId": "openclaw:agent:main:tui-shared",
+              "aggregatedState": "finished",
+              "rootReason": "turn_completed"
+            },
+            {
+              "sessionId": "openclaw:agent:main:tui-peer",
+              "aggregatedState": "waiting_input",
+              "pendingBlockerCount": 1
+            }
+          ]
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "openclaw:agent:main:tui-shared",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "finishedCount": 1,
+          "pendingCount": 1,
+          "attentionQueueCount": 2,
+          "notificationDelta": 0
+        }
+      }
+    }
+  ]
+}
