@@ -7,17 +7,17 @@ import Foundation
 
 final class PresetMonitorStream: AgentMonitorStreaming, @unchecked Sendable {
     private let lock = NSLock()
-    private let initialSnapshot: MonitorSnapshot
+    private var currentSnapshot: MonitorSnapshot
     private var continuations: [UUID: AsyncStream<AgentMonitorStreamEvent>.Continuation] = [:]
     private var stopped = false
 
     init(snapshot: MonitorSnapshot?) {
         if let snapshot {
-            self.initialSnapshot = snapshot
+            self.currentSnapshot = snapshot
         } else {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            self.initialSnapshot = MonitorSnapshot(
+            self.currentSnapshot = MonitorSnapshot(
                 schemaVersion: "1.0",
                 capturedAt: formatter.string(from: Date()),
                 sessions: []
@@ -28,24 +28,35 @@ final class PresetMonitorStream: AgentMonitorStreaming, @unchecked Sendable {
     func events() -> AsyncStream<AgentMonitorStreamEvent> {
         let id = UUID()
         return AsyncStream { continuation in
-            let shouldFinish: Bool = lock.withLock {
+            let initial: MonitorSnapshot? = lock.withLock {
                 if stopped {
-                    return true
+                    return nil
                 }
                 continuations[id] = continuation
-                return false
+                return currentSnapshot
             }
-            if shouldFinish {
+            guard let initial else {
                 continuation.finish()
                 return
             }
             continuation.yield(.connected)
-            continuation.yield(.snapshot(initialSnapshot))
+            continuation.yield(.snapshot(initial))
             continuation.onTermination = { [weak self] _ in
                 self?.lock.withLock {
                     _ = self?.continuations.removeValue(forKey: id)
                 }
             }
+        }
+    }
+
+    func push(snapshot: MonitorSnapshot) {
+        let active: [AsyncStream<AgentMonitorStreamEvent>.Continuation] = lock.withLock {
+            guard !stopped else { return [] }
+            currentSnapshot = snapshot
+            return Array(continuations.values)
+        }
+        for continuation in active {
+            continuation.yield(.snapshot(snapshot))
         }
     }
 
@@ -151,16 +162,59 @@ final class MockSetupService: AgentMonitorSetupServing, @unchecked Sendable {
     }
 }
 
+// MARK: - Preset Host Resolver (Zero real workspace/process host probing)
+
+final class PresetHostResolver: SessionHostResolving, @unchecked Sendable {
+    private let specs: [String: TestAppLaunchConfig.MockHostSpec]
+
+    init(specs: [String: TestAppLaunchConfig.MockHostSpec]) {
+        self.specs = specs
+    }
+
+    func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
+        _ = t3Enabled
+        guard !specs.isEmpty else {
+            return ResolvedSnapshotHosts()
+        }
+        var hostsBySessionID: [String: DeckHost] = [:]
+        var persistentHostSessionIDs: Set<String> = []
+        for session in snapshot.sessions {
+            if let spec = specs[session.sessionId] {
+                let fallbackWorkspace = session.instances.first?.metadata.workspaceRoot
+                    ?? session.instances.first?.metadata.cwd
+                let host = spec.toDeckHost(
+                    fallbackSessionID: session.sessionId,
+                    fallbackWorkspacePath: fallbackWorkspace
+                )
+                hostsBySessionID[session.sessionId] = host
+                if host.kind == .codexDesktop || host.kind == .t3 {
+                    persistentHostSessionIDs.insert(session.sessionId)
+                }
+            }
+        }
+        return ResolvedSnapshotHosts(
+            hostsBySessionID: hostsBySessionID,
+            persistentHostSessionIDs: persistentHostSessionIDs
+        )
+    }
+}
+
 // MARK: - Recording Mock Host Router (Zero real host URLs / app activations)
 
 final class RecordingHostRouter: HostRouting, @unchecked Sendable {
     private let lock = NSLock()
     private var rules: [TestAppLaunchConfig.MockHostJumpRule]
     private let recorder: TestRequestRecorder
+    private let monitorStream: PresetMonitorStream?
 
-    init(rules: [TestAppLaunchConfig.MockHostJumpRule], recorder: TestRequestRecorder) {
+    init(
+        rules: [TestAppLaunchConfig.MockHostJumpRule],
+        recorder: TestRequestRecorder,
+        monitorStream: PresetMonitorStream? = nil
+    ) {
         self.rules = rules
         self.recorder = recorder
+        self.monitorStream = monitorStream
     }
 
     private func nextMatchingRule(sessionID: String?, hostKind: DeckHostKind) -> TestAppLaunchConfig.MockHostJumpRule? {
@@ -179,7 +233,18 @@ final class RecordingHostRouter: HostRouting, @unchecked Sendable {
     @MainActor
     func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
         _ = t3Enabled
+        let requestedTurn = session.watermark.turnGeneration
+        let requestedStateSince = session.stateSince
+
         if let rule = nextMatchingRule(sessionID: session.sessionId, hostKind: session.host.kind) {
+            if let nextSnapshot = rule.emitSnapshotBeforeReturn {
+                monitorStream?.push(snapshot: nextSnapshot)
+                let delayMs = max(20, rule.delayMilliseconds ?? 150)
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            } else if let delayMs = rule.delayMilliseconds, delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+
             let outcome: HostJumpOutcome
             switch rule.outcome {
             case "failed":
@@ -197,7 +262,9 @@ final class RecordingHostRouter: HostRouting, @unchecked Sendable {
                 hostKind: session.host.kind.rawValue,
                 workspacePath: session.project.path,
                 outcome: rule.outcome,
-                detail: rule.message ?? rule.detail
+                detail: rule.message ?? rule.detail,
+                turnGeneration: requestedTurn,
+                stateSince: requestedStateSince
             )
             return outcome
         }
@@ -208,7 +275,9 @@ final class RecordingHostRouter: HostRouting, @unchecked Sendable {
                 sessionID: session.sessionId,
                 hostKind: session.host.kind.rawValue,
                 workspacePath: session.project.path,
-                outcome: "status_only"
+                outcome: "status_only",
+                turnGeneration: requestedTurn,
+                stateSince: requestedStateSince
             )
             return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
         }
@@ -219,7 +288,9 @@ final class RecordingHostRouter: HostRouting, @unchecked Sendable {
             hostKind: session.host.kind.rawValue,
             workspacePath: session.project.path,
             outcome: "jumped_session",
-            detail: "mock-jump-ok"
+            detail: "mock-jump-ok",
+            turnGeneration: requestedTurn,
+            stateSince: requestedStateSince
         )
         return .jumped(host: session.host.kind, detail: "mock-jump-ok", destination: .session(session.host))
     }

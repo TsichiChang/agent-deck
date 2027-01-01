@@ -74,7 +74,12 @@ struct AgentDeckTestAppMain {
             detectedHarnesses: config.detectedHarnesses,
             isolatedHomeDir: isolatedHomeDir.path
         )
-        let hostRouter = RecordingHostRouter(rules: config.jumpRules, recorder: recorder)
+        let hostResolver = PresetHostResolver(specs: config.presetHosts ?? [:])
+        let hostRouter = RecordingHostRouter(
+            rules: config.jumpRules,
+            recorder: recorder,
+            monitorStream: monitorStream
+        )
         let actionPerformer = RecordingHostActionPerformer(
             hostKind: .t3,
             isActionAvailable: config.t3Available,
@@ -97,7 +102,7 @@ struct AgentDeckTestAppMain {
             setupService: setupService,
             prepareOnboardingCatalog: { .bundledDefault },
             t3Host: .noop(),
-            hostResolver: PassthroughHostResolver(),
+            hostResolver: hostResolver,
             hostRouter: hostRouter,
             actionPerformers: [actionPerformer],
             preferenceStore: preferenceStore,

@@ -1,0 +1,797 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "subagent-branch-multi-agent",
+  "title": "Interleaved primary sessions, explicit branch sessions, and subagents across Codex, Claude Code, and Antigravity",
+  "description": "Ticket #90 multi-agent concurrency scenario: interleaves primary Codex session + subagent, explicit Codex branch session + subagent, Claude Code error session, and Antigravity working session. Verifies subagent folding into owning sessions without extra cards or completion reminders, branch isolation without subagent leakage, exact multi-request count with single Attention Queue entry, mixed-state queue ordering and group counts, duplicate snapshot idempotency, and synchronized step-by-step resolution.",
+  "harness": "multi",
+  "entryMethod": "protocol",
+  "countsTowardNativeCoverage": false,
+  "host": {
+    "kind": "codexDesktop",
+    "workspacePath": "/Users/dev/agent-deck",
+    "nativeSessionId": "primary-main",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:00:00.000Z",
+  "linkedCases": [
+    "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testScenario_subagentBranchMultiAgent_replaysDeterministicallyThroughMonitorCoreAndStore",
+    "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testSubagentBlockingAndMultiRequests_aggregateIntoOwnerAcrossAllDisplaySurfaces",
+    "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testExplicitBranchIsolationAndIdentityRotation_anchorsAndReadStateNeverMisroute",
+    "swift:AgentDeckIntegrationTests.SubagentMultiAgentScenarioTests/testReorderedSnapshotsDuplicateSnapshotsAndStorageRestart_zeroDuplicateRemindersOrCrossSessionClearing",
+    "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::scenario[subagent-branch-multi-agent] and cross-harness declaration pass schema validation and deterministic replay",
+    "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::scenario[subagent-branch-multi-agent] folds subagents into owners, isolates explicit branch, and preserves multi-request count",
+    "node:agent-monitor:Tests/AgentMonitorTests/replay-subagent-multi-agent.test.mjs::MonitorCore converges identically under reordered subagent/session arrival and duplicate protocol frames"
+  ],
+  "initialSessions": [
+    {
+      "sessionId": "codex:primary-main",
+      "instanceId": "codex:primary-main",
+      "harness": "codex",
+      "title": "Primary Codex Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "codex-protocol-replay",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "primary-main",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "codex:branch-review",
+      "instanceId": "codex:branch-review",
+      "harness": "codex",
+      "title": "Branch Review Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "codex-protocol-replay",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "branch-review",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "claude:triage-err",
+      "instanceId": "claude:triage-err",
+      "harness": "claude",
+      "title": "Claude Triage Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-protocol-replay",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "kitty",
+        "workspacePath": "/Users/dev/agent-deck",
+        "paneId": "win-11",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "agy:background-build",
+      "instanceId": "agy:background-build",
+      "harness": "agy",
+      "title": "Antigravity Build Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "agy-protocol-replay",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "tmux",
+        "workspacePath": "/Users/dev/agent-deck",
+        "paneId": "%42",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "main-turn-1",
+      "sessionId": "codex:primary-main",
+      "turnGeneration": 1,
+      "label": "Primary Codex task with delegated subagent and 2 concurrent requests",
+      "expectedOutcome": "resumes_working_after_blockers_resolved"
+    },
+    {
+      "turnId": "branch-turn-1",
+      "sessionId": "codex:branch-review",
+      "turnGeneration": 1,
+      "label": "Explicit Codex branch session with isolated subagent and independent completion",
+      "expectedOutcome": "accepted_independently"
+    },
+    {
+      "turnId": "claude-turn-1",
+      "sessionId": "claude:triage-err",
+      "turnGeneration": 1,
+      "label": "Claude Code session hitting unread error",
+      "expectedOutcome": "acknowledged_via_jump"
+    },
+    {
+      "turnId": "agy-turn-1",
+      "sessionId": "agy:background-build",
+      "turnGeneration": 1,
+      "label": "Antigravity session running concurrently in background",
+      "expectedOutcome": "stays_working"
+    },
+    {
+      "turnId": "sub-main-turn-1",
+      "sessionId": "codex:sub-main-1",
+      "turnGeneration": 1,
+      "label": "Primary session subagent opening approval blocker then exiting silently",
+      "expectedOutcome": "folded_into_primary_without_card_or_reminder"
+    },
+    {
+      "turnId": "sub-branch-turn-1",
+      "sessionId": "codex:sub-branch-1",
+      "turnGeneration": 1,
+      "label": "Branch session subagent blocking only branch then exiting silently",
+      "expectedOutcome": "folded_into_branch_without_leaking_to_primary"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "init-multi-harness-sessions",
+      "turnId": null,
+      "checkLocation": "protocol_reduction",
+      "description": "Initialize primary Codex session, explicit Codex branch session, Claude Code session, and Antigravity session in idle state",
+      "advanceMs": 0,
+      "protocolEvents": [
+        {
+          "type": "instance.started",
+          "instance_id": "codex:primary-main",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "workspace_root": "/Users/dev/agent-deck",
+              "title": "Primary Codex Session",
+              "model": "gpt-5.4"
+            }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:branch-review",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "initial_reason": "initialized",
+            "topology": {
+              "forked_from": "codex:primary-main",
+              "role": "fork",
+              "link_confidence": "explicit"
+            },
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "workspace_root": "/Users/dev/agent-deck",
+              "title": "Branch Review Session",
+              "model": "gpt-5.4"
+            }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "claude:triage-err",
+          "adapter_id": "claude-protocol-replay",
+          "harness": "claude",
+          "source_kind": "daemon",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "workspace_root": "/Users/dev/agent-deck",
+              "title": "Claude Triage Session",
+              "model": "claude-sonnet-4"
+            }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "agy:background-build",
+          "adapter_id": "agy-protocol-replay",
+          "harness": "agy",
+          "source_kind": "daemon",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "workspace_root": "/Users/dev/agent-deck",
+              "title": "Antigravity Build Session",
+              "model": "gemini-2.5-pro"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "aggregatedState": "idle",
+          "rootState": "idle"
+        },
+        "store": {
+          "sessionCount": 4,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "errorCount": 0,
+          "finishedCount": 0,
+          "runningCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "start-concurrent-turns-and-subagents",
+      "turnId": "main-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Start concurrent turns across all 4 sessions and spawn subagents under primary and explicit branch; sessionCount MUST stay 4",
+      "advanceMs": 2000,
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "codex:primary-main",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "main-turn-1",
+            "activity_summary": "Refactoring state engine"
+          }
+        },
+        {
+          "type": "turn.started",
+          "instance_id": "codex:branch-review",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "branch-turn-1",
+            "activity_summary": "Reviewing branch diff"
+          }
+        },
+        {
+          "type": "turn.started",
+          "instance_id": "claude:triage-err",
+          "adapter_id": "claude-protocol-replay",
+          "harness": "claude",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "claude-turn-1",
+            "activity_summary": "Running lint check"
+          }
+        },
+        {
+          "type": "turn.started",
+          "instance_id": "agy:background-build",
+          "adapter_id": "agy-protocol-replay",
+          "harness": "agy",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "agy-turn-1",
+            "activity_summary": "Building release bundle"
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:sub-main-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "initial_reason": "initialized",
+            "topology": {
+              "parent_instance_id": "codex:primary-main",
+              "role": "subagent",
+              "link_confidence": "explicit"
+            },
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "title": "Primary Subagent"
+            }
+          }
+        },
+        {
+          "type": "turn.started",
+          "instance_id": "codex:sub-main-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "sub-main-turn-1",
+            "activity_summary": "Preparing test suite"
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:sub-branch-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "initial_reason": "initialized",
+            "topology": {
+              "parent_instance_id": "codex:branch-review",
+              "role": "subagent",
+              "link_confidence": "explicit"
+            },
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "title": "Branch Subagent"
+            }
+          }
+        },
+        {
+          "type": "turn.started",
+          "instance_id": "codex:sub-branch-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "sub-branch-turn-1",
+            "activity_summary": "Auditing branch changes"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 4,
+          "runningCount": 4,
+          "pendingCount": 0,
+          "errorCount": 0,
+          "finishedCount": 0,
+          "attentionQueueCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "branch-subagent-blocks-branch-only",
+      "turnId": "sub-branch-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Branch subagent requests approval; ONLY explicit branch codex:branch-review becomes waiting_input while origin codex:primary-main stays working",
+      "advanceMs": 3000,
+      "protocolEvents": [
+        {
+          "type": "hitl.requested",
+          "instance_id": "codex:sub-branch-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "blocker_id": "blk-branch-sub-1",
+            "kind": "permission_approval",
+            "tool_name": "run_command",
+            "summary": "Approve branch subagent patch"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:branch-review",
+          "aggregatedState": "waiting_input",
+          "rootState": "working"
+        },
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "codex:branch-review",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "pendingCount": 1,
+          "runningCount": 3,
+          "attentionQueueIds": [
+            "codex:branch-review"
+          ],
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "branch-subagent-resolves-and-exits-silently",
+      "turnId": "sub-branch-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Branch subagent resolves blocker, finishes, and exits; MUST NOT create an independent card or trigger completion reminder on still-working branch",
+      "advanceMs": 3000,
+      "protocolEvents": [
+        {
+          "type": "hitl.resolved",
+          "instance_id": "codex:sub-branch-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "blocker_id": "blk-branch-sub-1",
+            "kind": "permission_approval",
+            "resolution": "approved"
+          }
+        },
+        {
+          "type": "turn.ended",
+          "instance_id": "codex:sub-branch-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "sub-branch-turn-1",
+            "skip_classifier": true
+          }
+        },
+        {
+          "type": "instance.ended",
+          "instance_id": "codex:sub-branch-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "reason": "exited",
+            "exit_code": 0
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:branch-review",
+          "aggregatedState": "working",
+          "rootState": "working"
+        },
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "codex:branch-review",
+          "displayState": "working",
+          "hasUnseenFinished": false,
+          "pendingBlockerCount": 0,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "runningCount": 4,
+          "attentionQueueIds": [],
+          "notificationDelta": 0,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "branch-completes-and-claude-errors",
+      "turnId": "branch-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Explicit branch completes its own turn (pending acceptance) while Claude Code hits unread error",
+      "advanceMs": 4000,
+      "protocolEvents": [
+        {
+          "type": "turn.ended",
+          "instance_id": "codex:branch-review",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "branch-turn-1",
+            "skip_classifier": true
+          }
+        },
+        {
+          "type": "error.occurred",
+          "instance_id": "claude:triage-err",
+          "adapter_id": "claude-protocol-replay",
+          "harness": "claude",
+          "source_kind": "daemon",
+          "payload": {
+            "kind": "runtime_error",
+            "error_code": "BUILD_FAILED",
+            "error_message": "Lint check failed"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "claude:triage-err",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "errorCode": "BUILD_FAILED",
+          "errorMessage": "Lint check failed"
+        },
+        "store": {
+          "sessionCount": 4,
+          "errorCount": 1,
+          "finishedCount": 1,
+          "pendingCount": 0,
+          "runningCount": 2,
+          "attentionQueueIds": [
+            "claude:triage-err",
+            "codex:branch-review"
+          ],
+          "notificationDelta": 2,
+          "notificationCountTotal": 3
+        }
+      }
+    },
+    {
+      "stepId": "primary-and-subagent-open-two-requests",
+      "turnId": "main-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Primary session opens user_question and its subagent opens permission_approval; primary carries 2 blockers and appears ONCE at top of Attention Queue alongside unread error, pending-acceptance finished, and working sessions",
+      "advanceMs": 3000,
+      "protocolEvents": [
+        {
+          "type": "hitl.requested",
+          "instance_id": "codex:primary-main",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "blocker_id": "blk-main-q1",
+            "kind": "user_question",
+            "summary": "Confirm target branch"
+          }
+        },
+        {
+          "type": "hitl.requested",
+          "instance_id": "codex:sub-main-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "blocker_id": "blk-sub-p1",
+            "kind": "permission_approval",
+            "tool_name": "swift_test",
+            "summary": "Approve subagent test run"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "pendingBlockerCount": 1
+        },
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 2,
+          "inAttentionQueue": true,
+          "pendingCount": 1,
+          "errorCount": 1,
+          "finishedCount": 1,
+          "runningCount": 1,
+          "attentionQueueCount": 3,
+          "attentionQueueIds": [
+            "codex:primary-main",
+            "claude:triage-err",
+            "codex:branch-review"
+          ],
+          "notificationDelta": 1,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "primary-subagent-resolves-and-finishes-while-parent-still-blocked",
+      "turnId": "sub-main-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Primary subagent resolves its approval, finishes, and exits; primary retains 1 blocker with ZERO extra cards or completion notifications",
+      "advanceMs": 3000,
+      "protocolEvents": [
+        {
+          "type": "hitl.resolved",
+          "instance_id": "codex:sub-main-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "blocker_id": "blk-sub-p1",
+            "kind": "permission_approval",
+            "resolution": "approved"
+          }
+        },
+        {
+          "type": "turn.ended",
+          "instance_id": "codex:sub-main-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "turn_id": "sub-main-turn-1",
+            "skip_classifier": true
+          }
+        },
+        {
+          "type": "instance.ended",
+          "instance_id": "codex:sub-main-1",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "reason": "exited",
+            "exit_code": 0
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "pendingBlockerCount": 1
+        },
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "pendingCount": 1,
+          "errorCount": 1,
+          "finishedCount": 1,
+          "runningCount": 1,
+          "attentionQueueIds": [
+            "codex:primary-main",
+            "claude:triage-err",
+            "codex:branch-review"
+          ],
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "duplicate-mixed-state-snapshot",
+      "turnId": "main-turn-1",
+      "checkLocation": "host_action",
+      "description": "Re-ingesting identical mixed-state snapshot produces zero duplicate reminders and preserves queue ordering",
+      "advanceMs": 1000,
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionCount": 4,
+          "pendingCount": 1,
+          "errorCount": 1,
+          "finishedCount": 1,
+          "runningCount": 1,
+          "attentionQueueIds": [
+            "codex:primary-main",
+            "claude:triage-err",
+            "codex:branch-review"
+          ],
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "acknowledge-claude-error",
+      "turnId": "claude-turn-1",
+      "checkLocation": "host_action",
+      "description": "Jumping to and confirming Claude unread error clears ONLY Claude from Attention Queue while preserving primary waiting_input and branch finished",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "claude:triage-err",
+        "receiptId": "jump-claude-err",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "claude:triage-err",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "errorCount": 0,
+          "pendingCount": 1,
+          "finishedCount": 1,
+          "runningCount": 1,
+          "attentionQueueIds": [
+            "codex:primary-main",
+            "codex:branch-review"
+          ],
+          "jumpCountTotal": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "resolve-primary-remaining-request",
+      "turnId": "main-turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Resolving remaining blocker on primary session returns it to working and leaves only explicit branch in Attention Queue",
+      "advanceMs": 3000,
+      "protocolEvents": [
+        {
+          "type": "hitl.resolved",
+          "instance_id": "codex:primary-main",
+          "adapter_id": "codex-protocol-replay",
+          "harness": "codex",
+          "source_kind": "daemon",
+          "payload": {
+            "blocker_id": "blk-main-q1",
+            "kind": "user_question",
+            "resolution": "answered"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "codex:primary-main",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "pendingCount": 0,
+          "errorCount": 0,
+          "finishedCount": 1,
+          "runningCount": 2,
+          "attentionQueueIds": [
+            "codex:branch-review"
+          ],
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "accept-branch-pending-result",
+      "turnId": "branch-turn-1",
+      "checkLocation": "host_action",
+      "description": "Accepting explicit branch pending result clears Attention Queue completely while primary and Antigravity keep working",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "codex:branch-review",
+        "receiptId": "jump-branch-fin",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 4,
+          "sessionId": "codex:branch-review",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "pendingCount": 0,
+          "errorCount": 0,
+          "finishedCount": 0,
+          "runningCount": 2,
+          "attentionQueueCount": 0,
+          "attentionQueueIds": [],
+          "jumpCountTotal": 2,
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    }
+  ]
+}

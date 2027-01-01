@@ -1,18 +1,16 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { createConnection } from 'node:net'
-import { PassThrough } from 'node:stream'
-import { createInterface } from 'node:readline'
+import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { MonitorCore } from '../../Vendor/agent-monitor/src/core.js'
-import { executeSetupRpc, serve } from '../../Vendor/agent-monitor/src/host.js'
+import { executeSetupRpc } from '../../Vendor/agent-monitor/src/host.js'
 import {
   callerFingerprintAsync,
   fingerprintAsync,
   probeProcessAsync,
 } from '../../Vendor/agent-monitor/src/process.js'
+import { createTempDir, startInProcessServer } from './fixtures/monitor-harness.mjs'
 
 delete process.env.AGENT_MONITOR_DISABLED
 
@@ -43,8 +41,7 @@ async function compileSetupRpcValidators() {
 
 test('setup-rpc.schema.json validates live inspect, plan, apply, and uninstall responses', { timeout: 5000 }, async t => {
   const validators = await compileSetupRpcValidators()
-  const home = await mkdtemp('/tmp/agent-deck-schema-rpc-')
-  t.after(() => rm(home, { recursive: true, force: true }))
+  const home = await createTempDir(t, '/tmp/agent-deck-schema-rpc-')
 
   const base = {
     homeDir: home,
@@ -160,27 +157,15 @@ test('serve pauses its 100ms tick timer when idle and resumes on first ingested 
     globalThis.clearInterval = originalClearInterval
   })
 
-  const home = await mkdtemp('/tmp/agent-deck-idle-tick-')
-  const path = home + '/ingest.sock'
-  const parentInput = new PassThrough()
-  const output = new PassThrough()
-  const lines = createInterface({ input: output })[Symbol.asyncIterator]()
-  const serving = serve({ path, parentInput, output })
-  t.after(async () => {
-    parentInput.end()
-    await serving
-    output.end()
-    await rm(home, { recursive: true, force: true })
-  })
+  const server = await startInProcessServer(t, { prefix: '/tmp/agent-deck-idle-tick-' })
 
   // Initial empty snapshot should NOT arm the 100ms tick interval.
-  assert.deepEqual(JSON.parse((await lines.next()).value).sessions, [])
+  assert.deepEqual((await server.nextSnapshot()).sessions, [])
   assert.equal(createdIntervals, 0, 'Idle monitor with 0 instances must not arm 100ms tick timer')
   assert.equal(activeIntervals, 0)
 
   // Ingesting a live instance arms the tick timer.
-  const socket = createConnection(path)
-  t.after(() => socket.destroy())
+  const socket = server.connect()
   socket.write(JSON.stringify({
     protocol_version: '1.0',
     event_id: 'idle-wake-1',
@@ -193,11 +178,10 @@ test('serve pauses its 100ms tick timer when idle and resumes on first ingested 
     payload: {},
   }) + '\n')
 
-  const next = JSON.parse((await lines.next()).value)
+  const next = await server.nextSnapshot()
   assert.equal(next.sessions.length, 1)
   assert.equal(activeIntervals, 1, 'Live instance must arm the tick timer')
 
-  parentInput.end()
-  await serving
+  await server.stop()
   assert.equal(activeIntervals, 0, 'Shutdown must clear the tick timer')
 })

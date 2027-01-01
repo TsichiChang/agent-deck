@@ -1,15 +1,170 @@
 import Foundation
 import XCTest
 
+/// Codable mirror of `MonitorSnapshot` using exact wire `snake_case` keys so L4 UI tests can inject
+/// preset pending-acceptance scenarios into `AgentDeckTestApp` without importing app internals.
+struct L4MonitorSnapshotPayload: Encodable {
+    struct StateCounts: Encodable {
+        var idle: Int = 0
+        var working: Int = 0
+        var waitingInput: Int = 0
+        var finished: Int = 0
+        var error: Int = 0
+        var stale: Int = 0
+
+        enum CodingKeys: String, CodingKey {
+            case idle, working
+            case waitingInput = "waiting_input"
+            case finished, error, stale
+        }
+    }
+
+    struct PendingBlocker: Encodable {
+        var blockerId: String?
+        var kind: String
+        var summary: String?
+        var toolName: String? = nil
+        var requestedAt: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case blockerId = "blocker_id"
+            case kind, summary
+            case toolName = "tool_name"
+            case requestedAt = "requested_at"
+        }
+    }
+
+    struct BackgroundTask: Encodable {
+        var id: String
+        var label: String? = nil
+        var startedAt: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case id, label
+            case startedAt = "started_at"
+        }
+    }
+
+    struct InstanceMetadata: Encodable {
+        var completionRead: Bool? = nil
+        var cwd: String?
+        var workspaceRoot: String?
+        var title: String?
+        var model: String? = nil
+        var harnessVersion: String? = nil
+
+        enum CodingKeys: String, CodingKey {
+            case completionRead = "completion_read"
+            case cwd
+            case workspaceRoot = "workspace_root"
+            case title, model
+            case harnessVersion = "harness_version"
+        }
+    }
+
+    struct InstanceState: Encodable {
+        var instanceId: String
+        var sessionId: String
+        var harness: String
+        var primaryState: String
+        var reason: String
+        var lifecycle: String = "alive"
+        var stateSince: String
+        var lastSeenAt: String
+        var turnGeneration: Int
+        var pendingBlockers: [PendingBlocker] = []
+        var backgroundTaskCount: Int = 0
+        var backgroundTasks: [BackgroundTask] = []
+        var confidence: String = "authoritative"
+        var blindSpots: [String] = []
+        var participation: String = "participant"
+        var parentLost: Bool = false
+        var metadata: InstanceMetadata
+
+        enum CodingKeys: String, CodingKey {
+            case instanceId = "instance_id"
+            case sessionId = "session_id"
+            case harness
+            case primaryState = "primary_state"
+            case reason, lifecycle
+            case stateSince = "state_since"
+            case lastSeenAt = "last_seen_at"
+            case turnGeneration = "turn_generation"
+            case pendingBlockers = "pending_blockers"
+            case backgroundTaskCount = "background_task_count"
+            case backgroundTasks = "background_tasks"
+            case confidence
+            case blindSpots = "blind_spots"
+            case participation
+            case parentLost = "parent_lost"
+            case metadata
+        }
+    }
+
+    struct SessionAggregate: Encodable {
+        var sessionId: String
+        var harness: String
+        var rootInstanceId: String?
+        var groupId: String? = nil
+        var aggregatedState: String
+        var rootState: String?
+        var rootReason: String?
+        var hasDegradedNodes: Bool = false
+        var countsByState: StateCounts
+        var attentionInstances: [String]
+        var archived: Bool = false
+        var updatedAt: String
+        var instances: [InstanceState]
+
+        enum CodingKeys: String, CodingKey {
+            case sessionId = "session_id"
+            case harness
+            case rootInstanceId = "root_instance_id"
+            case groupId = "group_id"
+            case aggregatedState = "aggregated_state"
+            case rootState = "root_state"
+            case rootReason = "root_reason"
+            case hasDegradedNodes = "has_degraded_nodes"
+            case countsByState = "counts_by_state"
+            case attentionInstances = "attention_instances"
+            case archived
+            case updatedAt = "updated_at"
+            case instances
+        }
+    }
+
+    var schemaVersion: String = "1.0"
+    var capturedAt: String
+    var sessions: [SessionAggregate]
+
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion = "schema_version"
+        case capturedAt = "captured_at"
+        case sessions
+    }
+}
+
 /// Lightweight launch config payload written by L4 UI tests and consumed by `AgentDeckTestApp`.
 /// Mirrors `TestAppLaunchConfig` in `AgentDeckTestApp` so UI tests stay decoupled from app internals.
 struct L4LaunchConfigPayload: Encodable {
+    struct MockHostSpec: Encodable {
+        var kind: String
+        var workspacePath: String? = nil
+        var nativeSessionId: String? = nil
+        var threadId: String? = nil
+        var environmentId: String? = nil
+        var paneId: String? = nil
+        var supportsJump: Bool? = nil
+    }
+
     struct MockHostJumpRule: Encodable {
-        var sessionID: String?
-        var hostKind: String?
+        var sessionID: String? = nil
+        var hostKind: String? = nil
         var outcome: String
-        var message: String?
-        var detail: String?
+        var message: String? = nil
+        var detail: String? = nil
+        var emitSnapshotBeforeReturn: L4MonitorSnapshotPayload? = nil
+        var delayMilliseconds: Int? = nil
     }
 
     struct MockHostActionRule: Encodable {
@@ -23,6 +178,8 @@ struct L4LaunchConfigPayload: Encodable {
     var profileDirectory: String
     var recordedRequestsPath: String
     var defaultProjectPath: String?
+    var presetSnapshot: L4MonitorSnapshotPayload? = nil
+    var presetHosts: [String: MockHostSpec]? = nil
     var t3Available: Bool
     var made90Detected: Bool
     var detectedHarnesses: [String] = []
@@ -39,6 +196,8 @@ struct L4RecordedRequest: Decodable, Equatable {
     var prompt: String?
     var outcome: String?
     var detail: String?
+    var turnGeneration: Int?
+    var stateSince: String?
 }
 
 struct L4IsolatedRun {
@@ -70,6 +229,10 @@ class L4UITestCase: XCTestCase {
                 if settingsWin.exists {
                     _ = captureTestWindowScreenshot(app: active.app, step: "failure-state-settings", window: settingsWin)
                 }
+                let quickSwitcherPanel = active.app.windows["quickSwitcher.panel"]
+                if quickSwitcherPanel.exists {
+                    _ = captureTestWindowScreenshot(app: active.app, step: "failure-state-quickswitcher", window: quickSwitcherPanel)
+                }
             }
         }
         for active in activeRuns.reversed() {
@@ -85,6 +248,8 @@ class L4UITestCase: XCTestCase {
     func launchBlankIsolatedApp(
         t3Available: Bool = false,
         made90Detected: Bool = false,
+        presetSnapshot: L4MonitorSnapshotPayload? = nil,
+        presetHosts: [String: L4LaunchConfigPayload.MockHostSpec]? = nil,
         jumpRules: [L4LaunchConfigPayload.MockHostJumpRule] = [],
         actionRules: [L4LaunchConfigPayload.MockHostActionRule] = [],
         initialPreferencesJSON: Data? = nil
@@ -111,6 +276,8 @@ class L4UITestCase: XCTestCase {
             profileDirectory: profileDir.path,
             recordedRequestsPath: requestsURL.path,
             defaultProjectPath: nil,
+            presetSnapshot: presetSnapshot,
+            presetHosts: presetHosts,
             t3Available: t3Available,
             made90Detected: made90Detected,
             jumpRules: jumpRules,
