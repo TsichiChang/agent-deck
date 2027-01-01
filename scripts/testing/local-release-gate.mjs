@@ -476,6 +476,8 @@ function verifyAcceptanceReport(report, {
 
   // Explicitly block any GitHub human-skip / manual_skip marker on local formal releases.
   if (
+    report.kind === 'github-release-human-skip-approval' ||
+    report.decision === 'manual_skip' ||
     report.overallStatus === 'manual_skip' ||
     report.manualSkip === true ||
     report.manualSkipApproval ||

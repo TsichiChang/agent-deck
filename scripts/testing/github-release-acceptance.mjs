@@ -529,7 +529,7 @@ export function evaluateGithubReleaseAcceptance({
       status: RELEASE_ACCEPTANCE_STATUSES.WAITING_FOR_ACCEPTANCE,
       exitCode: RELEASE_ACCEPTANCE_EXIT_CODES.WAITING,
       canPublish: false,
-      requiresApproval: false,
+      requiresApproval: true,
       manualSkipEligible: true,
       hasConfirmedFunctionalFailure: false,
       timedOut: Boolean(timedOut),
@@ -652,7 +652,7 @@ export function evaluateGithubReleaseAcceptance({
     status: RELEASE_ACCEPTANCE_STATUSES.WAITING_FOR_ACCEPTANCE,
     exitCode: RELEASE_ACCEPTANCE_EXIT_CODES.WAITING,
     canPublish: false,
-    requiresApproval: false,
+    requiresApproval: true,
     manualSkipEligible: true,
     hasConfirmedFunctionalFailure: false,
     timedOut: Boolean(timedOut),
@@ -972,6 +972,8 @@ export function assertSanitizedPayloadClean(payload) {
 export async function verifyPublishArtifactIntegrity({
   manifest,
   evaluation,
+  manualSkipApproval = null,
+  defectLedger = [],
   zipPath,
   targetCommit,
   dryRun = false,
@@ -988,12 +990,58 @@ export async function verifyPublishArtifactIntegrity({
     }
   }
 
-  if (
-    !evaluation ||
-    evaluation.status !== RELEASE_ACCEPTANCE_STATUSES.ACCEPTED ||
-    evaluation.canPublish !== true ||
-    evaluation.hasConfirmedFunctionalFailure === true
-  ) {
+  const combinedDefects = mergeDefectLedger(
+    mergeDefectLedger(evaluation?.defectLedger ?? [], defectLedger),
+    evaluation?.confirmedDefects ?? [],
+  )
+  const hasCandidateDefect =
+    evaluation?.status === RELEASE_ACCEPTANCE_STATUSES.REJECTED_FUNCTIONAL_FAILURE ||
+    evaluation?.hasConfirmedFunctionalFailure === true ||
+    combinedDefects.some(d => normalizeSha256(d?.zipSha256) === manifest.zipSha256)
+
+  let releaseDecision = null
+  let decisionLabel = null
+  let approver = null
+  let approvalMetrics = null
+
+  const acceptedDirectly =
+    !hasCandidateDefect &&
+    evaluation &&
+    evaluation.status === RELEASE_ACCEPTANCE_STATUSES.ACCEPTED &&
+    evaluation.canPublish === true
+
+  if (acceptedDirectly) {
+    releaseDecision = 'accepted'
+    decisionLabel = '验收通过'
+    approver = null
+    approvalMetrics = {
+      requiredCount: Number(evaluation.entrySummary?.required ?? 15),
+      passedCount: Number(evaluation.entrySummary?.passed ?? 0),
+      manualSkipCount: 0,
+      passedCountIncludesManualSkip: false,
+    }
+  } else if (manualSkipApproval) {
+    const { verifyHumanSkipApprovalRecord } = await import('./human-skip-approval.mjs')
+    const approvalCheck = verifyHumanSkipApprovalRecord({
+      approval: manualSkipApproval,
+      manifest,
+      evaluation,
+      defectLedger: combinedDefects,
+    })
+    if (!approvalCheck.ok) {
+      return {
+        ok: false,
+        dryRun: Boolean(dryRun),
+        published: false,
+        reason: 'manual_skip_approval_invalid',
+        details: approvalCheck.problems,
+      }
+    }
+    releaseDecision = 'manual_skip'
+    decisionLabel = '人工跳过'
+    approver = manualSkipApproval.approver ?? null
+    approvalMetrics = manualSkipApproval.metrics ?? null
+  } else {
     return {
       ok: false,
       dryRun: Boolean(dryRun),
@@ -1031,7 +1079,7 @@ export async function verifyPublishArtifactIntegrity({
     }
   }
 
-  const evalZipSha256 = normalizeSha256(evaluation.verifiedCandidate?.zipSha256)
+  const evalZipSha256 = normalizeSha256(evaluation?.verifiedCandidate?.zipSha256)
   if (actualZipSha256 !== manifest.zipSha256 || (evalZipSha256 && actualZipSha256 !== evalZipSha256)) {
     return {
       ok: false,
@@ -1052,6 +1100,10 @@ export async function verifyPublishArtifactIntegrity({
       dryRun: true,
       published: false,
       reason: 'dry_run_verified',
+      releaseDecision,
+      decisionLabel,
+      approver,
+      metrics: approvalMetrics,
       verifiedZipSha256: actualZipSha256,
       verifiedCommit: manifest.commit,
       verifiedTag: manifest.tag,
@@ -1070,6 +1122,10 @@ export async function verifyPublishArtifactIntegrity({
       zipSha256: actualZipSha256,
       manifest,
       evaluation,
+      manualSkipApproval,
+      releaseDecision,
+      decisionLabel,
+      approver,
     })
   }
 
@@ -1078,6 +1134,10 @@ export async function verifyPublishArtifactIntegrity({
     dryRun: false,
     published: true,
     reason: 'published',
+    releaseDecision,
+    decisionLabel,
+    approver,
+    metrics: approvalMetrics,
     verifiedZipSha256: actualZipSha256,
     verifiedCommit: manifest.commit,
     verifiedTag: manifest.tag,
@@ -1409,6 +1469,8 @@ async function runCli(argv) {
     const opts = {
       manifestPath: null,
       evaluationPath: null,
+      approvalPath: null,
+      defectLedgerPath: null,
       zipPath: null,
       targetCommit: null,
       dryRun: false,
@@ -1422,6 +1484,12 @@ async function runCli(argv) {
           break
         case '--evaluation':
           opts.evaluationPath = requireCliValue(rest, ++i, '--evaluation')
+          break
+        case '--approval':
+          opts.approvalPath = requireCliValue(rest, ++i, '--approval')
+          break
+        case '--defect-ledger':
+          opts.defectLedgerPath = requireCliValue(rest, ++i, '--defect-ledger')
           break
         case '--zip':
           opts.zipPath = requireCliValue(rest, ++i, '--zip')
@@ -1445,15 +1513,33 @@ async function runCli(argv) {
 
     const manifest = JSON.parse(await readFile(resolve(opts.manifestPath), 'utf8'))
     const evaluation = JSON.parse(await readFile(resolve(opts.evaluationPath), 'utf8'))
+    const manualSkipApproval = await readOptionalJsonFile(opts.approvalPath, null)
+    const defectLedger = await readOptionalJsonFile(opts.defectLedgerPath, [])
     const result = await verifyPublishArtifactIntegrity({
       manifest,
       evaluation,
+      manualSkipApproval,
+      defectLedger,
       zipPath: resolve(opts.zipPath),
       targetCommit: opts.targetCommit,
       dryRun: opts.dryRun,
     })
 
     await writeJsonFile(opts.out, result)
+    appendGithubSummary([
+      '## GitHub Release Pre-Publish Verification',
+      '',
+      `- **Verified**: \`${result.ok}\``,
+      `- **Decision**: \`${result.releaseDecision ?? 'blocked'}\`${result.decisionLabel ? ` (**${result.decisionLabel}**)` : ''}`,
+      `- **Approver**: \`${result.approver ?? 'none'}\``,
+      `- **Dry Run**: \`${result.dryRun}\``,
+      `- **Candidate**: \`${manifest.version}\` (build \`${manifest.build}\`), commit \`${manifest.commit}\`, ZIP SHA-256 \`${manifest.zipSha256}\``,
+      ...(result.metrics
+        ? [
+            `- **Acceptance Counts**: passed=\`${result.metrics.passedCount}/${result.metrics.requiredCount}\`, manual_skip=\`${result.metrics.manualSkipCount}\``,
+          ]
+        : []),
+    ])
     process.stdout.write(JSON.stringify(result, null, 2) + '\n')
     return result.ok ? 0 : 1
   }
@@ -1463,11 +1549,12 @@ async function runCli(argv) {
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
-  try {
-    const code = await runCli(process.argv.slice(2))
-    process.exitCode = code
-  } catch (error) {
-    process.stderr.write(`Error: ${error.message}\n`)
-    process.exitCode = RELEASE_ACCEPTANCE_EXIT_CODES.INVALID_USAGE
-  }
+  runCli(process.argv.slice(2))
+    .then(code => {
+      process.exitCode = code
+    })
+    .catch(error => {
+      process.stderr.write(`Error: ${error.message}\n`)
+      process.exitCode = RELEASE_ACCEPTANCE_EXIT_CODES.INVALID_USAGE
+    })
 }
