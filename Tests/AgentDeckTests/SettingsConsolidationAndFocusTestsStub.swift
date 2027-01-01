@@ -1,5 +1,8 @@
 import XCTest
 
-/// Parallel-safety stub kept while `#85` still owns six `extension SettingsConsolidationAndFocusTests`
-/// files in the legacy `AgentDeckTests` target. Removed in `#86` once legacy migration completes.
-final class SettingsConsolidationAndFocusTests: XCTestCase {}
+/// Placeholder smoke test keeping the legacy `AgentDeckTests` target non-empty
+/// after all 62 legacy test files have been migrated to L1/L2/L3. Removed in `#86`
+/// when the legacy `AgentDeckTests` target is deleted.
+final class SettingsConsolidationAndFocusTests: XCTestCase {
+    func testLegacyTargetPendingRemovalInTicket86() {}
+}
