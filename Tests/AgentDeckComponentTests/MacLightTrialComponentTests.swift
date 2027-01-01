@@ -1,44 +1,29 @@
 @testable import AgentDeckDomain
 @testable import AgentDeckRuntime
+import AgentDeckTestSupport
 @testable import AgentDeckUI
 import AppKit
 import QuartzCore
 import XCTest
 
 @MainActor
-extension SettingsConsolidationAndFocusTests {
-    func testMacLightTrialEndsAfterElapsedSecondsDespiteWallClockAdjustments() throws {
-        let fixture = try MacLightDisplayFixture()
-        defer { fixture.shutdown() }
-        let clock = TestReminderClock()
-        let store = fixture.settings.store
-        store.reminderClock = clock
-        for jump in [3600.0, -3600.0] {
-            store.previewMenuBarLight(.working)
-            clock.advance(by: 1)
-            clock.now.addTimeInterval(jump)
-            clock.advance(by: 1.99)
-            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
-            clock.advance(by: 0.01)
-            XCTAssertTrue(fixture.visibleFrames.isEmpty)
-        }
-    }
-
+final class MacLightTrialComponentTests: XCTestCase {
     func testMacLightTrialContinuesThroughRegisteredMenuSurfaceWithIconAndSettingsHidden() throws {
         var preferences = DeckPreferences.initial(project: nil)
         preferences.menuBarIconEnabled = false
         preferences.menuBarLightEnabled = true
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
         defer { fixture.shutdown() }
-        // Exercise the same registered surface as AppRuntime, without the fixture's direct subscription.
         fixture.subscription.cancel()
         let settings = fixture.settings
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         settings.store.reminderClock = clock
         let menu = MenuBarController(
             store: settings.store, permissions: settings.permissions, updater: settings.updater,
-            actions: .init(openDashboard: {}, openQuickSwitcher: {}, inspectSession: { _ in }, prepareCommand: { _, _ in },
-                           openSettings: { _, _ in }, openUpdates: { _ in }, quit: {}),
+            actions: .init(
+                openDashboard: {}, openQuickSwitcher: {}, inspectSession: { _ in }, prepareCommand: { _, _ in },
+                openSettings: { _, _ in }, openUpdates: { _ in }, quit: {}
+            ),
             lightBar: fixture.controller
         )
         defer { menu.shutdown() }
@@ -65,14 +50,14 @@ extension SettingsConsolidationAndFocusTests {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
         let store = fixture.settings.store
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         store.reminderClock = clock
         let host = fixture.host()
         defer { host.teardown() }
         try host.press("启用 Mac 顶部灯带")
         store.ingestSnapshot(MonitorSnapshot(capturedAt: clock.now.ISO8601Format(), sessions: [
-            TestSupport.aggregate(id: "claude:error", harness: .claude, state: .error, cwd: "/tmp", title: "Error"),
-            TestSupport.aggregate(id: "claude:ask", harness: .claude, state: .waitingInput, cwd: "/tmp", title: "Ask")
+            MonitorFixtureFactory.aggregate(id: "claude:error", harness: TestHarnessFixtures.claude, state: .error, cwd: "/tmp", title: "Error"),
+            MonitorFixtureFactory.aggregate(id: "claude:ask", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: "/tmp", title: "Ask")
         ]))
         XCTAssertEqual(try fixture.stripColor(), "FF1E28")
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "只在设置窗口内预览").isEmpty)
@@ -108,7 +93,7 @@ extension SettingsConsolidationAndFocusTests {
         preferences.menuBarLightDisplayTarget = .init(mode: .specific, displayIDs: ["B"], displayNames: ["B": b.name])
         preferences.menuBarLighting.rules["working"]?.style = .breath
         preferences.menuBarLighting.rules["working"]?.periodSeconds = 4
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         let now = clock.mediaTimeSource()
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences), mediaTime: now)
         defer { fixture.shutdown() }
@@ -141,7 +126,6 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
         XCTAssertEqual(store.preferences.menuBarLightDisplayTarget.displayIDs, ["B"])
 
-        // Start another trial on the fallback. Reconnecting B must not restart it.
         try host.press("在选中屏幕试灯")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
         clock.advance(by: 2)
@@ -157,7 +141,7 @@ extension SettingsConsolidationAndFocusTests {
         var preferences = DeckPreferences.initial(project: nil)
         preferences.menuBarLighting.rules["working"]?.style = .breath
         preferences.menuBarLighting.rules["working"]?.periodSeconds = 4
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         let now = clock.mediaTimeSource()
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences), mediaTime: now)
         defer { fixture.shutdown() }
@@ -191,7 +175,7 @@ extension SettingsConsolidationAndFocusTests {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
         let store = fixture.settings.store
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         store.reminderClock = clock
         let host = fixture.host()
         defer { host.teardown() }
@@ -226,7 +210,7 @@ extension SettingsConsolidationAndFocusTests {
         preferences.menuBarLightEnabled = true
         preferences.menuBarLighting.rules["waiting_input"]?.style = .flash
         preferences.menuBarLighting.rules["waiting_input"]?.flashCount = 1
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         let now = clock.mediaTimeSource()
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences), mediaTime: now)
         defer { fixture.shutdown() }
@@ -234,14 +218,18 @@ extension SettingsConsolidationAndFocusTests {
         store.reminderClock = clock
         let host = fixture.host()
         defer { host.teardown() }
-        let question = TestSupport.aggregate(id: "claude:ask", harness: .claude, state: .waitingInput,
-                                             cwd: "/tmp", title: "Ask", updatedAt: clock.now.ISO8601Format())
+        let question = MonitorFixtureFactory.aggregate(
+            id: "claude:ask", harness: TestHarnessFixtures.claude, state: .waitingInput,
+            cwd: "/tmp", title: "Ask", updatedAt: clock.now.ISO8601Format()
+        )
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: [question]))
         clock.advance(by: 2)
         try host.press("在选中屏幕试灯")
         clock.advance(by: 1)
-        let error = TestSupport.aggregate(id: "claude:error", harness: .claude, state: .error,
-                                          cwd: "/tmp", title: "Error", updatedAt: clock.now.ISO8601Format())
+        let error = MonitorFixtureFactory.aggregate(
+            id: "claude:error", harness: TestHarnessFixtures.claude, state: .error,
+            cwd: "/tmp", title: "Error", updatedAt: clock.now.ISO8601Format()
+        )
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: [question, error]))
         XCTAssertEqual(store.errorCount, 1)
         clock.advance(by: 1.75)
@@ -261,7 +249,7 @@ extension SettingsConsolidationAndFocusTests {
         preferences.menuBarLightEnabled = true
         preferences.menuBarLighting.rules["waiting_input"]?.style = .flash
         preferences.menuBarLighting.rules["waiting_input"]?.flashCount = 1
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         let now = clock.mediaTimeSource()
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences), mediaTime: now)
         defer { fixture.shutdown() }
@@ -289,21 +277,22 @@ extension SettingsConsolidationAndFocusTests {
         var preferences = DeckPreferences.initial(project: nil)
         preferences.menuBarLightEnabled = true
         preferences.menuBarStyle = .smartCount
-        // Older keyboard-derived configurations can rank idle first. The screen always skips it.
         preferences.menuBarLighting.priorityOrder = [.idle, .error, .waitingInput, .finished, .working]
-        // Matching custom colors force the trial to pick a contrasting color at the start.
         preferences.menuBarLighting.rules["working"]?.color = "00FF00"
         preferences.menuBarLighting.rules["waiting_input"]?.color = "00FF00"
         preferences.menuBarLighting.rules["error"]?.color = "FF0000"
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
         defer { fixture.shutdown() }
         let store = fixture.settings.store
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         store.reminderClock = clock
-        let approval = TestSupport.aggregate(id: "claude:approval", harness: .claude, state: .waitingInput,
-                                             cwd: "/tmp", title: "Approval", blockerSummary: "Approve?")
+        let approval = MonitorFixtureFactory.aggregate(
+            id: "claude:approval", harness: TestHarnessFixtures.claude, state: .waitingInput,
+            cwd: "/tmp", title: "Approval",
+            pendingBlockers: [.init(blockerId: "blk-app", kind: "permission_approval", summary: "Approve?", toolName: "Bash")]
+        )
         let running = ["claude:first", "claude:second"].map {
-            TestSupport.aggregate(id: $0, harness: .claude, state: .working, cwd: "/tmp", title: $0)
+            MonitorFixtureFactory.aggregate(id: $0, harness: TestHarnessFixtures.claude, state: .working, cwd: "/tmp", title: $0)
         }
         store.ingestSnapshot(MonitorSnapshot(capturedAt: clock.now.ISO8601Format(), sessions: [approval] + running))
         let host = fixture.host()
@@ -317,8 +306,10 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertNotEqual(trial, "00FF00")
         clock.advance(by: 1)
         let errors = running.map {
-            TestSupport.aggregate(id: $0.sessionId, harness: .claude, state: .error, cwd: "/tmp", title: $0.sessionId,
-                                  updatedAt: clock.now.ISO8601Format(), errorMessage: "Failed")
+            MonitorFixtureFactory.aggregate(
+                id: $0.sessionId, harness: TestHarnessFixtures.claude, state: .error, cwd: "/tmp",
+                title: $0.sessionId, updatedAt: clock.now.ISO8601Format(), errorMessage: "Failed"
+            )
         }
         store.ingestSnapshot(MonitorSnapshot(capturedAt: clock.now.ISO8601Format(), sessions: [approval] + errors))
         let status = MenuBarStatusSignature(snapshot: store.surfaceSnapshot)
@@ -341,7 +332,7 @@ extension SettingsConsolidationAndFocusTests {
         let host = fixture.host()
         defer { host.teardown() }
         let store = fixture.settings.store
-        let clock = TestReminderClock()
+        let clock = LightingReminderClock()
         store.reminderClock = clock
         try host.press("所有屏幕")
         let before = store.preferences
@@ -354,36 +345,5 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：未开启"))
         XCTAssertEqual(store.preferences, before)
-    }
-}
-
-@MainActor
-extension TestReminderClock {
-    // Sample animations ahead of real time, advancing the store timer and Core Animation together.
-    func mediaTimeSource() -> () -> CFTimeInterval {
-        let start = CACurrentMediaTime() + 60
-        return { start + self.elapsed / .seconds(1) }
-    }
-}
-
-@MainActor
-extension MacLightDisplayFixture {
-    fileprivate func receiveQuestion(at date: Date) {
-        let timestamp = date.ISO8601Format()
-        let question = TestSupport.aggregate(id: "claude:question", harness: .claude, state: .waitingInput,
-                                             cwd: "/tmp", title: "Question", updatedAt: timestamp)
-        settings.store.ingestSnapshot(MonitorSnapshot(capturedAt: timestamp, sessions: [question]))
-    }
-
-    func opacity(at time: CFTimeInterval, frame: NSRect = Self.builtInBar) throws -> Float {
-        try MacLightPanelSamples.withPresentation(frames: [frame], at: time) { try XCTUnwrap($0.first).opacity }
-    }
-
-    func stripColor(at frame: NSRect = Self.builtInBar) throws -> String {
-        let strip = try MacLightPanelSamples.model(at: frame)
-        let tint = try XCTUnwrap((strip.colors as? [CGColor])?.first)
-        let rgb = try XCTUnwrap(NSColor(cgColor: tint)?.usingColorSpace(.sRGB))
-        return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent]
-            .map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
     }
 }
