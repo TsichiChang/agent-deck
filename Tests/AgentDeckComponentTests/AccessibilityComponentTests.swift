@@ -1,116 +1,13 @@
 import AgentDeckDomain
 @testable import AgentDeckRuntime
 @testable import AgentDeckUI
+import AgentDeckTestSupport
 import AppKit
 import SwiftUI
 import XCTest
 
-/// Accessibility, WCAG 2.1 AA contrast, native `Toggle` semantics, and micro-button hit-target
-/// contract suite for Ticket #15.
-final class AccessibilityContrastBaselineTests: XCTestCase {
-    private static let allSurfaces: [(name: String, token: DeckAdaptiveColor)] = [
-        ("canvas", DeckPalette.canvasToken),
-        ("surface", DeckPalette.surfaceToken),
-        ("surfaceElevated", DeckPalette.surfaceElevatedToken),
-        ("surfaceRecessed", DeckPalette.surfaceRecessedToken),
-        ("inputWell", DeckPalette.inputWellToken),
-        ("inspector", DeckPalette.inspectorToken)
-    ]
-
-    private static let textAndSignalTokens: [(name: String, token: DeckAdaptiveColor)] = [
-        ("textPrimary", DeckPalette.textPrimaryToken),
-        ("textSecondary", DeckPalette.textSecondaryToken),
-        ("textTertiary", DeckPalette.textTertiaryToken),
-        ("accent", DeckPalette.accentToken),
-        ("signalRed", DeckPalette.signalRedToken),
-        ("signalAmber", DeckPalette.signalAmberToken),
-        ("signalBlue", DeckPalette.signalBlueToken),
-        ("signalGreen", DeckPalette.signalGreenToken)
-    ]
-
-    // MARK: - Slice 1: WCAG 2.1 AA Dual-Appearance & High-Contrast Palette
-
-    func testLightAndDarkTextAndSignalTokensMeetWCAG21AAAcrossAllSurfaces() {
-        for mode in DeckPaletteAppearance.allCases {
-            for surface in Self.allSurfaces {
-                let surfaceColor = surface.token.resolvedNSColor(for: mode)
-                for entry in Self.textAndSignalTokens {
-                    let ratio = WCAGContrast.ratio(
-                        entry.token.resolvedNSColor(for: mode),
-                        on: surfaceColor
-                    )
-                    XCTAssertGreaterThanOrEqual(
-                        ratio,
-                        4.5,
-                        "\(mode.rawValue): \(entry.name) on \(surface.name) contrast \(String(format: "%.2f", ratio)):1 must be >= 4.5:1"
-                    )
-                }
-
-                // Accent badges (`accent` text on `accentSoft` tinted surface) must also clear 4.5:1.
-                let accentSoftRatio = WCAGContrast.ratio(
-                    DeckPalette.accentToken.resolvedNSColor(for: mode),
-                    onTranslucentOverlay: DeckPalette.accentSoftToken.resolvedNSColor(for: mode),
-                    over: surfaceColor
-                )
-                XCTAssertGreaterThanOrEqual(
-                    accentSoftRatio,
-                    4.5,
-                    "\(mode.rawValue): accent on accentSoft over \(surface.name) contrast \(String(format: "%.2f", accentSoftRatio)):1 must be >= 4.5:1"
-                )
-            }
-
-            // Prominent filled white-foreground controls (`accentFill`, `signalRedFill`) must clear 4.5:1 across all modes.
-            for (fillName, fillToken) in [
-                ("accentFill", DeckPalette.accentFillToken),
-                ("signalRedFill", DeckPalette.signalRedFillToken)
-            ] {
-                let buttonRatio = WCAGContrast.ratio(
-                    NSColor.white,
-                    on: fillToken.resolvedNSColor(for: mode)
-                )
-                XCTAssertGreaterThanOrEqual(
-                    buttonRatio,
-                    4.5,
-                    "\(mode.rawValue): white label on \(fillName) contrast \(String(format: "%.2f", buttonRatio)):1 must be >= 4.5:1"
-                )
-            }
-        }
-
-        // Also exercise live AppKit dynamic `NSColor` resolution under `.aqua` and `.darkAqua`.
-        for appearance: NSAppearance.Name in [.aqua, .darkAqua] {
-            for surface in Self.allSurfaces {
-                for entry in Self.textAndSignalTokens {
-                    let ratio = WCAGContrast.ratio(entry.token.nsColor, on: surface.token.nsColor, appearance: appearance)
-                    XCTAssertGreaterThanOrEqual(
-                        ratio,
-                        4.5,
-                        "Dynamic \(appearance.rawValue): \(entry.name) on \(surface.name) contrast \(String(format: "%.2f", ratio)):1 must be >= 4.5:1"
-                    )
-                }
-            }
-            for (fillName, fillToken) in [
-                ("accentFill", DeckPalette.accentFillToken),
-                ("signalRedFill", DeckPalette.signalRedFillToken)
-            ] {
-                let fillRatio = WCAGContrast.ratio(NSColor.white, on: fillToken.nsColor, appearance: appearance)
-                XCTAssertGreaterThanOrEqual(
-                    fillRatio,
-                    4.5,
-                    "Dynamic \(appearance.rawValue): white label on \(fillName) contrast \(String(format: "%.2f", fillRatio)):1 must be >= 4.5:1"
-                )
-            }
-        }
-    }
-
-    func testIvoryAndInkControlsContrastInBothAppearances() {
-        let ivory = NSColor(DeckPalette.ivory)
-        let ink = NSColor(DeckPalette.ink)
-        XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(ivory, on: ink), 4.5)
-        XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(NSColor(DeckPalette.azure), on: ink), 3)
-        XCTAssertGreaterThanOrEqual(WCAGContrast.ratio(NSColor(DeckPalette.cobalt), on: ivory), 3)
-    }
-
-    @MainActor
+@MainActor
+final class AccessibilityComponentTests: XCTestCase {
     func testMenuBarPreviewKeepsFaceVisibleWhenAppearanceChangesWithStatusDot() throws {
         let host = OffscreenViewHost(
             rootView: MenuBarMarkPreview(tone: .running, style: .statusDot, height: 18)
@@ -124,7 +21,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
             let pixels = try XCTUnwrap(NSBitmapImageRep(data: host.renderSnapshotData()))
             let background = DeckPalette.canvasToken.resolvedNSColor(for: mode)
             var visible = 0
-            // Inspect the lower half, excluding the colored dot and the tilted cards.
             for y in (pixels.pixelsHigh / 2)..<pixels.pixelsHigh {
                 for x in 0..<pixels.pixelsWide {
                     let pixel = try XCTUnwrap(pixels.colorAt(x: x, y: y))
@@ -135,114 +31,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         }
     }
 
-    func testNonTextIdleAndStatusIndicatorsMeetWCAG3To1AcrossLightAndDarkSurfaces() {
-        for mode in DeckPaletteAppearance.allCases {
-            for surface in Self.allSurfaces {
-                let surfaceColor = surface.token.resolvedNSColor(for: mode)
-                let idleDotRatio = WCAGContrast.ratio(
-                    DeckPalette.statusIdleDotToken.resolvedNSColor(for: mode),
-                    on: surfaceColor
-                )
-                XCTAssertGreaterThanOrEqual(
-                    idleDotRatio,
-                    3.0,
-                    "\(mode.rawValue): statusIdleDot on \(surface.name) contrast \(String(format: "%.2f", idleDotRatio)):1 must be >= 3.0:1"
-                )
-
-                // Resolved near-white idle hex (e.g. `DeckState.idle.hex` = "E0E3E8" / ambient "F5F8FF")
-                // must also clear 3.0:1 in light mode instead of vanishing against white/recessed surfaces.
-                for nearWhiteHex in [DeckState.idle.hex, "F5F8FF"] {
-                    let resolvedDot = DeckPalette.resolvedStatusDotToken(hex: nearWhiteHex, state: .idle)
-                        .resolvedNSColor(for: mode)
-                    let ratio = WCAGContrast.ratio(resolvedDot, on: surfaceColor)
-                    XCTAssertGreaterThanOrEqual(
-                        ratio,
-                        3.0,
-                        "\(mode.rawValue): resolved idle dot (#\(nearWhiteHex)) on \(surface.name) contrast \(String(format: "%.2f", ratio)):1 must be >= 3.0:1"
-                    )
-                }
-            }
-        }
-    }
-
-    func testIncreaseContrastStrengthensTextBordersAndSignalsWhilePreservingHierarchy() {
-        // Verify appearance + macOS Increase Contrast system flag resolver routes all 4 combinations accurately.
-        if let aqua = NSAppearance(named: .aqua) {
-            XCTAssertEqual(DeckPalette.resolveAppearance(aqua, systemIncreaseContrast: false), .light)
-            XCTAssertEqual(DeckPalette.resolveAppearance(aqua, systemIncreaseContrast: true), .highContrastLight)
-        }
-        if let darkAqua = NSAppearance(named: .darkAqua) {
-            XCTAssertEqual(DeckPalette.resolveAppearance(darkAqua, systemIncreaseContrast: false), .dark)
-            XCTAssertEqual(DeckPalette.resolveAppearance(darkAqua, systemIncreaseContrast: true), .highContrastDark)
-        }
-
-        let pairs: [(standard: DeckPaletteAppearance, highContrast: DeckPaletteAppearance)] = [
-            (.light, .highContrastLight),
-            (.dark, .highContrastDark)
-        ]
-
-        for pair in pairs {
-            for surface in Self.allSurfaces {
-                let stdBG = surface.token.resolvedNSColor(for: pair.standard)
-                let hcBG = surface.token.resolvedNSColor(for: pair.highContrast)
-
-                // Every text & signal token + idle dot + border strengthens under Increase Contrast.
-                let checkedTokens: [(String, DeckAdaptiveColor)] = Self.textAndSignalTokens + [
-                    ("statusIdleDot", DeckPalette.statusIdleDotToken),
-                    ("border", DeckPalette.borderToken),
-                    ("borderStrong", DeckPalette.borderStrongToken)
-                ]
-
-                for (name, token) in checkedTokens {
-                    let standardRatio = WCAGContrast.ratio(token.resolvedNSColor(for: pair.standard), on: stdBG)
-                    let highRatio = WCAGContrast.ratio(token.resolvedNSColor(for: pair.highContrast), on: hcBG)
-                    XCTAssertGreaterThan(
-                        highRatio,
-                        standardRatio,
-                        "\(name) on \(surface.name): Increase Contrast (\(String(format: "%.2f", highRatio)):1) must exceed standard (\(String(format: "%.2f", standardRatio)):1)"
-                    )
-                }
-
-                // 3-tier typography hierarchy (primary > secondary > tertiary) and border hierarchy
-                // (borderStrong > border) stay intact in both standard and high contrast.
-                for mode in [pair.standard, pair.highContrast] {
-                    let bg = surface.token.resolvedNSColor(for: mode)
-                    let primary = WCAGContrast.ratio(DeckPalette.textPrimaryToken.resolvedNSColor(for: mode), on: bg)
-                    let secondary = WCAGContrast.ratio(DeckPalette.textSecondaryToken.resolvedNSColor(for: mode), on: bg)
-                    let tertiary = WCAGContrast.ratio(DeckPalette.textTertiaryToken.resolvedNSColor(for: mode), on: bg)
-                    XCTAssertGreaterThan(primary, secondary)
-                    XCTAssertGreaterThan(secondary, tertiary)
-
-                    let subtleBorder = WCAGContrast.ratio(DeckPalette.borderToken.resolvedNSColor(for: mode), on: bg)
-                    let strongBorder = WCAGContrast.ratio(DeckPalette.borderStrongToken.resolvedNSColor(for: mode), on: bg)
-                    XCTAssertGreaterThan(strongBorder, subtleBorder)
-                }
-            }
-
-            // Filled white-foreground button tints (`accentFill`, `signalRedFill`) also strengthen under Increase Contrast.
-            for (fillName, fillToken) in [
-                ("accentFill", DeckPalette.accentFillToken),
-                ("signalRedFill", DeckPalette.signalRedFillToken)
-            ] {
-                let standardRatio = WCAGContrast.ratio(NSColor.white, on: fillToken.resolvedNSColor(for: pair.standard))
-                let highRatio = WCAGContrast.ratio(NSColor.white, on: fillToken.resolvedNSColor(for: pair.highContrast))
-                XCTAssertGreaterThan(
-                    highRatio,
-                    standardRatio,
-                    "white on \(fillName): Increase Contrast (\(String(format: "%.2f", highRatio)):1) must exceed standard (\(String(format: "%.2f", standardRatio)):1)"
-                )
-            }
-        }
-    }
-
-    // MARK: - Slice 2: Readable Minimum Font Floor & Multi-Appearance Card/Row Rendering
-
-    func testCriticalMetadataFontFloorIsAtLeast11pt() {
-        XCTAssertGreaterThanOrEqual(DeckTypography.minimumMetadataSize, 11)
-        XCTAssertGreaterThanOrEqual(DeckHitTarget.minimumSize, 24)
-    }
-
-    @MainActor
     func testSessionMetadataAndAlertViewsRenderCleanlyInLightAndDarkAppearances() {
         let project = DeckProject(path: "/Users/dev/agent-deck")
         let waitingSession = DeckSession(
@@ -297,9 +85,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertNotEqual(lightPNG, darkPNG, "Switching appearance between aqua and darkAqua must visibly update rendered palette pixels")
     }
 
-    // MARK: - Slice 3: Native Toggle Accessibility Semantics & Keyboard Focus Ring
-
-    @MainActor
     func testStudioToggleRowExposesNativeSwitchAccessibilityContractAndFocusRing() throws {
         @MainActor final class ToggleStateBox: ObservableObject {
             @Published var enabled = false
@@ -347,7 +132,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(activeControl.bounds.width, DeckHitTarget.minimumSize)
         XCTAssertGreaterThanOrEqual(activeControl.bounds.height, DeckHitTarget.minimumSize)
 
-        // Focus & toggle via native NSAccessibility action
         XCTAssertTrue(host.makeFirstResponder(activeControl))
         XCTAssertTrue(host.firstResponder === activeControl)
         XCTAssertTrue(activeControl.accessibilityPerformPress())
@@ -355,13 +139,11 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertTrue(box.enabled)
         XCTAssertEqual((activeControl.accessibilityValue() as? NSNumber)?.intValue, 1)
 
-        // Decrement turns switch off cleanly
         XCTAssertTrue(activeControl.accessibilityPerformDecrement())
         host.pumpLayout()
         XCTAssertFalse(box.enabled)
         XCTAssertEqual((activeControl.accessibilityValue() as? NSNumber)?.intValue, 0)
 
-        // Disabled toggle row cannot become key view and rejects press without mutating state
         let disabledControl = try XCTUnwrap(
             host.findControl(exactLabel: "禁用态开关行", role: .checkBox, subrole: .switch)
         )
@@ -371,7 +153,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertEqual((disabledControl.accessibilityValue() as? NSNumber)?.intValue, 1)
     }
 
-    @MainActor
     func testStandaloneMiniStudioSwitchExposesAccessibleLabelAndMinimumHitHeight() throws {
         @MainActor final class SwitchBox: ObservableObject {
             @Published var isOn = true
@@ -409,9 +190,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertEqual((control.accessibilityValue() as? NSNumber)?.intValue, 0)
     }
 
-    // MARK: - Slice 4: Micro Icon Button Hit Targets (>= 24x24 pt) & Chinese Accessibility Labels
-
-    @MainActor
     func testAmbientStateRuleEditorRowMicroButtonsMeet24x24HitTargetAndLabels() throws {
         var movedUpCount = 0
         var movedDownCount = 0
@@ -471,7 +249,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         )
         defer { host.teardown() }
 
-        // Mini switch inside row exposes native switch semantics
         let enableSwitch = try XCTUnwrap(
             host.findControl(exactLabel: "启用「等待输入或审批」灯效", role: .checkBox, subrole: .switch)
         )
@@ -479,7 +256,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(enableSwitch.bounds.width, DeckHitTarget.minimumSize)
         XCTAssertGreaterThanOrEqual(enableSwitch.bounds.height, DeckHitTarget.minimumSize)
 
-        // Priority up/down arrows + flash minus/plus + expand fine-controls button
         let expectedButtons = [
             "上移「等待输入或审批」优先级",
             "下移「等待输入或审批」优先级",
@@ -510,7 +286,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertEqual(updatedRule.flashCount, 3)
     }
 
-    @MainActor
     func testShortcutRecorderClearAndCardAndPopoverMicroButtonsMeet24x24HitTargets() throws {
         var prefs = DeckPreferences(projects: [])
         prefs.globalHotkeys = true
@@ -518,7 +293,8 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
             t3Host: .noop(availability: .available()),
             persistence: InMemoryPreferenceStore(initial: prefs),
             defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
         )
         let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
         let shortcut = HotkeyShortcut(keyCode: 105, modifiers: []) // F13
@@ -547,7 +323,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         recorderHost.pumpLayout()
         XCTAssertNil(hotkeyCenter.currentShortcut(for: .attentionQueue))
 
-        // SessionDeckCard open-in-host button + PopoverSessionRow quick-command trigger
         let project = DeckProject(path: "/Users/dev/agent-deck")
         let session = DeckSession(
             sessionId: "claude:hit-1",
@@ -629,13 +404,13 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertEqual(toggledQuickCmd, 1)
     }
 
-    @MainActor
     func testToastSearchAndQuickSwitcherCloseButtonsMeet24x24HitTargets() throws {
         let store = DeckStore(
             t3Host: .noop(availability: .available()),
             persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
             defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
         )
         let ui = DeckViewState()
         let visibility = DeckWindowVisibility(isVisible: true)
@@ -649,7 +424,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
             )
         )
 
-        // DeckView toast close button
         let deckHost = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
@@ -673,7 +447,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         deckHost.pumpLayout()
         XCTAssertNil(store.message)
 
-        // QuickSwitcherView search clear button
         let switcherModel = QuickSwitcherModel(store: store)
         switcherModel.query = "Claude"
         let switcherHost = OffscreenViewHost(
@@ -696,27 +469,13 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         switcherHost.pumpLayout()
         XCTAssertEqual(switcherModel.query, "")
 
-        // SettingsWindowView search clear & inline notice dismiss buttons
         let navigation = SettingsNavigationState()
         navigation.searchQuery = "灯带"
         navigation.showNotice("已保存设置")
         let hotkeyCenter = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
-        let loginManager = LaunchAtLoginManager()
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("a11y-settings-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        let runtime = AgentMonitorRuntime(
-            configuration: .init(
-                runtimeSync: .init(destinationDirectory: tempDir.appendingPathComponent("runtime", isDirectory: true)),
-                homeDir: tempDir.path,
-                probeLoginShellPath: false
-            )
-        )
-        let onboarding = HarnessOnboardingController(
-            service: runtime.makeSetupService(options: .init(isolateEnvironment: true, pathEnvOverride: ""))
-        )
-        let updater = AppUpdater.live(onTerminateForInstall: {})
+        let loginManager = LaunchAtLoginManager(statusProvider: { .notRegistered })
+        let onboarding = HarnessOnboardingController(service: StubSetupService(initialHarnesses: []))
+        let updater = OnboardingSettingsTestFactories.makeInertUpdater()
 
         let settingsHost = OffscreenViewHost(
             rootView: SettingsWindowView(
@@ -753,7 +512,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         XCTAssertNil(navigation.inlineNotice)
     }
 
-    @MainActor
     func testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets() async throws {
         final class FakeUpdateTransport: AppUpdateTransport, @unchecked Sendable {
             let releaseJSON: Data
@@ -785,9 +543,11 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
           "assets": []
         }
         """.utf8)
-        let suiteName = "org.agentdeck.tests.a11y.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let (defaults, suiteName) = OnboardingSettingsTestFactories.makeIsolatedUserDefaults(prefix: "org.agentdeck.tests.a11y")
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        }
 
         let updater = AppUpdater(
             currentVersion: AppVersion(major: 0, minor: 4, patch: 0),
@@ -803,7 +563,8 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
             t3Host: .noop(availability: .available()),
             persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
             defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
         )
         let interaction = PopoverInteractionModel()
         store.registerSurface(interaction)
@@ -847,7 +608,6 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
         popoverHost.pumpLayout()
         XCTAssertFalse(updater.hasUnignoredUpdate)
 
-        // QuickCommandDrawerView send button exposes 24x24 accessible trigger
         @MainActor final class PromptBox: ObservableObject {
             @Published var text = "继续执行测试"
         }

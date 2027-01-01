@@ -373,6 +373,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var appDidBecomeActiveCancellable: AnyCancellable?
     private let frameAutosaveName: String
     private let userDefaults: UserDefaults
+    private let presentWindow: (NSWindow) -> Void
     private var window: NSWindow?
     package var onVisibilityChanged: ((Bool) -> Void)?
 
@@ -419,6 +420,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         notificationCenter: NotificationCenter = .default,
         frameAutosaveName: String = "AgentDeckSettingsWindow",
         userDefaults: UserDefaults = .standard,
+        presentWindow: ((NSWindow) -> Void)? = nil,
         onOpenQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store
@@ -431,6 +433,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.loginManager = loginManager
         self.frameAutosaveName = frameAutosaveName
         self.userDefaults = userDefaults
+        self.presentWindow = presentWindow ?? { window in
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
         super.init()
         appDidBecomeActiveCancellable = notificationCenter
@@ -461,8 +467,9 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         permissions.refresh()
         loginManager.refresh()
         Task { await harnessOnboarding.refresh() }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            presentWindow(window)
+        }
         syncVisibility()
     }
 

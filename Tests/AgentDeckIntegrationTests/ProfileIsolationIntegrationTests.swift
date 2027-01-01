@@ -4,82 +4,7 @@ import AgentDeckDomain
 import Foundation
 import XCTest
 
-final class ProfileIsolationTests: XCTestCase {
-    // MARK: - Seam 1: CLI Launch Argument Parsing
-
-    func testCLIParsesDefaultLaunchAndProfileOptions() {
-        XCTAssertEqual(
-            AgentDeckCLI.parseAction(arguments: ["AgentDeck"]),
-            .launchApp(.init(projectPath: nil, profileDirectory: nil))
-        )
-
-        XCTAssertEqual(
-            AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--project", "/tmp/demo"]),
-            .launchApp(.init(projectPath: "/tmp/demo", profileDirectory: nil))
-        )
-
-        let expectedProfile = URL(fileURLWithPath: "/tmp/agentdeck-profile-a", isDirectory: true).standardizedFileURL
-        XCTAssertEqual(
-            AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--profile", "/tmp/agentdeck-profile-a"]),
-            .launchApp(.init(projectPath: nil, profileDirectory: expectedProfile))
-        )
-
-        XCTAssertEqual(
-            AgentDeckCLI.parseAction(arguments: [
-                "AgentDeck",
-                "-psn_0_987654",
-                "--project", "/tmp/workspace",
-                "--profile", "/tmp/agentdeck-profile-a/nested/.."
-            ]),
-            .launchApp(.init(projectPath: "/tmp/workspace", profileDirectory: expectedProfile))
-        )
-
-        let optionsWithoutCLIProject = AgentDeckCLI.LaunchOptions(projectPath: nil, profileDirectory: expectedProfile)
-        XCTAssertTrue(optionsWithoutCLIProject.isIsolatedProfile)
-        XCTAssertEqual(
-            optionsWithoutCLIProject.resolvedProjectPath(environment: ["AGENTDECK_PROJECT": "/tmp/env-proj"]),
-            "/tmp/env-proj"
-        )
-        let optionsWithCLIProject = AgentDeckCLI.LaunchOptions(projectPath: "/tmp/cli-proj", profileDirectory: nil)
-        XCTAssertFalse(optionsWithCLIProject.isIsolatedProfile)
-        XCTAssertEqual(
-            optionsWithCLIProject.resolvedProjectPath(environment: ["AGENTDECK_PROJECT": "/tmp/env-proj"]),
-            "/tmp/cli-proj"
-        )
-    }
-
-    func testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags() {
-        let invalidInvocations: [[String]] = [
-            ["AgentDeck", "--profile"],
-            ["AgentDeck", "--profile", ""],
-            ["AgentDeck", "--profile", "   "],
-            ["AgentDeck", "--profile", "--project", "/tmp/demo"],
-            ["AgentDeck", "--profile", "/tmp/a", "--profile", "/tmp/b"],
-            ["AgentDeck", "--project", "/tmp/a", "--project", "/tmp/b"],
-            ["AgentDeck", "--made90-doctor", "--profile", "/tmp/a"],
-            ["AgentDeck", "--list-hid", "--profile", "/tmp/a"],
-            ["AgentDeck", "--made90-ambient-check", "--profile", "/tmp/a"],
-            // Zero test-scenario injection or mock-host entry points in release CLI:
-            ["AgentDeck", "--scenario", "waiting.json"],
-            ["AgentDeck", "--mock-host"],
-            ["AgentDeck", "--mock-monitor"],
-            ["AgentDeck", "--fixture", "/tmp/fixture.json"],
-            ["AgentDeck", "--inject-session", "codex:1"],
-            ["AgentDeck", "--fake-t3"],
-            ["AgentDeck", "--test-mode"]
-        ]
-
-        for argv in invalidInvocations {
-            if case .invalidUsage = AgentDeckCLI.parseAction(arguments: argv) {
-                // Expected rejection without launching NSApplication.
-            } else {
-                XCTFail("Expected .invalidUsage for arguments: \(argv)")
-            }
-        }
-    }
-
-    // MARK: - Seam 2: Profile Preparation, Socket Resolution & Persistent Recovery
-
+final class ProfileIsolationIntegrationTests: XCTestCase {
     @MainActor
     func testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart() throws {
         let fm = FileManager.default
@@ -87,7 +12,6 @@ final class ProfileIsolationTests: XCTestCase {
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
 
-        // Deeply nested profile directory (> 110 bytes) forces Darwin 104-byte socket fallback under /tmp.
         let deepProfile = root
             .appendingPathComponent("very-long-profile-segment-one-abcdefghijklmnopqrstuvwxyz", isDirectory: true)
             .appendingPathComponent("very-long-profile-segment-two-0123456789abcdef", isDirectory: true)
@@ -102,7 +26,6 @@ final class ProfileIsolationTests: XCTestCase {
         }
         UserDefaults.standard.set("light", forKey: "agentdeck.appearance")
 
-        // Run 1: prepare profile, persist preferences, read-state, and appearance defaults.
         let run1 = try IsolatedProfileSession.prepare(
             profileDirectory: deepProfile,
             projectPath: "/tmp/project-alpha",
@@ -125,13 +48,11 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertEqual(run1.preferencesURL.deletingLastPathComponent().standardizedFileURL, deepProfile.resolvingSymlinksInPath().standardizedFileURL)
         XCTAssertEqual(run1.readStateURL.lastPathComponent, "preferences.read-state.json")
 
-        // Write preferences inside profile
         let prefStore1 = run1.makePreferenceStore(writeMode: .synchronous)
         var prefs1 = prefStore1.load(defaultProject: "/tmp/project-alpha").value
         prefs1 = try prefStore1.apply(.openWindowOnLaunch(false), to: prefs1)
         prefs1 = try prefStore1.apply(.menuBarIconEnabled(false), to: prefs1)
 
-        // Write read-state inside profile
         let readStore1 = FileSessionReadStateStore(preferencesURL: run1.preferencesURL)
         let savedWatermark = SessionStateWatermark(
             state: .finished,
@@ -140,7 +61,6 @@ final class ProfileIsolationTests: XCTestCase {
         )
         try readStore1.save(["codex:sess-recovery-1": savedWatermark])
 
-        // Write appearance into profile UserDefaults without touching UserDefaults.standard
         run1.userDefaults.set("dark", forKey: "agentdeck.appearance")
         XCTAssertEqual(UserDefaults.standard.string(forKey: "agentdeck.appearance"), "light")
 
@@ -161,7 +81,6 @@ final class ProfileIsolationTests: XCTestCase {
             .appendingPathComponent("Library/Preferences/\(suiteName1).plist").path
         XCTAssertFalse(fm.fileExists(atPath: suitePlistPath), "Ephemeral suite plist must not linger in ~/Library/Preferences")
 
-        // Run 2: reopen the exact same profile directory and verify full data recovery
         let run2 = try IsolatedProfileSession.prepare(
             profileDirectory: deepProfile,
             projectPath: "/tmp/project-alpha",
@@ -189,7 +108,6 @@ final class ProfileIsolationTests: XCTestCase {
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
 
-        // 1. Existing regular file passed as --profile
         let regularFile = root.appendingPathComponent("existing-file.txt")
         let originalData = Data("do-not-touch".utf8)
         try originalData.write(to: regularFile)
@@ -201,7 +119,6 @@ final class ProfileIsolationTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: regularFile), originalData, "Pre-existing regular file must remain intact")
 
-        // 2. Socket override >= 104 bytes is rejected
         let validProfile = root.appendingPathComponent("valid-profile", isDirectory: true)
         let tooLongSocket = "/tmp/" + String(repeating: "a", count: 100) + "/ingest.sock"
         XCTAssertThrowsError(try IsolatedProfileSession.prepare(
@@ -213,7 +130,6 @@ final class ProfileIsolationTests: XCTestCase {
             }
         }
 
-        // 3. Socket override whose existing parent has 0755 permissions is rejected without mutating it
         let openParent = URL(fileURLWithPath: "/tmp/ad-open-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try fm.createDirectory(at: openParent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: openParent.path)
@@ -230,8 +146,6 @@ final class ProfileIsolationTests: XCTestCase {
         let attrsAfter = try fm.attributesOfItem(atPath: openParent.path)
         XCTAssertEqual(((attrsAfter[.posixPermissions] as? NSNumber)?.intValue ?? 0) & 0o777, 0o755)
     }
-
-    // MARK: - Seam 3: Concurrent Isolated Profiles with Identical Session IDs & 5-Tuple Identity Verification
 
     @MainActor
     func testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity() async throws {
@@ -293,7 +207,6 @@ final class ProfileIsolationTests: XCTestCase {
 
         XCTAssertNotEqual(sessionA.socketPath, sessionB.socketPath)
 
-        // Attempting to hijack profileDirA while pidA is actively running must be rejected.
         XCTAssertThrowsError(try IsolatedProfileSession.prepare(
             profileDirectory: profileDirA,
             projectPath: sharedWorkspace.path,
@@ -311,7 +224,6 @@ final class ProfileIsolationTests: XCTestCase {
             XCTAssertEqual(active.pid, pidA)
         }
 
-        // Launch two real agent-monitor daemons on their isolated sockets.
         let runtimeA = sessionA.makeMonitorRuntime(probeLoginShellPath: false)
         let runtimeB = sessionB.makeMonitorRuntime(probeLoginShellPath: false)
         let monitorA = runtimeA.makeMonitorService(options: sessionA.makeMonitorOptions(
@@ -357,7 +269,6 @@ final class ProfileIsolationTests: XCTestCase {
             fm.fileExists(atPath: sessionA.socketPath) && fm.fileExists(atPath: sessionB.socketPath)
         }
 
-        // Deliberately send the EXACT SAME session ID and workspace cwd to both isolated instances.
         let sharedSessionID = "codex:shared-collision-001"
         try sendWireSnapshot(
             toSocketPath: sessionA.socketPath,
@@ -398,7 +309,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertEqual(observedB.title, "Instance B Task")
         XCTAssertEqual(observedB.displayState, .finished)
 
-        // Acknowledge finished session in Instance B -> must NOT leak into Instance A's read-state.
         storeB.acknowledgeSession(observedB)
         try await waitUntil(timeoutSeconds: 3) {
             FileSessionReadStateStore(preferencesURL: sessionB.preferencesURL).load()[observedB.id] != nil
@@ -408,7 +318,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertNil(readStateA[observedA.id], "Instance A read-state must remain untouched by Instance B")
         XCTAssertNotNil(readStateB[observedB.id], "Instance B read-state must persist its own acknowledgement")
 
-        // Verify 5-tuple identity check (bundle, process, project, session, runID).
         let validClaimA = ProfileInstanceClaim(
             bundlePath: bundleA.path,
             pid: pidA,
@@ -426,7 +335,6 @@ final class ProfileIsolationTests: XCTestCase {
             .verified
         )
 
-        // Same macOS account, same workspace cwd, and same sessionID must NOT allow taking over Instance B.
         let crossClaimResult = ProfileIdentityVerifier.verify(
             identity: sessionB.identity,
             claim: validClaimA,
@@ -440,7 +348,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertTrue(mismatches.contains(.processMismatch(expectedPID: pidA, actualPID: pidB, liveExecutablePath: execB.path)))
         XCTAssertTrue(mismatches.contains(.runIDMismatch(expected: "run-alpha-0001", actual: "run-beta-0002")))
 
-        // Mismatched project or missing sessionID also rejected.
         let wrongProjectClaim = ProfileInstanceClaim(
             bundlePath: bundleA.path,
             pid: pidA,
@@ -467,11 +374,8 @@ final class ProfileIsolationTests: XCTestCase {
         }
     }
 
-    // MARK: - Seam 4: Scoped Cleanup, Pre-Existing Preservation & Ambiguous Identity Refusal
-
     func testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources() throws {
         let fm = FileManager.default
-        // Short root under /tmp so socket is allocated inside `<profileDir>/run/<token>/ingest.sock`.
         let shortRoot = URL(fileURLWithPath: "/tmp/ad-s4-\(UUID().uuidString.prefix(6))", isDirectory: true)
         try fm.createDirectory(at: shortRoot, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: shortRoot) }
@@ -484,7 +388,6 @@ final class ProfileIsolationTests: XCTestCase {
         let preExistingRunFile = preExistingRunDir.appendingPathComponent("existing.log")
         try Data("do-not-delete".utf8).write(to: preExistingRunFile)
 
-        // Launch a real short-lived child process to verify interruption/cleanup reaping.
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/sleep")
         child.arguments = ["30"]
@@ -501,7 +404,6 @@ final class ProfileIsolationTests: XCTestCase {
         )
         session.recordMonitorChildPID(childPID, executablePath: "/bin/sleep")
 
-        // Create a dummy file at socketPath to simulate a live socket file left behind on abrupt interruption.
         try Data().write(to: URL(fileURLWithPath: session.socketPath))
         let runTempDir = URL(fileURLWithPath: session.socketPath).deletingLastPathComponent()
         XCTAssertTrue(fm.fileExists(atPath: runTempDir.path))
@@ -513,17 +415,14 @@ final class ProfileIsolationTests: XCTestCase {
         child.waitUntilExit()
         XCTAssertFalse(child.isRunning, "Run-owned child process must be terminated on cleanup")
 
-        // Run-created resources are gone:
         XCTAssertFalse(fm.fileExists(atPath: session.socketPath))
         XCTAssertFalse(fm.fileExists(atPath: runTempDir.path))
         XCTAssertFalse(fm.fileExists(atPath: session.instanceFileURL.path))
 
-        // Pre-existing directory and files remain untouched:
         XCTAssertEqual(try Data(contentsOf: preExistingFile), Data("preexisting-content".utf8))
         XCTAssertEqual(try Data(contentsOf: preExistingRunFile), Data("do-not-delete".utf8))
         XCTAssertTrue(fm.fileExists(atPath: preExistingRunDir.path))
 
-        // Idempotent second cleanup call:
         XCTAssertEqual(session.cleanup().status, .alreadyCleaned)
     }
 
@@ -540,7 +439,6 @@ final class ProfileIsolationTests: XCTestCase {
             var killed: [Int32] { lock.withLock { pids } }
         }
 
-        // Case 1: Corrupted instance.json blocks both prepare() and cleanup() without deleting files.
         let corruptedProfile = root.appendingPathComponent("corrupted", isDirectory: true)
         try fm.createDirectory(at: corruptedProfile, withIntermediateDirectories: true)
         let keepFile = corruptedProfile.appendingPathComponent("important.txt")
@@ -555,7 +453,6 @@ final class ProfileIsolationTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: keepFile), Data("precious".utf8))
 
-        // Case 2: instance.json replaced by another run's identity -> cleanup refuses and leaves files & processes alone.
         let killedTracker = KilledTracker()
         let inspector = ProfileProcessInspector(
             isProcessAlive: { _ in true },
@@ -575,7 +472,6 @@ final class ProfileIsolationTests: XCTestCase {
         let socketDir = URL(fileURLWithPath: session.socketPath).deletingLastPathComponent()
         defer { try? fm.removeItem(at: socketDir) }
 
-        // Overwrite instance.json with a different run's identity.
         let foreignIdentity = ProfileInstanceIdentity(
             runID: "run-foreign-999",
             pid: 99_999,
@@ -602,7 +498,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: session.instanceFileURL.path), "Must not delete foreign instance.json")
         XCTAssertTrue(fm.fileExists(atPath: socketDir.path), "Must not delete directories when identity is ambiguous")
 
-        // Case 3: Even when instance.json matches, if child PID was recycled by an unrelated executable, do NOT kill it.
         try session.identity.writeAtomically(to: session.instanceFileURL)
         let recycledReport = session.cleanup()
         XCTAssertEqual(recycledReport.status, .cleaned)
@@ -610,11 +505,8 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertTrue(killedTracker.killed.isEmpty)
     }
 
-    // MARK: - Seam 5: Runtime Suppression Policy & UI Isolation Wiring
-
     @MainActor
     func testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome() async throws {
-        // 1. Default mode preserves original behavior
         let defaultContext = try AppLaunchContext.prepare(options: .init())
         XCTAssertFalse(defaultContext.isIsolatedProfile)
         XCTAssertTrue(defaultContext.globalHotkeysEnabled)
@@ -627,7 +519,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertEqual(defaultContext.homeDirectory, FileManager.default.homeDirectoryForCurrentUser.path)
         XCTAssertNil(defaultContext.profileSession)
 
-        // 2. Isolated profile mode suppresses global contention & hardware while keeping real monitor
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("ad-s5-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
@@ -653,7 +544,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertEqual(context.homeDirectory, context.profileSession?.monitorHomeDirectory.path)
         XCTAssertNotEqual(context.homeDirectory, fm.homeDirectoryForCurrentUser.path)
 
-        // Updater is disabled: automatic checks and manual checks never hit network or UserDefaults.standard
         let updater = context.makeUpdater()
         XCTAssertTrue(updater.isDisabled)
         updater.setAutomaticChecksEnabled(true)
@@ -667,12 +557,10 @@ final class ProfileIsolationTests: XCTestCase {
             XCTFail("Expected disabled updater manual check to fail locally with guidance, got \(updater.state)")
         }
 
-        // Permissions monitor refuses TCC reset in profile mode
         let permissions = context.makePermissionsMonitor()
         permissions.resetStaleTCCEntries()
         XCTAssertTrue(permissions.statusNote?.contains("独立配置模式") == true)
 
-        // Monitor service launched from context tracks child PID in instance.json & isolates scanning HOME
         let monitorRuntime = context.makeMonitorRuntime(probeLoginShellPath: false)
         let monitorService = monitorRuntime.makeMonitorService(
             options: context.makeMonitorOptions(
@@ -708,7 +596,6 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertNotNil(liveOnDisk.monitorChildExecutablePath)
         XCTAssertTrue(store.sessions.isEmpty, "Isolated monitor home must not read personal ~/.codex sessions")
 
-        // Cleanup terminates child if still running and purges temp resources
         store.stopMonitoring(synchronously: true)
         let report = try XCTUnwrap(context.cleanup())
         XCTAssertEqual(report.status, .cleaned)
@@ -806,7 +693,7 @@ final class ProfileIsolationTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.string(forKey: DeckAppearance.storageKey), DeckAppearance.light.rawValue)
     }
 
-    // MARK: - Test Helpers
+    // MARK: - Helpers
 
     private func sendWireSnapshot(
         toSocketPath path: String,
