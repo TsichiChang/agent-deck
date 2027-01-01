@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "commit": "4deb6391a7024ef200394abdec84c05751e5ffb0",
+  "commit": "1458be4035a28e8d99289621c66886c30d691c0c",
   "selection": {
     "suites": [
       "all"
@@ -11,8 +11,8 @@
   "reason": null,
   "summary": {
     "suiteCount": 3,
-    "discoveredCases": 757,
-    "selectedCases": 757,
+    "discoveredCases": 766,
+    "selectedCases": 766,
     "emptySuites": 0,
     "failedSuites": 0,
     "filteredOutSuites": 0
@@ -24,8 +24,8 @@
       "target": "AgentDeckTests",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 691,
-      "selectedCount": 691
+      "discoveredCount": 700,
+      "selectedCount": 700
     },
     {
       "id": "node:agent-monitor",
@@ -2584,6 +2584,87 @@
       "container": "PopoverSessionRowLayoutTests",
       "name": "testWorkingStatusAndRelativeTimeRemainVisibleBesideLongText",
       "swiftIdentifier": "AgentDeckTests.PopoverSessionRowLayoutTests/testWorkingStatusAndRelativeTimeRemainVisibleBesideLongText"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testCLIParsesDefaultLaunchAndProfileOptions",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testCLIParsesDefaultLaunchAndProfileOptions",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testCLIParsesDefaultLaunchAndProfileOptions"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity"
+    },
+    {
+      "id": "swift:AgentDeckTests.ProfileIsolationTests/testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "container": "ProfileIsolationTests",
+      "name": "testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave",
+      "swiftIdentifier": "AgentDeckTests.ProfileIsolationTests/testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave"
     },
     {
       "id": "swift:AgentDeckTests.ProjectionPerformanceTests/testReplayManySessionsAcrossNestedWorkspaces",

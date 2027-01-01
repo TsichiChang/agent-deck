@@ -103,6 +103,50 @@
       ],
       "removedIds": [],
       "renamed": []
+    },
+    {
+      "baseCommit": "4deb6391a7024ef200394abdec84c05751e5ffb0",
+      "headCommit": "1458be4035a28e8d99289621c66886c30d691c0c",
+      "note": "Sync test inventory baseline after merging feat/spec-70-layered-testing (#106 ProfileIsolationTests)",
+      "summary": {
+        "unchanged": 757,
+        "added": 9,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 691,
+          "headCount": 700,
+          "delta": 9
+        }
+      ],
+      "addedIds": [
+        "swift:AgentDeckTests.ProfileIsolationTests/testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome",
+        "swift:AgentDeckTests.ProfileIsolationTests/testCLIParsesDefaultLaunchAndProfileOptions",
+        "swift:AgentDeckTests.ProfileIsolationTests/testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags",
+        "swift:AgentDeckTests.ProfileIsolationTests/testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources",
+        "swift:AgentDeckTests.ProfileIsolationTests/testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses",
+        "swift:AgentDeckTests.ProfileIsolationTests/testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart",
+        "swift:AgentDeckTests.ProfileIsolationTests/testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles",
+        "swift:AgentDeckTests.ProfileIsolationTests/testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity",
+        "swift:AgentDeckTests.ProfileIsolationTests/testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave"
+      ],
+      "removedIds": [],
+      "renamed": []
     }
   ]
 }
