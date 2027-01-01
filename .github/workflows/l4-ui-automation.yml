@@ -1,0 +1,270 @@
+name: L4 UI Automation Release Gate
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: "Runner kind: 'github-hosted' (default macos-15) or 'dedicated-mac' fallback"
+        required: false
+        default: "github-hosted"
+        type: string
+      dedicated_mac_labels:
+        description: "JSON array of labels when runner=dedicated-mac (no persistent personal Mac runner required)"
+        required: false
+        default: '["self-hosted", "macOS", "ARM64", "agentdeck-l4"]'
+        type: string
+      repeat:
+        description: "Number of consecutive stability runs (>= 1)"
+        required: false
+        default: 1
+        type: number
+      probe_menubar:
+        description: "Run MenuBarPopoverToDashboardUITests as a non-blocking environment probe"
+        required: false
+        default: true
+        type: boolean
+      include_p1:
+        description: "Also run LightingPresetRestoreUITests as non-blocking diagnostic (P1 is never mandatory)"
+        required: false
+        default: false
+        type: boolean
+      ref:
+        description: "Optional git ref or commit SHA to check out"
+        required: false
+        default: ""
+        type: string
+    outputs:
+      can_pass_release_gate:
+        description: "Strictly 'true' only when all 4 mandatory P0 workflows passed across all repeats"
+        value: ${{ jobs.l4-release-gate.outputs.can_pass_release_gate }}
+      overall_status:
+        description: "Gate status: passed | failed | flaky | environment_error"
+        value: ${{ jobs.l4-release-gate.outputs.overall_status }}
+      runner_kind:
+        description: "Resolved runner kind: github-hosted | dedicated-mac"
+        value: ${{ jobs.l4-release-gate.outputs.runner_kind }}
+      commit_sha:
+        description: "Tested git commit SHA"
+        value: ${{ jobs.l4-release-gate.outputs.commit_sha }}
+      report_artifact_name:
+        description: "Uploaded artifact name containing sanitized JSON/HTML reports, window screenshots, and .xcresult bundles"
+        value: ${{ jobs.l4-release-gate.outputs.report_artifact_name }}
+
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner kind (defaults to GitHub-hosted macos-15; switch to dedicated-mac if hosted UI automation is unstable)"
+        required: false
+        default: "github-hosted"
+        type: choice
+        options:
+          - github-hosted
+          - dedicated-mac
+      dedicated_mac_labels:
+        description: "JSON array of labels when runner=dedicated-mac (no persistent personal Mac runner required)"
+        required: false
+        default: '["self-hosted", "macOS", "ARM64", "agentdeck-l4"]'
+        type: string
+      repeat:
+        description: "Number of consecutive stability runs (>= 1)"
+        required: false
+        default: 2
+        type: number
+      probe_menubar:
+        description: "Run MenuBarPopoverToDashboardUITests as a non-blocking environment probe"
+        required: false
+        default: true
+        type: boolean
+      include_p1:
+        description: "Also run LightingPresetRestoreUITests as non-blocking diagnostic (P1 is never mandatory)"
+        required: false
+        default: false
+        type: boolean
+      ref:
+        description: "Optional git ref or commit SHA to check out"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  AGENTDECK_DISALLOW_REAL_MODELS: "1"
+
+jobs:
+  l4-release-gate:
+    name: L4 UI Automation (${{ inputs.runner || 'github-hosted' }})
+    runs-on: ${{ inputs.runner == 'dedicated-mac' && fromJSON(inputs.dedicated_mac_labels || '["self-hosted", "macOS", "ARM64", "agentdeck-l4"]') || 'macos-15' }}
+    timeout-minutes: 45
+    outputs:
+      can_pass_release_gate: ${{ steps.gate.outputs.can_pass_release_gate }}
+      overall_status: ${{ steps.gate.outputs.overall_status }}
+      runner_kind: ${{ steps.gate.outputs.runner_kind }}
+      commit_sha: ${{ steps.gate.outputs.commit_sha }}
+      report_artifact_name: ${{ steps.gate.outputs.report_artifact_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || '' }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Inspect macOS and Xcode environment
+        run: |
+          sw_vers || true
+          xcodebuild -version || true
+          DevToolsSecurity -status || true
+
+      - name: Run isolated L4 release gate
+        id: gate
+        env:
+          AGENTDECK_DISALLOW_REAL_MODELS: "1"
+          RUNNER_KIND: ${{ inputs.runner || 'github-hosted' }}
+          REPEAT_RUNS: ${{ inputs.repeat || '1' }}
+          PROBE_MENUBAR: ${{ (inputs.probe_menubar == false || inputs.probe_menubar == 'false') && 'false' || 'true' }}
+          INCLUDE_P1: ${{ (inputs.include_p1 == true || inputs.include_p1 == 'true') && 'true' || 'false' }}
+        run: |
+          set +e
+          COMMIT_SHA="$(git rev-parse HEAD)"
+          ARTIFACT_NAME="l4-ui-automation-${RUNNER_KIND}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          ARGS=(
+            scripts/testing/run-l4-release-gate.mjs
+            --runner-kind "${RUNNER_KIND}"
+            --repeat "${REPEAT_RUNS}"
+            --max-ui-retries 1
+            --commit "${COMMIT_SHA}"
+            --report-out .build/test-results/l4-release-gate.json
+            --html-out .build/test-results/l4-release-gate.html
+            --xcresult-dir .build/test-results/xcresults
+            --l4-artifacts-dir .build/test-results/l4-artifacts
+          )
+
+          if [ "${PROBE_MENUBAR}" = "true" ]; then
+            ARGS+=(--probe-menubar)
+          else
+            ARGS+=(--no-probe-menubar)
+          fi
+
+          if [ "${INCLUDE_P1}" = "true" ]; then
+            ARGS+=(--include-p1)
+          fi
+
+          node "${ARGS[@]}"
+          GATE_EXIT_CODE=$?
+
+          export GATE_EXIT_CODE COMMIT_SHA ARTIFACT_NAME
+          node --input-type=module - <<'EOF'
+          import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+
+          const exitCode = Number.parseInt(process.env.GATE_EXIT_CODE ?? '1', 10)
+          const commitSha = process.env.COMMIT_SHA ?? ''
+          const runnerKind = process.env.RUNNER_KIND ?? 'github-hosted'
+          const artifactName = process.env.ARTIFACT_NAME ?? 'l4-ui-automation'
+          const reportPath = '.build/test-results/l4-release-gate.json'
+
+          let report = null
+          if (existsSync(reportPath)) {
+            report = JSON.parse(readFileSync(reportPath, 'utf8'))
+          }
+
+          const canPass = Boolean(
+            exitCode === 0
+            && report
+            && report.canPassReleaseGate === true
+            && report.overallStatus === 'passed',
+          )
+          const overallStatus = report?.overallStatus ?? (exitCode === 5 ? 'environment_error' : 'failed')
+
+          if (process.env.GITHUB_OUTPUT) {
+            appendFileSync(
+              process.env.GITHUB_OUTPUT,
+              [
+                `can_pass_release_gate=${canPass ? 'true' : 'false'}`,
+                `overall_status=${overallStatus}`,
+                `runner_kind=${report?.environment?.runnerKind ?? runnerKind}`,
+                `commit_sha=${commitSha}`,
+                `report_artifact_name=${artifactName}`,
+                `gate_exit_code=${exitCode}`,
+              ].join('\n') + '\n',
+            )
+          }
+
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            const lines = [
+              `## AgentDeck L4 UI Automation Release Gate`,
+              '',
+              `- **canPassReleaseGate**: \`${canPass}\``,
+              `- **overallStatus**: \`${overallStatus}\` (exit code \`${exitCode}\`)`,
+              `- **runnerKind**: \`${report?.environment?.runnerKind ?? runnerKind}\``,
+              `- **macOS / Xcode**: \`${report?.environment?.macosVersion ?? 'unknown'}\` / \`${report?.environment?.xcodeVersion ?? 'unknown'}\``,
+              `- **DevToolsSecurity**: \`${report?.environment?.devToolsSecurityStatus ?? 'unknown'}\``,
+              `- **Isolation**: \`AGENTDECK_DISALLOW_REAL_MODELS=1\`, personal sessions untouched`,
+              `- **Repeat stability**: \`${report?.stability?.completedRepeats ?? 0}/${report?.stability?.requestedRepeats ?? 0}\``,
+              `- **Artifact**: \`${artifactName}\``,
+            ]
+
+            if (Array.isArray(report?.requiredP0Workflows)) {
+              lines.push('', '### Required P0 Release Gates (4)', '', '| Workflow | Status | Passed Runs |', '| --- | --- | --- |')
+              for (const w of report.requiredP0Workflows) {
+                lines.push(`| \`${w.container}\` | \`${w.status}\` | ${w.counts.passedRuns}/${w.counts.totalRuns} |`)
+              }
+            }
+
+            if (Array.isArray(report?.optionalP1Workflows)) {
+              lines.push('', '### Optional P1 & Environment Probes (Non-Blocking)', '', '| Workflow | Role | Status | Passed Runs |', '| --- | --- | --- | --- |')
+              for (const w of report.optionalP1Workflows) {
+                lines.push(`| \`${w.container}\` | ${w.environmentProbe ? 'Env Probe' : 'Optional P1'} | \`${w.status}\` | ${w.counts.passedRuns}/${w.counts.totalRuns} |`)
+              }
+            }
+
+            if (report?.fallback?.recommended) {
+              lines.push(
+                '',
+                '### Dedicated Mac Fallback Recommended',
+                '',
+                `> ${report.fallback.reason}`,
+                '',
+                `- Workflow fallback: \`${report.fallback.workflowDispatchExample}\``,
+                `- Explicit local entrypoint (no persistent personal Mac runner required): \`${report.fallback.localExplicitCommand}\``,
+              )
+            }
+
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n')
+          }
+          EOF
+
+      - name: Upload sanitized L4 reports, screenshots, and .xcresult bundles
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.gate.outputs.report_artifact_name || format('l4-ui-automation-{0}-{1}', inputs.runner || 'github-hosted', github.run_id) }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            .build/test-results/l4-release-gate.json
+            .build/test-results/l4-release-gate.html
+            .build/test-results/l4-artifacts
+            .build/test-results/xcresults
+
+      - name: Enforce L4 P0 release gate
+        if: ${{ !cancelled() }}
+        env:
+          CAN_PASS: ${{ steps.gate.outputs.can_pass_release_gate }}
+          OVERALL_STATUS: ${{ steps.gate.outputs.overall_status }}
+          GATE_EXIT_CODE: ${{ steps.gate.outputs.gate_exit_code }}
+        run: |
+          if [ "${CAN_PASS}" != "true" ] || [ "${GATE_EXIT_CODE}" != "0" ]; then
+            echo "L4 P0 release gate BLOCKED (overallStatus=${OVERALL_STATUS:-failed}, canPassReleaseGate=${CAN_PASS:-false}, exitCode=${GATE_EXIT_CODE:-1})." >&2
+            if [ -n "${GATE_EXIT_CODE}" ] && [ "${GATE_EXIT_CODE}" != "0" ]; then
+              exit "${GATE_EXIT_CODE}"
+            fi
+            exit 1
+          fi
+          echo "L4 P0 release gate PASSED (all 4 required P0 workflows stable)."
