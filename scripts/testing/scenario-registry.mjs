@@ -14,6 +14,7 @@ export const VALID_CHECK_LOCATIONS = [
 export const VALID_ENTRY_METHODS = [
   'protocol',
   'hook',
+  'independent_scan',
   'disk_scan',
   'status_bar',
   'extension',
@@ -25,6 +26,7 @@ export const VALID_ENTRY_METHODS = [
 
 export const NATIVE_ADAPTER_ENTRY_METHODS = new Set([
   'hook',
+  'independent_scan',
   'disk_scan',
   'status_bar',
   'extension',
