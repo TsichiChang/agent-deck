@@ -5,6 +5,7 @@ import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { renderHtmlReport } from './html-report.mjs'
 import { DEFAULT_NODE_SUITES, buildManifest } from './inventory.mjs'
+import { analyzeNodeCoverage } from './node-coverage.mjs'
 import { isRetryableUITimeout, reconcileRun } from './reconcile.mjs'
 import { sanitizeReport } from './sanitize.mjs'
 import { collectSwiftCoverage, resolveSwiftCodecovPath } from './swift-coverage.mjs'
@@ -15,6 +16,7 @@ const nodeExecHookPath = fileURLToPath(new URL('./node-exec-hook.mjs', import.me
 export const DEFAULT_MANIFEST_OUT = '.build/test-results/manifest.json'
 export const DEFAULT_RUN_OUT = '.build/test-results/run-summary.json'
 export const DEFAULT_HTML_OUT = '.build/test-results/report.html'
+export const DEFAULT_NODE_COVERAGE_OUT = '.build/test-results/node-coverage.json'
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -133,6 +135,7 @@ async function runSwiftSuite({
   eventsDir,
   suiteIndex,
   enableCodeCoverage = false,
+  nodeV8CoverageDir = null,
 }) {
   const swiftArgs = ['test', '--skip-build']
   if (enableCodeCoverage) {
@@ -152,6 +155,12 @@ async function runSwiftSuite({
   const childEnv = {
     ...process.env,
     AGENTDECK_XCTEST_EVENTS_PATH: eventsPath,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
+  }
+  if (nodeV8CoverageDir) {
+    childEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
+  } else {
+    delete childEnv.NODE_V8_COVERAGE
   }
   const run = await spawnCapture(swiftBin, swiftArgs, { cwd, env: childEnv, quiet })
   const events = await readNdjsonEvents(eventsPath)
@@ -190,6 +199,7 @@ async function runSwiftSuite({
         const retryEnv = {
           ...process.env,
           AGENTDECK_XCTEST_EVENTS_PATH: retryEventsPath,
+          AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
         const retryRun = await spawnCapture(
           swiftBin,
@@ -245,6 +255,7 @@ async function runNodeSuite({
   maxUiRetries,
   eventsDir,
   suiteIndex,
+  nodeV8CoverageDir = null,
 }) {
   const suiteCases = manifest.cases.filter(c => c.suite === suite.id)
   const files = [...new Set(suiteCases.map(c => c.file))]
@@ -268,8 +279,14 @@ async function runNodeSuite({
   const childEnv = {
     ...process.env,
     AGENTDECK_NODE_EVENTS_PATH: eventsPath,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
   }
   delete childEnv.NODE_TEST_CONTEXT
+  if (nodeV8CoverageDir) {
+    childEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
+  } else {
+    delete childEnv.NODE_V8_COVERAGE
+  }
 
   const run = await spawnCapture(nodeBin, nodeArgs, { cwd, env: childEnv, quiet })
   const events = await readNdjsonEvents(eventsPath)
@@ -307,8 +324,14 @@ async function runNodeSuite({
         const retryEnv = {
           ...process.env,
           AGENTDECK_NODE_EVENTS_PATH: retryEventsPath,
+          AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
         delete retryEnv.NODE_TEST_CONTEXT
+        if (nodeV8CoverageDir) {
+          retryEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
+        } else {
+          delete retryEnv.NODE_V8_COVERAGE
+        }
         const retryArgs = [
           '--import',
           nodeExecHookPath,
@@ -360,6 +383,47 @@ async function runNodeSuite({
   return suiteExec
 }
 
+function isSwiftCoverageRequested(coverage) {
+  if (coverage === true) return true
+  if (!coverage || coverage === 'none' || coverage === false) return false
+  if (typeof coverage === 'string') {
+    const normalized = coverage.trim().toLowerCase()
+    return normalized === 'all' || normalized === 'swift'
+  }
+  if (Array.isArray(coverage)) {
+    return coverage.some(v => v === 'all' || v === 'swift')
+  }
+  return Boolean(coverage.swift)
+}
+
+function isNodeCoverageRequested(coverage) {
+  if (coverage === true) return true
+  if (!coverage || coverage === 'none' || coverage === false) return false
+  if (typeof coverage === 'string') {
+    const normalized = coverage.trim().toLowerCase()
+    return normalized === 'all' || normalized === 'node'
+  }
+  if (Array.isArray(coverage)) {
+    return coverage.some(v => v === 'all' || v === 'node')
+  }
+  return Boolean(coverage.node)
+}
+
+function buildNodeCoverageReproduceCommand({ suites, filter, coverageBase }) {
+  const parts = ['./test.sh']
+  for (const s of suites) {
+    if (s !== 'all') parts.push('--suite', s)
+  }
+  if (filter) {
+    parts.push('--filter', `'${String(filter).replace(/'/g, `'\\''`)}'`)
+  }
+  parts.push('--coverage', 'node')
+  if (coverageBase) {
+    parts.push('--coverage-base', coverageBase)
+  }
+  return parts.join(' ')
+}
+
 export async function runUnifiedTests({
   cwd = process.cwd(),
   suites = ['all'],
@@ -372,16 +436,19 @@ export async function runUnifiedTests({
   manifestOut = DEFAULT_MANIFEST_OUT,
   runOut = DEFAULT_RUN_OUT,
   htmlOut = DEFAULT_HTML_OUT,
-  maxUiRetries = 1,
-  quiet = false,
-  coverage = null,
+  coverage = 'none',
   coverageBase = null,
+  nodeCoverageOut = null,
+  expectedNodeBusinessModules = null,
   swiftCoverageScope = null,
   swiftCoverageOut = null,
   reproduceCommand = null,
+  maxUiRetries = 1,
+  quiet = false,
 } = {}) {
   const normalizedSuites = suites.length > 0 ? suites : ['all']
-  const swiftCoverageEnabled = coverage === 'all' || coverage === 'swift'
+  const swiftCoverageEnabled = isSwiftCoverageRequested(coverage)
+  const collectNodeCoverage = isNodeCoverageRequested(coverage)
   const manifest = await buildManifest({
     cwd,
     suites: normalizedSuites,
@@ -398,6 +465,9 @@ export async function runUnifiedTests({
   const runAbs = runOut ? resolve(cwd, runOut) : null
   const htmlAbs = htmlOut ? resolve(cwd, htmlOut) : null
   const swiftCovAbs = swiftCoverageOut ? resolve(cwd, swiftCoverageOut) : null
+  const nodeCovAbs = collectNodeCoverage
+    ? resolve(cwd, nodeCoverageOut ?? DEFAULT_NODE_COVERAGE_OUT)
+    : null
 
   // Always write pre-run manifest BEFORE running any test suite
   if (manifestAbs) {
@@ -409,6 +479,7 @@ export async function runUnifiedTests({
     jsonReportPath: portablePath(cwd, runAbs),
     htmlReportPath: portablePath(cwd, htmlAbs),
     ...(swiftCovAbs ? { swiftCoveragePath: portablePath(cwd, swiftCovAbs) } : {}),
+    ...(nodeCovAbs ? { nodeCoveragePath: portablePath(cwd, nodeCovAbs) } : {}),
   }
 
   const runnableSwiftSuites = manifest.suites.filter(s => s.runner === 'swift' && s.status === 'ok' && s.selectedCount > 0)
@@ -418,6 +489,12 @@ export async function runUnifiedTests({
   const swiftCodecovExports = []
   const swiftCodecovPaths = []
   const eventsDir = await mkdtemp(join(tmpdir(), 'agentdeck-test-events-'))
+  // Always create a brand-new per-run temp directory for V8 coverage (never reuse stale data!)
+  const nodeV8CoverageDir = collectNodeCoverage
+    ? await mkdtemp(join(tmpdir(), 'agentdeck-node-v8-cov-'))
+    : null
+
+  let rawNodeCoverage = null
 
   try {
     // Independent suite continuation: ALWAYS run all runnable Swift and Node suites even if one fails!
@@ -434,6 +511,7 @@ export async function runUnifiedTests({
         eventsDir,
         suiteIndex: i,
         enableCodeCoverage: swiftCoverageEnabled,
+        nodeV8CoverageDir,
       })
       suiteExecutions.push(execResult)
 
@@ -462,11 +540,30 @@ export async function runUnifiedTests({
         maxUiRetries,
         eventsDir,
         suiteIndex: i,
+        nodeV8CoverageDir,
       })
       suiteExecutions.push(execResult)
     }
+
+    if (collectNodeCoverage) {
+      rawNodeCoverage = await analyzeNodeCoverage({
+        cwd,
+        v8CoverageDir: nodeV8CoverageDir,
+        baseRef: coverageBase,
+        commit: manifest.commit,
+        reproduceCommand: buildNodeCoverageReproduceCommand({
+          suites: normalizedSuites,
+          filter,
+          coverageBase,
+        }),
+        expectedBusinessModules: expectedNodeBusinessModules,
+      })
+    }
   } finally {
     await rm(eventsDir, { recursive: true, force: true })
+    if (nodeV8CoverageDir) {
+      await rm(nodeV8CoverageDir, { recursive: true, force: true })
+    }
   }
 
   const rawReport = reconcileRun({
@@ -492,7 +589,17 @@ export async function runUnifiedTests({
     }
   }
 
+  if (rawNodeCoverage) {
+    rawReport.coverage = {
+      ...(rawReport.coverage ?? {}),
+      node: rawNodeCoverage,
+    }
+  }
+
   const report = sanitizeReport(rawReport, { cwd })
+  if (report.coverage?.node) {
+    report.coverage.node.redacted = true
+  }
   const html = renderHtmlReport(report)
 
   if (runAbs) {
@@ -503,6 +610,9 @@ export async function runUnifiedTests({
   }
   if (htmlAbs) {
     await writeTextFile(htmlAbs, html)
+  }
+  if (nodeCovAbs && report.coverage?.node) {
+    await writeJsonFile(nodeCovAbs, report.coverage.node)
   }
 
   return {

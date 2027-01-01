@@ -23,6 +23,11 @@ const STATUS_BADGE_COLORS = {
   empty_suite: '#6b7280',
   filtered_out: '#6b7280',
   incomplete: '#9a3412',
+  collected: '#15803d',
+  uncollected: '#b91c1c',
+  measured: '#15803d',
+  not_applicable: '#6b7280',
+  unavailable: '#9a3412',
 }
 
 function renderStatusBadge(status) {
@@ -71,6 +76,149 @@ function renderCaseDetailCard(c) {
   <div class="kv"><strong>Attempts (${escapeHtml((c.attempts ?? []).length)}):</strong>${renderAttemptsHtml(c.attempts)}</div>
   ${c.sanitizedLog ? `<details open><summary>Sanitized Log</summary><pre class="log">${escapeHtml(c.sanitizedLog)}</pre></details>` : ''}
 </article>`
+}
+
+function formatCoveragePct(pct) {
+  if (pct === null || pct === undefined) return '—'
+  return `${pct}%`
+}
+
+function formatLineNumberList(lines, maxItems = 24) {
+  if (!Array.isArray(lines) || lines.length === 0) return '—'
+  if (lines.length <= maxItems) return lines.join(', ')
+  return `${lines.slice(0, maxItems).join(', ')} (+${lines.length - maxItems} more)`
+}
+
+function renderNodeCoverageSection(nodeCov) {
+  if (!nodeCov) return ''
+  const biz = nodeCov.summary?.business ?? {}
+  const newLines = nodeCov.newBusinessLines ?? {}
+  const byRole = nodeCov.summary?.byRole ?? {}
+  const nonBiz = nodeCov.summary?.nonBusiness ?? {}
+  const dedup = nodeCov.summary?.deduplication ?? {}
+
+  const roleRows = Object.entries(byRole).map(([roleKey, role]) => `<tr data-coverage-role="${escapeHtml(roleKey)}">
+  <td><strong>${escapeHtml(role.label ?? roleKey)}</strong></td>
+  <td>${renderStatusBadge(role.status ?? 'uncollected')}</td>
+  <td>${escapeHtml(role.collectedCount ?? 0)} / ${escapeHtml(role.moduleCount ?? 0)}</td>
+  <td>${escapeHtml(role.coveredLines ?? 0)}</td>
+  <td>${escapeHtml(role.executableLines ?? 0)}</td>
+  <td>${escapeHtml(role.uncoveredLines ?? 0)}</td>
+  <td>${escapeHtml(formatCoveragePct(role.lineCoveragePct))}</td>
+  <td>${escapeHtml(role.targetPct ?? 90)}%</td>
+  <td>${escapeHtml(formatCoveragePct(role.gapToTargetPct))}</td>
+</tr>`).join('\n')
+
+  const moduleRows = (nodeCov.modules ?? []).map(m => `<tr data-coverage-module="${escapeHtml(m.path)}" data-coverage-status="${escapeHtml(m.status)}">
+  <td><code>${escapeHtml(m.path)}</code></td>
+  <td>${escapeHtml(m.roleLabel ?? m.role ?? '—')}</td>
+  <td>${renderStatusBadge(m.status)}</td>
+  <td>${escapeHtml(m.coveredLines)}</td>
+  <td>${escapeHtml(m.executableLines)}</td>
+  <td>${escapeHtml(m.uncoveredLines)}</td>
+  <td>${escapeHtml(formatCoveragePct(m.lineCoveragePct))}</td>
+  <td>${escapeHtml(formatCoveragePct(m.gapToTargetPct))}</td>
+  <td><code>${escapeHtml(formatLineNumberList(m.uncoveredLineNumbers))}</code>${m.uncollectedReason ? `<div class="muted">${escapeHtml(m.uncollectedReason)}</div>` : ''}</td>
+</tr>`).join('\n')
+
+  const newLinesSummary = newLines.status === 'not_applicable'
+    ? `<p class="muted"><strong>New / Modified Business Lines (base: <code>${escapeHtml(newLines.baseRef ?? 'none')}</code>):</strong> ${renderStatusBadge('not_applicable')} — ${escapeHtml(newLines.reason ?? 'Zero new executable business lines')} (target ${escapeHtml(newLines.targetPct ?? 85)}%)</p>`
+    : newLines.status === 'unavailable'
+      ? `<p class="muted"><strong>New / Modified Business Lines (base: <code>${escapeHtml(newLines.baseRef ?? 'none')}</code>):</strong> ${renderStatusBadge('unavailable')} — ${escapeHtml(newLines.reason ?? 'Diff unavailable')}</p>`
+      : `<p><strong>New / Modified Business Lines (base: <code>${escapeHtml(newLines.baseRef ?? 'HEAD')}</code>):</strong> ${renderStatusBadge(newLines.status)} ${escapeHtml(newLines.coveredLines ?? 0)} / ${escapeHtml(newLines.executableLines ?? 0)} (${escapeHtml(formatCoveragePct(newLines.lineCoveragePct))}, target ${escapeHtml(newLines.targetPct ?? 85)}%, gap ${escapeHtml(formatCoveragePct(newLines.gapToTargetPct))})</p>`
+
+  return `
+  <section id="node-coverage" data-coverage-language="node" data-coverage-status="${escapeHtml(nodeCov.status)}">
+    <h2>Node Business Coverage ${renderStatusBadge(nodeCov.status)}</h2>
+    <p class="muted">
+      Core Business Target: <strong>${escapeHtml(nodeCov.targets?.coreBusinessPct ?? 90)}%</strong> ·
+      New Business Target: <strong>${escapeHtml(nodeCov.targets?.newBusinessPct ?? 85)}%</strong> ·
+      Deduplicated Copies: <strong>${escapeHtml(dedup.deduplicatedCopyEntries ?? 0)}</strong> ·
+      Reproduce: <code class="repro">${escapeHtml(nodeCov.reproduceCommand ?? '')}</code>
+    </p>
+    <div class="summary-grid" aria-label="Node Coverage Summary">
+      <div class="stat"><div class="stat-label">Business Coverage</div><div class="stat-value">${escapeHtml(formatCoveragePct(biz.lineCoveragePct))}</div></div>
+      <div class="stat"><div class="stat-label">Covered Lines</div><div class="stat-value">${escapeHtml(biz.coveredLines ?? 0)}</div></div>
+      <div class="stat"><div class="stat-label">Executable Lines</div><div class="stat-value">${escapeHtml(biz.executableLines ?? 0)}</div></div>
+      <div class="stat"><div class="stat-label">Uncovered Lines</div><div class="stat-value">${escapeHtml(biz.uncoveredLines ?? 0)}</div></div>
+      <div class="stat"><div class="stat-label">Gap to ${escapeHtml(biz.targetPct ?? 90)}%</div><div class="stat-value">${escapeHtml(formatCoveragePct(biz.gapToTargetPct))}</div></div>
+      <div class="stat"><div class="stat-label">Uncollected Modules</div><div class="stat-value">${escapeHtml(biz.uncollectedCount ?? 0)}</div></div>
+    </div>
+    ${newLinesSummary}
+    <h3>By Role</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Collected Modules</th>
+          <th>Covered</th>
+          <th>Executable</th>
+          <th>Uncovered</th>
+          <th>Coverage</th>
+          <th>Target</th>
+          <th>Gap</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${roleRows}
+      </tbody>
+    </table>
+    <h3>AgentDeck-Owned Business Modules</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Module</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Covered</th>
+          <th>Executable</th>
+          <th>Uncovered</th>
+          <th>Coverage</th>
+          <th>Gap to 90%</th>
+          <th>Uncovered Lines</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${moduleRows}
+      </tbody>
+    </table>
+    <h3>Non-Business Node Categories (Excluded from Business Denominator)</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Category</th>
+          <th>Collected / Total Modules</th>
+          <th>Covered</th>
+          <th>Executable</th>
+          <th>Uncovered</th>
+          <th>Coverage</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Upstream Vendored (<code>Vendor/agent-monitor/src, bin</code>)</td>
+          <td>${escapeHtml(nonBiz.upstream?.collectedCount ?? 0)} / ${escapeHtml(nonBiz.upstream?.moduleCount ?? 0)}</td>
+          <td>${escapeHtml(nonBiz.upstream?.coveredLines ?? 0)}</td>
+          <td>${escapeHtml(nonBiz.upstream?.executableLines ?? 0)}</td>
+          <td>${escapeHtml(nonBiz.upstream?.uncoveredLines ?? 0)}</td>
+          <td>${escapeHtml(formatCoveragePct(nonBiz.upstream?.lineCoveragePct))}</td>
+        </tr>
+        <tr>
+          <td>Generated (<code>validators.cjs</code>)</td>
+          <td>${escapeHtml(nonBiz.generated?.collectedCount ?? 0)} / ${escapeHtml(nonBiz.generated?.moduleCount ?? 0)}</td>
+          <td>${escapeHtml(nonBiz.generated?.coveredLines ?? 0)}</td>
+          <td>${escapeHtml(nonBiz.generated?.executableLines ?? 0)}</td>
+          <td>${escapeHtml(nonBiz.generated?.uncoveredLines ?? 0)}</td>
+          <td>${escapeHtml(formatCoveragePct(nonBiz.generated?.lineCoveragePct))}</td>
+        </tr>
+        <tr>
+          <td>Dependencies (<code>node_modules</code>)</td>
+          <td colspan="5">Ignored (${escapeHtml(nonBiz.dependencies?.ignoredScriptCount ?? 0)} script entries)</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>`
 }
 
 export function renderHtmlReport(report) {
@@ -206,6 +354,8 @@ export function renderHtmlReport(report) {
     </tbody>
   </table>
   ${swiftCoverageSection}
+  ${renderNodeCoverageSection(report.coverage?.node)}
+
   <h2>Non-Passing &amp; Diagnostic Case Details (${escapeHtml(nonPassedCases.length)})</h2>
   <section id="case-details">
     ${detailsSection}

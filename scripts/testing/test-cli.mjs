@@ -12,6 +12,7 @@ import {
 import {
   DEFAULT_HTML_OUT,
   DEFAULT_MANIFEST_OUT,
+  DEFAULT_NODE_COVERAGE_OUT,
   DEFAULT_RUN_OUT,
   runUnifiedTests,
 } from './runner.mjs'
@@ -38,10 +39,6 @@ Selection & Discovery Options:
   --node-suite <id>=<dir>     Override/define Node suite(s) for isolated discovery/testing
   --swift-bin <path>          Override swift executable path
   --max-ui-retries <n>        Max diagnostic retries for UI wait timeouts only (default: 1; assertion failures never retry)
-  --coverage [scope]          Collect code coverage: all (default), swift, or node
-  --coverage-base <ref>       Git base ref for newly added business line coverage (default: origin/main)
-  --swift-coverage-scope <p>  Override Swift coverage scope JSON path
-  --swift-coverage-out <path> Write standalone sanitized Swift coverage JSON artifact
   --quiet                     Suppress streaming child suite output
 
 Output & Tracking Options:
@@ -49,6 +46,11 @@ Output & Tracking Options:
   --manifest-out <path>       Write pre-run manifest JSON (default on run: ${DEFAULT_MANIFEST_OUT})
   --run-out <path>            Write post-run summary JSON (default on run: ${DEFAULT_RUN_OUT})
   --html-out <path>           Write post-run HTML report (default on run: ${DEFAULT_HTML_OUT})
+  --coverage [scope]          Collect line coverage: all (default if omitted), node, swift, or none
+  --coverage-base <ref>       Git base ref for new/modified business lines comparison (target 85%)
+  --swift-coverage-scope <p>  Override Swift coverage scope JSON path
+  --swift-coverage-out <path> Write standalone sanitized Swift coverage JSON artifact
+  --node-coverage-out <path>  Write standalone Node coverage JSON (default when enabled: ${DEFAULT_NODE_COVERAGE_OUT})
   --out <path>                Write diff JSON to <path>
   --renames <map.json>        Optional JSON map of { "oldId": "newId" } for --diff
   --record-changelog <path>   Update cross-commit changelog JSON with the diff
@@ -76,6 +78,9 @@ function parseArgs(argv) {
     manifestOut: null,
     runOut: null,
     htmlOut: null,
+    coverage: 'none',
+    coverageBase: null,
+    nodeCoverageOut: null,
     out: null,
     diffBase: null,
     diffHead: null,
@@ -85,8 +90,6 @@ function parseArgs(argv) {
     nodeSuites: null,
     swiftBin: 'swift',
     maxUiRetries: 1,
-    coverage: null,
-    coverageBase: null,
     swiftCoverageScope: null,
     swiftCoverageOut: null,
     quiet: false,
@@ -130,6 +133,38 @@ function parseArgs(argv) {
       case '--html-out':
         opts.htmlOut = requireValue(argv, ++i, '--html-out')
         break
+      case '--coverage': {
+        const next = argv[i + 1]
+        if (next && !next.startsWith('-')) {
+          const val = next.trim().toLowerCase()
+          if (!['all', 'node', 'swift', 'none'].includes(val)) {
+            throw new Error(`Invalid --coverage value ${JSON.stringify(next)}; expected all, node, swift, or none`)
+          }
+          opts.coverage = val
+          i += 1
+        } else {
+          opts.coverage = 'all'
+        }
+        break
+      }
+      case '--coverage=all':
+      case '--coverage=swift':
+      case '--coverage=node':
+      case '--coverage=none':
+        opts.coverage = arg.slice('--coverage='.length)
+        break
+      case '--coverage-base':
+        opts.coverageBase = requireValue(argv, ++i, '--coverage-base')
+        break
+      case '--node-coverage-out':
+        opts.nodeCoverageOut = requireValue(argv, ++i, '--node-coverage-out')
+        break
+      case '--swift-coverage-scope':
+        opts.swiftCoverageScope = requireValue(argv, ++i, '--swift-coverage-scope')
+        break
+      case '--swift-coverage-out':
+        opts.swiftCoverageOut = requireValue(argv, ++i, '--swift-coverage-out')
+        break
       case '--out':
         opts.out = requireValue(argv, ++i, '--out')
         break
@@ -144,33 +179,6 @@ function parseArgs(argv) {
         break
       case '--swift-bin':
         opts.swiftBin = requireValue(argv, ++i, '--swift-bin')
-        break
-      case '--coverage': {
-        const next = argv[i + 1]
-        if (next && !next.startsWith('-')) {
-          const scope = argv[++i]
-          if (!['all', 'swift', 'node'].includes(scope)) {
-            throw new Error(`Invalid --coverage scope ${JSON.stringify(scope)}; expected all, swift, or node`)
-          }
-          opts.coverage = scope
-        } else {
-          opts.coverage = 'all'
-        }
-        break
-      }
-      case '--coverage=all':
-      case '--coverage=swift':
-      case '--coverage=node':
-        opts.coverage = arg.slice('--coverage='.length)
-        break
-      case '--coverage-base':
-        opts.coverageBase = requireValue(argv, ++i, '--coverage-base')
-        break
-      case '--swift-coverage-scope':
-        opts.swiftCoverageScope = requireValue(argv, ++i, '--swift-coverage-scope')
-        break
-      case '--swift-coverage-out':
-        opts.swiftCoverageOut = requireValue(argv, ++i, '--swift-coverage-out')
         break
       case '--max-ui-retries': {
         const raw = requireValue(argv, ++i, '--max-ui-retries')
@@ -278,11 +286,38 @@ function formatRunSummaryText(report) {
   if (report.coverage?.swift) {
     lines.push(formatSwiftCoverageText(report.coverage.swift))
   }
+  if (report.coverage?.node) {
+    const nc = report.coverage.node
+    const biz = nc.summary.business
+    const pctText = biz.lineCoveragePct === null ? 'uncollected' : `${biz.lineCoveragePct}%`
+    lines.push(
+      `Node coverage [${nc.status}]: ${biz.coveredLines}/${biz.executableLines} business lines (${pctText}, target ${biz.targetPct}%, gap ${biz.gapToTargetPct}%)`,
+    )
+    if (biz.uncollectedCount > 0) {
+      lines.push(`  Uncollected Node modules: ${biz.uncollectedModules.join(', ')}`)
+    }
+    const nl = nc.newBusinessLines
+    if (nl.status === 'not_applicable') {
+      lines.push(`  New Node business lines (${nl.baseRef ?? 'none'}): not_applicable`)
+    } else if (nl.status === 'unavailable') {
+      lines.push(`  New Node business lines (${nl.baseRef ?? 'none'}): unavailable — ${nl.reason ?? ''}`)
+    } else {
+      lines.push(
+        `  New Node business lines (${nl.baseRef}): ${nl.coveredLines}/${nl.executableLines} (${nl.lineCoveragePct}%, target ${nl.targetPct}%, gap ${nl.gapToTargetPct}%)`,
+      )
+    }
+  }
   if (report.artifacts?.jsonReportPath) {
     lines.push(`JSON report: ${report.artifacts.jsonReportPath}`)
   }
   if (report.artifacts?.htmlReportPath) {
     lines.push(`HTML report: ${report.artifacts.htmlReportPath}`)
+  }
+  if (report.artifacts?.swiftCoveragePath) {
+    lines.push(`Swift coverage JSON: ${report.artifacts.swiftCoveragePath}`)
+  }
+  if (report.artifacts?.nodeCoveragePath) {
+    lines.push(`Node coverage JSON: ${report.artifacts.nodeCoveragePath}`)
   }
   return lines.join('\n') + '\n'
 }
@@ -383,7 +418,7 @@ function buildReproducibleRunCommand(opts) {
   if (opts.filter) {
     parts.push('--filter', opts.filter)
   }
-  if (opts.coverage) {
+  if (opts.coverage && opts.coverage !== 'none') {
     parts.push('--coverage', opts.coverage)
   }
   if (opts.coverageBase) {
@@ -403,13 +438,14 @@ async function handleRun(opts) {
     manifestOut: opts.manifestOut ?? DEFAULT_MANIFEST_OUT,
     runOut: opts.runOut ?? DEFAULT_RUN_OUT,
     htmlOut: opts.htmlOut ?? DEFAULT_HTML_OUT,
-    maxUiRetries: opts.maxUiRetries,
-    quiet: opts.quiet || opts.json,
     coverage: opts.coverage,
     coverageBase: opts.coverageBase,
+    nodeCoverageOut: opts.nodeCoverageOut,
     swiftCoverageScope: opts.swiftCoverageScope,
     swiftCoverageOut: opts.swiftCoverageOut,
     reproduceCommand: buildReproducibleRunCommand(opts),
+    maxUiRetries: opts.maxUiRetries,
+    quiet: opts.quiet || opts.json,
   })
 
   if (opts.json) {
