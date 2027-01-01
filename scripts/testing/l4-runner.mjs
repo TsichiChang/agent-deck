@@ -195,6 +195,8 @@ export async function runL4Suite({
   const makeRunnerEnv = (evPath, runTag) => ({
     ...process.env,
     ...envOverrides,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
+    TEST_RUNNER_AGENTDECK_DISALLOW_REAL_MODELS: '1',
     AGENTDECK_L4_EVENTS_PATH: evPath,
     AGENTDECK_L4_ARTIFACTS_DIR: artifactsDirAbs,
     AGENTDECK_L4_STAGING_DIR: stagingDir,
