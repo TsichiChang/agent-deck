@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "declarationId": "cross-harness-retention",
+  "ticket": "#89",
+  "title": "Cross-harness cancellation, observation loss, and 24h result retention boundaries",
+  "description": "Coverage declaration metadata for #98 automated completeness verification covering ADR-0008 cancellation, observation loss, selective retention, exact 24h TTL expiry, restart preservation, duplicate events, corrupted temp databases/stores, and malformed protocol inputs.",
+  "harnessScope": "cross-harness",
+  "entryMethod": "protocol",
+  "countsTowardNativeCoverage": false,
+  "adrReferences": [
+    "docs/adr/0008-preserve-confirmed-results-after-observation-loss.md",
+    "docs/adr/0010-test-user-workflows-in-an-isolated-app.md"
+  ],
+  "scenarios": [
+    "cancel-observation-loss-retention"
+  ],
+  "boundaries": [
+    {
+      "id": "explicit-cancel-no-completion-alert",
+      "title": "Explicit cancellation produces no completion reminder and is never retained",
+      "scenarioId": "cancel-observation-loss-retention",
+      "checkLocations": [
+        "protocol_reduction",
+        "host_action"
+      ],
+      "nodeCases": [
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::explicit cancellation via turn.interrupted and instance.ended(cancelled) never emits turn_completed"
+      ],
+      "swiftCases": [
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testScenario_cancelObservationLossRetention",
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testExplicitCancelProducesNoCompletionAlertAndIsNeverRetained"
+      ]
+    },
+    {
+      "id": "observation-loss-unknown-and-confirmed-preservation",
+      "title": "Process disappearance without result evidence displays unknown state and confirmed results are never overwritten by observation loss",
+      "scenarioId": "cancel-observation-loss-retention",
+      "checkLocations": [
+        "protocol_reduction",
+        "host_action"
+      ],
+      "nodeCases": [
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::observation loss without result evidence transitions to stale or exited without fabricating completion or cancel"
+      ],
+      "swiftCases": [
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testScenario_cancelObservationLossRetention",
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testObservationLossWithoutResultDisplaysUnknownAndPreservesConfirmedResults"
+      ]
+    },
+    {
+      "id": "selective-retention-only-pending-and-unread-error",
+      "title": "Only pending acceptance and unread error are retained after leaving live list; accepting or reading removes reminder and never restores other states",
+      "scenarioId": "cancel-observation-loss-retention",
+      "checkLocations": [
+        "protocol_reduction",
+        "host_action"
+      ],
+      "nodeCases": [
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::scenario[cancel-observation-loss-retention] passes schema validation, protocol_reduction, and deterministic replay"
+      ],
+      "swiftCases": [
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testScenario_cancelObservationLossRetention",
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testOnlyPendingAcceptanceAndUnreadErrorRetainedAfterLeavingLiveListAndAcceptRemovesReminder"
+      ]
+    },
+    {
+      "id": "ttl-24h-boundary-and-timer-cleanup",
+      "title": "24h TTL counted from original result timestamp: valid at 24h-1ms, expired at exact 24h+0ms with zero new snapshots while online sessions remain visible",
+      "scenarioId": "cancel-observation-loss-retention",
+      "checkLocations": [
+        "protocol_reduction",
+        "host_action"
+      ],
+      "nodeCases": [
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::scenario[cancel-observation-loss-retention] passes schema validation, protocol_reduction, and deterministic replay"
+      ],
+      "swiftCases": [
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testScenario_cancelObservationLossRetention",
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testTwentyFourHourTTLMeasuredFromOriginalResultWithExactMillisecondBoundaryAndNoNewSnapshots"
+      ]
+    },
+    {
+      "id": "restart-pre-and-post-expiry-retention",
+      "title": "Store restart retains original expiration deadline without duplicate notification across pre-expiry and post-expiry restarts",
+      "scenarioId": "cancel-observation-loss-retention",
+      "checkLocations": [
+        "host_action"
+      ],
+      "nodeCases": [
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::cross-harness-retention declaration metadata is well-formed and references existing scenarios and executable cases"
+      ],
+      "swiftCases": [
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testRestartBeforeAndAfterExpiryPreservesOriginalDeadlineWithoutDuplicateNotification"
+      ]
+    },
+    {
+      "id": "duplicate-events-corrupted-store-and-malformed-protocol",
+      "title": "Duplicate events, corrupted temporary store/SQLite databases, and malformed protocol frames fail cleanly with pinpointed diagnostics and zero false completions",
+      "scenarioId": "cancel-observation-loss-retention",
+      "checkLocations": [
+        "protocol_reduction",
+        "host_action"
+      ],
+      "nodeCases": [
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::duplicate events and out-of-order sequences are deduplicated cleanly without corrupting state or advancing turns",
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::malformed protocol frames are rejected with pinpointed diagnostics and never fabricate false completions",
+        "Tests/AgentMonitorTests/replay-cancel-retention.test.mjs::corrupted temporary SQLite database and incomplete WAL fail with pinpointed errors without fabricating completions"
+      ],
+      "swiftCases": [
+        "AgentDeckIntegrationTests.CancelAndRetentionScenarioTests/testDuplicateEventsCorruptedTempStoresAndMalformedProtocolInputsNeverCreateFalseCompletions"
+      ]
+    }
+  ]
+}
