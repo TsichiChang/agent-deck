@@ -2,6 +2,7 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import AgentDeckUI
 import AppKit
+import Darwin
 import SwiftUI
 
 @MainActor final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -21,46 +22,80 @@ import SwiftUI
         var lastT3AcpScanEnabled: Bool
     }
 
-    private let monitorRuntime = AgentMonitorRuntime()
+    private let launchContext: AppLaunchContext
+    private let monitorRuntime: AgentMonitorRuntime
     private let deckUI = DeckViewState()
-    private let permissions = DeckPermissionsMonitor()
+    private let permissions: DeckPermissionsMonitor
     private let windowVisibility = DeckWindowVisibility(isVisible: false)
-    private let ambient = Made90LightingAdapter()
+    private let ambient: Made90LightingAdapter?
     private var session: AppSession?
     private var catalogSyncTask: Task<Void, Never>?
+    private var signalSources: [any DispatchSourceSignal] = []
+
+    init(launchContext: AppLaunchContext) {
+        self.launchContext = launchContext
+        self.monitorRuntime = launchContext.makeMonitorRuntime()
+        self.permissions = launchContext.makePermissionsMonitor()
+        self.ambient = launchContext.hardwareLightingEnabled ? Made90LightingAdapter() : nil
+        super.init()
+    }
+
+    func installTerminationSignalHandlers() {
+        guard launchContext.isIsolatedProfile, signalSources.isEmpty else { return }
+        for sig in [SIGINT, SIGTERM] {
+            Darwin.signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.shutdownForTerminationSignal()
+                    Darwin.exit(0)
+                }
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         setupMainMenu()
 
-        let defaultProject = defaultProjectPath()
-        let monitorService = monitorRuntime.makeMonitorService()
-        let t3Host = T3HostAdapter.live()
+        let defaultProject = launchContext.resolvedProjectPath
+        let monitorService = monitorRuntime.makeMonitorService(
+            options: launchContext.makeMonitorOptions()
+        )
+        let t3Host = launchContext.makeT3HostAdapter()
         let store = DeckStore(
             monitor: monitorService,
             t3Host: t3Host,
-            persistence: PreferenceStore.standard(),
+            persistence: launchContext.makePreferenceStore(),
             defaultProject: defaultProject,
-            hostResolver: HostResolver.live(t3Host: t3Host),
+            hostResolver: launchContext.makeHostResolver(t3Host: t3Host),
             hostRouter: HostRouter(t3Host: t3Host),
             harnessCatalog: monitorRuntime.harnessCatalog,
             harnessCatalogProvider: { [monitorRuntime] in monitorRuntime.harnessCatalog },
-            made90PresenceProbe: .live
+            made90PresenceProbe: launchContext.made90PresenceProbe
         )
         syncActivationPolicy(menuBarIconEnabled: store.preferences.menuBarIconEnabled, activateIfNeeded: false)
         let initialT3AcpScanEnabled = store.isT3Enabled
         monitorService.setT3AcpScanEnabled(initialT3AcpScanEnabled)
 
         let harnessOnboarding = HarnessOnboardingController(service: monitorRuntime.makeSetupService())
-        let onboarding = OnboardingCoordinator(store: store, harnesses: harnessOnboarding)
-        let hosting = NSHostingController(rootView: DeckView(
+        let onboarding = OnboardingCoordinator(
             store: store,
-            onboarding: onboarding,
-            ui: deckUI,
-            visibility: windowVisibility,
-            permissions: permissions,
-            onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
-            onOpenSettings: { [weak self] pane in self?.openSettings(pane: pane) }
-        ))
+            harnesses: harnessOnboarding,
+            homeURL: URL(fileURLWithPath: launchContext.homeDirectory, isDirectory: true)
+        )
+        let hosting = NSHostingController(
+            rootView: DeckView(
+                store: store,
+                onboarding: onboarding,
+                ui: deckUI,
+                visibility: windowVisibility,
+                permissions: permissions,
+                onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
+                onOpenSettings: { [weak self] pane in self?.openSettings(pane: pane) }
+            ).defaultAppStorage(launchContext.userDefaults)
+        )
         let window = NSWindow(contentViewController: hosting)
         window.delegate = self
         window.title = "AgentDeck"
@@ -77,11 +112,17 @@ import SwiftUI
 
         let hotkeyCenter = HotkeyCenter(
             store: store,
-            backend: MacHotkeyPlatformBackend()
+            backend: launchContext.makeHotkeyBackend()
         )
-        let quickSwitcher = QuickSwitcherPanelController(store: store)
-        let commandConfirmationPanel = CommandConfirmationPanelController(store: store)
-        let updater = AppUpdater.live(onTerminateForInstall: { NSApp.terminate(nil) })
+        let quickSwitcher = QuickSwitcherPanelController(
+            store: store,
+            userDefaults: launchContext.userDefaults
+        )
+        let commandConfirmationPanel = CommandConfirmationPanelController(
+            store: store,
+            userDefaults: launchContext.userDefaults
+        )
+        let updater = launchContext.makeUpdater(onTerminateForInstall: { NSApp.terminate(nil) })
         let notifications = DeckNotificationService(
             currentPermissionGranted: { [permissions] in permissions.snapshot.notifications.isGranted },
             refreshPermissionsForced: { [permissions] in permissions.refresh(force: true) },
@@ -113,7 +154,8 @@ import SwiftUI
                 },
                 openUpdates: { [weak self] triggerCheck in self?.openUpdates(triggerCheck: triggerCheck) },
                 quit: { [weak self] in self?.quit() }
-            )
+            ),
+            userDefaults: launchContext.userDefaults
         )
 
         let settingsWindow = SettingsWindowController(
@@ -123,6 +165,9 @@ import SwiftUI
             harnessOnboarding: harnessOnboarding,
             updater: updater,
             screenInventory: menuBar.screenInventory,
+            userDefaults: launchContext.userDefaults,
+            frameAutosaveName: launchContext.settingsWindowFrameAutosaveName,
+            loginItemMutationEnabled: launchContext.loginItemMutationEnabled,
             onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() }
         )
 
@@ -130,7 +175,7 @@ import SwiftUI
 
         let handleAnyVisibilityChange: (Bool) -> Void = { [weak self] visible in
             guard let self, visible else { return }
-            self.ambient.syncNow()
+            self.ambient?.syncNow()
         }
         menuBar.onVisibilityChanged = handleAnyVisibilityChange
         settingsWindow.onVisibilityChanged = handleAnyVisibilityChange
@@ -143,7 +188,7 @@ import SwiftUI
         store.isWindowVisible = { [weak self] in
             self?.isAnyUIVisible() ?? false
         }
-        ambient.bind(to: store, isWindowVisible: { [weak self] in
+        ambient?.bind(to: store, isWindowVisible: { [weak self] in
             self?.isAnyUIVisible() ?? false
         })
         store.preferencesChanged = { [weak self] in
@@ -154,7 +199,7 @@ import SwiftUI
         }
         store.ambientPreviewRequested = { [weak self] request in
             guard let self, let appSession = self.session else { return }
-            self.ambient.triggerPreview(request, config: appSession.store.preferences.lighting)
+            self.ambient?.triggerPreview(request, config: appSession.store.preferences.lighting)
         }
         hotkeyCenter.onSummonQuickSwitcher = { [weak self] in
             self?.session?.quickSwitcher.toggle()
@@ -261,13 +306,6 @@ import SwiftUI
         NSApp.windowsMenu = windowMenu
     }
 
-    private func defaultProjectPath() -> String? {
-        let args = CommandLine.arguments
-        if let index = args.firstIndex(of: "--project"), args.indices.contains(index + 1) { return args[index + 1] }
-        if let env = ProcessInfo.processInfo.environment["AGENTDECK_PROJECT"] { return env }
-        return nil
-    }
-
     private func isAnyUIVisible() -> Bool {
         guard let session else { return windowVisibility.isVisible }
         return windowVisibility.isVisible
@@ -282,7 +320,7 @@ import SwiftUI
         let wasVisible = windowVisibility.isVisible
         windowVisibility.update(visible)
         if visible && !wasVisible {
-            ambient.syncNow()
+            ambient?.syncNow()
         }
     }
 
@@ -399,7 +437,9 @@ import SwiftUI
             activateIfNeeded: requestPermission
         )
         session.hotkeyCenter.sync()
-        session.updater.setAutomaticChecksEnabled(session.store.preferences.autoCheckUpdates)
+        session.updater.setAutomaticChecksEnabled(
+            launchContext.autoUpdateEnabled && session.store.preferences.autoCheckUpdates
+        )
         let currentT3Enabled = session.store.isT3Enabled
         if currentT3Enabled != session.lastT3AcpScanEnabled {
             self.session?.lastT3AcpScanEnabled = currentT3Enabled
@@ -415,6 +455,18 @@ import SwiftUI
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        teardownSessionAndProfile()
+    }
+
+    private func shutdownForTerminationSignal() {
+        teardownSessionAndProfile()
+    }
+
+    private func teardownSessionAndProfile() {
+        for source in signalSources {
+            source.cancel()
+        }
+        signalSources.removeAll()
         catalogSyncTask?.cancel()
         catalogSyncTask = nil
         if let session {
@@ -422,14 +474,15 @@ import SwiftUI
             session.quickSwitcher.close()
             session.commandConfirmationPanel.close()
             session.menuBar.shutdown()
-            ambient.stopSynchronously()
+            ambient?.stopSynchronously()
             session.store.stopMonitoring(synchronously: true)
             session.hotkeyCenter.endRecording()
             session.hotkeyCenter.unregisterAll()
             self.session = nil
         } else {
-            ambient.stopSynchronously()
+            ambient?.stopSynchronously()
         }
+        _ = launchContext.cleanup()
     }
 }
 
@@ -463,9 +516,17 @@ enum AgentDeckApp {
             print(usage)
             exit(1)
 
-        case .launchApp:
+        case .launchApp(let options):
+            let launchContext: AppLaunchContext
+            do {
+                launchContext = try AppLaunchContext.prepare(options: options)
+            } catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
             let app = NSApplication.shared
-            let delegate = DeckAppDelegate()
+            let delegate = DeckAppDelegate(launchContext: launchContext)
+            delegate.installTerminationSignalHandlers()
             app.delegate = delegate
             app.run()
             withExtendedLifetime(delegate) {}

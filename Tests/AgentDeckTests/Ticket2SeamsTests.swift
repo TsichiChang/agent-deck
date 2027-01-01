@@ -195,8 +195,11 @@ final class Ticket2SeamsTests: XCTestCase {
     @MainActor
     func testCLIDiagnosticsAndAmbientSelfCheckUseMade90LightingAndRejectRemovedCodexFlags() async throws {
         // 1. CLI routing accepts supported flags, launches app cleanly with --project, and rejects retired Codex/replay flags
-        XCTAssertEqual(AgentDeckCLI.parseAction(arguments: ["AgentDeck"]), .launchApp)
-        XCTAssertEqual(AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--project", "/tmp/demo"]), .launchApp)
+        XCTAssertEqual(AgentDeckCLI.parseAction(arguments: ["AgentDeck"]), .launchApp(.init()))
+        XCTAssertEqual(
+            AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--project", "/tmp/demo"]),
+            .launchApp(.init(projectPath: "/tmp/demo"))
+        )
         XCTAssertEqual(AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--made90-doctor"]), .made90Doctor)
         XCTAssertEqual(AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--list-hid"]), .listHID)
         XCTAssertEqual(
