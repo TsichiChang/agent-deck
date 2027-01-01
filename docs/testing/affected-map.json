@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "description": "Declarative path-to-test impact map for ./test.sh affected. Unknown files, cross-module primitives, and shared config conservatively fall back to full L1-L3 + legacy + Node suites. L4 workflows are listed as explicit recommendations and never auto-launched.",
+  "description": "Declarative path-to-test impact map for ./test.sh affected. Unknown files, cross-module primitives, and shared config conservatively fall back to full L1-L3 + Node suites. L4 workflows are listed as explicit recommendations and never auto-launched.",
   "fullDailyScope": {
-    "layers": ["L1", "L2", "L3", "legacy", "node"],
+    "layers": ["L1", "L2", "L3", "node"],
     "suites": ["all"]
   },
   "l4Workflows": {
@@ -72,8 +72,7 @@
         "docs/testing/affected-map.json",
         "docs/testing/migration-ledger.json",
         "Tests/AgentDeckTestSupport/**",
-        "Tests/AgentDeckTestObserverHook/**",
-        "Tests/AgentDeckTests/TestSupport/**"
+        "Tests/AgentDeckTestObserverHook/**"
       ],
       "reason": "Shared test infrastructure or test doubles changed; running complete L1-L3 + Node suites."
     },
@@ -113,8 +112,8 @@
         "Vendor/agent-monitor/**",
         "Tests/AgentMonitorTests/**"
       ],
-      "layers": ["node", "L2", "legacy"],
-      "suites": ["node:agent-monitor", "swift:AgentDeckIntegrationTests", "swift:AgentDeckTests"],
+      "layers": ["node", "L2"],
+      "suites": ["node:agent-monitor", "swift:AgentDeckIntegrationTests"],
       "suiteFilters": {
         "node:agent-monitor": {
           "fullSuite": true
@@ -124,12 +123,6 @@
             "Monitor|Adapter|Codex|Session|Subagent|T3|Hermes|OpenClaw|DSH|DashboardStatusSummary"
           ],
           "fallbackToFullSuite": true
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": [
-            "MonitorLifecycleTests|CodexTurnRecoveryTests|SessionProjectionTests|SessionReadStateTests|SessionReminderTests|SessionCancellationTests|SubagentAggregationTests|CanonicalT3SessionIdentityTests|DualKeyFallbackMatchingTests|T3AsyncQuestionTests|HermesEndToEndTests|OpenClaw|DynamicHarnessTests"
-          ]
         }
       },
       "recommendedL4": []
@@ -150,8 +143,8 @@
         "Sources/AgentDeckRuntime/SysctlProcessInspector.swift",
         "Sources/AgentDeckRuntime/SubprocessRunner.swift"
       ],
-      "layers": ["L1", "L2", "node", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "node:agent-monitor", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2", "node"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "node:agent-monitor"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["Monitor|Session|Codex|T3|Subagent|Reminder|ReadState|Cancellation|DashboardStatusSummary"]
@@ -162,12 +155,6 @@
         },
         "node:agent-monitor": {
           "fullSuite": true
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": [
-            "MonitorLifecycleTests|CodexTurnRecoveryTests|SessionProjectionTests|SessionReadStateTests|SessionReminderTests|SessionCancellationTests|SubagentAggregationTests|CanonicalT3SessionIdentityTests|DualKeyFallbackMatchingTests|T3AsyncQuestionTests|HermesEndToEndTests|OpenClaw|Wave1CoreHardeningTests|Wave2CoreHostTests|Wave3DomainCoreTests"
-          ]
         }
       },
       "recommendedL4": []
@@ -191,8 +178,8 @@
         "Sources/AgentDeckRuntime/AnchorCoordinator.swift",
         "Sources/AgentDeckRuntime/MacAppActivation.swift"
       ],
-      "layers": ["L1", "L2", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"]
@@ -200,12 +187,6 @@
         "swift:AgentDeckIntegrationTests": {
           "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"],
           "fallbackToFullSuite": true
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": [
-            "HostJumpResultTests|Wave1HostHardeningTests|Wave2CoreHostTests|Wave3HostAdaptersTests|OpenClawHermesHostBaselineTests|InteractiveFunctionalTests|T3AsyncQuestionTests"
-          ]
         }
       },
       "recommendedL4": ["quick-switcher-jump-retry", "command-draft-confirm-cancel"]
@@ -221,17 +202,17 @@
         "Sources/AgentDeckRuntime/ProfileIsolation.swift",
         "Sources/AgentDeckRuntime/AgentDeckCLI.swift"
       ],
-      "layers": ["L3", "legacy"],
-      "suites": ["swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
       "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Settings|Permission|Notification|Profile"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Settings|Permission|Notification|Profile"]
+        },
         "swift:AgentDeckComponentTests": {
           "regexes": ["Settings|MacMenuBarSettings|Permission|Notification|Profile"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": [
-            "SettingsInteractionTests|SettingsConsolidationAndFocusTests|MacMenuBarSettingsTests|ProfileIsolationTests|Wave2UIPanelsTests|DeckAppShellSeamTests"
-          ]
         }
       },
       "recommendedL4": ["settings-modify-restart"]
@@ -247,8 +228,8 @@
         "Sources/AgentDeckUI/DeckSessionPresentation.swift",
         "Sources/AgentDeckRuntime/DashboardSurfaceModel.swift"
       ],
-      "layers": ["L1", "L2", "L3", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
       "scenarios": ["dashboard-status-summary"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
@@ -259,12 +240,6 @@
         },
         "swift:AgentDeckComponentTests": {
           "regexes": ["Dashboard"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": [
-            "DashboardConsistencyAndLayoutTests|DashboardQuickStartTests|DashboardRhythmAndCommandsTests|DisplayCopyTests|AccessibilityContrastBaselineTests|Wave3UIViewsTests"
-          ]
         }
       },
       "recommendedL4": ["first-launch-onboarding", "menubar-popover-to-dashboard"]
@@ -278,18 +253,14 @@
         "Sources/AgentDeckUI/Popover*.swift",
         "Sources/AgentDeckUI/FloatingPanelHost.swift"
       ],
-      "layers": ["L1", "L3", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckComponentTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["Popover|MenuBar|DashboardStatusSummary"]
         },
         "swift:AgentDeckComponentTests": {
           "regexes": ["Popover|MenuBar"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": ["PopoverSessionRowLayoutTests|Wave2UIPanelsTests|Wave3UIViewsTests|DeckAppShellSeamTests"]
         }
       },
       "recommendedL4": ["menubar-popover-to-dashboard"]
@@ -303,18 +274,14 @@
         "Sources/AgentDeckDomain/DeckKeyCode.swift",
         "Sources/AgentDeckRuntime/HotkeyCenter.swift"
       ],
-      "layers": ["L1", "L3", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckComponentTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["QuickSwitcher|Hotkey|KeyCode"]
         },
         "swift:AgentDeckComponentTests": {
           "regexes": ["QuickSwitcher|Hotkey"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": ["QuickSwitcherAndHotkeyUXTests|Wave2UIPanelsTests|Wave3UIViewsTests"]
         }
       },
       "recommendedL4": ["quick-switcher-jump-retry"]
@@ -328,18 +295,14 @@
         "Sources/AgentDeckUI/QuickCommandDrawerView.swift",
         "Sources/AgentDeckUI/HostActionDeckView.swift"
       ],
-      "layers": ["L2", "L3", "legacy"],
-      "suites": ["swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L2", "L3"],
+      "suites": ["swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
       "suiteFilters": {
         "swift:AgentDeckIntegrationTests": {
           "regexes": ["Command|HostAction|Interactive"]
         },
         "swift:AgentDeckComponentTests": {
           "regexes": ["Command|HostAction"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": ["DashboardRhythmAndCommandsTests|InteractiveFunctionalTests|Wave2UIPanelsTests|Wave3UIViewsTests"]
         }
       },
       "recommendedL4": ["command-draft-confirm-cancel"]
@@ -354,8 +317,8 @@
         "Sources/AgentDeckRuntime/OnboardingCoordinator.swift",
         "Sources/AgentDeckRuntime/HarnessOnboardingProjection.swift"
       ],
-      "layers": ["L1", "L2", "L3", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["Onboarding"]
@@ -365,10 +328,6 @@
         },
         "swift:AgentDeckComponentTests": {
           "regexes": ["Onboarding"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": ["OnboardingWelcomeTests|FirstRunOnboardingTests|ColdStartOnboardingTests|DashboardQuickStartTests"]
         }
       },
       "recommendedL4": ["first-launch-onboarding"]
@@ -389,8 +348,8 @@
         "Sources/AgentDeckUI/MenuBarLight.swift",
         "Sources/AgentDeckUI/Screen*.swift"
       ],
-      "layers": ["L1", "L2", "L3", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["Light|Ambient|Screen|Display|Made90"]
@@ -400,12 +359,6 @@
         },
         "swift:AgentDeckComponentTests": {
           "regexes": ["Light|Ambient|Screen|Display|Made90"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": [
-            "LightingStudioSignalTruthTests|MacLight|MenuBarLight|SessionCompletionLightTests|Wave1UIHardwareFixesTests|Wave2LightingPrimitivesTests"
-          ]
         }
       },
       "recommendedL4": ["lighting-preset-switch-restore"]
@@ -420,18 +373,14 @@
         "Sources/AgentDeckRuntime/GitHubReleaseParser.swift",
         "Sources/AgentDeckRuntime/MacOSAppUpdateInstaller.swift"
       ],
-      "layers": ["L1", "L2", "legacy"],
-      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckTests"],
+      "layers": ["L1", "L2"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
           "regexes": ["AppUpdater|Release|Version"]
         },
         "swift:AgentDeckIntegrationTests": {
           "regexes": ["AppUpdater|Release"]
-        },
-        "swift:AgentDeckTests": {
-          "optional": true,
-          "regexes": ["AppUpdaterTests"]
         }
       },
       "recommendedL4": []
@@ -466,17 +415,6 @@
       "suites": ["swift:AgentDeckComponentTests"],
       "suiteFilters": {
         "swift:AgentDeckComponentTests": { "fullSuite": true }
-      },
-      "recommendedL4": []
-    },
-    {
-      "id": "legacy-swift-tests",
-      "description": "Direct legacy AgentDeckTests file changes",
-      "patterns": ["Tests/AgentDeckTests/*.swift"],
-      "layers": ["legacy"],
-      "suites": ["swift:AgentDeckTests"],
-      "suiteFilters": {
-        "swift:AgentDeckTests": { "fullSuite": true }
       },
       "recommendedL4": []
     },

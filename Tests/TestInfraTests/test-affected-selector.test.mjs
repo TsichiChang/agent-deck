@@ -245,7 +245,7 @@ test('selectAffectedTests merges and deduplicates multi-file changes across laye
   assert.equal(new Set(plan.recommendedL4.map(w => w.id)).size, plan.recommendedL4.length)
   assert.ok(!plan.layers.includes('L4'))
 
-  assert.deepEqual(plan.layers, ['L1', 'L2', 'L3', 'legacy', 'node'])
+  assert.deepEqual(plan.layers, ['L1', 'L2', 'L3', 'node'])
   assert.ok(plan.suites.includes('node:agent-monitor'))
   assert.ok(plan.suites.includes('swift:AgentDeckUnitTests'))
   assert.ok(plan.suites.includes('swift:AgentDeckIntegrationTests'))
@@ -278,7 +278,7 @@ test('selectAffectedTests conservatively falls back to full L1-L3 + Node on unkn
   const unknownPlan = await selectAffectedTests({ cwd: unknownRepo, baseRef: 'main' })
   assert.equal(unknownPlan.fallback, true)
   assert.equal(unknownPlan.fullPassProof, false)
-  assert.deepEqual(unknownPlan.layers, ['L1', 'L2', 'L3', 'legacy', 'node'])
+  assert.deepEqual(unknownPlan.layers, ['L1', 'L2', 'L3', 'node'])
   assert.deepEqual(unknownPlan.suites, ['all'])
   assert.deepEqual(unknownPlan.unmappedFiles, ['CustomStuff/UnmappedWidget.swift'])
   assert.match(unknownPlan.fallbackReason, /CustomStuff\/UnmappedWidget\.swift/)
@@ -297,7 +297,7 @@ test('selectAffectedTests conservatively falls back to full L1-L3 + Node on unkn
     const crossPlan = await selectAffectedTests({ cwd: crossRepo, baseRef: 'main' })
     assert.equal(crossPlan.fallback, true, `expected fallback for ${crossPath}`)
     assert.equal(crossPlan.fullPassProof, false)
-    assert.deepEqual(crossPlan.layers, ['L1', 'L2', 'L3', 'legacy', 'node'])
+    assert.deepEqual(crossPlan.layers, ['L1', 'L2', 'L3', 'node'])
     assert.deepEqual(crossPlan.suites, ['all'])
     assert.match(crossPlan.fallbackReason, new RegExp(crossPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   }
@@ -309,7 +309,7 @@ test('selectAffectedTests conservatively falls back to full L1-L3 + Node on unkn
   const missingBasePlan = await selectAffectedTests({ cwd: missingBaseRepo, baseRef: 'nonexistent-branch-xyz' })
   assert.equal(missingBasePlan.fallback, true)
   assert.equal(missingBasePlan.fullPassProof, false)
-  assert.deepEqual(missingBasePlan.layers, ['L1', 'L2', 'L3', 'legacy', 'node'])
+  assert.deepEqual(missingBasePlan.layers, ['L1', 'L2', 'L3', 'node'])
   assert.deepEqual(missingBasePlan.suites, ['all'])
   assert.match(missingBasePlan.fallbackReason, /nonexistent-branch-xyz/)
 })
@@ -388,13 +388,12 @@ test('buildManifest with affectedPlan narrows suites/cases for monitor and setti
 
   const mockSwiftIdentifiers = [
     'AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testTopBar',
+    'AgentDeckUnitTests.SettingsSearchUnitTests/testSettingsSearch',
     'AgentDeckIntegrationTests.MonitorAdapterIntegrationTests/testCodexEvent',
     'AgentDeckIntegrationTests.SettingsIntegrationTests/testSettingsPersistence',
+    'AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testUpdaterCheck',
     'AgentDeckComponentTests.SettingsComponentTests/testSettingsPaneToggle',
     'AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testTopBarClick',
-    'AgentDeckTests.SettingsInteractionTests/testSettingsFocus',
-    'AgentDeckTests.MonitorLifecycleTests/testMonitorRestart',
-    'AgentDeckTests.AppUpdaterTests/testUpdaterCheck',
   ]
   const nodeSuites = [
     { id: 'node:agent-monitor', target: 'Tests/AgentMonitorTests' },
@@ -402,7 +401,7 @@ test('buildManifest with affectedPlan narrows suites/cases for monitor and setti
   ]
   const exec = makeMockSwiftExec(mockSwiftIdentifiers, dir)
 
-  // 1. Monitor adapter change -> node:agent-monitor + L2 MonitorAdapterIntegrationTests + legacy MonitorLifecycleTests (no Settings, no Updater, no L4)
+  // 1. Monitor adapter change -> node:agent-monitor + L2 MonitorAdapterIntegrationTests (no Settings, no Updater, no L4)
   await writeRepoFile(dir, 'Vendor/agent-monitor/src/adapters/codex.js', 'export const v = 2\n')
   const monitorPlan = await selectAffectedTests({ cwd: dir, baseRef: 'main' })
   const monitorManifest = await buildManifest({
@@ -419,12 +418,11 @@ test('buildManifest with affectedPlan narrows suites/cases for monitor and setti
   assert.deepEqual(monitorManifest.selection.recommendedL4, [])
   assert.ok(monitorManifest.cases.some(c => c.suite === 'node:agent-monitor'))
   assert.ok(monitorManifest.cases.some(c => c.id === 'swift:AgentDeckIntegrationTests.MonitorAdapterIntegrationTests/testCodexEvent'))
-  assert.ok(monitorManifest.cases.some(c => c.id === 'swift:AgentDeckTests.MonitorLifecycleTests/testMonitorRestart'))
   assert.ok(!monitorManifest.cases.some(c => c.id.includes('SettingsComponentTests')))
-  assert.ok(!monitorManifest.cases.some(c => c.id.includes('AppUpdaterTests')))
+  assert.ok(!monitorManifest.cases.some(c => c.id.includes('AppUpdaterIntegrationTests')))
   assert.ok(!monitorManifest.cases.some(c => c.layer === 'L4'))
 
-  // Reset monitor change, edit SettingsView.swift -> L3 SettingsComponentTests + legacy SettingsInteractionTests + recommendedL4 settings-modify-restart (no L4 executed)
+  // Reset monitor change, edit SettingsView.swift -> L1/L2/L3 Settings tests + recommendedL4 settings-modify-restart (no L4 executed)
   await writeRepoFile(dir, 'Vendor/agent-monitor/src/adapters/codex.js', 'export const v = 1\n')
   await writeRepoFile(dir, 'Sources/AgentDeckUI/SettingsView.swift', 'struct SettingsView { let edited = true }\n')
   const settingsPlan = await selectAffectedTests({ cwd: dir, baseRef: 'main' })
@@ -442,7 +440,8 @@ test('buildManifest with affectedPlan narrows suites/cases for monitor and setti
     settingsManifest.cases.map(c => c.id),
     [
       'swift:AgentDeckComponentTests.SettingsComponentTests/testSettingsPaneToggle',
-      'swift:AgentDeckTests.SettingsInteractionTests/testSettingsFocus',
+      'swift:AgentDeckIntegrationTests.SettingsIntegrationTests/testSettingsPersistence',
+      'swift:AgentDeckUnitTests.SettingsSearchUnitTests/testSettingsSearch',
     ],
   )
   assert.ok(settingsManifest.selection.recommendedL4.some(w => w.id === 'settings-modify-restart'))

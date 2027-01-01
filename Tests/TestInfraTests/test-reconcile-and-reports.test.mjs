@@ -19,7 +19,7 @@ function makeBaseManifest() {
     suites: [
       { id: 'swift:AgentDeckUnitTests', runner: 'swift', target: 'AgentDeckUnitTests', status: 'ok', discoveredCount: 2, selectedCount: 2 },
       { id: 'swift:AgentDeckComponentTests', runner: 'swift', target: 'AgentDeckComponentTests', status: 'ok', discoveredCount: 2, selectedCount: 2 },
-      { id: 'swift:AgentDeckTests', runner: 'swift', target: 'AgentDeckTests', status: 'ok', discoveredCount: 2, selectedCount: 2 },
+      { id: 'swift:AgentDeckIntegrationTests', runner: 'swift', target: 'AgentDeckIntegrationTests', status: 'ok', discoveredCount: 2, selectedCount: 2 },
       { id: 'node:agent-monitor', runner: 'node', target: 'Tests/AgentMonitorTests', status: 'ok', discoveredCount: 3, selectedCount: 3 },
       { id: 'node:missing-suite', runner: 'node', target: 'Tests/MissingSuite', status: 'ok', discoveredCount: 1, selectedCount: 1 },
     ],
@@ -61,22 +61,22 @@ function makeBaseManifest() {
         swiftIdentifier: 'AgentDeckComponentTests.PopoverTests/testUiTimeoutFlaky',
       },
       {
-        id: 'swift:AgentDeckTests.LegacyTests/testEnvFailure',
-        suite: 'swift:AgentDeckTests',
+        id: 'swift:AgentDeckIntegrationTests.HostTests/testEnvFailure',
+        suite: 'swift:AgentDeckIntegrationTests',
         runner: 'swift',
-        target: 'AgentDeckTests',
-        container: 'LegacyTests',
+        target: 'AgentDeckIntegrationTests',
+        container: 'HostTests',
         name: 'testEnvFailure',
-        swiftIdentifier: 'AgentDeckTests.LegacyTests/testEnvFailure',
+        swiftIdentifier: 'AgentDeckIntegrationTests.HostTests/testEnvFailure',
       },
       {
-        id: 'swift:AgentDeckTests.LegacyTests/testNeverStarted',
-        suite: 'swift:AgentDeckTests',
+        id: 'swift:AgentDeckIntegrationTests.HostTests/testNeverStarted',
+        suite: 'swift:AgentDeckIntegrationTests',
         runner: 'swift',
-        target: 'AgentDeckTests',
-        container: 'LegacyTests',
+        target: 'AgentDeckIntegrationTests',
+        container: 'HostTests',
         name: 'testNeverStarted',
-        swiftIdentifier: 'AgentDeckTests.LegacyTests/testNeverStarted',
+        swiftIdentifier: 'AgentDeckIntegrationTests.HostTests/testNeverStarted',
       },
       {
         id: 'node:agent-monitor:Tests/AgentMonitorTests/monitor.test.mjs::DSH web reports without scanning',
@@ -118,12 +118,12 @@ function makeBaseManifest() {
   }
 }
 
-test('classifyLayer maps L1/L2/L3/L4/node/legacy consistently', () => {
+test('classifyLayer maps L1/L2/L3/L4/node consistently and returns unknown for removed legacy target', () => {
   assert.equal(classifyLayer({ suite: 'swift:AgentDeckUnitTests', runner: 'swift' }), 'L1')
   assert.equal(classifyLayer({ suite: 'swift:AgentDeckIntegrationTests', runner: 'swift' }), 'L2')
   assert.equal(classifyLayer({ suite: 'swift:AgentDeckComponentTests', runner: 'swift' }), 'L3')
   assert.equal(classifyLayer({ suite: 'swift:AgentDeckUITests', runner: 'swift' }), 'L4')
-  assert.equal(classifyLayer({ suite: 'swift:AgentDeckTests', runner: 'swift' }), 'legacy')
+  assert.equal(classifyLayer({ suite: 'swift:AgentDeckTests', runner: 'swift' }), 'unknown')
   assert.equal(classifyLayer({ suite: 'node:agent-monitor', runner: 'node' }), 'node')
 })
 
@@ -253,7 +253,7 @@ test('reconcileRun accurately classifies all 7 case states plus suite_missing an
       },
     },
     {
-      id: 'swift:AgentDeckTests',
+      id: 'swift:AgentDeckIntegrationTests',
       runner: 'swift',
       exitCode: null,
       signal: null,
@@ -355,7 +355,7 @@ test('reconcileRun accurately classifies all 7 case states plus suite_missing an
   assert.equal(flakyCase.attempts[1].status, 'passed')
 
   // 5. environment_error
-  const envCase = byId.get('swift:AgentDeckTests.LegacyTests/testEnvFailure')
+  const envCase = byId.get('swift:AgentDeckIntegrationTests.HostTests/testEnvFailure')
   assert.equal(envCase.status, 'environment_error')
   assert.doesNotMatch(envCase.sanitizedLog, /secret_token_12345/)
 
