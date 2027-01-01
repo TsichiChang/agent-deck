@@ -1,14 +1,14 @@
 import AgentDeckDomain
 import AgentDeckRuntime
 import AppKit
-import ColorSync
-import Combine
 import CoreGraphics
 import QuartzCore
 
 /// Keep the menu bar light and badge count aligned with the configured lighting
 /// priority order. Neither an attached keyboard nor an open window is required.
 struct MenuBarLight: Equatable, Sendable {
+    // A higher-priority alert can use exactly the same flash settings.
+    let state: AmbientStateKey
     let rule: AmbientStateRule
     let brightness: Double
     let transition: Double
@@ -18,6 +18,7 @@ struct MenuBarLight: Equatable, Sendable {
         let normalized = lighting.normalized()
         let rule = normalized.rule(for: key)
         guard rule.enabled, rule.style != .releaseNative else { return nil }
+        state = key
         self.rule = rule
         brightness = normalized.brightness
         let urgent = key == .error || key == .waitingInput
@@ -31,285 +32,99 @@ struct MenuBarLight: Equatable, Sendable {
     }
 }
 
-struct ConnectedDisplayInfo: Identifiable, Equatable, Sendable {
-    let id: String
-    let displayID: UInt32
-    let name: String
-    let frame: NSRect
-    let visibleFrame: NSRect
-    let isPrimary: Bool
-    let isBuiltIn: Bool
-    let positionLabel: String?
-
-    var hasMenuBar: Bool {
-        MenuBarLightController.frame(screen: frame, visible: visibleFrame) != nil
-    }
-
-    var resolutionText: String {
-        "\(Int(frame.width.rounded())) × \(Int(frame.height.rounded()))"
-    }
-
-    var displayLabel: String {
-        if let positionLabel {
-            return "\(name)（\(positionLabel)）"
-        }
-        return name
-    }
-}
-
-enum ScreenDisplayIdentity {
-    @MainActor
-    static func connectedDisplays(screens: [NSScreen] = NSScreen.screens) -> [ConnectedDisplayInfo] {
-        var raw: [(id: String, displayID: UInt32, name: String, frame: NSRect, visible: NSRect, isPrimary: Bool, isBuiltIn: Bool)] = []
-        var seenFrames: [NSRect] = []
-        for (index, screen) in screens.enumerated() {
-            if seenFrames.contains(screen.frame) { continue }
-            seenFrames.append(screen.frame)
-            let number = displayNumber(for: screen)
-            let id = persistentID(for: number, fallbackIndex: index)
-            let isBuiltIn = number != 0 && CGDisplayIsBuiltin(number) != 0
-            let trimmed = screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let name = trimmed.isEmpty ? (isBuiltIn ? "内置显示器" : "显示器 \(index + 1)") : trimmed
-            raw.append((id, number, name, screen.frame, screen.visibleFrame, index == 0, isBuiltIn))
-        }
-
-        let labels = positionLabels(for: raw.map { ($0.name, $0.frame) })
-        return raw.enumerated().map { idx, item in
-            ConnectedDisplayInfo(
-                id: item.id,
-                displayID: item.displayID,
-                name: item.name,
-                frame: item.frame,
-                visibleFrame: item.visible,
-                isPrimary: item.isPrimary,
-                isBuiltIn: item.isBuiltIn,
-                positionLabel: labels[idx]
-            )
-        }
-    }
-
-    @MainActor
-    static func screenGeometries(screens: [NSScreen] = NSScreen.screens) -> [MenuBarLightController.ScreenGeometry] {
-        screens.enumerated().map { index, screen in
-            let number = displayNumber(for: screen)
-            return MenuBarLightController.ScreenGeometry(
-                id: persistentID(for: number, fallbackIndex: index),
-                frame: screen.frame,
-                visible: screen.visibleFrame
-            )
-        }
-    }
-
-    @MainActor
-    static func displayNumber(for screen: NSScreen) -> CGDirectDisplayID {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
-    }
-
-    static func persistentID(for displayID: CGDirectDisplayID, fallbackIndex: Int) -> String {
-        guard displayID != 0 else { return "screen-index-\(fallbackIndex)" }
-        if let uuid = CGDisplayCreateUUIDFromDisplayID(displayID)?.takeRetainedValue(),
-           let str = CFUUIDCreateString(nil, uuid) as String?,
-           !str.isEmpty {
-            return str
-        }
-        let vendor = CGDisplayVendorNumber(displayID)
-        let model = CGDisplayModelNumber(displayID)
-        let serial = CGDisplaySerialNumber(displayID)
-        if vendor != 0 || model != 0 || serial != 0 {
-            return "cg-\(vendor)-\(model)-\(serial)-\(displayID)"
-        }
-        return "cg-\(displayID)"
-    }
-
-    /// Assigns concise spatial labels (e.g. "左侧" / "右侧" / "上方" / "下方") when multiple
-    /// connected displays share the same localized name.
-    static func positionLabels(for items: [(name: String, frame: NSRect)]) -> [String?] {
-        var result = Array<String?>(repeating: nil, count: items.count)
-        var groups: [String: [Int]] = [:]
-        for (idx, item) in items.enumerated() {
-            groups[item.name, default: []].append(idx)
-        }
-        for (_, indices) in groups where indices.count > 1 {
-            let xs = indices.map { items[$0].frame.midX }
-            let ys = indices.map { items[$0].frame.midY }
-            let xSpread = (xs.max() ?? 0) - (xs.min() ?? 0)
-            let ySpread = (ys.max() ?? 0) - (ys.min() ?? 0)
-            if xSpread >= ySpread {
-                let sorted = indices.sorted { items[$0].frame.midX < items[$1].frame.midX }
-                for (pos, idx) in sorted.enumerated() {
-                    if sorted.count == 2 {
-                        result[idx] = pos == 0 ? "左侧" : "右侧"
-                    } else if sorted.count == 3 {
-                        result[idx] = pos == 0 ? "左侧" : (pos == 1 ? "中间" : "右侧")
-                    } else {
-                        result[idx] = "左 \(pos + 1)"
-                    }
-                }
-            } else {
-                // macOS global screen Y increases upward.
-                let sorted = indices.sorted { items[$0].frame.midY > items[$1].frame.midY }
-                for (pos, idx) in sorted.enumerated() {
-                    if sorted.count == 2 {
-                        result[idx] = pos == 0 ? "上方" : "下方"
-                    } else if sorted.count == 3 {
-                        result[idx] = pos == 0 ? "上方" : (pos == 1 ? "中间" : "下方")
-                    } else {
-                        result[idx] = "上 \(pos + 1)"
-                    }
-                }
-            }
-        }
-        return result
-    }
-}
-
-@MainActor
-final class ScreenInventoryMonitor: ObservableObject {
-    @Published private(set) var displays: [ConnectedDisplayInfo] = []
-    @Published private(set) var screensHaveSeparateSpaces: Bool = true
-    private var cancellables: Set<AnyCancellable> = []
-
-    init() {
-        refresh()
-        NotificationCenter.default
-            .publisher(for: NSApplication.didChangeScreenParametersNotification)
-            .sink { [weak self] _ in self?.refresh() }
-            .store(in: &cancellables)
-        NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.didWakeNotification)
-            .sink { [weak self] _ in self?.refresh() }
-            .store(in: &cancellables)
-    }
-
-    func refresh() {
-        let nextDisplays = ScreenDisplayIdentity.connectedDisplays()
-        let nextSeparate = NSScreen.screensHaveSeparateSpaces
-        if displays != nextDisplays {
-            displays = nextDisplays
-        }
-        if screensHaveSeparateSpaces != nextSeparate {
-            screensHaveSeparateSpaces = nextSeparate
-        }
-    }
+/// Core Animation uses the same media clock in every window. A display joining
+/// during a tint change also needs the original gradient, even after a relayout.
+struct MenuBarLightTiming {
+    let startedAt: CFTimeInterval
+    let fromColors: [CGColor]?
+    var flashStartedAt: CFTimeInterval?
 }
 
 @MainActor
 final class MenuBarLightController: NSObject {
-    struct ScreenGeometry: Equatable, Sendable {
-        let id: String
-        let frame: NSRect
-        let visible: NSRect
+    private struct Playback {
+        let light: MenuBarLight
+        let timing: MenuBarLightTiming
     }
 
-    private var light: MenuBarLight?
-    private var displayTarget: ScreenLightDisplayTarget = .all
+    private var session: Playback?
+    private var trial: Playback?
+    private var occurrences = AmbientActivity.OccurrenceTimes()
     private var panels: [MenuBarLightPanel] = []
-    private let frameProvider: @MainActor (ScreenLightDisplayTarget) -> [NSRect]
+    let screenInventory: ScreenInventoryMonitor
     private var reduceMotion = false
-    var isVisible: Bool { !panels.isEmpty }
+    var isVisible: Bool { panels.contains(where: \.isVisible) }
     var visibilityChanged: (() -> Void)?
 
-    init(frameProvider: @escaping @MainActor (ScreenLightDisplayTarget) -> [NSRect] = MenuBarLightController.currentFrames) {
-        self.frameProvider = frameProvider
+    init(screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor()) {
+        self.screenInventory = screenInventory
         super.init()
+        screenInventory.environmentChanged = { [weak self] in self?.environmentChanged() }
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
-    }
-
-    func update(_ next: MenuBarLight?, displayTarget nextTarget: ScreenLightDisplayTarget = .all, replay: Bool = false) {
-        let normalizedTarget = nextTarget.normalized()
-        guard replay || next != light || normalizedTarget != displayTarget else { return }
-        let lightChanged = next != light
-        displayTarget = normalizedTarget
-        guard let next else {
-            light = nil
-            NotificationCenter.default.removeObserver(self)
-            NSWorkspace.shared.notificationCenter.removeObserver(self)
-            removePanels()
-            return
+    func update(
+        _ signature: MenuBarStatusSignature, replay: Bool = false, at mediaTime: CFTimeInterval = CACurrentMediaTime()
+    ) {
+        occurrences.observe(signature.activity, at: mediaTime, count: signature.count)
+        let start = signature.sessionLight.flatMap { light in
+            light.rule.style == .flash ? occurrences.latestStart(for: light.state) : nil
         }
-        if light == nil {
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(environmentChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil
-            )
-            for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
-                         NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
-                NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(environmentChanged), name: name, object: nil)
+        apply(signature.sessionLight, settings: signature.screenLight, trial: signature.trialLight,
+              replay: replay, flashStartedAt: start, at: mediaTime)
+    }
+
+    func stop() {
+        session = nil
+        trial = nil
+        occurrences = .init()
+        removePanels()
+    }
+
+    private func apply(
+        _ next: MenuBarLight?, settings: ScreenLightSettings, trial nextTrial: MenuBarLight?,
+        replay: Bool, flashStartedAt: CFTimeInterval?, at mediaTime: CFTimeInterval
+    ) {
+        // A trial covers the strip only. Live occurrences keep their own start
+        // times, including a new waiting flash that arrives under the trial.
+        let sessionChanged = replay || next != session?.light || flashStartedAt != session?.timing.flashStartedAt
+        let trialChanged = nextTrial != trial?.light
+        if sessionChanged {
+            session = next.map { light in
+                let colors = trial == nil ? panels.first?.currentColors : nil
+                return Playback(light: light, timing: .init(startedAt: mediaTime, fromColors: colors,
+                                                            flashStartedAt: flashStartedAt))
             }
         }
-        light = next
-        refresh(lightChanged: lightChanged, replay: replay)
+        if trialChanged {
+            trial = nextTrial.map { Playback(light: $0, timing: .init(startedAt: mediaTime, fromColors: nil)) }
+        }
+        let lightChanged = trialChanged || (trial == nil && sessionChanged)
+        let layoutChanged = screenInventory.apply(settings, trialActive: nextTrial != nil, trialChanged: trialChanged)
+        guard lightChanged || layoutChanged else { return }
+        refresh(lightChanged: lightChanged)
     }
 
-    @objc private func environmentChanged() {
+    private func environmentChanged() {
         let wasVisible = isVisible
         refresh(lightChanged: false)
         if wasVisible != isVisible { visibilityChanged?() }
     }
 
-    /// NSScreen uses global bottom-left coordinates. Only the reserved strip
-    /// above the visible frame belongs to the menu bar, including on a notched display.
-    nonisolated static func frame(screen: NSRect, visible: NSRect) -> NSRect? {
-        let height = screen.maxY - visible.maxY
-        guard height >= 16, height <= 64, screen.width > 0 else { return nil }
-        return NSRect(x: screen.minX, y: visible.maxY, width: screen.width, height: height)
+    /// NSScreen frames are in points, with the origin at the bottom left.
+    nonisolated static func frame(screen: NSRect, height: Int = ScreenLightHeight.standard) -> NSRect? {
+        guard !screen.isEmpty else { return nil }
+        let height = min(CGFloat(height), screen.height)
+        return NSRect(x: screen.minX, y: screen.maxY - height, width: screen.width, height: height)
     }
 
-    nonisolated static func frames(
-        screens: [ScreenGeometry],
-        separateSpaces: Bool,
-        menuBarVisible: Bool,
-        target: ScreenLightDisplayTarget = .all
-    ) -> [NSRect] {
-        // With independent Spaces, one display can enter full screen while another
-        // keeps its menu bar. NSMenu's app-wide flag cannot describe both.
-        let independent = separateSpaces && screens.count > 1
-        guard independent || menuBarVisible else { return [] }
-        let normalizedTarget = target.normalized()
-        var bars: [NSRect] = []
-        // NSScreen.screens puts the primary display first. Mirrors share a frame.
-        for screen in screens.prefix(independent ? screens.count : 1) {
-            guard normalizedTarget.includes(displayID: screen.id),
-                  let bar = frame(screen: screen.frame, visible: screen.visible),
-                  !bars.contains(bar) else { continue }
-            bars.append(bar)
+    private func refresh(lightChanged: Bool) {
+        guard let playback = trial ?? session else {
+            removePanels()
+            return
         }
-        return bars
-    }
-
-    nonisolated static func frames(
-        screens: [(frame: NSRect, visible: NSRect)], separateSpaces: Bool, menuBarVisible: Bool
-    ) -> [NSRect] {
-        let geometries = screens.enumerated().map { index, item in
-            ScreenGeometry(id: "screen-\(index)", frame: item.frame, visible: item.visible)
-        }
-        return frames(
-            screens: geometries,
-            separateSpaces: separateSpaces,
-            menuBarVisible: menuBarVisible,
-            target: .all
-        )
-    }
-
-    private static func currentFrames(_ target: ScreenLightDisplayTarget) -> [NSRect] {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return [] }
-        return frames(
-            screens: ScreenDisplayIdentity.screenGeometries(),
-            separateSpaces: NSScreen.screensHaveSeparateSpaces,
-            menuBarVisible: NSMenu.menuBarVisible(),
-            target: target
-        )
-    }
-
-    private func refresh(lightChanged: Bool, replay: Bool = false) {
-        guard let light else { return }
-        let workspace = NSWorkspace.shared
-        let frames = frameProvider(displayTarget)
-        let motionChanged = reduceMotion != workspace.accessibilityDisplayShouldReduceMotion
-        reduceMotion = workspace.accessibilityDisplayShouldReduceMotion
+        let frames = screenInventory.layout.frames
+        let motionChanged = reduceMotion != screenInventory.environment.reduceMotion
+        reduceMotion = screenInventory.environment.reduceMotion
 
         // Reuse existing panels whose frame is unchanged to avoid flickering active animations
         // when another screen is toggled or plugged in.
@@ -331,20 +146,23 @@ final class MenuBarLightController: NSObject {
         panels = nextPanels
 
         for panel in panels {
-            if replay || lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
-                panel.display(light, reduceMotion: reduceMotion, replay: replay)
+            if lightChanged || motionChanged || createdIDs.contains(ObjectIdentifier(panel)) {
+                panel.display(playback.light, reduceMotion: reduceMotion, timing: playback.timing)
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
+        screenInventory.recordPlayback(.init(source: trial == nil ? .session : .trial,
+                                             visibleFrames: panels.filter(\.isVisible).map(\.frame)))
     }
 
     private func removePanels() {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
+        screenInventory.recordPlayback(.init(source: .idle))
     }
 }
 
-/// The menu bar keeps all mouse and keyboard input at either window level.
+/// Mouse and keyboard input stays with the controls under the top light.
 /// Core Animation moves the diffuser without a display link or an app-side timer.
 @MainActor
 final class MenuBarLightPanel: NSPanel {
@@ -360,8 +178,9 @@ final class MenuBarLightPanel: NSPanel {
         let overlaysMenuBar = macOSMajorVersion < 26
         strip = MenuBarLightBandView(frame: NSRect(origin: .zero, size: frame.size), overlaysMenuBar: overlaysMenuBar)
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        animationBehavior = .none
         level = overlaysMenuBar ? .statusBar : .init(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllApplications]
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -374,8 +193,10 @@ final class MenuBarLightPanel: NSPanel {
         setFrame(frame, display: false)
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, replay: Bool = false) {
-        strip.display(light, reduceMotion: reduceMotion, replay: replay)
+    fileprivate var currentColors: [CGColor]? { strip.currentColors }
+
+    func display(_ light: MenuBarLight, reduceMotion: Bool, timing: MenuBarLightTiming? = nil) {
+        strip.display(light, reduceMotion: reduceMotion, timing: timing)
     }
 }
 
@@ -385,7 +206,8 @@ final class MenuBarLightBandView: NSView {
     let band = CAGradientLayer()
     private let gradientAlphas: [CGFloat]
     private var currentLight: MenuBarLight?
-    private var currentTrialID: UUID?
+    private var timing: MenuBarLightTiming?
+    private var currentPreviewID: UUID?
     private var reduceMotion = false
 
     init(frame: NSRect, overlaysMenuBar: Bool) {
@@ -408,22 +230,27 @@ final class MenuBarLightBandView: NSView {
         if let currentLight { render(currentLight) }
     }
 
-    func display(_ light: MenuBarLight, reduceMotion: Bool, trialID: UUID? = nil, replay: Bool = false) {
-        let newTrial = trialID != nil && trialID != currentTrialID
-        currentTrialID = trialID
-        guard replay || newTrial || currentLight != light || self.reduceMotion != reduceMotion || band.frame != bounds else { return }
+    fileprivate var currentColors: [CGColor]? {
+        (band.presentation()?.colors ?? band.colors) as? [CGColor]
+    }
+
+    func display(_ light: MenuBarLight, reduceMotion: Bool, previewID: UUID? = nil, timing: MenuBarLightTiming? = nil) {
+        let newPreview = previewID != nil && previewID != currentPreviewID
+        currentPreviewID = previewID
+        guard timing != nil || newPreview || currentLight != light ||
+                self.reduceMotion != reduceMotion || band.frame != bounds else { return }
+        self.timing = timing ?? MenuBarLightTiming(startedAt: CACurrentMediaTime(), fromColors: currentColors)
         currentLight = light
         self.reduceMotion = reduceMotion
         render(light)
     }
 
     private func render(_ light: MenuBarLight) {
-        guard let (r, g, b) = DeckColorHex.rgbBytes(light.rule.color) else { return }
+        guard let timing, let (r, g, b) = DeckColorHex.rgbBytes(light.rule.color) else { return }
         let color = NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1)
         let rule = light.rule
         let peak = Float(light.brightness * rule.maxBrightness)
         let floor = max(0.19, Float(rule.minBrightness / rule.maxBrightness))
-        let oldColors = band.presentation()?.colors ?? band.colors
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -434,8 +261,9 @@ final class MenuBarLightBandView: NSView {
         band.opacity = peak
         guard !reduceMotion else { return }
 
-        if let oldColors, light.transition > 0 {
+        if let oldColors = timing.fromColors, light.transition > 0 {
             let fade = CABasicAnimation(keyPath: "colors")
+            fade.beginTime = band.convertTime(timing.startedAt, from: nil)
             fade.fromValue = oldColors
             fade.toValue = band.colors
             fade.duration = light.transition
@@ -456,6 +284,7 @@ final class MenuBarLightBandView: NSView {
             mask.addSublayer(beam)
             band.mask = mask
             let sweep = CABasicAnimation(keyPath: "position.x")
+            sweep.beginTime = beam.convertTime(timing.startedAt, from: nil)
             sweep.fromValue = width * (returns ? 0.06 : -0.48)
             sweep.toValue = width * (returns ? 0.94 : 1.48)
             sweep.duration = max(3, rule.periodSeconds) / (returns ? 2 : 1)
@@ -468,6 +297,7 @@ final class MenuBarLightBandView: NSView {
             let flash = rule.style == .flash
             let minPulseRatio: Float = (!flash && OpticalLightBarBreathFloor.isWarmAmber(hex: rule.color)) ? 0.50 : 0.36
             let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.beginTime = band.convertTime(timing.flashStartedAt ?? timing.startedAt, from: nil)
             pulse.fromValue = peak
             pulse.toValue = peak * max(floor, minPulseRatio)
             pulse.duration = max(1.5, flash ? rule.flashCycleSeconds : rule.periodSeconds) / 2

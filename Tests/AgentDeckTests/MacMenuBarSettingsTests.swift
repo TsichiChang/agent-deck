@@ -30,24 +30,31 @@ struct MacMenuBarSettingsFixture {
         persistence: any PreferenceStoring = InMemoryPreferenceStore(),
         backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()
     ) {
-        store = DeckStore(
+        let store = DeckStore(
             t3Host: .noop(availability: .unavailable),
             persistence: persistence, defaultProject: nil,
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
+        self.init(store: store, backend: backend)
+    }
+
+    init(store: DeckStore, backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()) {
+        self.store = store
         hotkeys = HotkeyCenter(store: store, backend: backend)
     }
 
     func host(
         size: NSSize = Self.minimum,
-        appearance: NSAppearance.Name? = nil
+        appearance: NSAppearance.Name? = nil,
+        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor()
     ) -> OffscreenViewHost<SettingsWindowView> {
         OffscreenViewHost(
             rootView: SettingsWindowView(
                 store: store, permissions: permissions, hotkeyCenter: hotkeys,
                 navigation: navigation, loginManager: login, harnessOnboarding: onboarding,
-                updater: updater, visibility: DeckWindowVisibility(isVisible: true)
+                updater: updater, visibility: DeckWindowVisibility(isVisible: true),
+                screenInventory: screenInventory
             ),
             size: size, appearance: appearance
         )
@@ -56,7 +63,7 @@ struct MacMenuBarSettingsFixture {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
-    private func temporaryPreferencesURL() throws -> URL {
+    func temporaryPreferencesURL() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mac-strip-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
@@ -185,7 +192,12 @@ extension SettingsConsolidationAndFocusTests {
             let host = fixture.host(size: size)
             defer { host.teardown() }
             for (query, id, label) in [
+                ("灯带高度", "menubar-light-height", "灯带高度"),
+                ("全屏", "menubar-light-full-screen", "全屏时隐藏灯带"),
+                ("临时接替", "menubar-light-displays", "跟随主屏幕"),
                 ("多屏", "menubar-light-displays", "指定屏幕"),
+                ("试灯", "menubar-light-displays", "在选中屏幕试灯"),
+                ("窗口预览", "menubar-light-rules", "预览「工作中」灯效"),
                 ("颜色过渡", "menubar-light-transition", "极柔"),
                 ("顶部灯带", "menubar-light", "启用 Mac 顶部灯带"),
                 ("屏幕灯带", "menubar-light", "启用 Mac 顶部灯带"),
@@ -219,7 +231,8 @@ extension SettingsConsolidationAndFocusTests {
         let store = fixture.store
         let settings = SettingsWindowController(
             store: store, permissions: fixture.permissions, hotkeyCenter: fixture.hotkeys,
-            harnessOnboarding: fixture.onboarding, updater: fixture.updater, loginManager: fixture.login
+            harnessOnboarding: fixture.onboarding, updater: fixture.updater,
+            screenInventory: ScreenInventoryMonitor(), loginManager: fixture.login
         )
         defer { settings.close() }
         let interaction = PopoverInteractionModel()

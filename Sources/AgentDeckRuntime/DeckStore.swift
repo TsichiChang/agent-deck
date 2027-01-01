@@ -6,6 +6,7 @@ import Foundation
 protocol ReminderClock {
     var now: Date { get }
     func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
+    func schedule(after duration: Duration, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
 }
 
 private struct SystemReminderClock: ReminderClock {
@@ -17,6 +18,16 @@ private struct SystemReminderClock: ReminderClock {
         timer.setEventHandler { MainActor.assumeIsolated { action() } }
         timer.resume()
         return AnyCancellable { timer.cancel() }
+    }
+
+    func schedule(after duration: Duration, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let deadline = ContinuousClock.now.advanced(by: duration)
+        let task = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            action()
+        }
+        return AnyCancellable { task.cancel() }
     }
 }
 
@@ -157,8 +168,8 @@ public final class DeckStore: ObservableObject {
     public var didUpdate: (() -> Void)?
     public var didTransition: ((DeckSession) -> Void)?
     public var preferencesChanged: (() -> Void)?
-    private var menuBarLightPreview: AmbientStateKey?
-    private var menuBarPreviewTask: Task<Void, Never>?
+    private var screenLightTrial: ScreenLightTrial?
+    private var menuBarPreviewTimer: AnyCancellable?
     public var ambientPreviewRequested: ((AmbientPreviewRequest) -> Void)?
     var discoverProjectsOverride: (@Sendable () async -> [DeckProject])?
     var hostVisitPollBaseInterval: Duration = .seconds(1)
@@ -467,9 +478,8 @@ public final class DeckStore: ObservableObject {
             monitorErrors: errors,
             menuBarIconEnabled: preferences.menuBarIconEnabled,
             menuBarStyle: preferences.menuBarStyle,
-            menuBarLightEnabled: preferences.menuBarLightEnabled,
-            menuBarLightPreview: menuBarLightPreview,
-            menuBarLightDisplayTarget: preferences.menuBarLightDisplayTarget,
+            screenLight: preferences.screenLight,
+            screenLightTrial: screenLightTrial,
             ambientEnabled: preferences.ambientEnabled,
             nativeAmbientEnabled: preferences.nativeAmbient,
             ambientHardwareActive: ambientHardwareActive ?? isAmbientHardwareActive,
@@ -752,15 +762,17 @@ public final class DeckStore: ObservableObject {
     public var harnessCounts: [DeckHarness: Int] { boardState.harnessCounts }
     public var selection: DeckSession? { boardState.selection }
     public func previewMenuBarLight(_ state: AmbientStateKey, duration: Duration = .seconds(3)) {
-        menuBarPreviewTask?.cancel()
-        menuBarLightPreview = state
-        refreshSurfaceSnapshot(broadcast: true)
-        menuBarPreviewTask = Task { [weak self] in
-            try? await Task.sleep(for: duration)
-            guard let self, !Task.isCancelled else { return }
-            self.menuBarLightPreview = nil
+        menuBarPreviewTimer = reminderClock.schedule(after: duration) { [weak self] in
+            guard let self else { return }
+            self.menuBarPreviewTimer = nil
+            self.screenLightTrial = nil
             self.refreshSurfaceSnapshot(broadcast: true)
         }
+        screenLightTrial = ScreenLightTrial(
+            state: state, lighting: preferences.menuBarLighting, enabled: preferences.menuBarLightEnabled,
+            activity: surfaceSnapshot.ambientActivity
+        )
+        refreshSurfaceSnapshot(broadcast: true)
     }
 
     public func previewAmbient(_ request: AmbientPreviewRequest) {
@@ -1426,8 +1438,7 @@ public final class DeckStore: ObservableObject {
             || previous.nativeAmbient != preferences.nativeAmbient
             || previous.menuBarIconEnabled != preferences.menuBarIconEnabled
             || previous.menuBarStyle != preferences.menuBarStyle
-            || previous.menuBarLightEnabled != preferences.menuBarLightEnabled
-            || previous.menuBarLightDisplayTarget != preferences.menuBarLightDisplayTarget
+            || previous.screenLight != preferences.screenLight
             || previous.lighting != preferences.lighting
             || previous.menuBarLighting != preferences.menuBarLighting
             || previous.colors != preferences.colors {

@@ -4,6 +4,7 @@ import Foundation
 /// immutable value across the snapshot, hardware and local preview timelines.
 package final class AmbientActivity: Equatable, Sendable {
     private enum Occurrence: Hashable, Sendable {
+        case aggregate(AmbientStateKey)
         case monitor(sessionID: String, watermark: SessionStateWatermark)
         case hostQuestion(sessionID: String, requestID: String)
     }
@@ -11,9 +12,49 @@ package final class AmbientActivity: Equatable, Sendable {
     package static let empty = AmbientActivity([])
 
     private let groups: [AmbientStateKey: Set<Occurrence>]
+    // Timing only. A question still replaces the monitor state in the active
+    // groups used by the menu, keyboard, and previews.
+    private let coveredMonitors: [Occurrence]
+
+    /// A higher priority signal can cover a still-pending question. Keep each
+    /// occurrence's own start until it is resolved, including sibling questions.
+    package struct OccurrenceTimes {
+        private var starts: [Occurrence: TimeInterval] = [:]
+        private var latestVisible: [AmbientStateKey: TimeInterval] = [:]
+
+        package init() {}
+
+        package mutating func observe(
+            _ activity: AmbientActivity, at now: TimeInterval, count: (AmbientStateKey) -> Int
+        ) {
+            var next: [Occurrence: TimeInterval] = [:]
+            latestVisible.removeAll(keepingCapacity: true)
+            for state in AmbientStateKey.allCases where count(state) > 0 {
+                // Public snapshots can supply just counts. In that case a continuous
+                // nonzero count is the only occurrence we can reliably identify.
+                let occurrences = activity.groups[state] ?? [.aggregate(state)]
+                for occurrence in occurrences {
+                    let start = starts[occurrence] ?? now
+                    next[occurrence] = start
+                    latestVisible[state] = max(latestVisible[state] ?? start, start)
+                }
+            }
+            // Keep only existing starts with an unchanged session and watermark.
+            // They must not set the pace of another session in the same state.
+            for occurrence in activity.coveredMonitors {
+                next[occurrence] = starts[occurrence]
+            }
+            starts = next
+        }
+
+        package func latestStart(for state: AmbientStateKey) -> TimeInterval? {
+            latestVisible[state]
+        }
+    }
 
     package init(_ sessions: [DeckSession]) {
         var groups: [AmbientStateKey: Set<Occurrence>] = [:]
+        var coveredMonitors: [Occurrence] = []
         for session in sessions {
             let state = session.effectiveAttentionState
             guard state != .idle, let key = AmbientStateKey(rawValue: state.rawValue) else { continue }
@@ -23,11 +64,15 @@ package final class AmbientActivity: Equatable, Sendable {
                 guard let id = question.blockerId else { continue }
                 groups[key, default: []].insert(.hostQuestion(sessionID: session.id, requestID: id))
             }
+            let monitor = Occurrence.monitor(sessionID: session.id, watermark: session.watermark)
             if session.pendingHostQuestions.isEmpty || session.state == .waitingInput {
-                groups[key, default: []].insert(.monitor(sessionID: session.id, watermark: session.watermark))
+                groups[key, default: []].insert(monitor)
+            } else {
+                coveredMonitors.append(monitor)
             }
         }
         self.groups = groups
+        self.coveredMonitors = coveredMonitors
     }
 
     package static func == (lhs: AmbientActivity, rhs: AmbientActivity) -> Bool {

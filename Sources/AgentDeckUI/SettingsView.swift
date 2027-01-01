@@ -9,6 +9,7 @@ struct SettingsWindowView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let store: DeckStore
+    let screenInventory: ScreenInventoryMonitor
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject var permissions: DeckPermissionsMonitor
     @ObservedObject var hotkeyCenter: HotkeyCenter
@@ -32,9 +33,11 @@ struct SettingsWindowView: View {
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
         visibility: DeckWindowVisibility,
+        screenInventory: ScreenInventoryMonitor,
         openQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.store = store
+        self.screenInventory = screenInventory
         self.preferencesSlice = store.preferencesSlice
         self.permissions = permissions
         self.hotkeyCenter = hotkeyCenter
@@ -613,7 +616,9 @@ struct SettingsWindowView: View {
         case .commands:
             CommandsView(store: store, hotkeyCenter: hotkeyCenter, highlightedEntryID: navigation.highlightedEntryID)
         case .macMenuBar:
-            MacMenuBarLightStudioContent(store: store, highlightedEntryID: navigation.highlightedEntryID)
+            MacMenuBarLightStudioContent(
+                store: store, screenInventory: screenInventory, highlightedEntryID: navigation.highlightedEntryID
+            )
         case .made90:
             Made90LightingEditor(store: store, highlightedEntryID: navigation.highlightedEntryID)
         case .profiles:

@@ -10,7 +10,7 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertTrue(original.menuBarIconEnabled)
         XCTAssertEqual(original.menuBarStyle, .smartCount)
         XCTAssertFalse(original.menuBarLightEnabled)
-        XCTAssertEqual(original.menuBarLightDisplayTarget, .all)
+        XCTAssertEqual(original.menuBarLightDisplayTarget, .primary)
 
         // All four combinations of (menuBarIconEnabled, menuBarLightEnabled) persist cleanly.
         for (iconOn, lightOn, style) in [
@@ -56,13 +56,14 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertTrue(migrated.menuBarIconEnabled)
         XCTAssertEqual(migrated.menuBarStyle, .smartCount)
         XCTAssertTrue(migrated.menuBarLightEnabled)
-        XCTAssertEqual(migrated.menuBarLightDisplayTarget, .all)
+        XCTAssertEqual(migrated.menuBarLightHeight, 24)
+        XCTAssertEqual(migrated.menuBarLightDisplayTarget, .primary)
 
         // Search entries remain discoverable for both the menu bar icon and the separate light strip settings.
         for query in ["菜单栏灯带", "灯箱", "屏幕顶部", "menu bar light"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light" && $0.pane == .macMenuBar }, query)
         }
-        for query in ["多屏", "指定屏幕", "外接", "display"] {
+        for query in ["多屏", "指定屏幕", "外接", "display", "跟随主屏幕", "主显示器", "临时接替", "手动取消"] {
             XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "menubar-light-displays" && $0.pane == .macMenuBar }, query)
         }
         for query in ["隐藏菜单栏", "菜单栏图标"] {
@@ -199,125 +200,79 @@ final class MenuBarLightTests: XCTestCase {
         XCTAssertEqual(status().lightBar, status(running: 2).lightBar)
     }
 
+    private func frames(screens: [NSRect], target: ScreenLightDisplayTarget = .all) -> [NSRect] {
+        let displays = screens.enumerated().map { index, frame in
+            ConnectedDisplayInfo(
+                identity: .init(uuid: "screen-\(index)"), displayID: UInt32(index + 1), name: "显示器 \(index + 1)",
+                frame: frame, isPrimary: index == 0, isBuiltIn: false, positionLabel: nil
+            )
+        }
+        return ScreenLightLayout(environment: ScreenEnvironment(displays: displays), selection: target).frames
+    }
+
     @MainActor
-    func testFrameUsesOnlyTheReservedMenuAreaOnEachScreen() {
+    func testTopLightUses24PointsAcrossTheFullScreenWidthRegardlessOfMenuBarHeight() {
         let laptop = NSRect(x: 0, y: 0, width: 1728, height: 1117)
-        let work = NSRect(x: 0, y: 58, width: 1728, height: 1026)
-        XCTAssertEqual(MenuBarLightController.frame(screen: laptop, visible: work),
-                       NSRect(x: 0, y: 1084, width: 1728, height: 33))
         let external = NSRect(x: -1920, y: -120, width: 1920, height: 1080)
-        let leftDock = NSRect(x: -1850, y: -120, width: 1850, height: 1056)
-        XCTAssertEqual(MenuBarLightController.frame(screen: external, visible: leftDock),
-                       NSRect(x: -1920, y: 936, width: 1920, height: 24))
-        XCTAssertNil(MenuBarLightController.frame(screen: external, visible: external))
-        XCTAssertNil(MenuBarLightController.frame(screen: laptop, visible: .zero))
-    }
-
-    @MainActor
-    func testIndependentDisplaysKeepVisibleBarsWhenAnotherScreenGoesFullScreen() {
-        let main = NSRect(x: 0, y: 0, width: 1728, height: 1117)
         let above = NSRect(x: -180, y: 1117, width: 2560, height: 1440)
-        let mainWork = NSRect(x: 0, y: 0, width: 1728, height: 1084)
-        let aboveWork = NSRect(x: -180, y: 1117, width: 2560, height: 1416)
-        let mainBar = NSRect(x: 0, y: 1084, width: 1728, height: 33)
-        let aboveBar = NSRect(x: -180, y: 2533, width: 2560, height: 24)
-
-        XCTAssertEqual(MenuBarLightController.frames(
-            screens: [(main, mainWork), (above, aboveWork)], separateSpaces: true, menuBarVisible: true
-        ), [mainBar, aboveBar])
-        XCTAssertEqual(MenuBarLightController.frames(
-            screens: [(main, main), (above, aboveWork)], separateSpaces: true, menuBarVisible: false
-        ), [aboveBar])
-        XCTAssertEqual(MenuBarLightController.frames(
-            screens: [(main, mainWork), (above, above)], separateSpaces: true, menuBarVisible: true
-        ), [mainBar])
-        XCTAssertTrue(MenuBarLightController.frames(
-            screens: [(main, main), (above, above)], separateSpaces: true, menuBarVisible: false
-        ).isEmpty)
+        XCTAssertEqual(frames(screens: [laptop, external, above]), [
+            NSRect(x: 0, y: 1093, width: 1728, height: 24),
+            NSRect(x: -1920, y: 936, width: 1920, height: 24),
+            NSRect(x: -180, y: 2533, width: 2560, height: 24)
+        ])
+        XCTAssertNil(MenuBarLightController.frame(screen: .zero))
     }
 
-    @MainActor
-    func testSharedSpacesAndMirroredScreensDoNotDuplicateTheLight() {
-        let laptop = (NSRect(x: 0, y: 0, width: 1728, height: 1117), NSRect(x: 0, y: 0, width: 1728, height: 1084))
-        let external = (NSRect(x: -1920, y: 0, width: 1920, height: 1080), NSRect(x: -1920, y: 0, width: 1920, height: 1056))
-        let laptopBar = NSRect(x: 0, y: 1084, width: 1728, height: 33)
+    func testAllScreensDeduplicatesIdenticalDesktopsAndPreservesEachTopEdge() {
+        let laptop = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let external = NSRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let laptopBar = NSRect(x: 0, y: 1093, width: 1728, height: 24)
         let externalBar = NSRect(x: -1920, y: 1056, width: 1920, height: 24)
-        XCTAssertEqual(MenuBarLightController.frames(
-            screens: [laptop, laptop], separateSpaces: true, menuBarVisible: true
-        ), [laptopBar])
-        XCTAssertEqual(MenuBarLightController.frames(
-            screens: [laptop, external], separateSpaces: false, menuBarVisible: true
-        ), [laptopBar])
-        XCTAssertEqual(MenuBarLightController.frames(
-            screens: [external, laptop], separateSpaces: false, menuBarVisible: true
-        ), [externalBar])
-        XCTAssertTrue(MenuBarLightController.frames(
-            screens: [external, laptop], separateSpaces: false, menuBarVisible: false
-        ).isEmpty)
-        XCTAssertTrue(MenuBarLightController.frames(
-            screens: [laptop], separateSpaces: true, menuBarVisible: false
-        ).isEmpty)
+        XCTAssertEqual(frames(screens: [laptop, laptop]), [laptopBar])
+        XCTAssertEqual(frames(screens: [external, laptop]), [externalBar, laptopBar])
+        XCTAssertEqual(frames(screens: [laptop]), [laptopBar])
     }
 
     func testMultiScreenDisplayTargetFiltersSpecificScreensAllScreensAndNormalizes() throws {
-        let primary = MenuBarLightController.ScreenGeometry(
-            id: "UUID-BUILTIN",
-            frame: NSRect(x: 0, y: 0, width: 1728, height: 1117),
-            visible: NSRect(x: 0, y: 0, width: 1728, height: 1084)
-        )
-        let leftExternal = MenuBarLightController.ScreenGeometry(
-            id: "UUID-DELL-LEFT",
-            frame: NSRect(x: -2560, y: 0, width: 2560, height: 1440),
-            visible: NSRect(x: -2560, y: 0, width: 2560, height: 1416)
-        )
-        let rightExternal = MenuBarLightController.ScreenGeometry(
-            id: "UUID-STUDIO-RIGHT",
-            frame: NSRect(x: 1728, y: 0, width: 2560, height: 1440),
-            visible: NSRect(x: 1728, y: 0, width: 2560, height: 1416)
-        )
-        let primaryBar = NSRect(x: 0, y: 1084, width: 1728, height: 33)
+        let primary = NSRect(x: 0, y: 0, width: 1728, height: 1117)
+        let leftExternal = NSRect(x: -2560, y: 0, width: 2560, height: 1440)
+        let rightExternal = NSRect(x: 1728, y: 0, width: 2560, height: 1440)
+        let primaryBar = NSRect(x: 0, y: 1093, width: 1728, height: 24)
         let leftBar = NSRect(x: -2560, y: 1416, width: 2560, height: 24)
         let rightBar = NSRect(x: 1728, y: 1416, width: 2560, height: 24)
         let screens = [primary, leftExternal, rightExternal]
 
         // .all displays on all 3 screens
         XCTAssertEqual(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: .all),
+            frames(screens: screens, target: .all),
             [primaryBar, leftBar, rightBar]
         )
 
         // .specific with 1 external display shows only on that display
-        let onlyRight = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["UUID-STUDIO-RIGHT"])
+        let onlyRight = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["screen-2"])
         XCTAssertEqual(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: onlyRight),
+            frames(screens: screens, target: onlyRight),
             [rightBar]
         )
 
         // .specific with a subset (2 of 3) displays only on the selected pair
-        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["UUID-BUILTIN", "UUID-DELL-LEFT"])
+        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["screen-0", "screen-1"])
         XCTAssertEqual(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: pair),
+            frames(screens: screens, target: pair),
             [primaryBar, leftBar]
         )
 
-        // .specific with a disconnected display ID produces empty bars cleanly
+        // With every chosen display disconnected, only the primary takes over.
         let unplugged = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["UUID-HOME-TV"])
-        XCTAssertTrue(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: unplugged).isEmpty
-        )
-
-        // .specific with empty selection produces empty bars cleanly
-        let noneSelected = ScreenLightDisplayTarget(mode: .specific, displayIDs: [])
-        XCTAssertTrue(
-            MenuBarLightController.frames(screens: screens, separateSpaces: true, menuBarVisible: true, target: noneSelected).isEmpty
-        )
-
-        // Shared spaces (separateSpaces == false) only renders on primary display even if a secondary is chosen
-        XCTAssertTrue(
-            MenuBarLightController.frames(screens: screens, separateSpaces: false, menuBarVisible: true, target: onlyRight).isEmpty
-        )
         XCTAssertEqual(
-            MenuBarLightController.frames(screens: screens, separateSpaces: false, menuBarVisible: true, target: pair),
+            frames(screens: screens, target: unplugged),
+            [primaryBar]
+        )
+
+        // Clearing the last selection returns to the primary display.
+        let noneSelected = ScreenLightDisplayTarget(mode: .specific, displayIDs: [])
+        XCTAssertEqual(
+            frames(screens: screens, target: noneSelected),
             [primaryBar]
         )
 
@@ -428,6 +383,7 @@ final class MenuBarLightTests: XCTestCase {
         ]
         for (version, level, alphas) in cases {
             let panel = MenuBarLightPanel(frame: frame, macOSMajorVersion: version)
+            XCTAssertEqual(panel.animationBehavior, .none, "窗口应从第一帧起占满屏宽，动画仅作用于灯效图层")
             panel.display(light, reduceMotion: false)
             XCTAssertEqual(panel.level, level, "macOS \(version)")
             XCTAssertTrue(panel.ignoresMouseEvents)
@@ -462,6 +418,8 @@ final class MenuBarLightTests: XCTestCase {
             XCTAssertEqual(panel.level, .statusBar)
         }
         XCTAssertTrue(panel.collectionBehavior.contains(.ignoresCycle))
+        XCTAssertTrue(panel.collectionBehavior.contains([.canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary]))
+        XCTAssertFalse(panel.collectionBehavior.contains(.fullScreenNone))
         let light = try XCTUnwrap(MenuBarLight(tone: .running, lighting: .standard))
         panel.display(light, reduceMotion: false)
         let band = try XCTUnwrap(panel.contentView?.layer?.sublayers?.first as? CAGradientLayer)

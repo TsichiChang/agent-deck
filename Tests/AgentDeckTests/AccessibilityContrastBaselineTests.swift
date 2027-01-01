@@ -727,7 +727,8 @@ final class AccessibilityContrastBaselineTests: XCTestCase {
                 loginManager: loginManager,
                 harnessOnboarding: onboarding,
                 updater: updater,
-                visibility: visibility
+                visibility: visibility,
+                screenInventory: ScreenInventoryMonitor()
             ),
             size: NSSize(width: 840, height: 660)
         )

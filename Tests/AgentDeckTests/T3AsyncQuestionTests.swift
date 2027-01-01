@@ -493,6 +493,57 @@ final class T3AsyncQuestionTests: XCTestCase {
         }
     }
 
+    func testMacLightTrialDoesNotReplayWorkingFlashAfterSameSessionAnswersAsyncQuestion() async throws {
+        try await withStore { store, _, execute in
+            let clock = TestReminderClock()
+            let now = clock.mediaTimeSource()
+            store.reminderClock = clock
+            var lighting = store.preferences.menuBarLighting
+            lighting.rules["working"]?.style = .flash
+            lighting.rules["working"]?.flashCount = 1
+            XCTAssertTrue(store.edit(.updateMenuBarLighting(lighting)))
+            let fixture = try MacLightDisplayFixture(settings: .init(store: store), mediaTime: now)
+            defer { fixture.shutdown() }
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press("启用 Mac 顶部灯带")
+            store.ingestSnapshot(working)
+            let original = try XCTUnwrap(store.sessions.first)
+            XCTAssertEqual(original.id, canonicalID)
+            clock.advance(by: 0.75)
+            XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
+            clock.advance(by: 1.25)
+            XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
+            try host.press("在选中屏幕试灯")
+            clock.advance(by: 1)
+            execute(ask("q1"))
+            await TestSupport.waitUntil { store.pendingCount == 1 }
+            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
+            XCTAssertEqual(store.sessions.first?.watermark, original.watermark)
+            XCTAssertEqual(store.runningCount, 0)
+            XCTAssertFalse(store.surfaceSnapshot.ambientActivity.contains(.working))
+            clock.advance(by: 1.75)
+            execute(answer)
+            await TestSupport.waitUntil { store.runningCount == 1 }
+            XCTAssertTrue(store.attentionQueue.isEmpty)
+            XCTAssertEqual(store.sessions.first?.watermark, original.watermark)
+            XCTAssertEqual(try fixture.stripColor(), "FFB800")
+            clock.advance(by: 0.25)
+            XCTAssertEqual(try fixture.stripColor(), "2484FF")
+            XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
+            clock.advance(by: 0.5)
+            XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
+
+            let next = TestSupport.aggregate(id: id, harness: .codex, state: .working, cwd: "/tmp/alpha",
+                                             title: "Task", updatedAt: clock.now.ISO8601Format(), turnGeneration: 2)
+            store.ingestSnapshot(.init(capturedAt: next.updatedAt, sessions: [next]))
+            XCTAssertEqual(store.sessions.first?.id, canonicalID)
+            XCTAssertNotEqual(store.sessions.first?.watermark, original.watermark)
+            clock.advance(by: 0.75)
+            XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
+        }
+    }
+
     func testReplacementQuestionRestartsFlashBetweenSnapshots() async throws {
         try await withStore { store, _, execute in
             store.ingestSnapshot(working)

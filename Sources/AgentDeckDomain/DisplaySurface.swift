@@ -40,6 +40,23 @@ package enum KeyboardLightStatus {
     }
 }
 
+/// Freeze the inputs used to pick a contrasting trial effect. Session counts,
+/// lighting preferences and display selection in subsequent snapshots stay live.
+package struct ScreenLightTrial: Equatable, Sendable {
+    package let state: AmbientStateKey
+    package let lighting: AmbientLightingConfig
+    package let excludedColor: String?
+
+    package init(state: AmbientStateKey, lighting: AmbientLightingConfig, enabled: Bool, activity: AmbientActivity) {
+        self.state = state
+        self.lighting = lighting.normalized()
+        let active = AmbientActivity.highestPriority(
+            in: self.lighting, includeIdle: false, isActive: activity.contains
+        )
+        excludedColor = enabled ? active.map { lighting.rule(for: $0).color } : nil
+    }
+}
+
 /// Unified, device-agnostic state snapshot broadcast to every registered `DisplaySurface`.
 public struct DeckSurfaceSnapshot: Equatable, Sendable {
     public let sessions: [DeckSession]
@@ -58,9 +75,13 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
     public let menuBarIconEnabled: Bool
     public let menuBarStyle: MenuBarDisplayStyle
     /// Transient override for the screen strip only. Never changes the menu badge or Session counts.
-    public let menuBarLightPreview: AmbientStateKey?
-    public let menuBarLightEnabled: Bool
-    public let menuBarLightDisplayTarget: ScreenLightDisplayTarget
+    public var menuBarLightPreview: AmbientStateKey? { screenLightTrial?.state }
+    package let screenLightTrial: ScreenLightTrial?
+    package let screenLight: ScreenLightSettings
+    public var menuBarLightEnabled: Bool { screenLight.enabled }
+    public var menuBarLightHeight: Int { screenLight.height }
+    public var menuBarLightHideInFullScreen: Bool { screenLight.hideInFullScreen }
+    public var menuBarLightDisplayTarget: ScreenLightDisplayTarget { screenLight.target }
     public let ambientEnabled: Bool
     public let nativeAmbientEnabled: Bool
     public let ambientHardwareActive: Bool
@@ -99,8 +120,10 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         menuBarIconEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
         menuBarLightEnabled: Bool = false,
+        menuBarLightHeight: Int = ScreenLightHeight.standard,
+        menuBarLightHideInFullScreen: Bool = false,
         menuBarLightPreview: AmbientStateKey? = nil,
-        menuBarLightDisplayTarget: ScreenLightDisplayTarget = .all,
+        menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
@@ -124,9 +147,13 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
             monitorErrors: monitorErrors,
             menuBarIconEnabled: menuBarIconEnabled,
             menuBarStyle: menuBarStyle,
-            menuBarLightEnabled: menuBarLightEnabled,
-            menuBarLightPreview: menuBarLightPreview,
-            menuBarLightDisplayTarget: menuBarLightDisplayTarget,
+            screenLight: ScreenLightSettings(enabled: menuBarLightEnabled, height: menuBarLightHeight,
+                                             hideInFullScreen: menuBarLightHideInFullScreen,
+                                             target: menuBarLightDisplayTarget),
+            screenLightTrial: menuBarLightPreview.map {
+                ScreenLightTrial(state: $0, lighting: menuBarLighting ?? lighting, enabled: menuBarLightEnabled,
+                                 activity: AmbientActivity(sessions))
+            },
             ambientEnabled: ambientEnabled,
             nativeAmbientEnabled: nativeAmbientEnabled,
             ambientHardwareActive: ambientHardwareActive,
@@ -153,9 +180,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         monitorErrors: [String] = [],
         menuBarIconEnabled: Bool = true,
         menuBarStyle: MenuBarDisplayStyle = .smartCount,
-        menuBarLightEnabled: Bool = false,
-        menuBarLightPreview: AmbientStateKey? = nil,
-        menuBarLightDisplayTarget: ScreenLightDisplayTarget = .all,
+        screenLight: ScreenLightSettings,
+        screenLightTrial: ScreenLightTrial? = nil,
         ambientEnabled: Bool = true,
         nativeAmbientEnabled: Bool = false,
         ambientHardwareActive: Bool = false,
@@ -246,9 +272,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
         self.monitorErrors = monitorErrors
         self.menuBarIconEnabled = menuBarIconEnabled
         self.menuBarStyle = menuBarStyle
-        self.menuBarLightEnabled = menuBarLightEnabled
-        self.menuBarLightPreview = menuBarLightPreview
-        self.menuBarLightDisplayTarget = menuBarLightDisplayTarget.normalized()
+        self.screenLight = screenLight
+        self.screenLightTrial = screenLightTrial
         self.ambientEnabled = ambientEnabled
         self.nativeAmbientEnabled = nativeAmbientEnabled
         self.ambientHardwareActive = ambientHardwareActive
@@ -278,9 +303,8 @@ public struct DeckSurfaceSnapshot: Equatable, Sendable {
               lhs.isMonitorConnected == rhs.isMonitorConnected,
               lhs.menuBarIconEnabled == rhs.menuBarIconEnabled,
               lhs.menuBarStyle == rhs.menuBarStyle,
-              lhs.menuBarLightEnabled == rhs.menuBarLightEnabled,
-              lhs.menuBarLightPreview == rhs.menuBarLightPreview,
-              lhs.menuBarLightDisplayTarget == rhs.menuBarLightDisplayTarget,
+              lhs.screenLight == rhs.screenLight,
+              lhs.screenLightTrial == rhs.screenLightTrial,
               lhs.ambientEnabled == rhs.ambientEnabled,
               lhs.nativeAmbientEnabled == rhs.nativeAmbientEnabled,
               lhs.ambientHardwareActive == rhs.ambientHardwareActive,

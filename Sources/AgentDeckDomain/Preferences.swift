@@ -136,8 +136,42 @@ public enum MenuBarDisplayStyle: String, Codable, CaseIterable, Identifiable, Se
     }
 }
 
+/// Shared height of the Mac top light, in screen points.
+public enum ScreenLightHeight {
+    public static let standard = 24
+    public static let range = 8...64
+
+    static func normalized(_ points: Int) -> Int {
+        min(range.upperBound, max(range.lowerBound, points))
+    }
+}
+
+/// Saved placement settings travel together. The temporary trial has its own lifetime.
+package struct ScreenLightSettings: Equatable, Sendable {
+    package let enabled: Bool
+    package let height: Int
+    package let hideInFullScreen: Bool
+    package let target: ScreenLightDisplayTarget
+
+    package init(enabled: Bool, height: Int = ScreenLightHeight.standard,
+                 hideInFullScreen: Bool = false, target: ScreenLightDisplayTarget = .primary) {
+        self.enabled = enabled
+        self.height = ScreenLightHeight.normalized(height)
+        self.hideInFullScreen = hideInFullScreen
+        self.target = target.normalized()
+    }
+}
+
+extension DeckPreferences {
+    package var screenLight: ScreenLightSettings {
+        ScreenLightSettings(enabled: menuBarLightEnabled, height: menuBarLightHeight,
+                            hideInFullScreen: menuBarLightHideInFullScreen, target: menuBarLightDisplayTarget)
+    }
+}
+
 public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
     public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
+        case primary
         case all
         case specific
 
@@ -145,6 +179,7 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
         public var title: String {
             switch self {
+            case .primary: "跟随主屏幕"
             case .all: "所有屏幕"
             case .specific: "指定屏幕"
             }
@@ -152,20 +187,44 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
         public var subtitle: String {
             switch self {
-            case .all: "在所有带菜单栏的屏幕上同时展示"
-            case .specific: "仅在勾选的屏幕上展示"
+            case .primary: "跟随 macOS 主显示器"
+            case .all: "新接入的屏幕自动加入"
+            case .specific: "勾选一台或多台屏幕"
             }
         }
     }
 
-    public var mode: Mode = .all
+    public var mode: Mode = .primary
     public var displayIDs: [String] = []
     public var displayNames: [String: String] = [:]
+    // Keep original IDs as keys so upgrading never changes an existing selection.
+    package struct DeviceIdentity: Codable, Equatable, Sendable {
+        package var hardwareID: String?
+        package var uuid: String?
+        package var hardwareConflict = false
+        package var uuidConflict = false
+        // A different display was confirmed on another port while this UUID was in use.
+        package var excludedHardwareID: String?
+        // A second display may claim the old port in a later inventory update.
+        package var previousUUIDs: Set<String>?
+        // Keep the old port's conflicts when switching UUIDs. Optional for existing preferences.
+        package var previousUUIDConflicts: Set<String>?
 
-    public static let all = ScreenLightDisplayTarget(mode: .all, displayIDs: [], displayNames: [:])
+        package init(hardwareID: String? = nil, uuid: String? = nil,
+                     hardwareConflict: Bool = false, uuidConflict: Bool = false) {
+            self.hardwareID = hardwareID
+            self.uuid = uuid
+            self.hardwareConflict = hardwareConflict
+            self.uuidConflict = uuidConflict
+        }
+    }
+    package var identities: [String: DeviceIdentity] = [:]
+
+    public static let primary = ScreenLightDisplayTarget(mode: .primary)
+    public static let all = ScreenLightDisplayTarget(mode: .all)
 
     public init(
-        mode: Mode = .all,
+        mode: Mode = .primary,
         displayIDs: [String] = [],
         displayNames: [String: String] = [:]
     ) {
@@ -176,17 +235,38 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        mode = try values.decodeIfPresent(Mode.self, forKey: .mode) ?? .all
+        mode = try values.decodeIfPresent(Mode.self, forKey: .mode) ?? .primary
         displayIDs = try values.decodeIfPresent([String].self, forKey: .displayIDs) ?? []
         displayNames = try values.decodeIfPresent([String: String].self, forKey: .displayNames) ?? [:]
+        identities = try values.decodeIfPresent([String: DeviceIdentity].self, forKey: .identities) ?? [:]
     }
 
-    public func includes(displayID: String) -> Bool {
+    /// Query saved keys and known hardware aliases. Resolving a connected device
+    /// also requires checking both identifiers against the live inventory.
+    public func includes(displayID: String, isPrimary: Bool = false) -> Bool {
+        includes(isPrimary: isPrimary) { id in
+            if id == displayID { return true }
+            guard identities[id]?.hardwareConflict != true else { return false }
+            return identities[id]?.hardwareID == displayID || Self.matchesHardware(id, hardwareID: displayID)
+        }
+    }
+
+    package static func matchesHardware(_ id: String, hardwareID: String) -> Bool {
+        if id == hardwareID { return true }
+        // A legacy cg-vendor-model-serial-displayID has an unstable final number.
+        guard hardwareID.hasPrefix("cg-"), hardwareID.split(separator: "-").count == 4,
+              id.hasPrefix(hardwareID + "-") else { return false }
+        return UInt32(id.dropFirst(hardwareID.count + 1)) != nil
+    }
+
+    package func includes(isPrimary: Bool, matches: (String) -> Bool) -> Bool {
         switch mode {
+        case .primary:
+            return isPrimary
         case .all:
             return true
         case .specific:
-            return displayIDs.contains(displayID)
+            return displayIDs.contains(where: matches)
         }
     }
 
@@ -195,6 +275,7 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         let cleanIDs = displayIDs
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
+        if mode == .specific && cleanIDs.isEmpty { return .primary }
         var cleanNames: [String: String] = [:]
         for id in cleanIDs {
             if let rawName = displayNames[id]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -202,11 +283,13 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
                 cleanNames[id] = rawName
             }
         }
-        return ScreenLightDisplayTarget(
+        var result = ScreenLightDisplayTarget(
             mode: mode,
             displayIDs: cleanIDs,
             displayNames: cleanNames
         )
+        result.identities = identities.filter { seen.contains($0.key) }
+        return result
     }
 }
 
@@ -269,7 +352,9 @@ public struct DeckPreferences: Codable, Equatable, Sendable {
     public var menuBarIconEnabled: Bool = true
     public var menuBarStyle: MenuBarDisplayStyle = .smartCount
     public var menuBarLightEnabled: Bool = false
-    public var menuBarLightDisplayTarget: ScreenLightDisplayTarget = .all
+    public var menuBarLightHeight = ScreenLightHeight.standard
+    public var menuBarLightHideInFullScreen = false
+    public var menuBarLightDisplayTarget: ScreenLightDisplayTarget = .primary
     public var openWindowOnLaunch: Bool = true
     public var autoCheckUpdates: Bool = true
     public var colors: [String: String] = [:]
@@ -341,6 +426,8 @@ extension DeckPreferences {
         case menuBarIconEnabled
         case menuBarStyle
         case menuBarLightEnabled
+        case menuBarLightHeight
+        case menuBarLightHideInFullScreen
         case menuBarLightDisplayTarget
         case openWindowOnLaunch
         case autoCheckUpdates
@@ -397,7 +484,11 @@ extension DeckPreferences {
         } else {
             menuBarLightEnabled = (rawMenuBarStyle == "lightBar")
         }
-        menuBarLightDisplayTarget = (try values.decodeIfPresent(ScreenLightDisplayTarget.self, forKey: .menuBarLightDisplayTarget) ?? .all).normalized()
+        menuBarLightHeight = ScreenLightHeight.normalized(
+            try values.decodeIfPresent(Int.self, forKey: .menuBarLightHeight) ?? ScreenLightHeight.standard
+        )
+        menuBarLightHideInFullScreen = try values.decodeIfPresent(Bool.self, forKey: .menuBarLightHideInFullScreen) ?? false
+        menuBarLightDisplayTarget = (try values.decodeIfPresent(ScreenLightDisplayTarget.self, forKey: .menuBarLightDisplayTarget) ?? .primary).normalized()
         openWindowOnLaunch = try values.decodeIfPresent(Bool.self, forKey: .openWindowOnLaunch) ?? true
         autoCheckUpdates = try values.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
         colors = try values.decodeIfPresent([String: String].self, forKey: .colors) ?? [:]
@@ -424,6 +515,8 @@ extension DeckPreferences {
         try container.encode(menuBarIconEnabled, forKey: .menuBarIconEnabled)
         try container.encode(menuBarStyle, forKey: .menuBarStyle)
         try container.encode(menuBarLightEnabled, forKey: .menuBarLightEnabled)
+        try container.encode(menuBarLightHeight, forKey: .menuBarLightHeight)
+        try container.encode(menuBarLightHideInFullScreen, forKey: .menuBarLightHideInFullScreen)
         try container.encode(menuBarLightDisplayTarget, forKey: .menuBarLightDisplayTarget)
         try container.encode(openWindowOnLaunch, forKey: .openWindowOnLaunch)
         try container.encode(autoCheckUpdates, forKey: .autoCheckUpdates)
@@ -448,6 +541,8 @@ public enum PreferenceEdit {
     case onboarding(OnboardingPreferences)
     case onboardingReminder(OnboardingPreferences.ReminderChoice)
     case menuBarIconEnabled(Bool), menuBarStyle(MenuBarDisplayStyle)
+    case menuBarLightHeight(Int)
+    case menuBarLightHideInFullScreen(Bool)
     case menuBarLightEnabled(Bool), menuBarLightDisplayTarget(ScreenLightDisplayTarget)
     case openWindowOnLaunch(Bool), autoCheckUpdates(Bool)
     case ambientEnabled(Bool)
@@ -840,6 +935,8 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
             }
         case .menuBarIconEnabled(let value): next.menuBarIconEnabled = value
         case .menuBarStyle(let style): next.menuBarStyle = style
+        case .menuBarLightHeight(let height): next.menuBarLightHeight = ScreenLightHeight.normalized(height)
+        case .menuBarLightHideInFullScreen(let value): next.menuBarLightHideInFullScreen = value
         case .menuBarLightEnabled(let value): next.menuBarLightEnabled = value
         case .menuBarLightDisplayTarget(let target): next.menuBarLightDisplayTarget = target.normalized()
         case .openWindowOnLaunch(let value): next.openWindowOnLaunch = value
@@ -968,6 +1065,7 @@ public struct PreferenceStore: PreferenceStoring, Sendable {
         next.colors = normalizedColors(value.colors)
         next.lighting = value.lighting.normalized()
         next.menuBarLighting = value.menuBarLighting.normalized()
+        next.menuBarLightHeight = ScreenLightHeight.normalized(value.menuBarLightHeight)
         next.menuBarLightDisplayTarget = value.menuBarLightDisplayTarget.normalized()
         let validCommandIDs = Set(next.commands.map(\.id))
         next.hotkeyBindings.t3Commands = next.hotkeyBindings.t3Commands.filter { validCommandIDs.contains($0.key) }

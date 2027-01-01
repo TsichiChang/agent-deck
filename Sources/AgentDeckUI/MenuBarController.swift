@@ -12,20 +12,24 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
     public let hasSyncError: Bool
     public let iconEnabled: Bool
     public let style: MenuBarDisplayStyle
-    public let lightBarEnabled: Bool
-    public let lightBarDisplayTarget: ScreenLightDisplayTarget
+    let screenLight: ScreenLightSettings
+    public var lightBarEnabled: Bool { screenLight.enabled }
+    public var lightBarDisplayTarget: ScreenLightDisplayTarget { screenLight.target }
     public let ambientActive: Bool
     public let priorityOrder: [AmbientStateKey]
     private let resolvedIndicatorState: AmbientStateKey?
-    private(set) var lightBar: MenuBarLight?
-    private var waitingFlash: AmbientActivity?
+    private(set) var sessionLight: MenuBarLight?
+    private(set) var trialLight: MenuBarLight?
+    var lightBar: MenuBarLight? { trialLight ?? sessionLight }
+    private(set) var activity = AmbientActivity.empty
 
     func shouldReplayWaitingFlash(after previous: Self?) -> Bool {
-        guard let waitingFlash, let prior = previous?.waitingFlash else { return false }
-        return waitingFlash.hasNewOccurrence(of: .waitingInput, since: prior)
+        guard sessionLight?.state == .waitingInput, sessionLight?.rule.style == .flash,
+              let previous else { return false }
+        return activity.hasNewOccurrence(of: .waitingInput, since: previous.activity)
     }
 
-    private func count(for key: AmbientStateKey) -> Int {
+    func count(for key: AmbientStateKey) -> Int {
         switch key {
         case .error: errors
         case .waitingInput: pending
@@ -53,10 +57,21 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         iconEnabled: Bool = true,
         style: MenuBarDisplayStyle,
         lightBarEnabled: Bool = false,
-        lightBarDisplayTarget: ScreenLightDisplayTarget = .all,
+        lightBarDisplayTarget: ScreenLightDisplayTarget = .primary,
         ambientActive: Bool,
         lighting: AmbientLightingConfig? = .standard,
         priorityOrder: [AmbientStateKey]? = nil
+    ) {
+        self.init(running: running, pending: pending, errors: errors, finished: finished, unknown: unknown,
+                  hasSyncError: hasSyncError, iconEnabled: iconEnabled, style: style,
+                  screenLight: ScreenLightSettings(enabled: lightBarEnabled, target: lightBarDisplayTarget),
+                  ambientActive: ambientActive, lighting: lighting, priorityOrder: priorityOrder)
+    }
+
+    private init(
+        running: Int, pending: Int, errors: Int, finished: Int, unknown: Int, hasSyncError: Bool,
+        iconEnabled: Bool, style: MenuBarDisplayStyle, screenLight: ScreenLightSettings,
+        ambientActive: Bool, lighting: AmbientLightingConfig?, priorityOrder: [AmbientStateKey]?
     ) {
         self.running = running
         self.pending = pending
@@ -66,8 +81,7 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         self.hasSyncError = hasSyncError
         self.iconEnabled = iconEnabled
         self.style = style
-        self.lightBarEnabled = lightBarEnabled
-        self.lightBarDisplayTarget = lightBarDisplayTarget.normalized()
+        self.screenLight = screenLight
         self.ambientActive = ambientActive
 
         var effectiveConfig = (lighting ?? .standard).normalized()
@@ -107,8 +121,8 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
         )
         self.resolvedIndicatorState = enabledState ?? fallbackState
 
-        if lightBarEnabled, lighting != nil, let enabledState {
-            lightBar = MenuBarLight(state: enabledState, lighting: effectiveConfig)
+        if screenLight.enabled, lighting != nil, let enabledState {
+            sessionLight = MenuBarLight(state: enabledState, lighting: effectiveConfig)
         }
     }
 
@@ -122,28 +136,24 @@ public struct MenuBarStatusSignature: Equatable, Sendable {
             hasSyncError: snapshot.hasMonitorError,
             iconEnabled: snapshot.menuBarIconEnabled,
             style: snapshot.menuBarStyle,
-            lightBarEnabled: snapshot.menuBarLightEnabled,
-            lightBarDisplayTarget: snapshot.menuBarLightDisplayTarget,
+            screenLight: snapshot.screenLight,
             ambientActive: snapshot.ambientHardwareActive,
             lighting: snapshot.menuBarLighting,
             priorityOrder: snapshot.menuBarLighting.priorityOrder
         )
         // A different question can arrive without changing the count or strip color.
-        if snapshot.menuBarLightPreview == nil, resolvedIndicatorState == .waitingInput, lightBar?.rule.style == .flash {
-            waitingFlash = snapshot.ambientActivity
-        }
+        activity = snapshot.ambientActivity
         // A brief trial overrides only the strip, even if regular lighting is off.
-        if let state = snapshot.menuBarLightPreview {
-            let liveColor = lightBar?.rule.color
+        if let trial = snapshot.screenLightTrial {
             // A working session may already be showing the trial color. Try the
             // user's other state first, even if both custom colors are identical.
             let candidates = [
-                MenuBarLight(state: state, lighting: snapshot.menuBarLighting),
-                MenuBarLight(state: .waitingInput, lighting: snapshot.menuBarLighting),
-                MenuBarLight(state: state, lighting: .standard),
+                MenuBarLight(state: trial.state, lighting: trial.lighting),
+                MenuBarLight(state: .waitingInput, lighting: trial.lighting),
+                MenuBarLight(state: trial.state, lighting: .standard),
                 MenuBarLight(state: .waitingInput, lighting: .standard)
             ]
-            lightBar = candidates.compactMap { $0 }.first { $0.rule.color != liveColor && $0.brightness > 0 }
+            trialLight = candidates.compactMap { $0 }.first { $0.rule.color != trial.excludedColor && $0.brightness > 0 }
         }
     }
 }
@@ -297,7 +307,8 @@ package final class MenuBarController: NSObject, DisplaySurface {
     private let actions: Actions
     private let statusItem: NSStatusItem
     private var firstCloseHint: NonActivatingFloatingPanel?
-    private let lightBar = MenuBarLightController()
+    private let lightBar: MenuBarLightController
+    package var screenInventory: ScreenInventoryMonitor { lightBar.screenInventory }
     private let interaction = PopoverInteractionModel()
     private let panelHost: FloatingPanelHost<TopAnchoredHostingController<MenuBarPopoverView>>
     private var lastSignature: MenuBarStatusSignature?
@@ -329,12 +340,14 @@ package final class MenuBarController: NSObject, DisplaySurface {
         permissions: DeckPermissionsMonitor,
         updater: AppUpdater,
         actions: Actions,
+        lightBar: MenuBarLightController = MenuBarLightController(),
         monitorBackend: any DismissMonitorBackend = LiveDismissMonitorBackend.shared
     ) {
         self.store = store
         self.permissions = permissions
         self.updater = updater
         self.actions = actions
+        self.lightBar = lightBar
         self.panelHost = FloatingPanelHost(
             configuration: .menuBarPopover,
             monitorBackend: monitorBackend
@@ -350,6 +363,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         lightBar.visibilityChanged = { [weak self] in self?.updateStatusItem(force: true) }
+        screenInventory.trackSelection(in: store)
         store.registerSurface(interaction)
         store.registerSurface(self)
         updateStatusItem(force: true)
@@ -375,7 +389,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         if !force, lastSignature == signature { return }
         let replay = signature.shouldReplayWaitingFlash(after: lastSignature)
         lastSignature = signature
-        lightBar.update(signature.lightBar, displayTarget: signature.lightBarDisplayTarget, replay: replay)
+        lightBar.update(signature, replay: replay)
 
         if statusItem.isVisible != signature.iconEnabled {
             if !signature.iconEnabled {
@@ -499,7 +513,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     package func shutdown() {
         hideFirstCloseHint()
         closePanel()
-        lightBar.update(nil)
+        lightBar.stop()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
