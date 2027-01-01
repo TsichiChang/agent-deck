@@ -131,14 +131,17 @@ MADE90 硬件协议与研究文档见：
 
 ## 发布新版与自动更新链路
 
-发布遵循**先同步并推送 `main`，再打 tag 并发布 GitHub Release** 的顺序，保证 `main` 始终最新：
+发布遵循**在已通过检查的提交上单次构建签名并打包、使用与包内一致版本的 Node 完成正式包检查与本机真实验收、复核绑定与 SHA-256 后直接上传已验收原包**的顺序。构建时通过 `./build.sh --version ... --build ...` 注入版本号和构建号，不在测试后额外修改或提交 `Info.plist`，确保发布标签与候选包指向同一已测提交：
 
 ```sh
-# 本地一键发布（检查 main 同步 -> ./test.sh -> 更新 Info.plist -> 本机证书签名构建打包 -> push main -> 打 tag 推送 -> 发布 GitHub Release -> 安装本机）
+# 本地一键正式发布（完整 L1-L3 -> 核心 P0 L4 -> 单次构建签名打包 -> 同版本 Node 正式包检查 -> 本机真实多 Agent 验收 -> 复核任务/提交/版本/构建号/ZIP SHA-256 -> push main -> 打 tag 推送 -> 上传原包发布）
 ./scripts/release.sh v0.2.1 --install
 
-# 仅本地试构建、签名校验、打包 .zip 与 SHA256SUMS.txt（不提交、不推送、不发布）
-./scripts/release.sh v0.2.1 --dry-run
+# 不推送标签、不创建公开发行版的完整正式发布演练（拒绝 --skip-tests 与 GitHub 人工跳过，输出结构化判定报告）
+./scripts/release.sh v0.2.1 --drill --verdict-out .build/test-results/local-release-verdict.json
+
+# 仅本地试构建、签名校验、打包 .zip 与 SHA256SUMS.txt（不提交、不推送、不发布；--skip-tests 仅限 --dry-run）
+./scripts/release.sh v0.2.1 --dry-run --skip-tests
 
 # 隔离验收待发布签名 ZIP（校验来源/SHA-256、签名、版本、资源、内置 Node 一致性、零测试入口及独立 --profile 启停）
 node scripts/testing/verify-release-package.mjs \
