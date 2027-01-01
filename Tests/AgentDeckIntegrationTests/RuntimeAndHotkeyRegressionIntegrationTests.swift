@@ -9,6 +9,12 @@ import Made90Lighting
 import SQLite3
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+}
+
 final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
     // MARK: - Bundled Node Priority & Full Recursive Runtime Stamp
 

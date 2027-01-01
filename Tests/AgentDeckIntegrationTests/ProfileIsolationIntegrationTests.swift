@@ -1,8 +1,13 @@
 import AgentDeckDomain
 @testable import AgentDeckRuntime
 @testable import AgentDeckUI
+import AgentDeckTestSupport
 import Foundation
 import XCTest
+
+private extension DeckHarness {
+    static let codex = TestHarnessFixtures.codex
+}
 
 final class ProfileIsolationIntegrationTests: XCTestCase {
     @MainActor

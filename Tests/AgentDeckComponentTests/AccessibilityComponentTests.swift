@@ -6,6 +6,10 @@ import AppKit
 import SwiftUI
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+}
+
 @MainActor
 final class AccessibilityComponentTests: XCTestCase {
     func testMenuBarPreviewKeepsFaceVisibleWhenAppearanceChangesWithStatusDot() throws {

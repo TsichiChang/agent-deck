@@ -9,6 +9,10 @@ import ServiceManagement
 import SwiftUI
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+}
+
 @MainActor
 final class SettingsWindowComponentTests: XCTestCase {
     private let made90WindowSizes = [

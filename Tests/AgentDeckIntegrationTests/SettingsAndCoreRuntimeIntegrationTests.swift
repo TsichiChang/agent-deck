@@ -9,6 +9,11 @@ import Foundation
 import Made90Lighting
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+}
+
 final class SettingsAndCoreRuntimeIntegrationTests: XCTestCase {
     private var tempDirs: [URL] = []
 
