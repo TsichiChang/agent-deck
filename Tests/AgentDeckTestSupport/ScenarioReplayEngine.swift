@@ -288,6 +288,8 @@ package struct ScenarioStoreExpectation: Codable, Equatable, Sendable {
     package var notificationDelta: Int?
     package var jumpCountTotal: Int?
     package var sessionCount: Int?
+    package var instanceCount: Int?
+    package var blindSpots: [String]?
 }
 
 package struct ScenarioStepExpectation: Codable, Equatable, Sendable {
@@ -324,6 +326,7 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var entryMethod: String
     package var secondaryEntryMethods: [String]?
     package var entryPoint: String?
+    package var entryPointId: String?
     package var countsTowardNativeCoverage: Bool
     package var host: ScenarioHostSpec
     package var monitorProtocolVersion: String
@@ -334,6 +337,23 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var turns: [ScenarioTurnDeclaration]
     package var steps: [ScenarioStepSpec]
     package var linkedCases: [String]?
+
+    package var formattedEntryPoint: String {
+        if let entryPointId, !entryPointId.isEmpty {
+            return "\(harness):\(entryPointId)"
+        }
+        return "\(harness):\(entryMethod)"
+    }
+
+    package var resolvedEntryLabel: String {
+        if let entryPointId, !entryPointId.isEmpty {
+            return "\(harness):\(entryPointId)"
+        }
+        if let entryPoint, !entryPoint.isEmpty {
+            return entryPoint
+        }
+        return entryMethod
+    }
 }
 
 /// Lossless JSON container so Swift can round-trip mutated `ScenarioSpec` (including `protocolEvents`)
@@ -392,6 +412,7 @@ private struct NodeMonitorReplayStep: Decodable, Sendable {
     let entry: String?
     let timestampMs: Int64
     let timestampIso: String
+    let totalAdvanceMs: Int?
     let hadProtocolEvents: Bool
     let snapshot: MonitorSnapshot
 }
@@ -627,8 +648,9 @@ package enum ScenarioReplayEngine {
                 throw ScenarioReplayError.missingSnapshotForStep(step.stepId)
             }
 
-            if let advanceMs = step.advanceMs, advanceMs > 0 {
-                clock.advance(byMilliseconds: advanceMs)
+            let effectiveAdvanceMs = monitorStep.totalAdvanceMs ?? step.advanceMs ?? 0
+            if effectiveAdvanceMs > 0 {
+                clock.advance(byMilliseconds: effectiveAdvanceMs)
             }
 
             let notificationsBefore = notificationCountTotal
@@ -665,7 +687,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
-                    entry: monitorStep.entry ?? scenario.entryPoint ?? scenario.entryMethod,
+                    entry: monitorStep.entry ?? scenario.resolvedEntryLabel,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,
@@ -882,12 +904,19 @@ package enum ScenarioReplayEngine {
             check("displayState", expected: expect.displayState, actual: session.displayState.rawValue)
             check("state", expected: expect.state, actual: session.state.rawValue)
             let rootID = session.rootInstanceId ?? session.id
-            let rootTurnGen = (session.instances.first { $0.instanceId == rootID } ?? session.instances.first)?.turnGeneration ?? 0
+            let rootInstance = session.instances.first { $0.instanceId == rootID } ?? session.instances.first
+            let rootTurnGen = rootInstance?.turnGeneration ?? 0
             check("turnGeneration", expected: expect.turnGeneration, actual: rootTurnGen)
             check("hasUnseenFinished", expected: expect.hasUnseenFinished, actual: session.hasUnseenFinished)
             check("hasUnseenError", expected: expect.hasUnseenError, actual: session.hasUnseenError)
             check("inAttentionQueue", expected: expect.inAttentionQueue, actual: store.attentionQueue.contains { $0.id == sessionID })
             check("pendingBlockerCount", expected: expect.pendingBlockerCount, actual: session.pendingBlockers.count)
+            check("instanceCount", expected: expect.instanceCount, actual: session.instances.count)
+            if let expectedBlindSpots = expect.blindSpots {
+                let actualBlindSpots = Array(Set(rootInstance?.blindSpots ?? [])).sorted()
+                let sortedExpected = Array(Set(expectedBlindSpots)).sorted()
+                check("blindSpots", expected: sortedExpected, actual: actualBlindSpots)
+            }
         }
 
         return failures

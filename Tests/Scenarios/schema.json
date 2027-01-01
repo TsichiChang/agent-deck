@@ -79,9 +79,19 @@
           "extension",
           "gateway",
           "plugin",
-          "t3_sqlite"
+          "t3_sqlite",
+          "t3_host_correlation"
         ]
       }
+    },
+    "entryPoint": {
+      "type": "string",
+      "minLength": 1
+    },
+    "entryPointId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Independent harness entry point identifier matching Tests/Scenarios/declarations/<harness>.json (e.g. interactive_terminal_plugin)."
     },
     "countsTowardNativeCoverage": {
       "type": "boolean",
@@ -273,7 +283,6 @@
           "description": "Sanitized raw native adapter events fed into the real bundled adapter.",
           "items": {
             "type": "object",
-            "required": ["event"],
             "properties": {
               "sessionId": { "type": "string" },
               "occurred_at": { "type": "string" },
