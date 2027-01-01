@@ -370,6 +370,66 @@
       ],
       "removedIds": [],
       "renamed": []
+    },
+    {
+      "baseCommit": "ce648c20e8816e7bd1ec08473a661c5346eabc7f",
+      "headCommit": "ac746c936db77b631b53260be2736a29bb08701b",
+      "note": "Add DeckAppShellSeamTests and L4 runner tests from #100",
+      "summary": {
+        "unchanged": 827,
+        "added": 7,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 91,
+          "headCount": 95,
+          "delta": 4
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 699,
+          "headCount": 702,
+          "delta": 3
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 2,
+          "headCount": 2,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::CLI --help documents --layer L4 and --all-layers and rejects invalid layer names",
+        "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::L4 controlled UI timeout retries once -> flaky (never passed); business assertion fails without retry; report is sanitized with screenshot + xcresult",
+        "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::L4 runner classifies macOS UI Testing Automation Mode / LocalAuthentication block as environment_error (exit 5)",
+        "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::daily default selection never discovers or runs L4; --layer L4 runs only L4; --all-layers runs daily + L4",
+        "swift:AgentDeckTests.DeckAppShellSeamTests/testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak",
+        "swift:AgentDeckTests.DeckAppShellSeamTests/testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment",
+        "swift:AgentDeckTests.DeckAppShellSeamTests/testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation"
+      ],
+      "removedIds": [],
+      "renamed": []
     }
   ]
 }

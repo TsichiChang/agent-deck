@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "commit": "ce648c20e8816e7bd1ec08473a661c5346eabc7f",
+  "commit": "ac746c936db77b631b53260be2736a29bb08701b",
   "selection": {
     "suites": [
       "all"
@@ -11,8 +11,8 @@
   "reason": null,
   "summary": {
     "suiteCount": 6,
-    "discoveredCases": 827,
-    "selectedCases": 827,
+    "discoveredCases": 834,
+    "selectedCases": 834,
     "emptySuites": 0,
     "failedSuites": 0,
     "filteredOutSuites": 0
@@ -45,8 +45,8 @@
       "layer": "legacy",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 699,
-      "selectedCount": 699
+      "discoveredCount": 702,
+      "selectedCount": 702
     },
     {
       "id": "swift:AgentDeckUnitTests",
@@ -75,8 +75,8 @@
       "layer": "node",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 91,
-      "selectedCount": 91
+      "discoveredCount": 95,
+      "selectedCount": 95
     }
   ],
   "cases": [
@@ -1079,6 +1079,36 @@
       "container": "DashboardRhythmAndCommandsTests",
       "name": "testWindowDefaultSizeAndInspectorPrimaryActionHierarchy",
       "swiftIdentifier": "AgentDeckTests.DashboardRhythmAndCommandsTests/testWindowDefaultSizeAndInspectorPrimaryActionHierarchy"
+    },
+    {
+      "id": "swift:AgentDeckTests.DeckAppShellSeamTests/testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "layer": "legacy",
+      "container": "DeckAppShellSeamTests",
+      "name": "testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak",
+      "swiftIdentifier": "AgentDeckTests.DeckAppShellSeamTests/testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak"
+    },
+    {
+      "id": "swift:AgentDeckTests.DeckAppShellSeamTests/testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "layer": "legacy",
+      "container": "DeckAppShellSeamTests",
+      "name": "testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment",
+      "swiftIdentifier": "AgentDeckTests.DeckAppShellSeamTests/testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment"
+    },
+    {
+      "id": "swift:AgentDeckTests.DeckAppShellSeamTests/testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation",
+      "suite": "swift:AgentDeckTests",
+      "runner": "swift",
+      "target": "AgentDeckTests",
+      "layer": "legacy",
+      "container": "DeckAppShellSeamTests",
+      "name": "testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation",
+      "swiftIdentifier": "AgentDeckTests.DeckAppShellSeamTests/testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation"
     },
     {
       "id": "swift:AgentDeckTests.DisplayCopyTests/testDeliberateLightBarReleaseIsDistinctFromMissingHardware",
@@ -8295,6 +8325,54 @@
       "container": "Tests/TestInfraTests/test-inventory.test.mjs",
       "suitePath": [],
       "name": "discoverSwiftSuites matches live swift test list 1:1 on this commit",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::CLI --help documents --layer L4 and --all-layers and rejects invalid layer names",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "suitePath": [],
+      "name": "CLI --help documents --layer L4 and --all-layers and rejects invalid layer names",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::L4 controlled UI timeout retries once -> flaky (never passed); business assertion fails without retry; report is sanitized with screenshot + xcresult",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "suitePath": [],
+      "name": "L4 controlled UI timeout retries once -> flaky (never passed); business assertion fails without retry; report is sanitized with screenshot + xcresult",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::L4 runner classifies macOS UI Testing Automation Mode / LocalAuthentication block as environment_error (exit 5)",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "suitePath": [],
+      "name": "L4 runner classifies macOS UI Testing Automation Mode / LocalAuthentication block as environment_error (exit 5)",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::daily default selection never discovers or runs L4; --layer L4 runs only L4; --all-layers runs daily + L4",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "suitePath": [],
+      "name": "daily default selection never discovers or runs L4; --layer L4 runs only L4; --all-layers runs daily + L4",
       "declaredSkip": false,
       "declaredTodo": false
     },
