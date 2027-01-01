@@ -55,6 +55,44 @@ function renderAttemptsHtml(attempts) {
   return `<ol class="attempts">${items.join('\n')}</ol>`
 }
 
+function renderVisualDiffsHtml(visualDiffs) {
+  if (!Array.isArray(visualDiffs) || visualDiffs.length === 0) return ''
+  const cards = visualDiffs.map(v => {
+    const ratio = v.totalPixels > 0
+      ? `${((v.changedPixels / v.totalPixels) * 100).toFixed(3)}%`
+      : '—'
+    const envHtml = v.environmentMismatch
+      ? `<div class="kv"><strong>Environment Mismatch:</strong> ${escapeHtml(v.environmentMismatch)}</div>`
+      : ''
+    const reproHtml = v.reproduceCommand
+      ? `<div class="kv"><strong>Visual Reproduce:</strong> <code class="repro">${escapeHtml(v.reproduceCommand)}</code></div>`
+      : ''
+    const panels = [
+      { label: 'Baseline', path: v.baselinePath },
+      { label: 'Actual', path: v.actualPath },
+      { label: 'Diff', path: v.diffPath },
+    ].map(p => {
+      if (!p.path) {
+        return `<figure class="visual-panel"><figcaption>${escapeHtml(p.label)}</figcaption><div class="muted">Not available</div></figure>`
+      }
+      const relativeHref = p.path.startsWith('.build/test-results/')
+        ? p.path.slice('.build/test-results/'.length)
+        : p.path
+      return `<figure class="visual-panel">
+        <figcaption>${escapeHtml(p.label)} · <code>${escapeHtml(p.path)}</code></figcaption>
+        <a href="${escapeHtml(relativeHref)}" target="_blank" rel="noopener"><img src="${escapeHtml(relativeHref)}" alt="${escapeHtml(`${v.snapshotName} ${p.label}`)}" loading="lazy"></a>
+      </figure>`
+    }).join('\n')
+    return `<div class="visual-diff-card" data-visual-diff="${escapeHtml(v.snapshotName)}" data-visual-status="${escapeHtml(v.status)}">
+      <div class="kv"><strong>Visual Snapshot:</strong> <code>${escapeHtml(v.snapshotName)}</code> ${renderStatusBadge(v.status === 'mismatch' ? 'failed' : v.status)} · Changed pixels: <strong>${escapeHtml(v.changedPixels)}</strong> / ${escapeHtml(v.totalPixels)} (${escapeHtml(ratio)})</div>
+      ${envHtml}
+      ${reproHtml}
+      <div class="visual-grid">${panels}</div>
+    </div>`
+  }).join('\n')
+  return `<div class="visual-diffs-section">${cards}</div>`
+}
+
 function renderCaseDetailCard(c) {
   const interruptionHtml = c.interruptionEvidence
     ? `<div class="kv"><strong>Interruption Evidence:</strong> startedAt=${escapeHtml(c.interruptionEvidence.startedAt ?? 'unknown')}, missingFinishEvent=${escapeHtml(c.interruptionEvidence.missingFinishEvent)}, exitCode=${escapeHtml(c.interruptionEvidence.processExitCode ?? 'null')}, signal=${escapeHtml(c.interruptionEvidence.processSignal ?? 'none')}</div>`
@@ -77,6 +115,7 @@ function renderCaseDetailCard(c) {
   const checkLocationHtml = c.checkLocation
     ? `<div class="kv"><strong>Check Location:</strong> <code>${escapeHtml(c.checkLocation)}</code></div>`
     : ''
+  const visualDiffsHtml = renderVisualDiffsHtml(c.visualDiffs)
   return `<article class="case-card" data-case-id="${escapeHtml(c.id)}" data-case-status="${escapeHtml(c.status)}">
   <header class="case-card-header">
     <div>${renderStatusBadge(c.status)} <code>${escapeHtml(c.id)}</code></div>
@@ -92,6 +131,7 @@ function renderCaseDetailCard(c) {
   ${interruptionHtml}
   ${xcresultHtml}
   ${screenshotsHtml}
+  ${visualDiffsHtml}
   <div class="kv"><strong>Reproduce:</strong> <code class="repro">${escapeHtml(c.reproduceCommand)}</code></div>
   <div class="kv"><strong>Attempts (${escapeHtml((c.attempts ?? []).length)}):</strong>${renderAttemptsHtml(c.attempts)}</div>
   ${c.sanitizedLog ? `<details open><summary>Sanitized Log</summary><pre class="log">${escapeHtml(c.sanitizedLog)}</pre></details>` : ''}
@@ -395,6 +435,11 @@ export function renderHtmlReport(report) {
   .repro { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; }
   .muted { color: #6b7280; }
   .attempts { margin: 6px 0 0 20px; padding: 0; }
+  .visual-diff-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px; margin: 10px 0; }
+  .visual-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+  .visual-panel { margin: 0; background: #fff; border: 1px solid #e5e7eb; border-radius: 6px; padding: 8px; }
+  .visual-panel figcaption { font-size: 11px; color: #374151; margin-bottom: 6px; word-break: break-all; }
+  .visual-panel img { width: 100%; height: auto; border: 1px solid #e5e7eb; border-radius: 4px; display: block; }
 </style>
 </head>
 <body
