@@ -21,10 +21,10 @@ private final class ComponentAtomicBox<T>: @unchecked Sendable {
 final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
     private var tempDirs: [URL] = []
 
-    override func tearDown() {
+    override func tearDown() async throws {
         for dir in tempDirs { try? FileManager.default.removeItem(at: dir) }
         tempDirs.removeAll()
-        super.tearDown()
+        try await super.tearDown()
     }
 
     private func makeTempDir(prefix: String = "agentdeck-comp-int") throws -> URL {
