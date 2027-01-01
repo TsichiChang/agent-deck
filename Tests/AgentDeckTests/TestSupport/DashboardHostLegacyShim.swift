@@ -1,7 +1,0 @@
-import AgentDeckTestSupport
-
-typealias FakeHotkeyPlatformBackend = AgentDeckTestSupport.FakeHotkeyPlatformBackend
-typealias InteractiveDismissBackend = AgentDeckTestSupport.InteractiveDismissBackend
-typealias RecordingHostExecutionBackend = AgentDeckTestSupport.RecordingHostExecutionBackend
-typealias RecordingSilentHostRouter = AgentDeckTestSupport.RecordingSilentHostRouter
-typealias StaticMapHostResolver = AgentDeckTestSupport.StaticMapHostResolver

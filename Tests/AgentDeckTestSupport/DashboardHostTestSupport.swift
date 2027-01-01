@@ -190,7 +190,7 @@ package enum DashboardHostTestHelpers {
     }
 }
 
-// MARK: - Promoted Boundary Test Doubles (shared with legacy AgentDeckTests via typealias shim)
+// MARK: - Boundary Test Doubles (shared across L1/L2/L3 targets)
 
 @MainActor
 package final class FakeHotkeyPlatformBackend: HotkeyPlatformBackend {

@@ -172,6 +172,7 @@ struct L4LaunchConfigPayload: Encodable {
         var sessionID: String?
         var shouldFail: Bool
         var errorMessage: String?
+        var delayMilliseconds: Int? = nil
     }
 
     var runID: String

@@ -8,7 +8,7 @@ import { findScenarioById } from './scenario-registry.mjs'
 const workerPath = fileURLToPath(new URL('./node-discovery-worker.mjs', import.meta.url))
 export const DEFAULT_MIGRATION_LEDGER_PATH = 'docs/testing/migration-ledger.json'
 
-export const VALID_LAYERS = ['L1', 'L2', 'L3', 'L4', 'legacy', 'node']
+export const VALID_LAYERS = ['L1', 'L2', 'L3', 'L4', 'node']
 
 export function normalizeLayer(raw) {
   if (typeof raw !== 'string') return null
@@ -18,7 +18,6 @@ export function normalizeLayer(raw) {
   if (lower === 'l2' || lower === 'integration') return 'L2'
   if (lower === 'l3' || lower === 'component') return 'L3'
   if (lower === 'l4' || lower === 'ui' || lower === 'xcuitest') return 'L4'
-  if (lower === 'legacy') return 'legacy'
   if (lower === 'node') return 'node'
   return null
 }
@@ -38,7 +37,6 @@ export function classifyLayer(entry) {
     return 'L4'
   }
   if (entry?.runner === 'node' || suite.startsWith('node:')) return 'node'
-  if (entry?.runner === 'swift' || suite.startsWith('swift:')) return 'legacy'
   return 'unknown'
 }
 
@@ -569,10 +567,6 @@ export async function buildManifest({
         if (!normalizedSelectors.includes('node')) {
           normalizedSelectors.push('node')
         }
-      } else if (layer === 'legacy') {
-        if (!normalizedSelectors.includes('swift:AgentDeckTests')) {
-          normalizedSelectors.push('swift:AgentDeckTests')
-        }
       } else if (LAYER_TO_SWIFT_TARGET[layer]) {
         const targetSuite = LAYER_TO_SWIFT_TARGET[layer]
         if (!normalizedSelectors.includes(targetSuite)) {
@@ -830,7 +824,7 @@ export async function buildManifest({
         fallbackReason: affectedPlan.fallbackReason
           ? `${affectedPlan.fallbackReason} | ${zeroMatchReason}`
           : zeroMatchReason,
-        layers: ['L1', 'L2', 'L3', 'legacy', 'node'],
+        layers: ['L1', 'L2', 'L3', 'node'],
         suites: ['all'],
         suiteFilters: null,
         filters: [],

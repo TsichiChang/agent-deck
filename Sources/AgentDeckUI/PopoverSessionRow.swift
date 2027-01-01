@@ -57,6 +57,8 @@ struct PopoverSessionRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier(DeckAccessibilityID.popoverSessionRow(session.id))
+            .accessibilityValue(focused ? "已选中" : "未选中")
             .help(
                 session.host.supportsJump
                     ? item.sessionHelp

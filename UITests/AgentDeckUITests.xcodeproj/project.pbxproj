@@ -18,6 +18,8 @@
 		AD1000130000000000000013 /* FirstLaunchOnboardingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000130000000000000013 /* FirstLaunchOnboardingUITests.swift */; };
 		AD1000150000000000000015 /* SettingsModifyRestartUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2000150000000000000015 /* SettingsModifyRestartUITests.swift */; };
 		AD1001010000000000000101 /* QuickSwitcherKeyboardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2001010000000000000101 /* QuickSwitcherKeyboardUITests.swift */; };
+		AD1001020000000000000102 /* DraftsAndSendUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2001020000000000000102 /* DraftsAndSendUITests.swift */; };
+		AD1001040000000000000104 /* MenuBarPopoverToDashboardUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2001040000000000000104 /* MenuBarPopoverToDashboardUITests.swift */; };
 		AD1001050000000000000105 /* LightingPresetRestoreUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD2001050000000000000105 /* LightingPresetRestoreUITests.swift */; };
 /* End PBXBuildFile section */
 
@@ -41,6 +43,8 @@
 		AD2000130000000000000013 /* FirstLaunchOnboardingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstLaunchOnboardingUITests.swift; sourceTree = "<group>"; };
 		AD2000150000000000000015 /* SettingsModifyRestartUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModifyRestartUITests.swift; sourceTree = "<group>"; };
 		AD2001010000000000000101 /* QuickSwitcherKeyboardUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickSwitcherKeyboardUITests.swift; sourceTree = "<group>"; };
+		AD2001020000000000000102 /* DraftsAndSendUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftsAndSendUITests.swift; sourceTree = "<group>"; };
+		AD2001040000000000000104 /* MenuBarPopoverToDashboardUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPopoverToDashboardUITests.swift; sourceTree = "<group>"; };
 		AD2001050000000000000105 /* LightingPresetRestoreUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightingPresetRestoreUITests.swift; sourceTree = "<group>"; };
 		AD2000140000000000000014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AD2000210000000000000021 /* AgentDeckTestApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AgentDeckTestApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -96,6 +100,8 @@
 				AD2000130000000000000013 /* FirstLaunchOnboardingUITests.swift */,
 				AD2000150000000000000015 /* SettingsModifyRestartUITests.swift */,
 				AD2001010000000000000101 /* QuickSwitcherKeyboardUITests.swift */,
+				AD2001020000000000000102 /* DraftsAndSendUITests.swift */,
+				AD2001040000000000000104 /* MenuBarPopoverToDashboardUITests.swift */,
 				AD2001050000000000000105 /* LightingPresetRestoreUITests.swift */,
 				AD2000140000000000000014 /* Info.plist */,
 			);
@@ -213,6 +219,8 @@
 				AD1000130000000000000013 /* FirstLaunchOnboardingUITests.swift in Sources */,
 				AD1000150000000000000015 /* SettingsModifyRestartUITests.swift in Sources */,
 				AD1001010000000000000101 /* QuickSwitcherKeyboardUITests.swift in Sources */,
+				AD1001020000000000000102 /* DraftsAndSendUITests.swift in Sources */,
+				AD1001040000000000000104 /* MenuBarPopoverToDashboardUITests.swift in Sources */,
 				AD1001050000000000000105 /* LightingPresetRestoreUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
