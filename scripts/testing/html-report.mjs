@@ -45,6 +45,7 @@ function renderAttemptsHtml(attempts) {
       a.failureKind ? `kind=${a.failureKind}` : null,
       a.durationMs !== null && a.durationMs !== undefined ? `${a.durationMs}ms` : null,
       a.step ? `step=${a.step}` : null,
+      a.xcresultPath ? `xcresult=${a.xcresultPath}` : null,
     ].filter(Boolean).join(' · ')
     const logBlock = a.sanitizedLog
       ? `<pre class="log">${escapeHtml(a.sanitizedLog)}</pre>`
@@ -61,6 +62,15 @@ function renderCaseDetailCard(c) {
   const skipHtml = c.skipReason
     ? `<div class="kv"><strong>Skip Reason:</strong> ${escapeHtml(c.skipReason)}</div>`
     : ''
+  const xcresultHtml = c.xcresultPath
+    ? `<div class="kv"><strong>Xcode Result Bundle:</strong> <code>${escapeHtml(c.xcresultPath)}</code></div>`
+    : ''
+  const screenshotList = Array.isArray(c.screenshots) && c.screenshots.length > 0
+    ? c.screenshots
+    : (c.screenshotPath ? [c.screenshotPath] : [])
+  const screenshotsHtml = screenshotList.length > 0
+    ? `<div class="kv"><strong>Test Window Screenshots:</strong> ${screenshotList.map(p => `<code>${escapeHtml(p)}</code>`).join(' · ')}</div>`
+    : ''
   return `<article class="case-card" data-case-id="${escapeHtml(c.id)}" data-case-status="${escapeHtml(c.status)}">
   <header class="case-card-header">
     <div>${renderStatusBadge(c.status)} <code>${escapeHtml(c.id)}</code></div>
@@ -72,6 +82,8 @@ function renderCaseDetailCard(c) {
   <div class="kv"><strong>Actual:</strong> ${escapeHtml(c.actual ?? '—')}</div>
   ${skipHtml}
   ${interruptionHtml}
+  ${xcresultHtml}
+  ${screenshotsHtml}
   <div class="kv"><strong>Reproduce:</strong> <code class="repro">${escapeHtml(c.reproduceCommand)}</code></div>
   <div class="kv"><strong>Attempts (${escapeHtml((c.attempts ?? []).length)}):</strong>${renderAttemptsHtml(c.attempts)}</div>
   ${c.sanitizedLog ? `<details open><summary>Sanitized Log</summary><pre class="log">${escapeHtml(c.sanitizedLog)}</pre></details>` : ''}
@@ -271,6 +283,10 @@ export function renderHtmlReport(report) {
   const swiftCoverageSection = report.coverage?.swift
     ? renderSwiftCoverageHtmlSection(report.coverage.swift)
     : ''
+  const xcresultPaths = Array.isArray(report.artifacts?.xcresultPaths) ? report.artifacts.xcresultPaths : []
+  const xcresultSummaryHtml = xcresultPaths.length > 0
+    ? `<p class="muted">Xcode Result Bundles: ${xcresultPaths.map(p => `<code>${escapeHtml(p)}</code>`).join(' · ')}</p>`
+    : ''
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -318,6 +334,7 @@ export function renderHtmlReport(report) {
     Redacted: <strong>${escapeHtml(String(Boolean(report.redacted)))}</strong> ·
     Generated: ${escapeHtml(report.generatedAt ?? '')}
   </p>
+  ${xcresultSummaryHtml}
 
   <section class="summary-grid" aria-label="Summary">
     <div class="stat"><div class="stat-label">Total</div><div class="stat-value">${escapeHtml(summary.total)}</div></div>

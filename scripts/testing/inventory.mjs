@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFile, readdir } from 'node:fs/promises'
 import { join, posix, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { DEFAULT_L4_SUITE_ID, discoverL4Suite } from './l4-discovery.mjs'
 
 const workerPath = fileURLToPath(new URL('./node-discovery-worker.mjs', import.meta.url))
 export const DEFAULT_MIGRATION_LEDGER_PATH = 'docs/testing/migration-ledger.json'
@@ -381,6 +382,12 @@ export const DEFAULT_NODE_SUITES = [
   { id: 'node:test-infra', target: 'Tests/TestInfraTests' },
 ]
 
+const LAYER_TO_SWIFT_TARGET = {
+  L1: 'swift:AgentDeckUnitTests',
+  L2: 'swift:AgentDeckIntegrationTests',
+  L3: 'swift:AgentDeckComponentTests',
+}
+
 export const EXIT_CODES = {
   OK: 0,
   TEST_FAILURE: 1,
@@ -417,6 +424,7 @@ function caseMatchesFilter(testCase, regex) {
   if (regex.test(testCase.name)) return true
   if (regex.test(testCase.container)) return true
   if (testCase.swiftIdentifier && regex.test(testCase.swiftIdentifier)) return true
+  if (testCase.xcuitestIdentifier && regex.test(testCase.xcuitestIdentifier)) return true
   return false
 }
 
@@ -486,32 +494,35 @@ function caseMatchesScenarioFallback(testCase, scenario) {
 
 export async function buildManifest({
   cwd,
-  suites: suiteSelectors = ['all'],
+  suites: suiteSelectors = [],
   layers: layerSelectors = [],
+  allLayers = false,
   scenario = null,
   filter = null,
   skipBuild = false,
   enableCodeCoverage = false,
   commit,
   nodeSuites = DEFAULT_NODE_SUITES,
+  l4Config = null,
   swiftBin = 'swift',
   nodeBin = process.execPath,
   exec = defaultExec,
 }) {
-  const normalizedSelectors = suiteSelectors.length > 0 ? [...suiteSelectors] : ['all']
+  const explicitSuiteSelectors = Array.isArray(suiteSelectors) ? [...suiteSelectors] : []
+  const resolvedCommit = commit ?? resolveCommitSha(cwd, exec)
   const normalizedLayers = []
   for (const rawLayer of layerSelectors ?? []) {
     const canonical = normalizeLayer(rawLayer)
     if (!canonical) {
-      const selection = {
-        suites: normalizedSelectors,
-        filter: filter ?? null,
-        layers: [...(layerSelectors ?? [])],
-        ...(scenario ? { scenario } : {}),
-      }
       return makeManifestError({
-        commit: commit ?? resolveCommitSha(cwd, exec),
-        selection,
+        commit: resolvedCommit,
+        selection: {
+          suites: explicitSuiteSelectors.length > 0 ? explicitSuiteSelectors : ['all'],
+          filter: filter ?? null,
+          layers: [...(layerSelectors ?? [])],
+          ...(allLayers ? { allLayers: true } : {}),
+          ...(scenario ? { scenario } : {}),
+        },
         reason: `Unknown layer selector: ${rawLayer} (expected one of ${VALID_LAYERS.join(', ')})`,
       })
     }
@@ -520,13 +531,55 @@ export async function buildManifest({
     }
   }
 
+  // Derive effective suite selectors:
+  // - Default (no suites, no layers, no allLayers): ['all'] (daily SwiftPM + Node; NEVER L4!)
+  // - Explicit layers only (e.g. --layer L4 or --layer L1): map layers to their suites without adding unrelated suites.
+  // - --all-layers: daily suites (or explicit suites) PLUS L4.
+  let normalizedSelectors
+  if (explicitSuiteSelectors.length > 0) {
+    normalizedSelectors = [...explicitSuiteSelectors]
+  } else if (normalizedLayers.length > 0 && !allLayers) {
+    normalizedSelectors = []
+  } else {
+    normalizedSelectors = ['all']
+  }
+
+  if (explicitSuiteSelectors.length === 0 && normalizedLayers.length > 0 && !allLayers) {
+    for (const layer of normalizedLayers) {
+      if (layer === 'L4') {
+        if (!normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
+          normalizedSelectors.push(DEFAULT_L4_SUITE_ID)
+        }
+      } else if (layer === 'node') {
+        if (!normalizedSelectors.includes('node')) {
+          normalizedSelectors.push('node')
+        }
+      } else if (layer === 'legacy') {
+        if (!normalizedSelectors.includes('swift:AgentDeckTests')) {
+          normalizedSelectors.push('swift:AgentDeckTests')
+        }
+      } else if (LAYER_TO_SWIFT_TARGET[layer]) {
+        const targetSuite = LAYER_TO_SWIFT_TARGET[layer]
+        if (!normalizedSelectors.includes(targetSuite)) {
+          normalizedSelectors.push(targetSuite)
+        }
+      }
+    }
+  } else if (normalizedLayers.includes('L4') && !normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
+    normalizedSelectors.push(DEFAULT_L4_SUITE_ID)
+  }
+
+  if (allLayers && !normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
+    normalizedSelectors.push(DEFAULT_L4_SUITE_ID)
+  }
+
   const selection = {
     suites: normalizedSelectors,
     filter: filter ?? null,
     ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
+    ...(allLayers ? { allLayers: true } : {}),
     ...(scenario ? { scenario } : {}),
   }
-  const resolvedCommit = commit ?? resolveCommitSha(cwd, exec)
 
   let filterRegex = null
   if (filter !== null && filter !== undefined && filter !== '') {
@@ -547,14 +600,15 @@ export async function buildManifest({
   const includeAll = selectorSet.has('all')
   const wantAllSwift = includeAll || selectorSet.has('swift')
   const wantAllNode = includeAll || selectorSet.has('node')
+  const wantL4 = selectorSet.has('xcuitest') || selectorSet.has(DEFAULT_L4_SUITE_ID)
   const explicitSwiftSelectors = normalizedSelectors.filter(s => s.startsWith('swift:'))
   const explicitNodeSelectors = normalizedSelectors.filter(s => s.startsWith('node:'))
 
-  const needSwiftByLayer = !layerSet || [...layerSet].some(l => l !== 'node')
+  const needSwiftByLayer = !layerSet || [...layerSet].some(l => l !== 'node' && l !== 'L4')
   const needNodeByLayer = !layerSet || layerSet.has('node')
 
   for (const selector of normalizedSelectors) {
-    if (selector === 'all' || selector === 'swift' || selector === 'node') continue
+    if (selector === 'all' || selector === 'swift' || selector === 'node' || selector === 'xcuitest' || selector === DEFAULT_L4_SUITE_ID) continue
     if (selector.startsWith('swift:')) continue
     if (selector.startsWith('node:')) {
       if (!nodeSuiteMap.has(selector)) {
@@ -626,7 +680,16 @@ export async function buildManifest({
     discoveredCases.push(...nodeResult.cases)
   }
 
-  const runnerRank = runner => (runner === 'swift' ? 0 : 1)
+  if (wantL4) {
+    const l4Result = await discoverL4Suite({
+      cwd,
+      ...(l4Config ?? {}),
+    })
+    discoveredSuites.push(l4Result.suite)
+    discoveredCases.push(...l4Result.cases)
+  }
+
+  const runnerRank = runner => (runner === 'swift' ? 0 : (runner === 'node' ? 1 : 2))
   discoveredSuites.sort((a, b) => {
     const rankDiff = runnerRank(a.runner) - runnerRank(b.runner)
     return rankDiff !== 0 ? rankDiff : compareStrings(a.id, b.id)

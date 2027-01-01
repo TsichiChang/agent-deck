@@ -114,6 +114,18 @@ package struct OffscreenAccessibilityElement {
         return candidates
     }
 
+    package func accessibilityIdentifier() -> String? {
+        if let proto = object as? any NSAccessibilityProtocol,
+           let id = Self.extractNonEmptyString(proto.accessibilityIdentifier()) {
+            return id
+        }
+        if let elem = object as? any NSAccessibilityElementProtocol,
+           let id = Self.extractNonEmptyString(elem.accessibilityIdentifier?()) {
+            return id
+        }
+        return Self.extractNonEmptyString(invokeObject(#selector(NSAccessibilityProtocol.accessibilityIdentifier)))
+    }
+
     package func accessibilityChildren() -> [AnyObject] {
         if let proto = object as? any NSAccessibilityProtocol,
            let children = proto.accessibilityChildren() {
@@ -364,6 +376,18 @@ package final class OffscreenViewHost<Content: View> {
     ) -> OffscreenAccessibilityElement? {
         findAccessibilityElements(role: role, subrole: subrole).first { element in
             element.searchableTextCandidates().contains(exactLabel)
+        }
+    }
+
+    package func findAccessibilityElement(
+        identifier: String,
+        role: NSAccessibility.Role? = nil
+    ) -> OffscreenAccessibilityElement? {
+        allAccessibilityElements().first { element in
+            if let role, element.accessibilityRole() != role {
+                return false
+            }
+            return element.accessibilityIdentifier() == identifier
         }
     }
 

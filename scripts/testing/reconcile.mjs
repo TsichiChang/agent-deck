@@ -86,6 +86,10 @@ function shellQuote(arg) {
 
 export function buildReproduceCommand(testCase) {
   const suite = testCase.suite
+  if (testCase.runner === 'xcuitest' && testCase.xcuitestIdentifier) {
+    const filter = `^${escapeRegExp(testCase.id)}$`
+    return `./test.sh --layer L4 --filter ${shellQuote(filter)}`
+  }
   if (testCase.runner === 'swift' && testCase.swiftIdentifier) {
     const filter = `^${escapeRegExp(testCase.swiftIdentifier)}$`
     return `./test.sh --suite ${suite} --filter ${shellQuote(filter)}`
@@ -191,10 +195,14 @@ function extractTailExcerpt(text, maxLines = 40) {
 
 function matchSwiftEventsToCases(suiteCases, events) {
   const bySwiftId = new Map()
+  const byXcuitestId = new Map()
   const byClassMethod = new Map()
   for (const c of suiteCases) {
     if (c.swiftIdentifier) {
       bySwiftId.set(c.swiftIdentifier, c.id)
+    }
+    if (c.xcuitestIdentifier) {
+      byXcuitestId.set(c.xcuitestIdentifier, c.id)
     }
     byClassMethod.set(`${c.container}/${c.name}`, c.id)
   }
@@ -202,8 +210,12 @@ function matchSwiftEventsToCases(suiteCases, events) {
   const startsByCaseId = new Map()
   const issuesByCaseId = new Map()
   const finishesByCaseId = new Map()
+  const screenshotsByCaseId = new Map()
 
   const resolveCaseId = ev => {
+    if (ev.xcuitestIdentifier && byXcuitestId.has(ev.xcuitestIdentifier)) {
+      return byXcuitestId.get(ev.xcuitestIdentifier)
+    }
     if (ev.swiftIdentifier && bySwiftId.has(ev.swiftIdentifier)) {
       return bySwiftId.get(ev.swiftIdentifier)
     }
@@ -215,6 +227,13 @@ function matchSwiftEventsToCases(suiteCases, events) {
       const dotIdx = ev.swiftIdentifier.indexOf('.')
       if (dotIdx > 0) {
         const suffix = ev.swiftIdentifier.slice(dotIdx + 1)
+        if (byClassMethod.has(suffix)) return byClassMethod.get(suffix)
+      }
+    }
+    if (ev.xcuitestIdentifier) {
+      const parts = ev.xcuitestIdentifier.split('/')
+      if (parts.length >= 3) {
+        const suffix = `${parts[parts.length - 2]}/${parts[parts.length - 1]}`
         if (byClassMethod.has(suffix)) return byClassMethod.get(suffix)
       }
     }
@@ -230,12 +249,20 @@ function matchSwiftEventsToCases(suiteCases, events) {
       const list = issuesByCaseId.get(caseId) ?? []
       list.push(ev)
       issuesByCaseId.set(caseId, list)
+    } else if (ev.type === 'case_screenshot' && ev.path) {
+      const list = screenshotsByCaseId.get(caseId) ?? []
+      list.push({
+        path: ev.path,
+        step: ev.step ?? 'capture',
+        scope: ev.scope ?? 'test_window_only',
+      })
+      screenshotsByCaseId.set(caseId, list)
     } else if (ev.type === 'case_finish') {
       finishesByCaseId.set(caseId, ev)
     }
   }
 
-  return { startsByCaseId, issuesByCaseId, finishesByCaseId }
+  return { startsByCaseId, issuesByCaseId, finishesByCaseId, screenshotsByCaseId }
 }
 
 function buildNodeBaseKey(suiteId, file, suitePath, name) {
@@ -324,7 +351,7 @@ function matchNodeEventsToCases(suiteId, suiteCases, events) {
 }
 
 function defaultScenario(testCase) {
-  if (testCase.runner === 'swift') {
+  if (testCase.runner === 'swift' || testCase.runner === 'xcuitest') {
     return `${testCase.container}.${testCase.name}`
   }
   const suitePrefix = Array.isArray(testCase.suitePath) && testCase.suitePath.length > 0
@@ -333,12 +360,33 @@ function defaultScenario(testCase) {
   return `${suitePrefix}${testCase.name}`
 }
 
+function attachL4Fields(record, { testCase, suiteExec, screenshotEvents = [], retryAttempts = [] }) {
+  if (testCase.xcuitestIdentifier) {
+    record.xcuitestIdentifier = testCase.xcuitestIdentifier
+  }
+  const primaryXcresult = suiteExec?.xcresultPath ?? null
+  if (primaryXcresult) {
+    record.xcresultPath = primaryXcresult
+  }
+  const allShots = [
+    ...screenshotEvents.map(s => (typeof s === 'string' ? s : s.path)).filter(Boolean),
+    ...retryAttempts.flatMap(r => (r.screenshots ?? []).map(s => (typeof s === 'string' ? s : s.path)).filter(Boolean)),
+  ]
+  const uniqueShots = [...new Set(allShots)]
+  if (uniqueShots.length > 0 || testCase.runner === 'xcuitest') {
+    record.screenshots = uniqueShots
+    record.screenshotPath = uniqueShots[0] ?? null
+  }
+  return record
+}
+
 function reconcileSingleCase({
   testCase,
   suiteExec,
   startEvent,
   finishEvent,
   issueEvents,
+  screenshotEvents = [],
   swiftSkipReasons,
 }) {
   const layer = classifyLayer(testCase)
@@ -373,7 +421,7 @@ function reconcileSingleCase({
   if (suiteExec.environmentError || suiteExec.spawnError) {
     const envMsg = suiteExec.environmentError
       ?? `Failed to launch ${suiteExec.runner} runner: ${suiteExec.spawnError?.message ?? 'unknown error'}`
-    return {
+    return attachL4Fields({
       id: testCase.id,
       suite: testCase.suite,
       runner: testCase.runner,
@@ -403,9 +451,10 @@ function reconcileSingleCase({
           actual: envMsg,
           step: 'environment-setup',
           sanitizedLog: [envMsg, extractTailExcerpt(combinedSuiteLog)].filter(Boolean).join('\n'),
+          ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
         },
       ],
-    }
+    }, { testCase, suiteExec, screenshotEvents })
   }
 
   // Case never started (and no finish event)
@@ -528,7 +577,7 @@ function reconcileSingleCase({
   }
 
   if (finishEvent.outcome === 'passed') {
-    return {
+    return attachL4Fields({
       id: testCase.id,
       suite: testCase.suite,
       runner: testCase.runner,
@@ -558,9 +607,10 @@ function reconcileSingleCase({
           actual: null,
           step: 'complete',
           sanitizedLog: '',
+          ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
         },
       ],
-    }
+    }, { testCase, suiteExec, screenshotEvents })
   }
 
   // Failed attempt 1: gather issue/error details
@@ -590,10 +640,10 @@ function reconcileSingleCase({
     ? `${effectiveIssue.file}${effectiveIssue.line ? `:${effectiveIssue.line}` : ''}`
     : (finishEvent.file && finishEvent.line ? `${finishEvent.file}:${finishEvent.line}` : null)
 
-  const step = structured.step ?? fileLoc ?? 'execution'
-  const scenario = structured.scenario ?? defaultScenario(testCase)
-  const expected = diff.expected ?? 'Case passes without failure'
-  const actual = diff.actual ?? primaryMessage
+  const step = effectiveIssue?.step ?? structured.step ?? fileLoc ?? 'execution'
+  const scenario = effectiveIssue?.scenario ?? structured.scenario ?? defaultScenario(testCase)
+  const expected = effectiveIssue?.expected ?? diff.expected ?? 'Case passes without failure'
+  const actual = effectiveIssue?.actual ?? diff.actual ?? primaryMessage
 
   const attempt1LogParts = [
     primaryMessage,
@@ -617,6 +667,7 @@ function reconcileSingleCase({
     actual,
     step,
     sanitizedLog: attempt1Log,
+    ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
   }
 
   const retries = suiteExec.retriesByCaseId?.[testCase.id] ?? []
@@ -631,6 +682,7 @@ function reconcileSingleCase({
     actual: r.actual ?? null,
     step: r.step ?? `retry-${idx + 2}`,
     sanitizedLog: r.sanitizedLog ?? '',
+    ...(r.xcresultPath ? { xcresultPath: r.xcresultPath } : {}),
   }))]
 
   // CRITICAL INVARIANT:
@@ -645,7 +697,7 @@ function reconcileSingleCase({
     finalStatus = 'flaky'
   }
 
-  return {
+  return attachL4Fields({
     id: testCase.id,
     suite: testCase.suite,
     runner: testCase.runner,
@@ -664,7 +716,7 @@ function reconcileSingleCase({
     reproduceCommand,
     interruptionEvidence: null,
     attempts,
-  }
+  }, { testCase, suiteExec, screenshotEvents, retryAttempts: retries })
 }
 
 function summarizeCaseCounts(cases) {
@@ -744,13 +796,13 @@ export function reconcileRun({
       continue
     }
 
-    const swiftSkipReasons = suiteExec && manifestSuite.runner === 'swift'
+    const swiftSkipReasons = suiteExec && (manifestSuite.runner === 'swift' || manifestSuite.runner === 'xcuitest')
       ? extractSwiftSkipReasons(`${suiteExec.stdout ?? ''}\n${suiteExec.stderr ?? ''}`)
       : new Map()
 
     const matched = !suiteExec
-      ? { startsByCaseId: new Map(), issuesByCaseId: new Map(), finishesByCaseId: new Map() }
-      : (manifestSuite.runner === 'swift'
+      ? { startsByCaseId: new Map(), issuesByCaseId: new Map(), finishesByCaseId: new Map(), screenshotsByCaseId: new Map() }
+      : (manifestSuite.runner === 'swift' || manifestSuite.runner === 'xcuitest'
           ? matchSwiftEventsToCases(suiteCases, suiteExec.events)
           : matchNodeEventsToCases(manifestSuite.id, suiteCases, suiteExec.events))
 
@@ -761,6 +813,7 @@ export function reconcileRun({
         startEvent: matched.startsByCaseId.get(testCase.id) ?? null,
         finishEvent: matched.finishesByCaseId.get(testCase.id) ?? null,
         issueEvents: matched.issuesByCaseId.get(testCase.id) ?? [],
+        screenshotEvents: matched.screenshotsByCaseId?.get(testCase.id) ?? [],
         swiftSkipReasons,
       }),
     )
@@ -781,6 +834,10 @@ export function reconcileRun({
       expectedCases: suiteCases.length,
       exitCode: suiteExec?.exitCode ?? null,
       signal: suiteExec?.signal ?? null,
+      ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
+      ...(Array.isArray(suiteExec?.xcresultPaths) && suiteExec.xcresultPaths.length > 0
+        ? { xcresultPaths: suiteExec.xcresultPaths }
+        : {}),
       counts,
     })
   }
@@ -856,6 +913,12 @@ export function reconcileRun({
     exitCode = EXIT_CODES.EMPTY_SUITE
   }
 
+  const collectedXcresultPaths = [
+    ...(Array.isArray(artifacts.xcresultPaths) ? artifacts.xcresultPaths : []),
+    ...reconciledSuites.flatMap(s => s.xcresultPaths ?? (s.xcresultPath ? [s.xcresultPath] : [])),
+  ]
+  const uniqueXcresultPaths = [...new Set(collectedXcresultPaths.filter(Boolean))]
+
   return {
     schemaVersion: 2,
     generatedAt,
@@ -867,6 +930,7 @@ export function reconcileRun({
       manifestPath: artifacts.manifestPath ?? null,
       jsonReportPath: artifacts.jsonReportPath ?? null,
       htmlReportPath: artifacts.htmlReportPath ?? null,
+      ...(uniqueXcresultPaths.length > 0 ? { xcresultPaths: uniqueXcresultPaths } : {}),
     },
     overallStatus,
     exitCode,

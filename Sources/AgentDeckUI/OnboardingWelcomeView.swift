@@ -70,6 +70,7 @@ package struct OnboardingWelcomeView: View {
                 .padding(.leading, -5)
             Text("欢迎使用 AgentDeck")
                 .font(.system(size: 16, weight: .bold, design: .rounded))
+                .accessibilityIdentifier(DeckAccessibilityID.onboardingTitle)
             Spacer()
             Text("第 \(step.rawValue) 步，共 3 步")
                 .font(.system(size: 12, weight: .medium))
@@ -379,6 +380,7 @@ package struct OnboardingWelcomeView: View {
             Button("跳过", action: coordinator.skipWelcome)
                 .buttonStyle(DeckSecondaryButtonStyle())
                 .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier(DeckAccessibilityID.onboardingSkipButton)
             Spacer()
             switch step {
             case .harnesses:
@@ -389,6 +391,7 @@ package struct OnboardingWelcomeView: View {
                     if coordinator.selectedHarnesses.isEmpty {
                         Button("下一步") { coordinator.showStep(.lighting) }
                             .buttonStyle(DeckProminentButtonStyle())
+                            .accessibilityIdentifier(DeckAccessibilityID.onboardingNextButton)
                     } else {
                         Button("稍后接入") { coordinator.showStep(.lighting) }
                             .buttonStyle(DeckSecondaryButtonStyle())
@@ -402,11 +405,13 @@ package struct OnboardingWelcomeView: View {
                     .buttonStyle(DeckSecondaryButtonStyle())
                 Button("下一步") { coordinator.showStep(.installation) }
                     .buttonStyle(DeckProminentButtonStyle())
+                    .accessibilityIdentifier(DeckAccessibilityID.onboardingNextButton)
             case .installation:
                 Button("上一步") { coordinator.showStep(.lighting) }
                     .buttonStyle(DeckSecondaryButtonStyle())
                 Button("进入控制台", action: coordinator.finishWelcome)
                     .buttonStyle(DeckProminentButtonStyle())
+                    .accessibilityIdentifier(DeckAccessibilityID.onboardingFinishButton)
             }
         }
     }

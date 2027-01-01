@@ -4,11 +4,17 @@ import { dirname, resolve } from 'node:path'
 import {
   DEFAULT_NODE_SUITES,
   EXIT_CODES,
+  VALID_LAYERS,
   buildManifest,
   diffManifests,
   exitCodeForManifestStatus,
+  normalizeLayer,
   recordCrossCommitChange,
 } from './inventory.mjs'
+import {
+  DEFAULT_L4_ARTIFACTS_DIR,
+  DEFAULT_L4_XCRESULT_DIR,
+} from './l4-runner.mjs'
 import {
   DEFAULT_HTML_OUT,
   DEFAULT_MANIFEST_OUT,
@@ -32,14 +38,18 @@ Modes:
   --diff-baseline             Compare ${DEFAULT_BASELINE_PATH} against live manifest
 
 Selection & Discovery Options:
-  --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>
-  --layer <layer>             Repeatable: L1, L2, L3, L4, legacy, node
+  --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>, xcuitest:AgentDeckUITests
+  --layer <layer>             Repeatable: L1, L2, L3, L4, legacy, node (daily default excludes L4)
+  --all-layers                Run daily suites PLUS explicit L4 isolated desktop UI tests
   --scenario <id>             Run/list cases belonging to a named scenario (via migration ledger or name match)
   --filter <regex>            Filter test cases by regular expression
   --skip-build                Skip 'swift build --build-tests' during Swift discovery/execution
   --cwd <dir>                 Override working directory (default: repo root)
   --node-suite <id>=<dir>     Override/define Node suite(s) for isolated discovery/testing
   --swift-bin <path>          Override swift executable path
+  --xcodebuild-bin <path>     Override xcodebuild executable path for L4
+  --xcresult-dir <dir>        Directory for retained L4 .xcresult bundles (default: ${DEFAULT_L4_XCRESULT_DIR})
+  --l4-artifacts-dir <dir>    Directory for sanitized L4 test-window screenshots (default: ${DEFAULT_L4_ARTIFACTS_DIR})
   --max-ui-retries <n>        Max diagnostic retries for UI wait timeouts only (default: 1; assertion failures never retry)
   --quiet                     Suppress streaming child suite output
 
@@ -75,6 +85,7 @@ function parseArgs(argv) {
     json: false,
     suites: [],
     layers: [],
+    allLayers: false,
     scenario: null,
     filter: null,
     skipBuild: false,
@@ -82,6 +93,8 @@ function parseArgs(argv) {
     manifestOut: null,
     runOut: null,
     htmlOut: null,
+    xcresultDir: null,
+    l4ArtifactsDir: null,
     coverage: 'none',
     coverageBase: null,
     nodeCoverageOut: null,
@@ -93,6 +106,7 @@ function parseArgs(argv) {
     note: null,
     nodeSuites: null,
     swiftBin: 'swift',
+    xcodebuildBin: 'xcodebuild',
     maxUiRetries: 1,
     swiftCoverageScope: null,
     swiftCoverageOut: null,
@@ -122,11 +136,29 @@ function parseArgs(argv) {
       case '--suite':
         opts.suites.push(requireValue(argv, ++i, '--suite'))
         break
-      case '--layer':
-        opts.layers.push(requireValue(argv, ++i, '--layer'))
+      case '--layer': {
+        const rawLayer = requireValue(argv, ++i, '--layer')
+        const canonical = normalizeLayer(rawLayer)
+        if (!canonical) {
+          throw new Error(`Invalid --layer value ${JSON.stringify(rawLayer)}; expected one of: ${VALID_LAYERS.join(', ')}`)
+        }
+        opts.layers.push(canonical)
+        break
+      }
+      case '--all-layers':
+        opts.allLayers = true
         break
       case '--scenario':
         opts.scenario = requireValue(argv, ++i, '--scenario')
+        break
+      case '--xcodebuild-bin':
+        opts.xcodebuildBin = requireValue(argv, ++i, '--xcodebuild-bin')
+        break
+      case '--xcresult-dir':
+        opts.xcresultDir = requireValue(argv, ++i, '--xcresult-dir')
+        break
+      case '--l4-artifacts-dir':
+        opts.l4ArtifactsDir = requireValue(argv, ++i, '--l4-artifacts-dir')
         break
       case '--filter':
         opts.filter = requireValue(argv, ++i, '--filter')
@@ -328,6 +360,9 @@ function formatRunSummaryText(report) {
   if (report.artifacts?.swiftCoveragePath) {
     lines.push(`Swift coverage JSON: ${report.artifacts.swiftCoveragePath}`)
   }
+  if (Array.isArray(report.artifacts?.xcresultPaths) && report.artifacts.xcresultPaths.length > 0) {
+    lines.push(`Xcode result bundle(s): ${report.artifacts.xcresultPaths.join(', ')}`)
+  }
   if (report.artifacts?.nodeCoveragePath) {
     lines.push(`Node coverage JSON: ${report.artifacts.nodeCoveragePath}`)
   }
@@ -358,6 +393,7 @@ async function handleDiff(opts) {
       cwd: opts.cwd,
       suites: opts.suites.length > 0 ? opts.suites : (baseManifest.selection?.suites ?? ['all']),
       layers: opts.layers.length > 0 ? opts.layers : (baseManifest.selection?.layers ?? []),
+      allLayers: opts.allLayers || Boolean(baseManifest.selection?.allLayers),
       scenario: opts.scenario ?? baseManifest.selection?.scenario ?? null,
       filter: opts.filter ?? baseManifest.selection?.filter ?? null,
       skipBuild: opts.skipBuild,
@@ -402,8 +438,9 @@ async function handleDiff(opts) {
 async function handleList(opts) {
   const manifest = await buildManifest({
     cwd: opts.cwd,
-    suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    suites: opts.suites,
     layers: opts.layers,
+    allLayers: opts.allLayers,
     scenario: opts.scenario,
     filter: opts.filter,
     skipBuild: opts.skipBuild,
@@ -431,6 +468,15 @@ function buildReproducibleRunCommand(opts) {
   for (const s of opts.suites) {
     parts.push('--suite', s)
   }
+  for (const l of opts.layers) {
+    parts.push('--layer', l)
+  }
+  if (opts.allLayers) {
+    parts.push('--all-layers')
+  }
+  if (opts.scenario) {
+    parts.push('--scenario', opts.scenario)
+  }
   if (opts.filter) {
     parts.push('--filter', opts.filter)
   }
@@ -446,16 +492,20 @@ function buildReproducibleRunCommand(opts) {
 async function handleRun(opts) {
   const result = await runUnifiedTests({
     cwd: opts.cwd,
-    suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    suites: opts.suites,
     layers: opts.layers,
+    allLayers: opts.allLayers,
     scenario: opts.scenario,
     filter: opts.filter,
     skipBuild: opts.skipBuild,
     nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
     swiftBin: opts.swiftBin,
+    xcodebuildBin: opts.xcodebuildBin,
     manifestOut: opts.manifestOut ?? DEFAULT_MANIFEST_OUT,
     runOut: opts.runOut ?? DEFAULT_RUN_OUT,
     htmlOut: opts.htmlOut ?? DEFAULT_HTML_OUT,
+    xcresultDir: opts.xcresultDir ?? DEFAULT_L4_XCRESULT_DIR,
+    l4ArtifactsDir: opts.l4ArtifactsDir ?? DEFAULT_L4_ARTIFACTS_DIR,
     coverage: opts.coverage,
     coverageBase: opts.coverageBase,
     nodeCoverageOut: opts.nodeCoverageOut,
