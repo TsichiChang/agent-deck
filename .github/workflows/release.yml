@@ -1,12 +1,17 @@
 name: Release macOS App
 
-# Governed GitHub release pipeline with local Mac real-agent acceptance handoff (#120).
+# Governed GitHub release pipeline with local Mac real-agent acceptance handoff (#120)
+# and dedicated human-skip approval Environment (#121).
 # - Runs mandatory full L1-L3 + Node gate and core P0 L4 UI automation before packaging.
 # - Injects version & build at build time (zero post-test Info.plist commits; tag points strictly to tested commit).
 # - Verifies formal signed ZIP & bundled Node parity via scripts/testing/verify-release-package.mjs.
 # - Uploads immutable candidate manifest + original ZIP and waits for matching local Mac real-agent acceptance report
 #   submitted via `node scripts/testing/claim-release-acceptance.mjs` (no persistent self-hosted runner required).
-# - Never auto-continues on timeout/missing/environment_blocked; confirmed functional defects persist per ZIP SHA-256.
+# - Matched 15/15 passing acceptance bypasses approval cleanly; waiting/not_run/environment_blocked pauses at the
+#   dedicated `release-acceptance-skip-approval` GitHub Environment and verifies explicit human approval via
+#   scripts/testing/human-skip-approval.mjs (recording 人工跳过 & approver without inflating test pass counts).
+# - Never auto-continues on timeout/missing/environment_blocked; confirmed functional defects persist per ZIP SHA-256
+#   and ALWAYS block release regardless of human approval.
 # - Supports non-publishing `dry_run: true` drill input.
 
 on:
@@ -54,6 +59,7 @@ permissions:
   contents: write
   issues: write
   actions: read
+  deployments: read
 
 jobs:
   validate-release-inputs:
@@ -411,18 +417,102 @@ jobs:
         env:
           ACCEPTANCE_STATUS: ${{ steps.eval.outputs.acceptance_status }}
           CAN_PUBLISH: ${{ steps.eval.outputs.can_publish }}
+          MANUAL_SKIP_ELIGIBLE: ${{ steps.eval.outputs.manual_skip_eligible }}
+          HAS_CONFIRMED_DEFECT: ${{ steps.eval.outputs.has_confirmed_functional_failure }}
           EVAL_EXIT: ${{ steps.eval.outputs.eval_exit }}
         run: |
-          if [ "${CAN_PUBLISH}" != "true" ] || [ "${ACCEPTANCE_STATUS}" != "accepted" ]; then
-            echo "Release paused/blocked by local acceptance gate (status=${ACCEPTANCE_STATUS:-unknown}, can_publish=${CAN_PUBLISH:-false}, exit=${EVAL_EXIT:-1})." >&2
+          if [ "${HAS_CONFIRMED_DEFECT}" = "true" ]; then
+            echo "Release permanently blocked by confirmed functional failure on this candidate ZIP (human-skip approval is forbidden)." >&2
             exit "${EVAL_EXIT:-1}"
           fi
-          echo "Local real-agent acceptance verified (status=accepted, can_publish=true). Proceeding without extra approval."
+          if [ "${CAN_PUBLISH}" = "true" ] && [ "${ACCEPTANCE_STATUS}" = "accepted" ]; then
+            echo "Local real-agent acceptance verified (status=accepted, can_publish=true). Proceeding without extra approval."
+            exit 0
+          fi
+          if [ "${ACCEPTANCE_STATUS}" = "waiting_for_acceptance" ] && [ "${MANUAL_SKIP_ELIGIBLE}" = "true" ]; then
+            echo "Local real-agent acceptance is waiting (not_run/environment_blocked/timeout). Pausing for explicit human approval in GitHub Environment 'release-acceptance-skip-approval' (can_publish remains false)."
+            exit 0
+          fi
+          echo "Release blocked by local acceptance gate (status=${ACCEPTANCE_STATUS:-unknown}, can_publish=${CAN_PUBLISH:-false}, manual_skip_eligible=${MANUAL_SKIP_ELIGIBLE:-false}, exit=${EVAL_EXIT:-1})." >&2
+          exit "${EVAL_EXIT:-1}"
+
+  approve-acceptance-skip:
+    name: Human Approval to Skip Local Real-Agent Acceptance
+    needs: [validate-release-inputs, build-and-verify-candidate, wait-and-evaluate-acceptance]
+    if: ${{ needs.wait-and-evaluate-acceptance.outputs.acceptance_status == 'waiting_for_acceptance' && needs.wait-and-evaluate-acceptance.outputs.manual_skip_eligible == 'true' && needs.wait-and-evaluate-acceptance.outputs.has_confirmed_functional_failure != 'true' }}
+    environment: release-acceptance-skip-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      decision: ${{ steps.verify_approval.outputs.decision }}
+      decision_label: ${{ steps.verify_approval.outputs.decision_label }}
+      can_publish: ${{ steps.verify_approval.outputs.can_publish }}
+      approver: ${{ steps.verify_approval.outputs.approver }}
+      self_approved: ${{ steps.verify_approval.outputs.self_approved }}
+      approval_sha256: ${{ steps.verify_approval.outputs.approval_sha256 }}
+      passed_count: ${{ steps.verify_approval.outputs.passed_count }}
+      manual_skip_count: ${{ steps.verify_approval.outputs.manual_skip_count }}
+      has_confirmed_functional_failure: ${{ steps.verify_approval.outputs.has_confirmed_functional_failure }}
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release-inputs.outputs.commit }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download immutable candidate manifest artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-verify-candidate.outputs.artifact_name }}
+          path: .build/release-candidate
+
+      - name: Download acceptance evaluation & defect ledger artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-acceptance-evaluation-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          path: .build/release-evaluation
+
+      - name: Verify explicit human GitHub Environment deployment approval & candidate binding
+        id: verify_approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_ISSUE: ${{ needs.build-and-verify-candidate.outputs.handoff_issue_number }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor || github.actor }}
+        run: |
+          ARGS=(
+            scripts/testing/human-skip-approval.mjs
+            verify
+            --manifest .build/release-candidate/candidate-manifest.json
+            --evaluation .build/release-evaluation/evaluation.json
+            --defect-ledger .build/release-evaluation/defect-ledger.json
+            --environment release-acceptance-skip-approval
+            --run-id "${GITHUB_RUN_ID}"
+            --repo "${GITHUB_REPOSITORY}"
+            --triggering-actor "${TRIGGERING_ACTOR}"
+            --out .build/release-approval/human-skip-approval.json
+          )
+          if [ -n "${HANDOFF_ISSUE}" ]; then
+            ARGS+=(--issue "${HANDOFF_ISSUE}")
+          fi
+          node "${ARGS[@]}"
+
+      - name: Upload immutable human-skip approval audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-human-skip-approval-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: .build/release-approval/human-skip-approval.json
 
   publish-release:
     name: Verify Original ZIP & Publish GitHub Release
-    needs: [validate-release-inputs, build-and-verify-candidate, wait-and-evaluate-acceptance]
-    if: ${{ needs.wait-and-evaluate-acceptance.outputs.acceptance_status == 'accepted' && needs.wait-and-evaluate-acceptance.outputs.can_publish == 'true' && needs.wait-and-evaluate-acceptance.outputs.has_confirmed_functional_failure != 'true' }}
+    needs: [validate-release-inputs, build-and-verify-candidate, wait-and-evaluate-acceptance, approve-acceptance-skip]
+    if: ${{ !cancelled() && needs.validate-release-inputs.result == 'success' && needs.build-and-verify-candidate.result == 'success' && needs.wait-and-evaluate-acceptance.result == 'success' && needs.wait-and-evaluate-acceptance.outputs.has_confirmed_functional_failure != 'true' && ((needs.wait-and-evaluate-acceptance.outputs.acceptance_status == 'accepted' && needs.wait-and-evaluate-acceptance.outputs.can_publish == 'true' && needs.approve-acceptance-skip.result == 'skipped') || (needs.approve-acceptance-skip.result == 'success' && needs.approve-acceptance-skip.outputs.decision == 'manual_skip' && needs.approve-acceptance-skip.outputs.can_publish == 'true' && needs.approve-acceptance-skip.outputs.has_confirmed_functional_failure != 'true')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact tested commit
@@ -447,25 +537,46 @@ jobs:
           name: release-acceptance-evaluation-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
           path: .build/release-evaluation
 
-      - name: Re-verify original candidate ZIP SHA-256 & tested commit before publishing
+      - name: Download verified human-skip approval audit artifact (when manual_skip used)
+        if: ${{ needs.approve-acceptance-skip.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: release-human-skip-approval-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          path: .build/release-approval
+
+      - name: Re-verify original candidate ZIP SHA-256, approval binding, & tested commit before publishing
         env:
           ZIP_FILENAME: ${{ needs.build-and-verify-candidate.outputs.zip_filename }}
           TESTED_COMMIT: ${{ needs.validate-release-inputs.outputs.commit }}
           DRY_RUN: ${{ needs.validate-release-inputs.outputs.dry_run }}
+          APPROVAL_RESULT: ${{ needs.approve-acceptance-skip.result }}
         run: |
           ARGS=(
             scripts/testing/github-release-acceptance.mjs
             verify-publish
             --manifest .build/release-publish/candidate-manifest.json
             --evaluation .build/release-evaluation/evaluation.json
+            --defect-ledger .build/release-evaluation/defect-ledger.json
             --zip ".build/release-publish/${ZIP_FILENAME}"
             --target-commit "${TESTED_COMMIT}"
             --out .build/release-publish/publish-verification.json
           )
+          if [ "${APPROVAL_RESULT}" = "success" ]; then
+            ARGS+=(--approval .build/release-approval/human-skip-approval.json)
+          fi
           if [ "${DRY_RUN}" = "true" ]; then
             ARGS+=(--dry-run)
           fi
           node "${ARGS[@]}"
+
+      - name: Upload pre-publish verification audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-publish-verification-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: .build/release-publish/publish-verification.json
 
       - name: Create GitHub Release from exact verified ZIP & tested commit
         env:
@@ -476,7 +587,22 @@ jobs:
           IS_PRERELEASE: ${{ inputs.prerelease }}
           IS_DRAFT: ${{ inputs.draft }}
           DRY_RUN: ${{ needs.validate-release-inputs.outputs.dry_run }}
+          APPROVAL_RESULT: ${{ needs.approve-acceptance-skip.result }}
+          APPROVAL_DECISION: ${{ needs.approve-acceptance-skip.outputs.decision }}
+          APPROVAL_LABEL: ${{ needs.approve-acceptance-skip.outputs.decision_label }}
+          APPROVER: ${{ needs.approve-acceptance-skip.outputs.approver }}
+          PASSED_COUNT: ${{ needs.approve-acceptance-skip.outputs.passed_count }}
+          MANUAL_SKIP_COUNT: ${{ needs.approve-acceptance-skip.outputs.manual_skip_count }}
         run: |
+          if [ "${APPROVAL_RESULT}" = "success" ] && [ "${APPROVAL_DECISION}" = "manual_skip" ]; then
+            {
+              echo "## Release Acceptance Audit: ${APPROVAL_LABEL:-人工跳过}"
+              echo ""
+              echo "- **Decision**: \`manual_skip\` (**人工跳过**)"
+              echo "- **Approver**: \`${APPROVER}\`"
+              echo "- **Real-Agent Acceptance Counts**: passed=\`${PASSED_COUNT:-0}\`, manual_skip=\`${MANUAL_SKIP_COUNT:-0}\` (人工跳过不计入测试通过数)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [ "${DRY_RUN}" = "true" ]; then
             echo "Non-publishing drill (dry_run=true): verified exact original ZIP (${ZIP_FILENAME}) and tested commit (${TESTED_COMMIT}) for tag ${TAG}. Skipping gh release create."
             exit 0
