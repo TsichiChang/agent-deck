@@ -374,7 +374,8 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
 @MainActor
 package final class QuickSwitcherPanelController: NSObject {
     package let model: QuickSwitcherModel
-    private let panelHost: FloatingPanelHost<NSHostingController<QuickSwitcherView>>
+    private let userDefaults: UserDefaults
+    private let panelHost: FloatingPanelHost<NSHostingController<AnyView>>
     private var layoutCancellable: AnyCancellable?
 
     var hasActiveLayoutObserver: Bool {
@@ -416,9 +417,10 @@ package final class QuickSwitcherPanelController: NSObject {
         panelHost.visibility
     }
 
-    package convenience init(store: DeckStore) {
+    package convenience init(store: DeckStore, userDefaults: UserDefaults = .standard) {
         self.init(
             store: store,
+            userDefaults: userDefaults,
             monitorBackend: LiveDismissMonitorBackend.shared,
             currentProcessIdentifier: { ProcessInfo.processInfo.processIdentifier }
         )
@@ -426,10 +428,12 @@ package final class QuickSwitcherPanelController: NSObject {
 
     init(
         store: DeckStore,
+        userDefaults: UserDefaults = .standard,
         monitorBackend: any DismissMonitorBackend = LiveDismissMonitorBackend.shared,
         currentProcessIdentifier: @escaping @Sendable () -> pid_t = { ProcessInfo.processInfo.processIdentifier }
     ) {
         self.model = QuickSwitcherModel(store: store)
+        self.userDefaults = userDefaults
         self.panelHost = FloatingPanelHost(
             configuration: .spotlightUtility,
             monitorBackend: monitorBackend,
@@ -481,7 +485,7 @@ package final class QuickSwitcherPanelController: NSObject {
                 height: model.preferredPanelHeight
             )
         ) {
-            NSHostingController(rootView: makeView())
+            NSHostingController(rootView: AnyView(makeView().defaultAppStorage(userDefaults)))
         }
     }
 
@@ -505,7 +509,7 @@ package final class QuickSwitcherPanelController: NSObject {
         guard isVisible || panelHost.visibility.isVisible,
               let panel = panelHost.panel else { return }
         guard abs(panel.frame.height - targetHeight) > 0.5 else { return }
-        let visibleFrame = (panel.screen ?? FloatingPanelHost<NSHostingController<QuickSwitcherView>>.activeScreen())?.visibleFrame
+        let visibleFrame = (panel.screen ?? FloatingPanelHost<NSHostingController<AnyView>>.activeScreen())?.visibleFrame
         let nextFrame = Self.topAnchoredFrame(
             currentFrame: panel.frame,
             targetHeight: targetHeight,
@@ -545,7 +549,7 @@ package final class QuickSwitcherPanelController: NSObject {
     }
 
     private func centeredTopThirdFrame(size: NSSize) -> NSRect {
-        guard let screen = FloatingPanelHost<NSHostingController<QuickSwitcherView>>.activeScreen() else {
+        guard let screen = FloatingPanelHost<NSHostingController<AnyView>>.activeScreen() else {
             return NSRect(origin: .zero, size: size)
         }
         let visible = screen.visibleFrame
