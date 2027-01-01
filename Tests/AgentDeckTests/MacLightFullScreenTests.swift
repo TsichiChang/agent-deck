@@ -56,6 +56,28 @@ extension SettingsConsolidationAndFocusTests {
         }
     }
 
+    func testMacLightRemembersPresentationStartedWhileTransparencyWasReduced() throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        preferences.menuBarLightHideInFullScreen = true
+        preferences.menuBarLightDisplayTarget = .all
+        let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
+        defer { fixture.shutdown() }
+        fixture.startWork()
+        let screens = fixture.screens
+        screens.environment.displays.append(MacLightDisplayFixture.external)
+        screens.environment.reduceTransparency = true
+        screens.windows = [MacLightDisplayFixture.windowB]
+        fixture.inventory.refresh()
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        screens.frontmostPID = 43
+        screens.fullScreen = false
+        fixture.inventory.refresh()
+        screens.environment.reduceTransparency = false
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+    }
+
     func testMacLightRevalidatesBackgroundPresentationAfterIncompleteSample() throws {
         var preferences = DeckPreferences(projects: [])
         preferences.menuBarLightEnabled = true
@@ -84,6 +106,13 @@ extension SettingsConsolidationAndFocusTests {
         screens.environment.displays.removeFirst()
         fixture.inventory.refresh()
         screens.environment.displays.insert(MacLightDisplayFixture.builtIn, at: 0)
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        let connected = screens.environment.displays
+        screens.environment.displays = []
+        fixture.inventory.refresh()
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        screens.environment.displays = connected
         fixture.inventory.refresh()
         XCTAssertEqual(fixture.visibleFrames, [a])
         screens.windows = []

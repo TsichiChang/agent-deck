@@ -101,11 +101,10 @@ package final class ScreenInventoryMonitor: ObservableObject {
         self.readPresentation = readPresentation
         self.readWindows = readWindows
         self.readEnvironment = readEnvironment
-        var environment = ScreenEnvironment.sample(readEnvironment)
-        conflicts.observe(&environment.displays)
-        fullScreenHistory.observe(in: &environment, hide: false, presentation: readPresentation(), readWindows: readWindows)
-        self.environment = environment
-        layout = ScreenLightLayout(environment: environment, selection: .primary)
+        let initial = ScreenEnvironment(displays: [])
+        environment = initial
+        layout = ScreenLightLayout(environment: initial, selection: .primary)
+        refresh()
         observe(NSApplication.didChangeScreenParametersNotification, in: .default)
         for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidWakeNotification, NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
@@ -150,7 +149,8 @@ package final class ScreenInventoryMonitor: ObservableObject {
         )
         // A display change can temporarily make Quartz metadata unavailable.
         // Retry once, even when no further Space or application notification arrives.
-        if !complete, allowRetry {
+        let incompleteDisplays = next.primary == nil || next.displays.contains { $0.frame.isEmpty }
+        if allowRetry, incompleteDisplays || !complete {
             sampleRetry = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(500))
                 guard !Task.isCancelled else { return }
@@ -229,15 +229,11 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
-        let target = layout.targets.first { $0.id == display.desktopID }
-        return ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: isLightEnabled || playback.source == .trial,
-            isTargeted: target != nil,
+        ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: isLightEnabled,
+            target: layout.targets.first { $0.id == display.desktopID },
             reduceTransparency: environment.reduceTransparency,
-            hiddenInFullScreen: target?.hiddenInFullScreen == true,
-            isVisible: target?.frame.map(playback.visibleFrames.contains) ?? false,
-            hasDrawableFrame: target?.frame != nil,
-            isPlaying: playback.source != .idle
+            playback: playback
         )
     }
 }

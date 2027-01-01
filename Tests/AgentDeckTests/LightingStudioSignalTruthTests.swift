@@ -194,39 +194,58 @@ final class LightingStudioSignalTruthTests: XCTestCase {
 
     // MARK: - Slice 2: Mac Top Light Off-State Display Row Status
 
+    private var topStrip: ScreenLightLayout.Target {
+        .init(id: 1, frame: NSRect(x: 0, y: 876, width: 1440, height: 24), hiddenInFullScreen: false)
+    }
+
     func testScreenLightRowsShowDisabledWhenMasterIsOffAndNoScreenTrialIsRunning() {
-        for isTargeted in [true, false] {
-            let status = ScreenLightDisplayRowStatus.resolve(isLightEnabled: false, isTargeted: isTargeted)
+        for target in [topStrip, nil] {
+            let status = ScreenLightDisplayRowStatus.resolve(
+                isLightEnabled: false, target: target, reduceTransparency: false, playback: .init(source: .idle)
+            )
             XCTAssertEqual(status, .disabled)
             XCTAssertEqual(status.badgeTitle, "未开启")
             XCTAssertFalse(status.isActiveGreen)
         }
     }
 
-    func testScreenLightRowsShowActiveOnlyOnVisibleTargetScreens() {
-        let active = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true, isVisible: true)
+    func testScreenLightRowsShowActiveOnlyOnVisibleTargetScreens() throws {
+        let frame = try XCTUnwrap(topStrip.frame)
+        let active = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: true, target: topStrip, reduceTransparency: false,
+            playback: .init(source: .session, visibleFrames: [frame])
+        )
         XCTAssertEqual(active.badgeTitle, "展示中")
         XCTAssertTrue(active.isActiveGreen)
     }
 
     func testScreenLightRowsShowStandbyOnIdleTargetScreens() {
-        let standby = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: true)
+        let standby = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: true, target: topStrip, reduceTransparency: false, playback: .init(source: .idle)
+        )
         XCTAssertEqual(standby.badgeTitle, "待机")
         XCTAssertFalse(standby.isActiveGreen)
     }
 
     func testScreenLightRowsDistinguishUnavailableFramesFromIdleAndHiddenScreens() {
         typealias Status = ScreenLightDisplayRowStatus
-        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, hasDrawableFrame: false), .unavailable)
-        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, isPlaying: true), .unavailable)
-        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, hiddenInFullScreen: true,
-                                      hasDrawableFrame: false, isPlaying: true), .fullScreenHidden)
-        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, reduceTransparency: true,
-                                      hasDrawableFrame: false, isPlaying: true), .systemHidden)
+        let missing = ScreenLightLayout.Target(id: 1, frame: nil, hiddenInFullScreen: false)
+        let hidden = ScreenLightLayout.Target(id: 1, frame: nil, hiddenInFullScreen: true)
+        let trial = ScreenInventoryMonitor.Playback(source: .trial)
+        XCTAssertEqual(Status.resolve(isLightEnabled: true, target: missing, reduceTransparency: false,
+                                      playback: .init(source: .idle)), .unavailable)
+        XCTAssertEqual(Status.resolve(isLightEnabled: false, target: topStrip, reduceTransparency: false,
+                                      playback: trial), .unavailable)
+        XCTAssertEqual(Status.resolve(isLightEnabled: false, target: hidden, reduceTransparency: false,
+                                      playback: trial), .fullScreenHidden)
+        XCTAssertEqual(Status.resolve(isLightEnabled: false, target: hidden, reduceTransparency: true,
+                                      playback: trial), .systemHidden)
     }
 
     func testScreenLightRowsDistinguishUnselectedScreensFromIdleTargets() {
-        let unselected = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: false)
+        let unselected = ScreenLightDisplayRowStatus.resolve(
+            isLightEnabled: true, target: nil, reduceTransparency: false, playback: .init(source: .idle)
+        )
         XCTAssertEqual(unselected, .unselected)
         XCTAssertFalse(unselected.isActiveGreen)
     }
@@ -379,7 +398,7 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertFalse(tile.isMacLightActive)
         XCTAssertEqual(tile.subtitle, "系统已隐藏")
         let row = ScreenLightDisplayRowStatus.resolve(
-            isLightEnabled: true, isTargeted: true, reduceTransparency: true
+            isLightEnabled: true, target: topStrip, reduceTransparency: true, playback: .init(source: .session)
         )
         XCTAssertFalse(row.isActiveGreen)
         XCTAssertEqual(row.badgeTitle, "系统已隐藏")

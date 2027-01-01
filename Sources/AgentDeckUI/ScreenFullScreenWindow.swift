@@ -56,18 +56,20 @@ struct ScreenFullScreenHistory {
     }
 
     @MainActor
-    @discardableResult
     mutating func observe(
         in environment: inout ScreenEnvironment, hide: Bool, presentation: (pid_t?, Bool),
         readWindows: () -> [NSDictionary]?
     ) -> Bool {
+        // A transient empty inventory during wake has no window evidence.
+        // Revalidate the last IDs once a drawable desktop returns.
+        guard !environment.displays.isEmpty else { return false }
         let desktops = Set(environment.displays.map(\.desktopID))
         confirmed = confirmed.filter { desktops.contains($0.key) }
-        guard !environment.reduceTransparency, !desktops.isEmpty,
-              hide || needsObservation(presentation) else { return true }
+        let shouldHide = hide && !environment.reduceTransparency
+        guard shouldHide || needsObservation(presentation) else { return true }
         guard let primary = environment.primary, !primary.frame.isEmpty, let metadata = readWindows() else {
             // Missing data is not evidence that the window closed.
-            if hide { environment.fullScreenWindows = confirmed }
+            if shouldHide { environment.fullScreenWindows = confirmed }
             return false
         }
 
@@ -97,7 +99,7 @@ struct ScreenFullScreenHistory {
                 confirmed[desktop] = nil
             }
         }
-        if hide { environment.fullScreenWindows = confirmed }
+        if shouldHide { environment.fullScreenWindows = confirmed }
         return true
     }
 }

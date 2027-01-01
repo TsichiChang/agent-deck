@@ -149,25 +149,76 @@ extension SettingsConsolidationAndFocusTests {
             XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar, Desk.rightBar])
             fixture.settings.store.flushPersistence()
         }
-        let restarted = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
-        defer { restarted.shutdown() }
-        restarted.connect([c, moved, Desk.a])
-        restarted.startWork()
-        XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar, Desk.rightBar])
-        // B returns to its old port while C is away. C must not learn B's serial.
-        restarted.connect([Desk.a, Desk.b])
-        XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar])
-        restarted.connect([c, moved, Desk.a])
-        XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar, Desk.rightBar])
-        let host = restarted.host()
-        defer { host.teardown() }
-        try host.press("在「工位屏（右侧）」展示顶部灯带")
-        XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar])
-        try host.press("所有屏幕")
-        try host.press("仅此屏幕")
-        XCTAssertEqual(restarted.visibleFrames, [Desk.rightBar])
-        restarted.connect([Desk.a, moved])
-        XCTAssertEqual(restarted.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        do {
+            let restarted = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+            defer { restarted.shutdown() }
+            restarted.connect([c, moved, Desk.a])
+            restarted.startWork()
+            XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar, Desk.rightBar])
+            // B returns to its old port while C is away. C must not learn B's serial.
+            restarted.connect([Desk.a, Desk.b])
+            XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar])
+            restarted.connect([c, Desk.a])
+            XCTAssertEqual(restarted.visibleFrames, [Desk.rightBar])
+            let host = restarted.host()
+            defer { host.teardown() }
+            try host.press("在「工位屏」展示顶部灯带")
+            XCTAssertEqual(restarted.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            XCTAssertEqual(restarted.settings.store.preferences.menuBarLightDisplayTarget.displayIDs, [uuid])
+            try host.press("在「工位屏」展示顶部灯带")
+            XCTAssertEqual(restarted.visibleFrames, [Desk.rightBar])
+            try host.press("在「工位屏」展示顶部灯带")
+            restarted.connect([c, moved, Desk.a])
+            host.pumpLayout()
+            XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar])
+            try host.press("所有屏幕")
+            try host.press("仅此屏幕")
+            XCTAssertEqual(restarted.visibleFrames, [Desk.rightBar])
+            restarted.connect([Desk.a, moved])
+            XCTAssertEqual(restarted.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            restarted.settings.store.flushPersistence()
+        }
+        let single = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+        defer { single.shutdown() }
+        single.connect([Desk.a, Desk.b])
+        single.startWork()
+        XCTAssertEqual(single.visibleFrames, [MacLightDisplayFixture.builtInBar])
+        single.connect([Desk.a, moved, c])
+        XCTAssertEqual(single.visibleFrames, [Desk.rightBar])
+    }
+
+    func testMacLightKeepsReusedUUIDUntrustedWhenSelectingOtherSerialOrSwitchingPortsBack() throws {
+        for selectReplacement in [false, true] {
+            let fixture = try MacLightDisplayFixture()
+            defer { fixture.shutdown() }
+            fixture.connect([Desk.b, Desk.a])
+            fixture.startWork()
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press("启用 Mac 顶部灯带")
+            try host.press("仅此屏幕")
+            var c = Desk.c
+            c.uuid = Desk.b.uuid
+            var moved = Desk.b
+            moved.uuid = UUID()
+            var unknown = selectReplacement ? Desk.b : c
+            unknown.serial = 0
+            if selectReplacement {
+                fixture.connect([c, Desk.a])
+                host.pumpLayout()
+                try host.press("所有屏幕")
+                try host.press("仅此屏幕")
+                XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+            } else {
+                fixture.connect([Desk.a, moved, c])
+                fixture.connect([Desk.a, Desk.b])
+                XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar])
+            }
+            fixture.connect([Desk.a, unknown])
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            fixture.connect([Desk.a, selectReplacement ? c : Desk.b])
+            XCTAssertEqual(fixture.visibleFrames, [selectReplacement ? Desk.rightBar : Desk.leftBar])
+        }
     }
 
     func testMacLightTracksMirrorMembersButDrawsOnlyOnceOnTheSourceUntilExtendedAgain() throws {

@@ -31,22 +31,19 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         self == .active
     }
 
-    public static func resolve(
+    static func resolve(
         isLightEnabled: Bool,
-        isTargeted: Bool,
-        reduceTransparency: Bool = false,
-        hiddenInFullScreen: Bool = false,
-        isVisible: Bool = false,
-        hasDrawableFrame: Bool = true,
-        isPlaying: Bool = false
-    ) -> ScreenLightDisplayRowStatus {
-        guard isLightEnabled else { return .disabled }
-        guard isTargeted else { return .unselected }
+        target: ScreenLightLayout.Target?,
+        reduceTransparency: Bool,
+        playback: ScreenInventoryMonitor.Playback
+    ) -> Self {
+        guard isLightEnabled || playback.source == .trial else { return .disabled }
+        guard let target else { return .unselected }
         if reduceTransparency { return .systemHidden }
-        if hiddenInFullScreen { return .fullScreenHidden }
-        guard hasDrawableFrame else { return .unavailable }
-        if isVisible { return .active }
-        return isPlaying ? .unavailable : .standby
+        if target.hiddenInFullScreen { return .fullScreenHidden }
+        guard let frame = target.frame else { return .unavailable }
+        if playback.source == .idle { return .standby }
+        return playback.visibleFrames.contains(frame) ? .active : .unavailable
     }
 }
 

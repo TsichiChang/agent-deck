@@ -18,7 +18,8 @@ private extension ScreenLightDisplayTarget.DeviceIdentity {
                     // A different serial invalidates this UUID as a fallback, even if
                     // that screen subsequently stops reporting hardware information.
                     if serial != hardwareID { uuidConflict = true }
-                } else if !uuidConflict, device.hardwareConflict || !claimedHardware.contains(serial) {
+                } else if !uuidConflict, serial != excludedHardwareID,
+                          device.hardwareConflict || !claimedHardware.contains(serial) {
                     hardwareID = serial
                 }
             }
@@ -29,12 +30,15 @@ private extension ScreenLightDisplayTarget.DeviceIdentity {
         // Only an unambiguous serial can confirm a port change. A different
         // screen presenting our old UUID must not also match this record.
         guard !hardwareConflict else { return }
-        if let current = device.uuid, !device.uuidConflict, uuid != current {
-            uuid = current
-            uuidConflict = false
-        } else if let uuid, displays.contains(where: {
-            $0.identity.uuid == uuid && $0.identity.hardwareID != hardwareID
-        }) {
+        if let current = device.uuid {
+            if uuid != current {
+                uuid = current
+                uuidConflict = device.uuidConflict
+                excludedHardwareID = device.excludedHardwareID
+            } else if let excluded = device.excludedHardwareID {
+                excludedHardwareID = excluded
+            }
+        } else if let uuid, displays.contains(where: { $0.identity.uuid == uuid }) {
             uuidConflict = true
         }
     }
@@ -45,6 +49,9 @@ private extension ScreenLightDisplayTarget.DeviceIdentity {
             return sameUUID && hardwareID != nil && hardwareID == online.hardwareID
         }
         if let current = online.hardwareID { return hardwareID == current }
+        if let hardwareID, hardwareID == excludedHardwareID || hardwareID == online.excludedHardwareID {
+            return false
+        }
         return sameUUID
     }
 }
@@ -100,8 +107,9 @@ extension ScreenLightDisplayTarget {
         guard displayIDs.contains(key) else { return key }
         // The original screen moved ports and its confirmed UUID changed. A
         // new screen can now use the old UUID without overwriting that choice.
-        guard let previous = identities[key], previous.hardwareID != nil,
-              let uuid = display.identity.uuid, uuid == key, previous.uuid != uuid else { return nil }
+        guard let previous = identities[key], let serial = previous.hardwareID,
+              let uuid = display.identity.uuid, uuid == key,
+              previous.uuid != uuid || display.identity.excludedHardwareID == serial else { return nil }
         var index = 1
         while displayIDs.contains("uuid-\(uuid)-\(index)") { index += 1 }
         return "uuid-\(uuid)-\(index)"

@@ -203,6 +203,8 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         package var uuid: String?
         package var hardwareConflict = false
         package var uuidConflict = false
+        // A different display was confirmed on another port while this UUID was in use.
+        package var excludedHardwareID: String?
 
         package init(hardwareID: String? = nil, uuid: String? = nil,
                      hardwareConflict: Bool = false, uuidConflict: Bool = false) {

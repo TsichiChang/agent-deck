@@ -107,6 +107,26 @@ extension SettingsConsolidationAndFocusTests {
         await change([a, b], expected: [barA])
     }
 
+    func testMacLightRecoversMissingPrimaryWithoutFullScreenSamplingOrAnotherNotification() async throws {
+        for target in [ScreenLightDisplayTarget.primary, .init(mode: .specific, displayIDs: ["A"])] {
+            var preferences = DeckPreferences(projects: [])
+            preferences.menuBarLightEnabled = true
+            preferences.menuBarLightDisplayTarget = target
+            let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
+            defer { fixture.shutdown() }
+            fixture.screens.fullScreen = false
+            fixture.screens.windowReadsAllowed = false
+            fixture.startWork()
+            let b = MacLightDisplayFixture.external
+            fixture.connect([b])
+            XCTAssertTrue(fixture.visibleFrames.isEmpty)
+            fixture.screens.environment.displays = [b.settingPrimary(true)]
+            await TestSupport.waitUntil { !fixture.visibleFrames.isEmpty }
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.externalBar])
+            XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, target)
+        }
+    }
+
     func testMacLightWaitsForSystemPrimaryBeforeFollowingFallingBackOrConvertingWindowCoordinates() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
