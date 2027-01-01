@@ -131,12 +131,26 @@ function parseAssertionDiff(message, error) {
 }
 
 function extractStructuredFields(text) {
-  const result = { scenario: null, step: null }
+  const result = { scenario: null, step: null, turnId: null, checkLocation: null }
   if (!text) return result
   const scenarioMatch = text.match(/\[scenario:\s*([^\]]+)\]/i)
   if (scenarioMatch) result.scenario = scenarioMatch[1].trim()
   const stepMatch = text.match(/\[step:\s*([^\]]+)\]/i)
   if (stepMatch) result.step = stepMatch[1].trim()
+  const turnMatch = text.match(/\[turn:\s*([^\]]+)\]/i)
+  if (turnMatch) {
+    const rawTurn = turnMatch[1].trim()
+    if (rawTurn && rawTurn.toLowerCase() !== 'none') {
+      result.turnId = rawTurn
+    }
+  }
+  const locMatch = text.match(/\[checkLocation:\s*([^\]]+)\]/i)
+  if (locMatch) {
+    const rawLoc = locMatch[1].trim()
+    if (['protocol_reduction', 'adapter_translation', 'host_action'].includes(rawLoc)) {
+      result.checkLocation = rawLoc
+    }
+  }
   return result
 }
 
@@ -642,6 +656,8 @@ function reconcileSingleCase({
 
   const step = effectiveIssue?.step ?? structured.step ?? fileLoc ?? 'execution'
   const scenario = effectiveIssue?.scenario ?? structured.scenario ?? defaultScenario(testCase)
+  const turnId = effectiveIssue?.turnId ?? structured.turnId ?? null
+  const checkLocation = effectiveIssue?.checkLocation ?? structured.checkLocation ?? null
   const expected = effectiveIssue?.expected ?? diff.expected ?? 'Case passes without failure'
   const actual = effectiveIssue?.actual ?? diff.actual ?? primaryMessage
 
@@ -666,6 +682,8 @@ function reconcileSingleCase({
     expected,
     actual,
     step,
+    ...(turnId ? { turnId } : {}),
+    ...(checkLocation ? { checkLocation } : {}),
     sanitizedLog: attempt1Log,
     ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
   }
@@ -710,6 +728,8 @@ function reconcileSingleCase({
     skipReason: null,
     scenario,
     step,
+    ...(turnId ? { turnId } : {}),
+    ...(checkLocation ? { checkLocation } : {}),
     expected,
     actual,
     sanitizedLog: attempt1Log,
@@ -925,6 +945,7 @@ export function reconcileRun({
     redacted: false,
     commit: manifest.commit,
     selection: manifest.selection,
+    ...(manifest.scenarioMetadata ? { scenarioMetadata: manifest.scenarioMetadata } : {}),
     manifestPath: artifacts.manifestPath ?? null,
     artifacts: {
       manifestPath: artifacts.manifestPath ?? null,

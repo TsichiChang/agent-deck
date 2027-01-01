@@ -3,6 +3,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { join, posix, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_L4_SUITE_ID, discoverL4Suite } from './l4-discovery.mjs'
+import { findScenarioById } from './scenario-registry.mjs'
 
 const workerPath = fileURLToPath(new URL('./node-discovery-worker.mjs', import.meta.url))
 export const DEFAULT_MIGRATION_LEDGER_PATH = 'docs/testing/migration-ledger.json'
@@ -696,7 +697,17 @@ export async function buildManifest({
   })
 
   let scenarioCaseIds = null
+  let scenarioSpec = null
   if (scenario) {
+    try {
+      scenarioSpec = await findScenarioById({ cwd, scenarioId: scenario })
+    } catch (error) {
+      return makeManifestError({
+        commit: resolvedCommit,
+        selection,
+        reason: `Failed to load scenario ${JSON.stringify(scenario)}: ${error.message}`,
+      })
+    }
     try {
       scenarioCaseIds = await resolveScenarioCaseIds(cwd, scenario)
     } catch (error) {
@@ -710,9 +721,19 @@ export async function buildManifest({
 
   let selectedCases = [...discoveredCases]
   if (scenario) {
-    selectedCases = scenarioCaseIds
-      ? selectedCases.filter(c => scenarioCaseIds.has(c.id))
-      : selectedCases.filter(c => caseMatchesScenarioFallback(c, scenario))
+    const explicitLinked = new Set([
+      ...(scenarioCaseIds ?? []),
+      ...(Array.isArray(scenarioSpec?.linkedCases) ? scenarioSpec.linkedCases : []),
+    ])
+    if (scenarioSpec) {
+      selectedCases = selectedCases.filter(
+        c => explicitLinked.has(c.id) || caseMatchesScenarioFallback(c, scenario),
+      )
+    } else if (explicitLinked.size > 0) {
+      selectedCases = selectedCases.filter(c => explicitLinked.has(c.id))
+    } else {
+      selectedCases = selectedCases.filter(c => caseMatchesScenarioFallback(c, scenario))
+    }
   }
   if (filterRegex) {
     selectedCases = selectedCases.filter(c => caseMatchesFilter(c, filterRegex))
@@ -777,10 +798,24 @@ export async function buildManifest({
     reason = 'Manifest contains 0 selected test cases'
   }
 
+  const scenarioMetadata = scenarioSpec
+    ? {
+        scenarioId: scenarioSpec.scenarioId,
+        title: scenarioSpec.title,
+        harness: scenarioSpec.harness,
+        entryMethod: scenarioSpec.entryMethod,
+        countsTowardNativeCoverage: Boolean(scenarioSpec.countsTowardNativeCoverage),
+        monitorProtocolVersion: scenarioSpec.monitorProtocolVersion,
+        vendorMonitorCommit: scenarioSpec.vendorMonitorCommit,
+        checkLocations: [...scenarioSpec.checkLocations],
+      }
+    : null
+
   return {
     schemaVersion: 1,
     commit: resolvedCommit,
     selection,
+    ...(scenarioMetadata ? { scenarioMetadata } : {}),
     status,
     reason,
     summary: {
