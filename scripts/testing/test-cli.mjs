@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, posix, relative, resolve, sep } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import {
   DEFAULT_NODE_SUITES,
   EXIT_CODES,
@@ -10,18 +9,22 @@ import {
   exitCodeForManifestStatus,
   recordCrossCommitChange,
 } from './inventory.mjs'
+import {
+  DEFAULT_HTML_OUT,
+  DEFAULT_MANIFEST_OUT,
+  DEFAULT_RUN_OUT,
+  runUnifiedTests,
+} from './runner.mjs'
 
 const DEFAULT_BASELINE_PATH = 'docs/testing/test-inventory-baseline.json'
-const DEFAULT_MANIFEST_OUT = '.build/test-results/manifest.json'
-const DEFAULT_RUN_OUT = '.build/test-results/run-summary.json'
 
 function printHelp() {
   process.stdout.write(`Usage: ./test.sh [options]
 
-Daily test entrypoint with deterministic pre-run manifest discovery and diffing.
+Daily test entrypoint with deterministic pre-run manifest discovery, independent suite execution, and unified JSON/HTML failure reporting.
 
 Modes:
-  (default)                   Generate pre-run manifest, then execute selected Swift & Node suites
+  (default)                   Generate pre-run manifest, run all selected Swift & Node suites independently, emit JSON + HTML reports
   --list                      List discovered test manifest without executing any tests
   --diff <base> [head]        Compare two manifest JSON files (if head omitted, discovers live manifest)
   --diff-baseline             Compare ${DEFAULT_BASELINE_PATH} against live manifest
@@ -32,11 +35,15 @@ Selection & Discovery Options:
   --skip-build                Skip 'swift build --build-tests' during Swift discovery/execution
   --cwd <dir>                 Override working directory (default: repo root)
   --node-suite <id>=<dir>     Override/define Node suite(s) for isolated discovery/testing
+  --swift-bin <path>          Override swift executable path
+  --max-ui-retries <n>        Max diagnostic retries for UI wait timeouts only (default: 1; assertion failures never retry)
+  --quiet                     Suppress streaming child suite output
 
 Output & Tracking Options:
-  --json                      Print JSON output for --list / --diff / --diff-baseline
+  --json                      Print JSON output for --list / --diff / --diff-baseline / run summary
   --manifest-out <path>       Write pre-run manifest JSON (default on run: ${DEFAULT_MANIFEST_OUT})
   --run-out <path>            Write post-run summary JSON (default on run: ${DEFAULT_RUN_OUT})
+  --html-out <path>           Write post-run HTML report (default on run: ${DEFAULT_HTML_OUT})
   --out <path>                Write diff JSON to <path>
   --renames <map.json>        Optional JSON map of { "oldId": "newId" } for --diff
   --record-changelog <path>   Update cross-commit changelog JSON with the diff
@@ -45,10 +52,11 @@ Output & Tracking Options:
 
 Exit codes:
   0  Success (all selected tests passed, or --list/--diff succeeded)
-  1  One or more test suites failed execution
+  1  One or more test suites failed, aborted, were missing, incomplete, or flaky
   2  Discovery failure (build/load error, invalid selector or regex)
   3  Empty suite discovered (0 cases; never treated as passed)
   4  Filtered out (filter matched 0 cases; never treated as passed)
+  5  Environment error (missing prerequisite/runtime tool)
 `)
 }
 
@@ -62,6 +70,7 @@ function parseArgs(argv) {
     cwd: process.cwd(),
     manifestOut: null,
     runOut: null,
+    htmlOut: null,
     out: null,
     diffBase: null,
     diffHead: null,
@@ -69,6 +78,9 @@ function parseArgs(argv) {
     recordChangelog: null,
     note: null,
     nodeSuites: null,
+    swiftBin: 'swift',
+    maxUiRetries: 1,
+    quiet: false,
     help: false,
   }
 
@@ -88,6 +100,9 @@ function parseArgs(argv) {
       case '--skip-build':
         opts.skipBuild = true
         break
+      case '--quiet':
+        opts.quiet = true
+        break
       case '--suite':
         opts.suites.push(requireValue(argv, ++i, '--suite'))
         break
@@ -103,6 +118,9 @@ function parseArgs(argv) {
       case '--run-out':
         opts.runOut = requireValue(argv, ++i, '--run-out')
         break
+      case '--html-out':
+        opts.htmlOut = requireValue(argv, ++i, '--html-out')
+        break
       case '--out':
         opts.out = requireValue(argv, ++i, '--out')
         break
@@ -115,6 +133,18 @@ function parseArgs(argv) {
       case '--note':
         opts.note = requireValue(argv, ++i, '--note')
         break
+      case '--swift-bin':
+        opts.swiftBin = requireValue(argv, ++i, '--swift-bin')
+        break
+      case '--max-ui-retries': {
+        const raw = requireValue(argv, ++i, '--max-ui-retries')
+        const parsed = Number(raw)
+        if (!Number.isInteger(parsed) || parsed < 0) {
+          throw new Error(`Invalid --max-ui-retries value ${JSON.stringify(raw)}; expected non-negative integer`)
+        }
+        opts.maxUiRetries = parsed
+        break
+      }
       case '--node-suite': {
         const raw = requireValue(argv, ++i, '--node-suite')
         const eq = raw.indexOf('=')
@@ -157,15 +187,6 @@ async function writeJsonFile(filePath, data) {
   await writeFile(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8')
 }
 
-function portablePath(cwd, absPath) {
-  if (!absPath) return null
-  const rel = relative(cwd, absPath)
-  if (!rel.startsWith('..') && !rel.startsWith('/')) {
-    return rel.split(sep).join(posix.sep)
-  }
-  return absPath
-}
-
 function formatManifestText(manifest) {
   const lines = [
     `Commit: ${manifest.commit}`,
@@ -205,8 +226,26 @@ function formatDiffText(diff) {
   return lines.join('\n') + '\n'
 }
 
-function escapeRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function formatRunSummaryText(report) {
+  const s = report.summary
+  const lines = [
+    '',
+    `=== AgentDeck Test Summary (${report.overallStatus}) ===`,
+    `Total: ${s.total} | passed=${s.passed} failed=${s.failed} skipped=${s.skipped} not_started=${s.not_started} interrupted=${s.interrupted} environment_error=${s.environment_error} flaky=${s.flaky}`,
+  ]
+  for (const suite of report.suites) {
+    lines.push(
+      `  [${suite.status}] ${suite.id} (${suite.layer}): ${suite.counts.passed}/${suite.expectedCases} passed` +
+      (suite.reason ? ` — ${suite.reason}` : ''),
+    )
+  }
+  if (report.artifacts?.jsonReportPath) {
+    lines.push(`JSON report: ${report.artifacts.jsonReportPath}`)
+  }
+  if (report.artifacts?.htmlReportPath) {
+    lines.push(`HTML report: ${report.artifacts.htmlReportPath}`)
+  }
+  return lines.join('\n') + '\n'
 }
 
 async function handleDiff(opts) {
@@ -234,6 +273,7 @@ async function handleDiff(opts) {
       suites: opts.suites.length > 0 ? opts.suites : (baseManifest.selection?.suites ?? ['all']),
       filter: opts.filter ?? baseManifest.selection?.filter ?? null,
       skipBuild: opts.skipBuild,
+      swiftBin: opts.swiftBin,
       nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
     })
     if (headManifest.status !== 'ok') {
@@ -271,124 +311,53 @@ async function handleDiff(opts) {
   }
 }
 
-async function handleListOrRun(opts) {
+async function handleList(opts) {
   const manifest = await buildManifest({
     cwd: opts.cwd,
     suites: opts.suites.length > 0 ? opts.suites : ['all'],
     filter: opts.filter,
     skipBuild: opts.skipBuild,
+    swiftBin: opts.swiftBin,
     nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
   })
 
-  const manifestOutPath = opts.manifestOut
-    ? resolve(opts.cwd, opts.manifestOut)
-    : (opts.mode === 'run' ? resolve(opts.cwd, DEFAULT_MANIFEST_OUT) : null)
-
-  if (manifestOutPath) {
-    await writeJsonFile(manifestOutPath, manifest)
+  if (opts.manifestOut) {
+    await writeJsonFile(resolve(opts.cwd, opts.manifestOut), manifest)
   }
 
-  if (opts.mode === 'list') {
-    if (opts.json) {
-      process.stdout.write(JSON.stringify(manifest, null, 2) + '\n')
-    } else {
-      process.stdout.write(formatManifestText(manifest))
-    }
-    if (manifest.status !== 'ok') {
-      process.stderr.write(`Test discovery status=${manifest.status}: ${manifest.reason}\n`)
-    }
-    process.exit(exitCodeForManifestStatus(manifest.status))
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(manifest, null, 2) + '\n')
+  } else {
+    process.stdout.write(formatManifestText(manifest))
   }
-
-  // Execution mode: refuse to run or report pass when manifest is failed, empty, or filtered out
   if (manifest.status !== 'ok') {
-    process.stderr.write(`Cannot run tests (status=${manifest.status}): ${manifest.reason}\n`)
-    const runOutPath = resolve(opts.cwd, opts.runOut ?? DEFAULT_RUN_OUT)
-    await writeJsonFile(runOutPath, {
-      schemaVersion: 1,
-      commit: manifest.commit,
-      selection: manifest.selection,
-      manifestPath: portablePath(opts.cwd, manifestOutPath),
-      manifest,
-      execution: {
-        status: manifest.status,
-        suites: [],
-      },
-    })
-    process.exit(exitCodeForManifestStatus(manifest.status))
+    process.stderr.write(`Test discovery status=${manifest.status}: ${manifest.reason}\n`)
   }
+  process.exit(exitCodeForManifestStatus(manifest.status))
+}
 
-  const suiteResults = []
-  const swiftSuites = manifest.suites.filter(s => s.runner === 'swift' && s.selectedCount > 0)
-  const nodeSuites = manifest.suites.filter(s => s.runner === 'node' && s.selectedCount > 0)
-
-  for (const suite of swiftSuites) {
-    const swiftArgs = ['test', '--skip-build']
-    if (opts.filter) {
-      const swiftFilter = opts.filter.startsWith('swift:')
-        ? opts.filter.slice('swift:'.length)
-        : opts.filter
-      swiftArgs.push('--filter', swiftFilter)
-    } else if (swiftSuites.length > 0 && manifest.suites.filter(s => s.runner === 'swift').length > 1) {
-      swiftArgs.push('--filter', `^${escapeRegex(suite.target)}\\.`)
-    } else if (opts.suites.some(sel => sel.startsWith('swift:'))) {
-      swiftArgs.push('--filter', `^${escapeRegex(suite.target)}\\.`)
-    }
-    const res = spawnSync('swift', swiftArgs, {
-      cwd: opts.cwd,
-      stdio: 'inherit',
-    })
-    const exitCode = res.status ?? 1
-    suiteResults.push({
-      id: suite.id,
-      runner: 'swift',
-      expectedCases: suite.selectedCount,
-      exitCode,
-      status: exitCode === 0 ? 'passed' : 'failed',
-    })
-  }
-
-  for (const suite of nodeSuites) {
-    const suiteCases = manifest.cases.filter(c => c.suite === suite.id)
-    const files = [...new Set(suiteCases.map(c => c.file))]
-    const nodeArgs = ['--test']
-    if (opts.filter) {
-      const exactNames = [...new Set(suiteCases.map(c => escapeRegex(c.name)))]
-      nodeArgs.push(`--test-name-pattern=^(${exactNames.join('|')})$`)
-    }
-    nodeArgs.push(...files)
-    const childEnv = { ...process.env }
-    delete childEnv.NODE_TEST_CONTEXT
-    const res = spawnSync(process.execPath, nodeArgs, {
-      cwd: opts.cwd,
-      stdio: 'inherit',
-      env: childEnv,
-    })
-    const exitCode = res.status ?? 1
-    suiteResults.push({
-      id: suite.id,
-      runner: 'node',
-      expectedCases: suite.selectedCount,
-      exitCode,
-      status: exitCode === 0 ? 'passed' : 'failed',
-    })
-  }
-
-  const allPassed = suiteResults.length > 0 && suiteResults.every(r => r.status === 'passed')
-  const runOutPath = resolve(opts.cwd, opts.runOut ?? DEFAULT_RUN_OUT)
-  await writeJsonFile(runOutPath, {
-    schemaVersion: 1,
-    commit: manifest.commit,
-    selection: manifest.selection,
-    manifestPath: portablePath(opts.cwd, manifestOutPath),
-    manifest,
-    execution: {
-      status: allPassed ? 'passed' : 'failed',
-      suites: suiteResults,
-    },
+async function handleRun(opts) {
+  const result = await runUnifiedTests({
+    cwd: opts.cwd,
+    suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    filter: opts.filter,
+    skipBuild: opts.skipBuild,
+    nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
+    swiftBin: opts.swiftBin,
+    manifestOut: opts.manifestOut ?? DEFAULT_MANIFEST_OUT,
+    runOut: opts.runOut ?? DEFAULT_RUN_OUT,
+    htmlOut: opts.htmlOut ?? DEFAULT_HTML_OUT,
+    maxUiRetries: opts.maxUiRetries,
+    quiet: opts.quiet || opts.json,
   })
 
-  process.exit(allPassed ? EXIT_CODES.OK : EXIT_CODES.TEST_FAILURE)
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(result.report, null, 2) + '\n')
+  } else if (!opts.quiet) {
+    process.stdout.write(formatRunSummaryText(result.report))
+  }
+
+  process.exit(result.exitCode)
 }
 
 async function main() {
@@ -407,8 +376,10 @@ async function main() {
 
   if (opts.mode === 'diff') {
     await handleDiff(opts)
+  } else if (opts.mode === 'list') {
+    await handleList(opts)
   } else {
-    await handleListOrRun(opts)
+    await handleRun(opts)
   }
 }
 

@@ -66,12 +66,18 @@ let package = Package(
                 .swiftLanguageMode(.v6)
             ]
         ),
+        .target(
+            name: "AgentDeckTestObserverHook",
+            dependencies: [],
+            path: "Tests/AgentDeckTestObserverHook"
+        ),
         .testTarget(
             name: "AgentDeckTests",
             dependencies: [
                 "AgentDeckDomain",
                 "AgentDeckRuntime",
                 "AgentDeckUI",
+                "AgentDeckTestObserverHook",
                 .product(name: "Made90Lighting", package: "swift-melgeek-made90")
             ],
             swiftSettings: [
