@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createAcceptanceDriverRegistry } from './acceptance-drivers/index.mjs'
 import {
   ACCEPTANCE_EXIT_CODES,
   LOCAL_SAFE_HARNESS,
@@ -280,6 +281,7 @@ async function main() {
       allowRealModels: opts.allowRealModels,
       harnesses,
       tasks,
+      drivers: opts.safeSelfCheck ? undefined : createAcceptanceDriverRegistry().drivers,
       budget: {
         allowedTasks,
         allowedHarnesses: harnesses,
