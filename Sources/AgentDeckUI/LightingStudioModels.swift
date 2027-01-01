@@ -285,4 +285,35 @@ public struct AmbientPreviewHeaderPresentation: Equatable, Sendable {
             statusBadgeText: badge
         )
     }
+
+    public static func previewBarAccessibilityValue(
+        ambientEnabled: Bool,
+        snapshot: DeckSurfaceSnapshot,
+        lighting: AmbientLightingConfig,
+        previewState: AmbientStateKey? = nil,
+        hardwareActiveState: AmbientStateKey? = nil,
+        expiredFlashOverrideState: AmbientStateKey? = nil
+    ) -> String {
+        let normalized = lighting.normalized()
+        let brightnessPercent = Int((normalized.brightness * 100).rounded())
+        guard ambientEnabled else {
+            return "已关闭"
+        }
+
+        let resolvedState = previewState
+            ?? hardwareActiveState
+            ?? expiredFlashOverrideState
+            ?? snapshot.ambientActivity.highestPriority(in: normalized)
+
+        guard let state = resolvedState else {
+            return "待机 · \(brightnessPercent)%"
+        }
+
+        let rule = normalized.rule(for: state)
+        let prefix = previewState != nil ? "预览 · " : ""
+        if !rule.enabled || rule.style == .releaseNative {
+            return "\(prefix)\(state.shortTitle) · \(normalized.inactiveLightBarLabel) · \(brightnessPercent)%"
+        }
+        return "\(prefix)\(state.shortTitle) · \(rule.style.title) · #\(rule.color) · \(brightnessPercent)%"
+    }
 }

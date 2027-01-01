@@ -222,6 +222,14 @@ final class LocalAmbientPreviewModel: ObservableObject {
     var isPreviewActive: Bool { engine.isPreviewActive }
     var hasActiveTimer: Bool { animationTimer != nil }
 
+    func clearPreview() {
+        guard engine.isPreviewActive || activePreviewState != nil else { return }
+        engine.clearPreview()
+        stopTimer()
+        activePreviewState = nil
+        syncPreviewActiveSubject()
+    }
+
     private func elapsedSeconds() -> Double {
         max(0, Date().timeIntervalSince(origin))
     }
@@ -349,6 +357,7 @@ struct AmbientLivePreviewHeader: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Color.white.opacity(0.10), in: Capsule())
+                    .accessibilityIdentifier(DeckAccessibilityID.lightingMade90PreviewStatus)
             }
 
             Spacer()
@@ -384,6 +393,7 @@ struct AmbientLivePreviewHeader: View {
             }
             .buttonStyle(TactilePadStyle(scale: 0.96))
             .help(surface.snapshot.made90PreviewHint)
+            .accessibilityIdentifier(DeckAccessibilityID.lightingMade90PreviewDemoButton)
 
             Button(action: onReset) {
                 Text("重置灯光")
@@ -398,6 +408,7 @@ struct AmbientLivePreviewHeader: View {
                     )
             }
             .buttonStyle(TactilePadStyle(scale: 0.96))
+            .accessibilityIdentifier(DeckAccessibilityID.lightingMade90ResetButton)
         }
     }
 }
