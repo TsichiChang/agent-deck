@@ -983,7 +983,7 @@ final class OnboardingCoordinatorIntegrationTests: XCTestCase {
         )
 
         let delegate = DeckAppDelegate(dependencies: dependencies)
-        delegate.teardownForTesting()
+        delegate.shutdown()
 
         XCTAssertTrue(ambient.didStop)
         XCTAssertTrue(cleanedUp)

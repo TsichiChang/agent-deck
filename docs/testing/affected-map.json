@@ -24,8 +24,8 @@
       "id": "command-draft-confirm-cancel",
       "priority": "P0",
       "title": "Cross-session command draft persistence and confirm/cancel send",
-      "command": "./test.sh --layer L4 --filter CommandConfirmation",
-      "filter": "CommandConfirmation"
+      "command": "./test.sh --layer L4 --filter DraftsAndSendUITests",
+      "filter": "DraftsAndSendUITests"
     },
     "settings-modify-restart": {
       "id": "settings-modify-restart",

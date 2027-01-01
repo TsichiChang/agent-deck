@@ -779,4 +779,47 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
             )
         }
     }
+
+    func testDashboardWorkspaceAndHostFilterMenusExposeDistinctAccessibilityIDs() {
+        XCTAssertNotEqual(DeckAccessibilityID.dashboardWorkspaceFilter, DeckAccessibilityID.dashboardHostFilter)
+
+        let hosts: [String: DeckHost] = [
+            "codex:t3": .t3(T3ThreadIdentity(threadId: "t3-1", workspaceRoot: "/Users/dev/alpha")),
+            "claude:cursor": .cursor(workspacePath: "/Users/dev/beta")
+        ]
+        let store = makeStore(hosts: hosts)
+        store.ingestSnapshot(.init(capturedAt: baseTimestamp, sessions: [
+            DashboardHostTestHelpers.aggregate(id: "codex:t3", harness: TestHarnessFixtures.codex, state: .working, reason: "running", cwd: "/Users/dev/alpha", title: "Alpha"),
+            DashboardHostTestHelpers.aggregate(id: "claude:cursor", harness: TestHarnessFixtures.claude, state: .idle, reason: "idle", cwd: "/Users/dev/beta", title: "Beta")
+        ]))
+
+        let host = OffscreenViewHost(
+            rootView: DashboardView(store: store, ui: DeckViewState(), editCommands: {}),
+            size: NSSize(width: 1040, height: 740)
+        )
+        defer { host.teardown() }
+
+        let menuButtons = host.findAccessibilityElements().filter { $0.accessibilityRole() == .menuButton }
+        let workspaceMenus = menuButtons.filter { $0.accessibilityIdentifier() == DeckAccessibilityID.dashboardWorkspaceFilter }
+        let hostMenus = menuButtons.filter { $0.accessibilityIdentifier() == DeckAccessibilityID.dashboardHostFilter }
+
+        XCTAssertFalse(workspaceMenus.isEmpty, "Expected workspaceFilter menu button to be present")
+        XCTAssertFalse(hostMenus.isEmpty, "Expected hostFilter menu button to be present")
+        XCTAssertTrue(
+            workspaceMenus.contains { $0.accessibilityLabel()?.contains("全部工作区") == true || ($0.accessibilityValue() as? String)?.contains("全部工作区") == true },
+            "Workspace filter menu should expose '全部工作区' under dashboardWorkspaceFilter"
+        )
+        XCTAssertTrue(
+            hostMenus.contains { $0.accessibilityLabel()?.contains("全部来源") == true || ($0.accessibilityValue() as? String)?.contains("全部来源") == true },
+            "Host filter menu should expose '全部来源' under dashboardHostFilter"
+        )
+        XCTAssertFalse(
+            workspaceMenus.contains { $0.accessibilityLabel()?.contains("全部来源") == true || ($0.accessibilityValue() as? String)?.contains("全部来源") == true },
+            "Host filter menu must not share dashboardWorkspaceFilter accessibility identifier"
+        )
+        XCTAssertFalse(
+            hostMenus.contains { $0.accessibilityLabel()?.contains("全部工作区") == true || ($0.accessibilityValue() as? String)?.contains("全部工作区") == true },
+            "Workspace filter menu must not share dashboardHostFilter accessibility identifier"
+        )
+    }
 }

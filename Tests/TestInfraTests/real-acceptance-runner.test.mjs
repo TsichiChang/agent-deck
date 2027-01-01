@@ -348,7 +348,7 @@ test('sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials,
         harness: 'claude',
         entryKind: 'hook',
         status: OUTCOME_STATES.FUNCTIONAL_FAILURE,
-        reason: 'Auth header Authorization: Bearer superSecretBearerToken999 failed at /Users/ziqizhang/Repos/agent-deck/secret with sk-proj-ABC1234567890XYZ',
+        reason: 'Auth header Authorization: Bearer superSecretBearerToken999 failed at /Users/example-dev/Repos/agent-deck/secret with sk-proj-ABC1234567890XYZ',
         evidence: {
           prompt: 'PRIVATE_USER_PROMPT_DO_NOT_LEAK',
           messages: [{ role: 'user', content: 'SECRET_CONVERSATION_MESSAGE' }],
@@ -362,8 +362,8 @@ test('sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials,
   }
 
   const sanitized = sanitizeAcceptanceReport(rawReport, {
-    cwd: '/Users/ziqizhang/Repos/agent-deck',
-    homeDir: '/Users/ziqizhang',
+    cwd: '/Users/example-dev/Repos/agent-deck',
+    homeDir: '/Users/example-dev',
   })
   const jsonText = JSON.stringify(sanitized)
   const htmlText = renderAcceptanceHtmlReport(sanitized)
@@ -377,7 +377,7 @@ test('sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials,
     assert.equal(output.includes('SECRET_CONVERSATION_MESSAGE'), false)
     assert.equal(output.includes('SECRET_TRANSCRIPT_BODY'), false)
     assert.equal(output.includes('TOP_SECRET_LINE'), false)
-    assert.equal(output.includes('/Users/ziqizhang'), false)
+    assert.equal(output.includes('/Users/example-dev'), false)
     assert.equal(output.includes('/Users/alice'), false)
   }
 

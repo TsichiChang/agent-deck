@@ -411,7 +411,7 @@ struct DashboardView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize(horizontal: true, vertical: false)
-        .accessibilityIdentifier(DeckAccessibilityID.dashboardWorkspaceFilter)
+        .accessibilityIdentifier(DeckAccessibilityID.dashboardHostFilter)
     }
 
     private var harnessFilterBar: some View {

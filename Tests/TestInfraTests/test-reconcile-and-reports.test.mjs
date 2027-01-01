@@ -485,3 +485,129 @@ test('reconcileRun NEVER masks a business assertion failure even if a subsequent
   assert.equal(report.overallStatus, 'failed')
   assert.notEqual(report.exitCode, 0)
 })
+
+test('reconcileRun marks suite and run incomplete with non-zero exitCode when any required case is skipped, while preserving skipReason', () => {
+  const manifest = {
+    schemaVersion: 1,
+    commit: 'abc1234',
+    selection: { suites: ['swift:AgentDeckUnitTests'], filter: null },
+    status: 'ok',
+    reason: null,
+    suites: [
+      { id: 'swift:AgentDeckUnitTests', runner: 'swift', target: 'AgentDeckUnitTests', status: 'ok', discoveredCount: 2, selectedCount: 2 },
+    ],
+    cases: [
+      {
+        id: 'swift:AgentDeckUnitTests.RuleTests/testPasses',
+        suite: 'swift:AgentDeckUnitTests',
+        runner: 'swift',
+        target: 'AgentDeckUnitTests',
+        container: 'RuleTests',
+        name: 'testPasses',
+        swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testPasses',
+      },
+      {
+        id: 'swift:AgentDeckUnitTests.RuleTests/testRequiredSkipped',
+        suite: 'swift:AgentDeckUnitTests',
+        runner: 'swift',
+        target: 'AgentDeckUnitTests',
+        container: 'RuleTests',
+        name: 'testRequiredSkipped',
+        swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testRequiredSkipped',
+      },
+    ],
+  }
+
+  const report = reconcileRun({
+    manifest,
+    suiteExecutions: [
+      {
+        id: 'swift:AgentDeckUnitTests',
+        runner: 'swift',
+        exitCode: 0,
+        signal: null,
+        spawnError: null,
+        stdout: '',
+        stderr: '',
+        events: [
+          { type: 'case_start', timestamp: '2027-01-01T00:00:01Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testPasses' },
+          { type: 'case_finish', timestamp: '2027-01-01T00:00:02Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testPasses', outcome: 'passed', durationMs: 5 },
+          { type: 'case_start', timestamp: '2027-01-01T00:00:02Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testRequiredSkipped' },
+          { type: 'case_finish', timestamp: '2027-01-01T00:00:02Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testRequiredSkipped', outcome: 'skipped', skipReason: 'Missing required capability', durationMs: 1 },
+        ],
+      },
+    ],
+  })
+
+  assert.equal(report.suites[0].status, 'incomplete')
+  assert.equal(report.overallStatus, 'incomplete')
+  assert.notEqual(report.exitCode, 0)
+  assert.equal(report.summary.passed, 1)
+  assert.equal(report.summary.skipped, 1)
+  assert.equal(report.summary.failed, 0)
+  const skippedCase = report.cases.find(c => c.name === 'testRequiredSkipped')
+  assert.equal(skippedCase.status, 'skipped')
+  assert.equal(skippedCase.skipReason, 'Missing required capability')
+})
+
+test('reconcileRun allows explicitly optional (required: false) skipped cases to pass while still counting them as skipped', () => {
+  const manifest = {
+    schemaVersion: 1,
+    commit: 'abc1234',
+    selection: { suites: ['swift:AgentDeckUnitTests'], filter: null },
+    status: 'ok',
+    reason: null,
+    suites: [
+      { id: 'swift:AgentDeckUnitTests', runner: 'swift', target: 'AgentDeckUnitTests', status: 'ok', discoveredCount: 2, selectedCount: 2 },
+    ],
+    cases: [
+      {
+        id: 'swift:AgentDeckUnitTests.RuleTests/testPasses',
+        suite: 'swift:AgentDeckUnitTests',
+        runner: 'swift',
+        target: 'AgentDeckUnitTests',
+        container: 'RuleTests',
+        name: 'testPasses',
+        swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testPasses',
+      },
+      {
+        id: 'swift:AgentDeckUnitTests.RuleTests/testOptionalSkipped',
+        suite: 'swift:AgentDeckUnitTests',
+        runner: 'swift',
+        target: 'AgentDeckUnitTests',
+        container: 'RuleTests',
+        name: 'testOptionalSkipped',
+        swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testOptionalSkipped',
+        required: false,
+      },
+    ],
+  }
+
+  const report = reconcileRun({
+    manifest,
+    suiteExecutions: [
+      {
+        id: 'swift:AgentDeckUnitTests',
+        runner: 'swift',
+        exitCode: 0,
+        signal: null,
+        spawnError: null,
+        stdout: '',
+        stderr: '',
+        events: [
+          { type: 'case_start', timestamp: '2027-01-01T00:00:01Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testPasses' },
+          { type: 'case_finish', timestamp: '2027-01-01T00:00:02Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testPasses', outcome: 'passed', durationMs: 5 },
+          { type: 'case_start', timestamp: '2027-01-01T00:00:02Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testOptionalSkipped' },
+          { type: 'case_finish', timestamp: '2027-01-01T00:00:02Z', swiftIdentifier: 'AgentDeckUnitTests.RuleTests/testOptionalSkipped', outcome: 'skipped', skipReason: 'Optional platform check', durationMs: 1 },
+        ],
+      },
+    ],
+  })
+
+  assert.equal(report.suites[0].status, 'passed')
+  assert.equal(report.overallStatus, 'passed')
+  assert.equal(report.exitCode, 0)
+  assert.equal(report.summary.passed, 1)
+  assert.equal(report.summary.skipped, 1)
+  assert.equal(report.summary.failed, 0)
+})

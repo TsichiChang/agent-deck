@@ -102,8 +102,42 @@ export async function promoteVisualBaselines({
     if (error?.code !== 'ENOENT') throw error
   }
 
+  const candidateEnv = candidatesManifest.environment
+  if (!candidateEnv || typeof candidateEnv.osMajorVersion !== 'number') {
+    throw new Error(`Candidates manifest at ${candidatesManifestPath} is missing environment.osMajorVersion.`)
+  }
+  const osProfileKey = String(candidateEnv.osMajorVersion)
+
+  // Preserve/migrate any existing OS profiles without clobbering other macOS versions.
+  const environments = {}
+  if (existingManifest?.environments && typeof existingManifest.environments === 'object') {
+    for (const [key, profile] of Object.entries(existingManifest.environments)) {
+      if (profile && typeof profile === 'object') {
+        environments[key] = profile
+      }
+    }
+  } else if (existingManifest?.environment && typeof existingManifest.environment.osMajorVersion === 'number') {
+    const legacyKey = String(existingManifest.environment.osMajorVersion)
+    environments[legacyKey] = {
+      environment: existingManifest.environment,
+      directory: '.',
+      approvedBy: existingManifest.approvedBy ?? 'unknown',
+      approvedAt: existingManifest.approvedAt ?? now,
+      note: existingManifest.note ?? null,
+      baselines: Array.isArray(existingManifest.baselines) ? existingManifest.baselines : [],
+    }
+  }
+
+  const existingProfile = environments[osProfileKey] ?? null
+  const existingKeys = Object.keys(environments)
+  const targetDirectory = existingProfile?.directory
+    ?? (existingKeys.length === 0 ? '.' : `macos-${osProfileKey}`)
+  const targetBaselinesAbs = targetDirectory === '.'
+    ? baselinesAbs
+    : resolve(baselinesAbs, targetDirectory)
+
   const mergedById = new Map()
-  for (const entry of existingManifest?.baselines ?? []) {
+  for (const entry of existingProfile?.baselines ?? []) {
     mergedById.set(entry.id, entry)
   }
 
@@ -127,7 +161,7 @@ export async function promoteVisualBaselines({
     mergedById.set(cand.id, nextEntry)
     promoted.push({
       id: cand.id,
-      file: safeFile,
+      file: targetDirectory === '.' ? safeFile : `${targetDirectory}/${safeFile}`,
       status: cand.status,
       previousSha256: cand.baselineSha256 ?? null,
       newSha256: sha256,
@@ -136,19 +170,38 @@ export async function promoteVisualBaselines({
     })
   }
 
-  const updatedManifest = {
-    schemaVersion: 1,
-    environment: candidatesManifest.environment,
+  const nextProfile = {
+    environment: candidateEnv,
+    directory: targetDirectory,
     approvedBy: reviewer,
     approvedAt: now,
     note: note ?? null,
     baselines: [...mergedById.values()].sort((a, b) => a.id.localeCompare(b.id)),
   }
+  environments[osProfileKey] = nextProfile
+
+  const sortedEnvironments = Object.fromEntries(
+    Object.keys(environments)
+      .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
+      .map(key => [key, environments[key]]),
+  )
+
+  const rootProfile = Object.values(sortedEnvironments).find(p => (p.directory ?? '.') === '.') ?? nextProfile
+
+  const updatedManifest = {
+    schemaVersion: 1,
+    environment: rootProfile.environment,
+    approvedBy: rootProfile.approvedBy,
+    approvedAt: rootProfile.approvedAt,
+    note: rootProfile.note ?? null,
+    baselines: rootProfile.baselines,
+    environments: sortedEnvironments,
+  }
 
   if (!dryRun) {
-    await mkdir(baselinesAbs, { recursive: true })
+    await mkdir(targetBaselinesAbs, { recursive: true })
     for (const item of verifiedCandidates) {
-      await copyFile(item.candidatePath, join(baselinesAbs, item.safeFile))
+      await copyFile(item.candidatePath, join(targetBaselinesAbs, item.safeFile))
     }
     await writeFile(baselineManifestPath, JSON.stringify(updatedManifest, null, 2) + '\n', 'utf8')
 
@@ -164,7 +217,9 @@ export async function promoteVisualBaselines({
       approvedAt: now,
       approvedBy: reviewer,
       note: note ?? null,
-      environment: candidatesManifest.environment,
+      osProfileKey,
+      directory: targetDirectory,
+      environment: candidateEnv,
       promoted,
     })
     await writeFile(approvalLogPath, JSON.stringify(approvalLog, null, 2) + '\n', 'utf8')
@@ -175,9 +230,12 @@ export async function promoteVisualBaselines({
     approvedBy: reviewer,
     approvedAt: now,
     note: note ?? null,
+    osProfileKey,
+    directory: targetDirectory,
     baselinesDir: baselinesAbs,
     promoted,
-    totalBaselines: updatedManifest.baselines.length,
+    totalBaselines: nextProfile.baselines.length,
+    availableOSProfiles: Object.keys(sortedEnvironments),
   }
 }
 

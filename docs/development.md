@@ -166,6 +166,6 @@ node scripts/testing/run-real-acceptance.mjs \
   --html-out .build/test-results/real-acceptance.html
 ```
 
-也可在 GitHub Actions 手动触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（`workflow_dispatch`，仅允许从 `main` 触发，构建校验通过后自动更新 `Info.plist` 并 push 回 `main`，再创建 Release）。
+也可在 GitHub Actions 手动触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（`workflow_dispatch`，正式发布仅允许从 `main` 触发，支持 `dry_run` 非发布演练）：工作流先运行完整 L1–L3 / Node 门禁与核心 P0 L4 交互测试，再在构建时注入版本号与构建号（不再在测试后向 `main` 提交或推送 `Info.plist`，发布标签严格指向通过测试的原提交），打包并校验签名 ZIP 后挂起等待本机通过 `node scripts/testing/claim-release-acceptance.mjs` 领取验收并回传与该 ZIP SHA-256 绑定的真实 Agent 验收报告；未完成真实验收或环境受阻时不会自动放行，仅在独立的 `release-acceptance-skip-approval` GitHub Environment 中经人工显式审批后才可记录「人工跳过」并继续发布（已确认功能缺陷仍永久阻止该包发布）。
 
 应用内自动更新由 [`Sources/AgentDeckRuntime/AppUpdater.swift`](../Sources/AgentDeckRuntime/AppUpdater.swift) 负责，覆盖 ETag 条件检查、GitHub 官方域名白名单、流式 SHA-256 校验、`ditto` 解压 + `CFBundleIdentifier` / 版本号 / `codesign --verify --deep --strict` 验证及退出后原子替换回滚。

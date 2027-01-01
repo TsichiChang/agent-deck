@@ -660,6 +660,13 @@ test('extracts zero executable lines for indented LLVM skipped regions (#if bloc
   assert.equal(file.executableLines, 2)
 })
 
+test('classifies Sources/AgentDeckUI/DeckAppDelegate.swift as core_business (AgentDeckUI-business), not pure_layout', async () => {
+  const scope = await loadSwiftCoverageScope(join(repoRoot, 'docs/testing/swift-coverage-scope.json'))
+  const classification = classifySwiftFile('Sources/AgentDeckUI/DeckAppDelegate.swift', scope)
+  assert.equal(classification.category, 'core_business')
+  assert.equal(classification.moduleId, 'AgentDeckUI-business')
+})
+
 
 
 

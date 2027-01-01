@@ -255,8 +255,122 @@ final class VisualBaselineComponentTests: XCTestCase {
         XCTAssertTrue(mismatch.reason.contains("AGENTDECK_ENV_ERROR"))
         XCTAssertTrue(mismatch.reason.contains("osMajorVersion"))
         XCTAssertTrue(mismatch.reason.contains("backingScale"))
+        XCTAssertTrue(mismatch.reason.contains("--generate-visual-candidates"))
+        XCTAssertTrue(mismatch.reason.contains("promote-visual-baselines.mjs --approved-by"))
         XCTAssertTrue(FileManager.default.fileExists(atPath: mismatch.actualArtifactPath))
         XCTAssertEqual(sha256Hex(try Data(contentsOf: baselineURL)), originalHash)
+    }
+
+    func testPerOSBaselineProfilesCoexistAndResolveStrictlyByHostOS() throws {
+        let tempRoot = try makeTempDirectory(prefix: "visual-per-os")
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let baselinesDir = tempRoot.appendingPathComponent("baselines", isDirectory: true)
+        let diffsDir = tempRoot.appendingPathComponent("diffs", isDirectory: true)
+        let candidatesDir = tempRoot.appendingPathComponent("candidates", isDirectory: true)
+
+        let size = NSSize(width: 240, height: 100)
+        let spec = VisualBaselineSpec(
+            id: "os-probe.light",
+            surface: "os-probe",
+            variant: "light",
+            logicalWidth: Int(size.width),
+            logicalHeight: Int(size.height),
+            appearance: .aqua
+        )
+        let env27 = VisualEnvironmentContract(osMajorVersion: 27, architecture: "arm64")
+        let env15 = VisualEnvironmentContract(osMajorVersion: 15, architecture: "arm64")
+        let env14Unapproved = VisualEnvironmentContract(osMajorVersion: 14, architecture: "arm64")
+
+        let host27 = OffscreenViewHost(
+            rootView: Text("Rendered on macOS 27").foregroundStyle(Color.black).frame(width: size.width, height: size.height).background(Color.white),
+            size: size,
+            appearance: .aqua
+        )
+        defer { host27.teardown() }
+        let png27 = host27.renderDeterministicPNG(backingScale: env27.backingScale)
+
+        let host15 = OffscreenViewHost(
+            rootView: Text("Rendered on macOS 15").foregroundStyle(Color.blue).frame(width: size.width, height: size.height).background(Color.yellow),
+            size: size,
+            appearance: .aqua
+        )
+        defer { host15.teardown() }
+        let png15 = host15.renderDeterministicPNG(backingScale: env15.backingScale)
+
+        // Seed macOS 27 at root "." and macOS 15 in "macos-15" subdirectory
+        try VisualBaselineVerifier.seedBaselineFixture(
+            spec: spec,
+            pngData: png27,
+            environment: env27,
+            baselinesDirectory: baselinesDir,
+            approvedBy: "dev-local"
+        )
+        try VisualBaselineVerifier.seedBaselineFixture(
+            spec: spec,
+            pngData: png15,
+            environment: env15,
+            baselinesDirectory: baselinesDir,
+            approvedBy: "ci-reviewer",
+            osSubdirectory: "macos-15"
+        )
+
+        // 1. macOS 27 host matches png27 and rejects png15
+        let verifier27 = VisualBaselineVerifier(
+            baselinesDirectory: baselinesDir,
+            diffsDirectory: diffsDir,
+            candidatesDirectory: candidatesDir,
+            hostEnvironment: env27,
+            mode: .verify
+        )
+        if case .matched(let id, _) = verifier27.verify(spec: spec, actualPNG: png27, reproduceCommand: "./test.sh --layer L3") {
+            XCTAssertEqual(id, spec.id)
+        } else {
+            XCTFail("Expected macOS 27 profile to match png27")
+        }
+        if case .mismatch = verifier27.verify(spec: spec, actualPNG: png15, reproduceCommand: "./test.sh --layer L3") {
+            // expected
+        } else {
+            XCTFail("Expected macOS 27 profile to reject macOS 15 pixels")
+        }
+
+        // 2. macOS 15 host matches png15 from macos-15/ and rejects png27
+        let verifier15 = VisualBaselineVerifier(
+            baselinesDirectory: baselinesDir,
+            diffsDirectory: diffsDir,
+            candidatesDirectory: candidatesDir,
+            hostEnvironment: env15,
+            mode: .verify
+        )
+        if case .matched(let id, _) = verifier15.verify(spec: spec, actualPNG: png15, reproduceCommand: "./test.sh --layer L3") {
+            XCTAssertEqual(id, spec.id)
+        } else {
+            XCTFail("Expected macOS 15 profile to match png15")
+        }
+        if case .mismatch = verifier15.verify(spec: spec, actualPNG: png27, reproduceCommand: "./test.sh --layer L3") {
+            // expected
+        } else {
+            XCTFail("Expected macOS 15 profile to reject macOS 27 pixels")
+        }
+
+        // 3. Unapproved OS (macOS 14) strictly fails with AGENTDECK_ENV_ERROR + exact candidate/promote commands
+        let verifier14 = VisualBaselineVerifier(
+            baselinesDirectory: baselinesDir,
+            diffsDirectory: diffsDir,
+            candidatesDirectory: candidatesDir,
+            hostEnvironment: env14Unapproved,
+            mode: .verify
+        )
+        let outcome14 = verifier14.verify(spec: spec, actualPNG: png15, reproduceCommand: "./test.sh --layer L3")
+        guard case .environmentMismatch(let mismatch) = outcome14 else {
+            XCTFail("Expected strict environmentMismatch for unapproved OS 14, got: \(outcome14)")
+            return
+        }
+        XCTAssertTrue(mismatch.reason.contains("AGENTDECK_ENV_ERROR"))
+        XCTAssertTrue(mismatch.reason.contains("macOS 14"))
+        XCTAssertTrue(mismatch.reason.contains("--generate-visual-candidates"))
+        XCTAssertTrue(mismatch.reason.contains("promote-visual-baselines.mjs --approved-by"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mismatch.actualArtifactPath))
     }
 
     func testCandidateGenerationWritesOnlyToCandidatesDirectoryAndNeverMutatesBaselines() throws {

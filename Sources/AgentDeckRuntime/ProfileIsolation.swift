@@ -959,7 +959,7 @@ public enum ProfileIdentityVerifier {
 /// Unifies runtime policy & dependency factories for default launches and `--profile <dir>` launches
 /// so the formal `AgentDeck` app cleanly isolates storage, IPC, defaults, hardware, hotkeys, updater,
 /// login items, and scanner home directories without introducing any mock or test-scenario hooks.
-public final class AppLaunchContext: @unchecked Sendable {
+public final class AppLaunchContext: Sendable {
     public let options: AgentDeckCLI.LaunchOptions
     public let resolvedProjectPath: String?
     public let profileSession: IsolatedProfileSession?

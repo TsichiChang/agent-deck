@@ -11,4 +11,4 @@
 ## Consequences
 
 - **职责切分**：`Made90Lighting` 只负责 MADE90 设备发现、`0xFF60` 握手接管/保活/释放、201 颗光幕及 97 键灵活键位 RGB 帧写入与 `made90ctl` 自检/控灯 CLI；「**Session** 状态 → 颜色与动态灯效编排」保留在 AgentDeck 的 MADE90 **Display Surface** 适配器内。
-- **构建体系升级**：AgentDeck 引入 `Package.swift` 管理源码模块、测试与 `Made90Lighting` 依赖，[build.sh](/Users/ziqizhang/Repos/AgentDeck/build.sh) 保留 `.app` Bundle 组装与本地证书代码签名职责。
+- **构建体系升级**：AgentDeck 引入 `Package.swift` 管理源码模块、测试与 `Made90Lighting` 依赖，[build.sh](../../build.sh) 保留 `.app` Bundle 组装与本地证书代码签名职责。

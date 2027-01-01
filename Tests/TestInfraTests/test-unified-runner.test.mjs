@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -12,7 +12,7 @@ const cliPath = fileURLToPath(new URL('../../scripts/testing/test-cli.mjs', impo
 const hookDir = join(repoRoot, 'Tests/AgentDeckTestObserverHook')
 const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTestSupport/XCTestEventObserver.swift')
 
-async function createSwiftAndNodeFixture(dir, { swiftFails, nodeFails }) {
+async function createSwiftAndNodeFixture(dir, { swiftFails, nodeFails, includeSwiftSkip = true }) {
   await cp(hookDir, join(dir, 'Tests/AgentDeckTestObserverHook'), { recursive: true })
   await mkdir(join(dir, 'Tests/FixtureSwiftTests'), { recursive: true })
   await mkdir(join(dir, 'Tests/FixtureNodeTests'), { recursive: true })
@@ -45,11 +45,11 @@ final class FixtureTests: XCTestCase {
     func testSwiftPass() {
         XCTAssertEqual(1, 1)
     }
-
+${includeSwiftSkip ? `
     func testSwiftSkipWithReason() throws {
         throw XCTSkip("Optional screen fixture unavailable")
     }
-
+` : ''}
     func testSwiftRuleCheck() {
         ${swiftFails ? 'XCTAssertEqual("broken", "expected-ok", "Deliberate Swift assertion failure")' : 'XCTAssertEqual("expected-ok", "expected-ok")'}
     }
@@ -131,7 +131,7 @@ test('Reverse failure: Node assertion failure preserves passing Swift suite resu
   const dir = await mkdtemp(join(tmpdir(), 'agentdeck-unified-nodefail-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
 
-  await createSwiftAndNodeFixture(dir, { swiftFails: false, nodeFails: true })
+  await createSwiftAndNodeFixture(dir, { swiftFails: false, nodeFails: true, includeSwiftSkip: false })
 
   const jsonOut = join(dir, 'out/run-summary.json')
   const htmlOut = join(dir, 'out/report.html')
@@ -153,7 +153,7 @@ test('Reverse failure: Node assertion failure preserves passing Swift suite resu
   const swiftSuite = report.suites.find(s => s.id === 'swift:FixtureSwiftTests')
   assert.equal(swiftSuite.status, 'passed')
   assert.equal(swiftSuite.counts.passed, 2)
-  assert.equal(swiftSuite.counts.skipped, 1)
+  assert.equal(swiftSuite.counts.skipped, 0)
 
   const nodeSuite = report.suites.find(s => s.id === 'node:fixture')
   assert.equal(nodeSuite.status, 'failed')
@@ -405,4 +405,211 @@ test('Emitted reproduceCommand executes cleanly and targets only the specific Sw
   const swiftReproManifest = JSON.parse(swiftReproCheck.stdout)
   assert.equal(swiftReproManifest.cases.length, 1)
   assert.equal(swiftReproManifest.cases[0].id, swiftCase.id)
+})
+
+test('Required skipped case in unified runner exits non-zero with incomplete status while preserving skipReason', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentdeck-unified-reqskip-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  await writeFile(join(dir, 'reqskip.test.mjs'), `
+import { test } from 'node:test'
+
+test('passing check', () => {})
+
+test('required check skipped at runtime', t => {
+  t.skip('Required runtime precondition missing')
+})
+`, 'utf8')
+
+  const jsonOut = join(dir, 'out/run-summary.json')
+  const htmlOut = join(dir, 'out/report.html')
+
+  const result = await runUnifiedTests({
+    cwd: dir,
+    suites: ['node:reqskip'],
+    nodeSuites: [{ id: 'node:reqskip', target: '.' }],
+    manifestOut: join(dir, 'out/manifest.json'),
+    runOut: jsonOut,
+    htmlOut,
+    quiet: true,
+    commit: 'fixture-reqskip',
+  })
+
+  assert.notEqual(result.exitCode, 0)
+  const report = JSON.parse(await readFile(jsonOut, 'utf8'))
+  assert.equal(report.overallStatus, 'incomplete')
+  assert.equal(report.suites[0].status, 'incomplete')
+  assert.equal(report.summary.passed, 1)
+  assert.equal(report.summary.skipped, 1)
+  assert.equal(report.summary.failed, 0)
+  const skipped = report.cases.find(c => c.name === 'required check skipped at runtime')
+  assert.equal(skipped.status, 'skipped')
+  assert.match(skipped.skipReason, /Required runtime precondition missing/)
+})
+
+test('Swift subset with > 200 selected cases chunks --filter invocations and NEVER executes unselected cases', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentdeck-swift-chunk-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  const invocationsPath = join(dir, 'swift-invocations.jsonl')
+  const executedCasesPath = join(dir, 'executed-cases.jsonl')
+  const fakeSwift = join(dir, 'fake-swift.mjs')
+
+  await writeFile(fakeSwift, `#!/usr/bin/env node
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+const args = process.argv.slice(2)
+const allIds = []
+for (let i = 1; i <= 205; i += 1) {
+  allIds.push(\`BigTarget.SelectedSuite/testSelectedCase_\${String(i).padStart(3, '0')}\`)
+}
+for (let i = 1; i <= 10; i += 1) {
+  allIds.push(\`BigTarget.SelectedSuite/testExcludedCase_\${String(i).padStart(2, '0')}\`)
+}
+
+if (args[0] === 'test' && args[1] === 'list') {
+  process.stdout.write(allIds.join('\\n') + '\\n')
+  process.exit(0)
+}
+
+appendFileSync(${JSON.stringify(invocationsPath)}, JSON.stringify(args) + '\\n')
+const filterIdx = args.indexOf('--filter')
+const rx = filterIdx >= 0 ? new RegExp(args[filterIdx + 1]) : null
+const matched = rx ? allIds.filter(id => rx.test(id)) : allIds
+
+const eventsPath = process.env.AGENTDECK_XCTEST_EVENTS_PATH
+mkdirSync(dirname(eventsPath), { recursive: true })
+for (const id of matched) {
+  appendFileSync(${JSON.stringify(executedCasesPath)}, id + '\\n')
+  appendFileSync(eventsPath, JSON.stringify({
+    type: 'case_start',
+    timestamp: new Date().toISOString(),
+    swiftIdentifier: id,
+  }) + '\\n')
+  appendFileSync(eventsPath, JSON.stringify({
+    type: 'case_finish',
+    timestamp: new Date().toISOString(),
+    swiftIdentifier: id,
+    outcome: 'passed',
+    durationMs: 1,
+  }) + '\\n')
+}
+process.exit(0)
+`, 'utf8')
+  await chmod(fakeSwift, 0o755)
+
+  const result = await runUnifiedTests({
+    cwd: dir,
+    suites: ['swift:BigTarget'],
+    filter: 'testSelectedCase_',
+    skipBuild: true,
+    swiftBin: fakeSwift,
+    manifestOut: join(dir, 'out/manifest.json'),
+    runOut: join(dir, 'out/run-summary.json'),
+    htmlOut: join(dir, 'out/report.html'),
+    quiet: true,
+    commit: 'swift-chunk-test',
+  })
+
+  assert.equal(result.exitCode, 0)
+  assert.equal(result.report.summary.total, 205)
+  assert.equal(result.report.summary.passed, 205)
+
+  const executed = (await readFile(executedCasesPath, 'utf8')).trim().split(/\r?\n/).filter(Boolean)
+  assert.equal(executed.length, 205, 'Must execute exactly the 205 selected cases')
+  assert.equal(executed.some(id => id.includes('testExcludedCase_')), false, 'Must NEVER execute unselected cases')
+
+  const invocations = (await readFile(invocationsPath, 'utf8')).trim().split(/\r?\n/).map(line => JSON.parse(line))
+  assert.ok(invocations.length >= 2, `Expected chunked Swift invocations for 205 cases, got ${invocations.length}`)
+  for (const args of invocations) {
+    assert.equal(args.includes('^BigTarget\\.'), false, 'Must not fall back to target-wide regex when subset > 200')
+  }
+})
+
+test('Swift UI-timeout retry preserves --enable-code-coverage when Swift coverage is enabled', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentdeck-swift-retry-cov-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  const invocationsPath = join(dir, 'swift-invocations.jsonl')
+  const countPath = join(dir, 'attempt-count.txt')
+  const fakeSwift = join(dir, 'fake-swift.mjs')
+
+  await writeFile(fakeSwift, `#!/usr/bin/env node
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+const args = process.argv.slice(2)
+const id = 'CovTarget.TimeoutSuite/testFlakyUiWait'
+
+if (args[0] === 'test' && args[1] === 'list') {
+  process.stdout.write(id + '\\n')
+  process.exit(0)
+}
+if (args[0] !== 'test' || args.includes('--show-codecov-path')) {
+  process.exit(1)
+}
+
+appendFileSync(${JSON.stringify(invocationsPath)}, JSON.stringify(args) + '\\n')
+const attempt = (existsSync(${JSON.stringify(countPath)}) ? Number(readFileSync(${JSON.stringify(countPath)}, 'utf8')) : 0) + 1
+writeFileSync(${JSON.stringify(countPath)}, String(attempt))
+
+const eventsPath = process.env.AGENTDECK_XCTEST_EVENTS_PATH
+mkdirSync(dirname(eventsPath), { recursive: true })
+appendFileSync(eventsPath, JSON.stringify({
+  type: 'case_start',
+  timestamp: new Date().toISOString(),
+  swiftIdentifier: id,
+}) + '\\n')
+
+if (attempt === 1) {
+  appendFileSync(eventsPath, JSON.stringify({
+    type: 'case_issue',
+    timestamp: new Date().toISOString(),
+    swiftIdentifier: id,
+    issueType: 'thrownError',
+    isFailure: true,
+    compactDescription: 'UI wait timed out after 5.0s waiting for QuickSwitcher panel',
+  }) + '\\n')
+  appendFileSync(eventsPath, JSON.stringify({
+    type: 'case_finish',
+    timestamp: new Date().toISOString(),
+    swiftIdentifier: id,
+    outcome: 'failed',
+    durationMs: 500,
+    failureCount: 1,
+  }) + '\\n')
+  process.exit(1)
+}
+
+appendFileSync(eventsPath, JSON.stringify({
+  type: 'case_finish',
+  timestamp: new Date().toISOString(),
+  swiftIdentifier: id,
+  outcome: 'passed',
+  durationMs: 40,
+}) + '\\n')
+process.exit(0)
+`, 'utf8')
+  await chmod(fakeSwift, 0o755)
+
+  const result = await runUnifiedTests({
+    cwd: dir,
+    suites: ['swift:CovTarget'],
+    skipBuild: true,
+    coverage: 'swift',
+    maxUiRetries: 1,
+    swiftBin: fakeSwift,
+    manifestOut: join(dir, 'out/manifest.json'),
+    runOut: join(dir, 'out/run-summary.json'),
+    htmlOut: join(dir, 'out/report.html'),
+    quiet: true,
+    commit: 'swift-retry-cov-test',
+  })
+
+  assert.equal(result.report.cases[0].status, 'flaky')
+  const invocations = (await readFile(invocationsPath, 'utf8')).trim().split(/\r?\n/).map(line => JSON.parse(line))
+  assert.equal(invocations.length, 2, 'Expected primary run + 1 retry invocation')
+  assert.equal(invocations[0].includes('--enable-code-coverage'), true, 'Primary run must include --enable-code-coverage')
+  assert.equal(invocations[1].includes('--enable-code-coverage'), true, 'Retry run MUST preserve --enable-code-coverage')
 })

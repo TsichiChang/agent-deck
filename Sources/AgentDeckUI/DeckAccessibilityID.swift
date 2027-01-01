@@ -18,6 +18,7 @@ public enum DeckAccessibilityID {
     public static let dashboardRefreshButton = "dashboard.toolbar.refreshButton"
     public static let dashboardSettingsButton = "dashboard.toolbar.settingsButton"
     public static let dashboardWorkspaceFilter = "dashboard.toolbar.workspaceFilter"
+    public static let dashboardHostFilter = "dashboard.toolbar.hostFilter"
     public static let dashboardSortButton = "dashboard.toolbar.sortButton"
     public static let dashboardAttentionJumpButton = "dashboard.attention.jumpButton"
     public static let dashboardEmptyBanner = "dashboard.emptyState.banner"

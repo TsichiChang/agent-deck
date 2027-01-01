@@ -1144,7 +1144,7 @@ test('Antigravity scenario fixtures and coverage manifest contain zero personal 
     join(scenariosDir, 'antigravity-t3-dir-scan-native.json'),
   ]
   const forbiddenPatterns = [
-    /\/Users\/ziqizhang/i,
+    /\/Users\/(?!dev\b|test\b|example-dev\b)[^/\s"']+/i,
     /sk-[a-zA-Z0-9]{20,}/,
     /ghp_[a-zA-Z0-9]{20,}/,
     /AIza[0-9A-Za-z_-]{20,}/,

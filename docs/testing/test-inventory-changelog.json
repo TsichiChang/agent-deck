@@ -2253,6 +2253,64 @@
           "reason": "moved"
         }
       ]
+    },
+    {
+      "baseCommit": "f20f0a6f3458e516edc4d54378bea63db8a0595d",
+      "headCommit": "51400e9c00bf008084ec9d693c088b7095fa8feb",
+      "note": "Add regression tests for Spec #70 code review fixes",
+      "summary": {
+        "unchanged": 1170,
+        "added": 11,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 108,
+          "headCount": 108,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 275,
+          "headCount": 284,
+          "delta": 9
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 222,
+          "headCount": 224,
+          "delta": 2
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 457,
+          "headCount": 457,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 108,
+          "headCount": 108,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::classifies Sources/AgentDeckUI/DeckAppDelegate.swift as core_business (AgentDeckUI-business), not pure_layout",
+        "node:test-infra:Tests/TestInfraTests/test-affected-selector.test.mjs::every recommendedL4 workflow filter in docs/testing/affected-map.json matches >= 1 real discovered L4 case",
+        "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::L4 runner forwards -only-testing for ONLY selected cases when run with --layer L4 --scenario (without --filter)",
+        "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun allows explicitly optional (required: false) skipped cases to pass while still counting them as skipped",
+        "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun marks suite and run incomplete with non-zero exitCode when any required case is skipped, while preserving skipReason",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Required skipped case in unified runner exits non-zero with incomplete status while preserving skipReason",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Swift UI-timeout retry preserves --enable-code-coverage when Swift coverage is enabled",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Swift subset with > 200 selected cases chunks --filter invocations and NEVER executes unselected cases",
+        "node:test-infra:Tests/TestInfraTests/test-visual-baselines.test.mjs::promote-visual-baselines maintains OS-keyed profiles so macos-27 and macos-15 coexist without colliding",
+        "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardWorkspaceAndHostFilterMenusExposeDistinctAccessibilityIDs",
+        "swift:AgentDeckComponentTests.VisualBaselineComponentTests/testPerOSBaselineProfilesCoexistAndResolveStrictlyByHostOS"
+      ],
+      "removedIds": [],
+      "renamed": []
     }
   ]
 }

@@ -394,3 +394,78 @@ process.exit(65)
   assert.match(result.report.suites[0].reason, /Automation Mode|UI testing/i)
   assert.ok(result.report.suites[0].xcresultPath)
 })
+
+test('L4 runner forwards -only-testing for ONLY selected cases when run with --layer L4 --scenario (without --filter)', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentdeck-l4-scenario-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  const capturedArgsFile = join(dir, 'captured-xcodebuild-args.json')
+  const fakeXcodebuild = await createMinimalL4Fixture(dir, {
+    fakeXcodebuildBody: `
+import { mkdirSync, appendFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+const args = process.argv.slice(2)
+writeFileSync(${JSON.stringify(capturedArgsFile)}, JSON.stringify(args, null, 2))
+const rbIdx = args.indexOf('-resultBundlePath')
+if (rbIdx >= 0 && args[rbIdx + 1]) {
+  mkdirSync(args[rbIdx + 1], { recursive: true })
+  writeFileSync(args[rbIdx + 1] + '/Info.plist', '<plist/>')
+}
+const eventsPath = process.env.TEST_RUNNER_AGENTDECK_L4_EVENTS_PATH || process.env.AGENTDECK_L4_EVENTS_PATH
+const allCases = [
+  'AgentDeckUITests/FirstLaunchOnboardingUITests/testFirstLaunchSkipWelcomeAndPerformDashboardOperation',
+  'AgentDeckUITests/FirstLaunchOnboardingUITests/testControlledTimeoutDiagnostic',
+  'AgentDeckUITests/FirstLaunchOnboardingUITests/testBusinessAssertionFailure',
+]
+const onlyTesting = args.filter(a => a.startsWith('-only-testing:')).map(a => a.slice('-only-testing:'.length))
+const selected = onlyTesting.length > 0 ? onlyTesting : allCases
+mkdirSync(dirname(eventsPath), { recursive: true })
+for (const ident of selected) {
+  const [, container, name] = ident.split('/')
+  appendFileSync(eventsPath, JSON.stringify({
+    type: 'case_start',
+    timestamp: new Date().toISOString(),
+    suite: 'xcuitest:AgentDeckUITests',
+    target: 'AgentDeckUITests',
+    container,
+    name,
+    xcuitestIdentifier: ident,
+  }) + '\\n')
+  appendFileSync(eventsPath, JSON.stringify({
+    type: 'case_finish',
+    timestamp: new Date().toISOString(),
+    suite: 'xcuitest:AgentDeckUITests',
+    target: 'AgentDeckUITests',
+    container,
+    name,
+    xcuitestIdentifier: ident,
+    outcome: 'passed',
+    durationMs: 40,
+  }) + '\\n')
+}
+process.exit(0)
+`,
+  })
+
+  const result = await runUnifiedTests({
+    cwd: dir,
+    layers: ['L4'],
+    scenario: 'first-launch-skip-welcome',
+    xcodebuildBin: fakeXcodebuild,
+    manifestOut: join(dir, 'out/manifest.json'),
+    runOut: join(dir, 'out/run-summary.json'),
+    htmlOut: join(dir, 'out/report.html'),
+    xcresultDir: join(dir, 'out/xcresults'),
+    l4ArtifactsDir: join(dir, 'out/l4-artifacts'),
+    quiet: true,
+    commit: 'l4-scenario-only',
+  })
+
+  assert.equal(result.exitCode, 0)
+  assert.equal(result.report.cases.length, 1)
+  const capturedArgs = JSON.parse(await readFile(capturedArgsFile, 'utf8'))
+  const onlyTestingArgs = capturedArgs.filter(a => a.startsWith('-only-testing:'))
+  assert.deepEqual(onlyTestingArgs, [
+    '-only-testing:AgentDeckUITests/FirstLaunchOnboardingUITests/testFirstLaunchSkipWelcomeAndPerformDashboardOperation',
+  ])
+})
