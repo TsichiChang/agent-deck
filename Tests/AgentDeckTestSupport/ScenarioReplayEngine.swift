@@ -300,6 +300,7 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var description: String
     package var advanceMs: Int?
     package var duplicateSnapshot: Bool?
+    package var ingestTickSnapshot: Bool?
     package var captureSessionRef: ScenarioCaptureSessionRef?
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
@@ -313,6 +314,7 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var description: String?
     package var harness: String
     package var entryMethod: String
+    package var entryPoint: String?
     package var countsTowardNativeCoverage: Bool
     package var host: ScenarioHostSpec
     package var monitorProtocolVersion: String
@@ -393,6 +395,7 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 // MARK: - Replay Diagnostics & Report
 
 package struct ScenarioReplayFailure: Equatable, Sendable {
+    package let entryPoint: String?
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -401,9 +404,30 @@ package struct ScenarioReplayFailure: Equatable, Sendable {
     package let expected: String
     package let actual: String
 
+    package init(
+        entryPoint: String? = nil,
+        scenarioID: String,
+        stepID: String,
+        turnID: String?,
+        checkLocation: String,
+        field: String,
+        expected: String,
+        actual: String
+    ) {
+        self.entryPoint = entryPoint
+        self.scenarioID = scenarioID
+        self.stepID = stepID
+        self.turnID = turnID
+        self.checkLocation = checkLocation
+        self.field = field
+        self.expected = expected
+        self.actual = actual
+    }
+
     package var formattedMessage: String {
         let turnLabel = turnID ?? "none"
-        return "[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
+        let entryPrefix = entryPoint.map { "[entry: \($0)] " } ?? ""
+        return "\(entryPrefix)[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
     }
 }
 
@@ -587,7 +611,7 @@ package enum ScenarioReplayEngine {
 
             let notificationsBefore = notificationCountTotal
 
-            if monitorStep.hadProtocolEvents {
+            if monitorStep.hadProtocolEvents || step.ingestTickSnapshot == true {
                 store.ingestSnapshot(monitorStep.snapshot)
                 lastIngestedSnapshot = monitorStep.snapshot
             } else if step.duplicateSnapshot == true, let prev = lastIngestedSnapshot {
@@ -619,6 +643,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
+                    entryPoint: scenario.entryPoint ?? scenario.entryMethod,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,
@@ -771,6 +796,7 @@ package enum ScenarioReplayEngine {
     @MainActor
     private static func evaluateStoreExpectation(
         _ expect: ScenarioStoreExpectation,
+        entryPoint: String?,
         scenarioID: String,
         step: ScenarioStepSpec,
         store: DeckStore,
@@ -786,6 +812,7 @@ package enum ScenarioReplayEngine {
             if expected != actual {
                 failures.append(
                     ScenarioReplayFailure(
+                        entryPoint: entryPoint,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -813,6 +840,7 @@ package enum ScenarioReplayEngine {
             guard let session = store.sessions.first(where: { $0.id == sessionID }) else {
                 failures.append(
                     ScenarioReplayFailure(
+                        entryPoint: entryPoint,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
