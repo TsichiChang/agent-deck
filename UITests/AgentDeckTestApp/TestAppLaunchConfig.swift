@@ -103,17 +103,20 @@ struct TestAppLaunchConfig: Codable, Sendable {
         var sessionID: String?
         var shouldFail: Bool
         var errorMessage: String?
+        var delayMilliseconds: Int?
 
         init(
             kind: String = "any",
             sessionID: String? = nil,
             shouldFail: Bool = false,
-            errorMessage: String? = nil
+            errorMessage: String? = nil,
+            delayMilliseconds: Int? = nil
         ) {
             self.kind = kind
             self.sessionID = sessionID
             self.shouldFail = shouldFail
             self.errorMessage = errorMessage
+            self.delayMilliseconds = delayMilliseconds
         }
     }
 

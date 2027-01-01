@@ -51,8 +51,9 @@ struct SessionDeckCard: View {
                 .animation(.spring(response: 0.20, dampingFraction: 0.74), value: isPressed)
                 .overlay(
                     SessionCardInteractiveBridge(
-                        accessibilityIdentifier: "session-deck-card-\(session.id)",
+                        accessibilityIdentifier: DeckAccessibilityID.dashboardSessionCard(session.id),
                         accessibilityLabel: cardAccessibilityLabel,
+                        selected: selected,
                         help: cardHelp,
                         supportsDoubleClickOpen: session.host.supportsJump,
                         onSelect: onSelect,
@@ -274,6 +275,7 @@ private final class SessionCardInteractiveControl: DeckInteractiveNSControl {
 private struct SessionCardInteractiveBridge: NSViewRepresentable {
     let accessibilityIdentifier: String
     let accessibilityLabel: String
+    let selected: Bool
     let help: String
     let supportsDoubleClickOpen: Bool
     let onSelect: () -> Void
@@ -302,5 +304,7 @@ private struct SessionCardInteractiveBridge: NSViewRepresentable {
         control.setAccessibilityLabel(accessibilityLabel)
         control.setAccessibilityTitle(accessibilityLabel)
         control.setAccessibilityHelp(help)
+        control.setAccessibilitySelected(selected)
+        control.setAccessibilityValue(selected ? "已选中" : "未选中")
     }
 }

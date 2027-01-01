@@ -659,6 +659,7 @@ struct MenuBarPopoverView: View {
                             Text(hint)
                                 .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textTertiary)
+                                .accessibilityIdentifier(DeckAccessibilityID.popoverFocusHint)
                         }
                         Spacer()
                         if interaction.filter != .all || activeProjectID != nil || interaction.selectedHostKind != nil {
@@ -1055,7 +1056,13 @@ struct MenuBarPopoverView: View {
 
     private var footerSection: some View {
         HStack(spacing: 6) {
-            PopoverFooterButton(title: "控制台", shortcut: "⌘O", icon: "square.grid.2x2", action: onOpenDashboard)
+            PopoverFooterButton(
+                title: "控制台",
+                shortcut: "⌘O",
+                icon: "square.grid.2x2",
+                accessibilityID: DeckAccessibilityID.popoverOpenDashboardButton,
+                action: onOpenDashboard
+            )
             Spacer()
             PopoverFooterButton(title: "设置…", shortcut: "⌘,", icon: "gearshape", badgeDot: missingPermissionCount > 0) {
                 onOpenSettings(nil, nil)
@@ -1132,6 +1139,7 @@ private struct PopoverFooterButton: View {
     let icon: String?
     var badgeDot: Bool = false
     var destructive: Bool = false
+    var accessibilityID: String? = nil
     let action: () -> Void
     @State private var hovered = false
 
@@ -1167,6 +1175,7 @@ private struct PopoverFooterButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+        .accessibilityIdentifier(accessibilityID ?? "")
         .onHover { hovered = $0 }
     }
 }
