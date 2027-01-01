@@ -236,6 +236,8 @@ struct SessionInspectorPanel: View {
                     .padding(.vertical, 4)
                     .background(DeckPalette.surface, in: Capsule())
                     .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.8))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier(DeckAccessibilityID.dashboardInspectorStatus)
 
                 KeycapBadge(text: item.harnessLabel, fontSize: 10)
 
@@ -280,18 +282,21 @@ struct SessionInspectorPanel: View {
                     .lineSpacing(2)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(DeckAccessibilityID.dashboardInspectorTitle)
 
                 HStack(spacing: 6) {
                     sourceMetadataTag(
                         icon: "folder",
                         text: sourceMeta.workspaceLabel,
                         accessibilityLabel: "工作区：\(sourceMeta.workspaceLabel)",
+                        accessibilityID: DeckAccessibilityID.dashboardInspectorWorkspace,
                         truncatesMiddle: true
                     )
                     sourceMetadataTag(
                         icon: "macwindow",
                         text: sourceMeta.hostLabel,
                         accessibilityLabel: "来源宿主：\(sourceMeta.hostLabel)",
+                        accessibilityID: DeckAccessibilityID.dashboardInspectorHost,
                         truncatesMiddle: false
                     )
                     .fixedSize(horizontal: true, vertical: false)
@@ -304,6 +309,7 @@ struct SessionInspectorPanel: View {
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(2)
                         .help("上次更新 \(DeckTimeFormatter.compact(session.updatedAt))")
+                        .accessibilityIdentifier(DeckAccessibilityID.dashboardInspectorMetadata)
                 }
 
                 if let workspacePath = session.workspacePath {
@@ -313,6 +319,7 @@ struct SessionInspectorPanel: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
+                        .accessibilityIdentifier(DeckAccessibilityID.dashboardInspectorWorkspacePath)
                 }
             }
 
@@ -460,6 +467,7 @@ struct SessionInspectorPanel: View {
         icon: String,
         text: String,
         accessibilityLabel: String,
+        accessibilityID: String,
         truncatesMiddle: Bool
     ) -> some View {
         HStack(spacing: 4.5) {
@@ -481,6 +489,7 @@ struct SessionInspectorPanel: View {
         )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
+        .accessibilityIdentifier(accessibilityID)
     }
 
     private func inspectorCallout(icon: String, iconColor: Color, title: String, detail: String) -> some View {
@@ -504,6 +513,7 @@ struct SessionInspectorPanel: View {
                         .font(.system(size: 11))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(DeckAccessibilityID.dashboardInspectorCalloutDetail)
                 }
             }
             .padding(.leading, 9)
