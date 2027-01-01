@@ -491,6 +491,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         let win = NSWindow(contentViewController: hosting)
         win.delegate = self
         win.title = "AgentDeck 设置"
+        win.setAccessibilityIdentifier(DeckAccessibilityID.settingsWindow)
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden

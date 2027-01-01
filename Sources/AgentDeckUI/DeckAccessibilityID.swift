@@ -24,4 +24,16 @@ public enum DeckAccessibilityID {
     // Dashboard Quick Start
     public static let dashboardQuickStartCard = "dashboard.quickStart.card"
     public static let dashboardQuickStartDismissButton = "dashboard.quickStart.dismissButton"
+
+    // Settings & MADE90 Lighting Studio
+    public static let settingsWindow = "agentdeck.settingsWindow"
+    public static func settingsSidebarPane(_ rawValue: String) -> String { "settings.sidebar.\(rawValue)" }
+    public static let lightingMade90PreviewStatus = "lighting.made90.previewStatus"
+    public static let lightingMade90PreviewBar = "lighting.made90.previewBar"
+    public static let lightingMade90PreviewDemoButton = "lighting.made90.previewDemoButton"
+    public static let lightingMade90ResetButton = "lighting.made90.resetButton"
+    public static let lightingMade90PresetStandard = "lighting.made90.preset.standard"
+    public static let lightingMade90PresetFocus = "lighting.made90.preset.focus"
+    public static let lightingMade90PresetMinimal = "lighting.made90.preset.minimal"
+    public static let lightingMade90BrightnessReadout = "lighting.made90.brightnessReadout"
 }

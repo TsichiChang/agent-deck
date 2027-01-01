@@ -65,6 +65,10 @@ class L4UITestCase: XCTestCase {
         // Capture a diagnostic test-window-only screenshot if the test failed while a window is still present.
         if let run = testRun, run.totalFailureCount > 0 {
             for active in activeRuns where active.app.state == .runningForeground || active.app.state == .runningBackground {
+                let settingsWindow = active.app.windows["agentdeck.settingsWindow"]
+                if settingsWindow.exists {
+                    _ = captureTestWindowScreenshot(window: settingsWindow, step: "failure-settings-window")
+                }
                 _ = captureTestWindowScreenshot(app: active.app, step: "failure-state")
             }
         }
@@ -75,13 +79,15 @@ class L4UITestCase: XCTestCase {
         try super.tearDownWithError()
     }
 
-    /// Creates a completely fresh, isolated blank profile + one-shot config and launches `AgentDeckTestApp.app` out-of-process.
+    /// Creates a completely fresh, isolated profile + one-shot config and launches `AgentDeckTestApp.app` out-of-process.
+    /// Optionally seeds `preferences.json` before launch while staying strictly isolated inside the temp directory.
     /// Registers immediate teardown cleanup so temp resources and child processes are cleaned up even on failure exit.
     func launchBlankIsolatedApp(
         t3Available: Bool = false,
         made90Detected: Bool = false,
         jumpRules: [L4LaunchConfigPayload.MockHostJumpRule] = [],
-        actionRules: [L4LaunchConfigPayload.MockHostActionRule] = []
+        actionRules: [L4LaunchConfigPayload.MockHostActionRule] = [],
+        initialPreferencesJSON: Data? = nil
     ) throws -> L4IsolatedRun {
         let runID = "l4-\(UUID().uuidString.lowercased().prefix(12))"
         let baseTemp = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
@@ -92,10 +98,13 @@ class L4UITestCase: XCTestCase {
         let preferencesURL = profileDir.appendingPathComponent("preferences.json")
 
         try FileManager.default.createDirectory(
-            at: baseTemp,
+            at: profileDir,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
+        if let initialPreferencesJSON {
+            try initialPreferencesJSON.write(to: preferencesURL, options: .atomic)
+        }
 
         let payload = L4LaunchConfigPayload(
             runID: runID,
@@ -129,6 +138,16 @@ class L4UITestCase: XCTestCase {
         // Launch out-of-process isolated AgentDeckTestApp.app.
         app.launch()
         return run
+    }
+
+    func relaunchIsolatedApp(_ run: L4IsolatedRun) {
+        if run.app.state != .notRunning {
+            run.app.terminate()
+            let notRunningPredicate = NSPredicate(format: "state == %d", XCUIApplication.State.notRunning.rawValue)
+            let exp = XCTNSPredicateExpectation(predicate: notRunningPredicate, object: run.app)
+            _ = XCTWaiter.wait(for: [exp], timeout: 5.0)
+        }
+        run.app.launch()
     }
 
     func teardownRun(_ run: L4IsolatedRun) {
@@ -214,13 +233,49 @@ class L4UITestCase: XCTestCase {
         }
     }
 
+    @discardableResult
+    func waitForCondition(
+        scenario: String,
+        step: String,
+        expected: String,
+        reproduceCommand: String? = nil,
+        timeout: TimeInterval = 10.0,
+        pollInterval: TimeInterval = 0.05,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        describeActual: () -> String = { "condition remained false" },
+        condition: () -> Bool
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() {
+                return true
+            }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(pollInterval))
+        }
+        if condition() {
+            return true
+        }
+        let reproSuffix = reproduceCommand.map { " | Reproduce: \($0)" } ?? ""
+        XCTFail(
+            "[scenario: \(scenario)] [step: \(step)] UI_TIMEOUT: Timed out waiting \(timeout)s. Expected: \(expected) | Actual: \(describeActual())\(reproSuffix)",
+            file: file,
+            line: line
+        )
+        return false
+    }
+
     // MARK: - Test-Window-Only Screenshot Capture (NEVER Full Desktop!)
 
     /// Captures a screenshot strictly cropped to `AgentDeckTestApp`'s own window (`window.screenshot()`),
     /// NEVER calling `XCUIScreen.main.screenshot()`, so personal windows or desktop contents are never captured.
     @discardableResult
     func captureTestWindowScreenshot(app: XCUIApplication, step: String) -> String? {
-        let window = app.windows.firstMatch
+        captureTestWindowScreenshot(window: app.windows.firstMatch, step: step)
+    }
+
+    @discardableResult
+    func captureTestWindowScreenshot(window: XCUIElement, step: String) -> String? {
         guard window.exists else { return nil }
         let screenshot = window.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)

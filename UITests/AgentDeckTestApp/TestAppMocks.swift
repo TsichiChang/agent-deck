@@ -343,33 +343,149 @@ final class RecordingHostActionPerformer: HostActionPerforming, @unchecked Senda
 // MARK: - Recording Mock Ambient Device Controller (Zero MADE90 HID hardware access)
 
 @MainActor
-final class RecordingAmbientController: DeckAmbientControlling {
+final class RecordingAmbientController: DeckAmbientControlling, DisplaySurface {
+    struct RenderedLightingPayload: Codable, Equatable, Sendable {
+        var preset: String
+        var ambientEnabled: Bool
+        var nativeAmbientEnabled: Bool
+        var brightness: Double
+        var transitionSeconds: Double
+        var transitionCurve: String
+        var idleStyle: String
+        var workingStyle: String
+        var errorFlashCount: Int
+        var macroState: String?
+        var macroColorHex: String?
+        var outputMode: String
+        var previewRequest: String?
+    }
+
+    let surfaceID = "made90_mock"
     private let recorder: TestRequestRecorder
+    private weak var boundStore: DeckStore?
+    private var lastRenderedPayload: RenderedLightingPayload?
 
     init(recorder: TestRequestRecorder) {
         self.recorder = recorder
     }
 
     func bind(to store: DeckStore, isWindowVisible: @escaping () -> Bool) {
-        _ = (store, isWindowVisible)
+        _ = isWindowVisible
+        boundStore = store
         recorder.record(kind: "ambient_bind", hostKind: "made90_mock", outcome: "ok")
+        store.registerSurface(self)
+    }
+
+    func render(snapshot: DeckSurfaceSnapshot) {
+        let payload = makePayload(
+            lighting: snapshot.lighting,
+            ambientEnabled: snapshot.ambientEnabled,
+            nativeAmbientEnabled: snapshot.nativeAmbientEnabled,
+            macroState: snapshot.macroState,
+            macroColorHex: snapshot.macroColorHex,
+            previewRequest: nil
+        )
+        guard payload != lastRenderedPayload else { return }
+        lastRenderedPayload = payload
+        recorder.record(
+            kind: "ambient_render",
+            hostKind: "made90_mock",
+            outcome: payload.outputMode,
+            detail: encodePayload(payload)
+        )
     }
 
     func syncNow() {
-        recorder.record(kind: "ambient_sync", hostKind: "made90_mock", outcome: "ok")
+        let snapshot = boundStore?.surfaceSnapshot
+        let detail = snapshot.map {
+            encodePayload(makePayload(
+                lighting: $0.lighting,
+                ambientEnabled: $0.ambientEnabled,
+                nativeAmbientEnabled: $0.nativeAmbientEnabled,
+                macroState: $0.macroState,
+                macroColorHex: $0.macroColorHex,
+                previewRequest: nil
+            ))
+        }
+        recorder.record(kind: "ambient_sync", hostKind: "made90_mock", outcome: "ok", detail: detail)
     }
 
     func triggerPreview(_ request: AmbientPreviewRequest, config: AmbientLightingConfig) {
-        _ = config
+        let snapshot = boundStore?.surfaceSnapshot
+        let payload = makePayload(
+            lighting: config,
+            ambientEnabled: snapshot?.ambientEnabled ?? true,
+            nativeAmbientEnabled: snapshot?.nativeAmbientEnabled ?? true,
+            macroState: snapshot?.macroState,
+            macroColorHex: snapshot?.macroColorHex,
+            previewRequest: String(describing: request)
+        )
         recorder.record(
             kind: "ambient_preview",
             hostKind: "made90_mock",
             outcome: "triggered",
-            detail: String(describing: request)
+            detail: encodePayload(payload)
         )
     }
 
     func stopSynchronously() {
+        boundStore?.unregisterSurface(id: surfaceID)
+        boundStore = nil
         recorder.record(kind: "ambient_stop", hostKind: "made90_mock", outcome: "ok")
+    }
+
+    private func makePayload(
+        lighting: AmbientLightingConfig,
+        ambientEnabled: Bool,
+        nativeAmbientEnabled: Bool,
+        macroState: AmbientStateKey?,
+        macroColorHex: String?,
+        previewRequest: String?
+    ) -> RenderedLightingPayload {
+        let normalized = lighting.normalized()
+        let presetKey: String
+        switch PopoverLightingTilePresentation.presetTitle(for: normalized, isMenuBar: false) {
+        case "默认": presetKey = "standard"
+        case "静谧专注": presetKey = "focus"
+        case "极简纯色": presetKey = "minimal"
+        default: presetKey = "custom"
+        }
+
+        let outputMode: String
+        if !nativeAmbientEnabled && !normalized.keyMatrixEnabled {
+            outputMode = "disabled"
+        } else if !ambientEnabled {
+            outputMode = "off"
+        } else if macroColorHex == nil {
+            outputMode = "release_native"
+        } else {
+            outputMode = "frame"
+        }
+
+        return RenderedLightingPayload(
+            preset: presetKey,
+            ambientEnabled: ambientEnabled,
+            nativeAmbientEnabled: nativeAmbientEnabled,
+            brightness: normalized.brightness,
+            transitionSeconds: normalized.transitionSeconds,
+            transitionCurve: normalized.transitionCurve.rawValue,
+            idleStyle: normalized.rule(for: .idle).style.rawValue,
+            workingStyle: normalized.rule(for: .working).style.rawValue,
+            errorFlashCount: normalized.rule(for: .error).flashCount,
+            macroState: macroState?.rawValue,
+            macroColorHex: macroColorHex,
+            outputMode: outputMode,
+            previewRequest: previewRequest
+        )
+    }
+
+    private func encodePayload(_ payload: RenderedLightingPayload) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(payload),
+              let text = String(data: data, encoding: .utf8) else {
+            return payload.preset
+        }
+        return text
     }
 }
