@@ -62,6 +62,7 @@
         "gateway",
         "plugin",
         "t3_sqlite",
+        "t3_host_correlation",
         "ui_preset"
       ]
     },
