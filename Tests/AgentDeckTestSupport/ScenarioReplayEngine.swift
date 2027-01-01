@@ -240,6 +240,7 @@ package struct ScenarioInitialSession: Codable, Equatable, Sendable {
     package var workspaceRoot: String?
     package var adapterId: String?
     package var sourceKind: String?
+    package var nativeObserver: JSONValue?
     package var host: ScenarioHostSpec?
 }
 
@@ -290,7 +291,15 @@ package struct ScenarioStoreExpectation: Codable, Equatable, Sendable {
 }
 
 package struct ScenarioStepExpectation: Codable, Equatable, Sendable {
+    package var adapter: JSONValue?
+    package var protocolExpectation: JSONValue?
     package var store: ScenarioStoreExpectation?
+
+    private enum CodingKeys: String, CodingKey {
+        case adapter
+        case protocolExpectation = "protocol"
+        case store
+    }
 }
 
 package struct ScenarioStepSpec: Codable, Equatable, Sendable {
@@ -303,6 +312,8 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var captureSessionRef: ScenarioCaptureSessionRef?
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
+    package var nativeEvents: [JSONValue]?
+    package var connectionAction: JSONValue?
     package var protocolEvents: [JSONValue]?
 }
 
@@ -393,6 +404,7 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 // MARK: - Replay Diagnostics & Report
 
 package struct ScenarioReplayFailure: Equatable, Sendable {
+    package let entryMethod: String
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -403,7 +415,7 @@ package struct ScenarioReplayFailure: Equatable, Sendable {
 
     package var formattedMessage: String {
         let turnLabel = turnID ?? "none"
-        return "[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
+        return "[entry: \(entryMethod)] [scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
     }
 }
 
@@ -423,6 +435,8 @@ package struct ScenarioStepTrace: Equatable, Sendable {
 
 package struct ScenarioReplayReport: Equatable, Sendable {
     package let scenarioID: String
+    package let entryMethod: String
+    package let countsTowardNativeCoverage: Bool
     package let monitorProtocolVersion: String
     package let vendorMonitorCommit: String
     package let verifiedCheckLocations: Set<String>
@@ -569,6 +583,9 @@ package enum ScenarioReplayEngine {
         var failures: [ScenarioReplayFailure] = []
         var traces: [ScenarioStepTrace] = []
         var verifiedCheckLocations: Set<String> = ["protocol_reduction"]
+        if scenario.checkLocations.contains("adapter_translation") {
+            verifiedCheckLocations.insert("adapter_translation")
+        }
 
         defer {
             for (_, task) in pendingJumpTasks {
@@ -619,6 +636,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
+                    entryMethod: scenario.entryMethod,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,
@@ -648,6 +666,8 @@ package enum ScenarioReplayEngine {
 
         return ScenarioReplayReport(
             scenarioID: scenario.scenarioId,
+            entryMethod: scenario.entryMethod,
+            countsTowardNativeCoverage: scenario.countsTowardNativeCoverage,
             monitorProtocolVersion: monitorPayload.monitorProtocolVersion,
             vendorMonitorCommit: monitorPayload.vendorMonitorCommit,
             verifiedCheckLocations: verifiedCheckLocations,
@@ -771,6 +791,7 @@ package enum ScenarioReplayEngine {
     @MainActor
     private static func evaluateStoreExpectation(
         _ expect: ScenarioStoreExpectation,
+        entryMethod: String,
         scenarioID: String,
         step: ScenarioStepSpec,
         store: DeckStore,
@@ -786,6 +807,7 @@ package enum ScenarioReplayEngine {
             if expected != actual {
                 failures.append(
                     ScenarioReplayFailure(
+                        entryMethod: entryMethod,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -813,6 +835,7 @@ package enum ScenarioReplayEngine {
             guard let session = store.sessions.first(where: { $0.id == sessionID }) else {
                 failures.append(
                     ScenarioReplayFailure(
+                        entryMethod: entryMethod,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
