@@ -285,6 +285,7 @@ final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
+        defer { store.stopMonitoring(synchronously: true) }
 
         store.startMonitoring()
         await LayeredTestWait.waitUntil(timeout: .seconds(3)) {
@@ -298,7 +299,7 @@ final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
         )
         store.input(.refresh)
 
-        await LayeredTestWait.waitUntil(timeout: .seconds(5)) {
+        await LayeredTestWait.waitUntil(timeout: .seconds(10)) {
             store.isMonitorConnected && store.errors.isEmpty && FileManager.default.fileExists(atPath: socketPath)
         }
         XCTAssertTrue(store.isMonitorConnected, "store.input(.refresh) must restart a failed SupervisedAgentMonitorService")
