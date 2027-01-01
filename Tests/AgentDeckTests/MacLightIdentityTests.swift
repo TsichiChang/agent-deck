@@ -222,6 +222,36 @@ extension SettingsConsolidationAndFocusTests {
     }
 
     func testMacLightRetainsUUIDConflictWhenRestartingOnAnotherPort() throws {
+        try checkReusedPortAfterRestart(moveFirst: false)
+    }
+
+    func testMacLightRetainsConflictWhenAnotherScreenReusesTheOldPortAfterTheMove() throws {
+        try checkReusedPortAfterRestart(moveFirst: true)
+    }
+
+    func testMacLightOnlyRejectsFormerPortAfterConfirmedReuseWhileOffline() throws {
+        var moved = Desk.b
+        moved.uuid = UUID()
+        var replacement = Desk.c
+        replacement.uuid = Desk.b.uuid
+        var missingSerial = Desk.b
+        missingSerial.serial = 0
+        func environment(_ device: Device) -> ScreenEnvironment {
+            .init(displays: ScreenDisplayIdentity.connectedDisplays(online: [Desk.a, device], primary: 1))
+        }
+        let selected = try XCTUnwrap(ScreenLightDisplayTarget.all.only(environment(Desk.b).displays[1]))
+        let saved = selected.observing(environment(moved).displays)
+        let restored = try JSONDecoder().decode(ScreenLightDisplayTarget.self, from: JSONEncoder().encode(saved))
+        for reuse in [false, true] {
+            let other = reuse ? replacement : missingSerial
+            let observed = restored.observing(environment(other).displays)
+            let returned = observed.observing(environment(Desk.b).displays)
+            let layout = ScreenLightLayout(environment: environment(missingSerial), selection: returned)
+            XCTAssertEqual(layout.frames, reuse ? [MacLightDisplayFixture.builtInBar] : [Desk.leftBar])
+        }
+    }
+
+    private func checkReusedPortAfterRestart(moveFirst: Bool) throws {
         let url = try temporaryPreferencesURL()
         var c = Desk.c
         c.uuid = Desk.b.uuid
@@ -235,6 +265,7 @@ extension SettingsConsolidationAndFocusTests {
             defer { host.teardown() }
             try host.press("启用 Mac 顶部灯带")
             try host.press("仅此屏幕")
+            if moveFirst { fixture.connect([Desk.a, moved]) }
             fixture.connect([Desk.a, moved, c])
             fixture.settings.store.flushPersistence()
         }

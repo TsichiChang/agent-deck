@@ -25,16 +25,31 @@ private extension ScreenLightDisplayTarget.DeviceIdentity {
                 }
             }
         }
-        guard let hardwareID,
-              let device = displays.first(where: { $0.identity.hardwareID == hardwareID })?.identity else { return }
+        guard let hardwareID else { return }
+        // Port reuse can be reported after the move, even with the selected
+        // screen offline. A missing serial alone does not establish a conflict.
+        if let previousUUIDs {
+            for display in displays {
+                let identity = display.identity
+                guard let port = identity.uuid, previousUUIDs.contains(port),
+                      identity.uuidConflict || (identity.hardwareID != nil && identity.hardwareID != hardwareID)
+                else { continue }
+                previousUUIDConflicts = (previousUUIDConflicts ?? []).union([port])
+            }
+        }
+        guard let device = displays.first(where: { $0.identity.hardwareID == hardwareID })?.identity else { return }
         hardwareConflict = hardwareConflict || device.hardwareConflict
         // Only an unambiguous serial can confirm a port change. A different
         // screen presenting our old UUID must not also match this record.
         guard !hardwareConflict else { return }
         if let current = device.uuid {
             if uuid != current {
-                if uuidConflict, let uuid {
-                    previousUUIDConflicts = (previousUUIDConflicts ?? []).union([uuid])
+                if let uuid {
+                    if uuidConflict {
+                        previousUUIDConflicts = (previousUUIDConflicts ?? []).union([uuid])
+                    } else {
+                        previousUUIDs = (previousUUIDs ?? []).union([uuid])
+                    }
                 }
                 uuid = current
                 uuidConflict = device.uuidConflict || previousUUIDConflicts?.contains(current) == true

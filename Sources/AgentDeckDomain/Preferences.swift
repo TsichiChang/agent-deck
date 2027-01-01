@@ -205,6 +205,8 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         package var uuidConflict = false
         // A different display was confirmed on another port while this UUID was in use.
         package var excludedHardwareID: String?
+        // A second display may claim the old port in a later inventory update.
+        package var previousUUIDs: Set<String>?
         // Keep the old port's conflicts when switching UUIDs. Optional for existing preferences.
         package var previousUUIDConflicts: Set<String>?
 
