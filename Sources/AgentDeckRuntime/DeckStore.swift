@@ -131,6 +131,7 @@ public final class DeckStore: ObservableObject {
     private var controllerMade90Conflict = false
     private let anchorCoordinator = AnchorCoordinator()
     private let hostActionCoordinator: HostActionCoordinator
+    private var lastDeliveredAction: ActionIntent?
     private var attentionNavigator = AttentionQueueNavigator()
     private var engine: SessionStateEngine
     package var reminderClock: any ReminderClock = SystemReminderClock()
@@ -311,7 +312,8 @@ public final class DeckStore: ObservableObject {
             isSending: hostActionCoordinator.isSending,
             enabledActionHosts: enabledActionHosts,
             canUseQuickCommandsOnSelection: canUseQuickCommandsOnSelection,
-            recentActions: hostActionCoordinator.recentActions
+            recentActions: hostActionCoordinator.recentActions,
+            lastDeliveredAction: lastDeliveredAction
         )
     }
 
@@ -1527,8 +1529,55 @@ public final class DeckStore: ObservableObject {
             },
             onMessage: { [weak self] nextMessage in
                 self?.message = nextMessage
+            },
+            onOutcome: { [weak self] deliveredIntent, succeeded in
+                guard let self else { return }
+                if succeeded {
+                    self.lastDeliveredAction = deliveredIntent
+                    self.syncCommandGateSlice()
+                } else {
+                    self.feedbackBannerSlice.retryActionIntent = deliveredIntent
+                }
             }
         )
+    }
+
+    public func retryFailedAction() {
+        guard let failed = feedbackBannerSlice.retryActionIntent, !isSending, intent == nil else { return }
+        feedbackBannerSlice.retryActionIntent = nil
+        do {
+            switch failed.target {
+            case .existing(let targetSessionID, _, let project):
+                guard let targetSession = sessions.first(where: {
+                    $0.host.kind == failed.hostKind
+                        && $0.host.hostActionTargetID == targetSessionID
+                        && $0.project.id == project.id
+                        && $0.isMonitoringAvailable
+                }) else {
+                    message = "目标会话已不可用，未发送。"
+                    return
+                }
+                try hostActionCoordinator.prepareSend(
+                    selection: targetSession,
+                    prompt: failed.prompt,
+                    enabledActionHosts: enabledActionHosts
+                )
+            case .new(let project):
+                try hostActionCoordinator.prepareNew(
+                    project: project,
+                    prompt: failed.prompt,
+                    projects: allProjects,
+                    hostKind: failed.hostKind,
+                    enabledActionHosts: enabledActionHosts
+                )
+            }
+        } catch {
+            message = error.localizedDescription
+            return
+        }
+        if let retryIntent = intent {
+            confirm(retryIntent)
+        }
     }
 
     // MARK: - Variable 0…N Spatial Anchors & T3 Shortcuts

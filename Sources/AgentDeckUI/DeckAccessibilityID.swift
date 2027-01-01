@@ -62,4 +62,25 @@ public enum DeckAccessibilityID {
     public static let lightingMade90PresetFocus = "lighting.made90.preset.focus"
     public static let lightingMade90PresetMinimal = "lighting.made90.preset.minimal"
     public static let lightingMade90BrightnessReadout = "lighting.made90.brightnessReadout"
+
+    // Dashboard Session Cards, Draft Composer, Confirmation Sheet & Feedback Toast
+    public static func dashboardSessionCard(_ sessionID: String) -> String {
+        "session-deck-card-\(sessionID)"
+    }
+
+    public static let inspectorDraftEditor = "dashboard.inspector.draftEditor"
+    public static let inspectorDraftTargetHint = "dashboard.inspector.draftTargetHint"
+    public static let inspectorClearDraftButton = "dashboard.inspector.clearDraftButton"
+    public static let inspectorSendButton = "dashboard.inspector.sendButton"
+
+    public static let confirmationSheet = "confirmation.sheet"
+    public static let confirmationTargetProject = "confirmation.targetProject"
+    public static let confirmationTargetTitle = "confirmation.targetTitle"
+    public static let confirmationPrompt = "confirmation.prompt"
+    public static let confirmationCancelButton = "confirmation.cancelButton"
+    public static let confirmationConfirmButton = "confirmation.confirmButton"
+
+    public static let dashboardToastMessage = "dashboard.toast.message"
+    public static let dashboardToastRetryButton = "dashboard.toast.retryButton"
+    public static let dashboardToastDismissButton = "dashboard.toast.dismissButton"
 }

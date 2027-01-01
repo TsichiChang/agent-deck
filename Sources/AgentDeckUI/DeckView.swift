@@ -31,6 +31,27 @@ package final class DeckViewState: ObservableObject {
             set: { self.drafts[target] = $0.isEmpty ? nil : $0 }
         )
     }
+
+    func clearMatchingDraft(for delivered: ActionIntent, sessions: [DeckSession]) {
+        switch delivered.target {
+        case .existing(let targetSessionID, _, let project):
+            for session in sessions where
+                session.host.kind == delivered.hostKind
+                && session.host.hostActionTargetID == targetSessionID
+                && session.project.id == project.id
+            {
+                let key = DraftTarget.session(session.id)
+                if drafts[key] == delivered.prompt {
+                    drafts.removeValue(forKey: key)
+                }
+            }
+        case .new(let project):
+            let key = DraftTarget.newSession(project.id)
+            if drafts[key] == delivered.prompt {
+                drafts.removeValue(forKey: key)
+            }
+        }
+    }
 }
 
 private struct DeckOnboardingContent<Content: View>: View {
@@ -119,6 +140,11 @@ package struct DeckView: View {
                 ui.newMode = false
             }
         }
+        .onChange(of: commandGateSlice.lastDeliveredAction?.id) { _, _ in
+            if let delivered = commandGateSlice.lastDeliveredAction {
+                ui.clearMatchingDraft(for: delivered, sessions: store.sessions)
+            }
+        }
     }
 
     private func workspace(monitorReady: Bool) -> some View {
@@ -145,6 +171,7 @@ package struct DeckView: View {
                     feedbackBannerSlice: store.feedbackBannerSlice,
                     monitorStatusSlice: store.monitorStatusSlice,
                     onRetryJump: store.retryFailedJump,
+                    onRetryAction: store.retryFailedAction,
                     onDismissMessage: { store.message = nil }
                 )
             }
@@ -423,6 +450,7 @@ private struct DeckToastOverlay: View {
     @ObservedObject var feedbackBannerSlice: FeedbackBannerSlice
     @ObservedObject var monitorStatusSlice: MonitorStatusSlice
     let onRetryJump: () -> Void
+    let onRetryAction: () -> Void
     let onDismissMessage: () -> Void
 
     var body: some View {
@@ -439,10 +467,16 @@ private struct DeckToastOverlay: View {
                                 .foregroundStyle(DeckPalette.textPrimary)
                                 .textSelection(.enabled)
                                 .lineLimit(2)
+                                .accessibilityIdentifier(DeckAccessibilityID.dashboardToastMessage)
                             Spacer(minLength: 8)
                             if feedbackBannerSlice.retrySessionID != nil {
                                 Button("重试", action: onRetryJump)
                                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                                    .accessibilityIdentifier(DeckAccessibilityID.dashboardToastRetryButton)
+                            } else if feedbackBannerSlice.retryActionIntent != nil {
+                                Button("重试", action: onRetryAction)
+                                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+                                    .accessibilityIdentifier(DeckAccessibilityID.dashboardToastRetryButton)
                             }
                             DeckIconButton(
                                 accessibilityLabel: "关闭提示",
@@ -456,6 +490,7 @@ private struct DeckToastOverlay: View {
                                     .frame(width: 22, height: 22)
                                     .background(DeckPalette.surfaceRecessed, in: Circle())
                             }
+                            .accessibilityIdentifier(DeckAccessibilityID.dashboardToastDismissButton)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
