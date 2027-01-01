@@ -378,7 +378,7 @@ test('Emitted reproduceCommand executes cleanly and targets only the specific Sw
   assert.equal(reproManifest.cases[0].id, nodeCase.id)
 
   // Also test a real Swift reproduceCommand via /bin/sh with --list --skip-build --json!
-  const swiftList = spawnSync(process.execPath, [cliPath, '--list', '--json', '--skip-build', '--suite', 'swift:AgentDeckTests', '--filter', 'DisplayCopyTests/'], {
+  const swiftList = spawnSync(process.execPath, [cliPath, '--list', '--json', '--skip-build', '--suite', 'swift:AgentDeckUnitTests', '--filter', 'DisplayCopyUnitTests/'], {
     cwd: repoRoot,
     encoding: 'utf8',
   })
@@ -387,7 +387,7 @@ test('Emitted reproduceCommand executes cleanly and targets only the specific Sw
   assert.ok(firstSwiftCase)
   const swiftRun = await runUnifiedTests({
     cwd: repoRoot,
-    suites: ['swift:AgentDeckTests'],
+    suites: ['swift:AgentDeckUnitTests'],
     filter: firstSwiftCase.swiftIdentifier,
     skipBuild: true,
     manifestOut: join(dir, 'swift-manifest.json'),

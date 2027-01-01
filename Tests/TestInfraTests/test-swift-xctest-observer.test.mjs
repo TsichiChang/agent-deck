@@ -19,14 +19,14 @@ function parseNdjson(raw) {
     .map(line => JSON.parse(line))
 }
 
-test('AgentDeckTests auto-registers XCTestEventObserver and emits NDJSON events matching swiftIdentifier without modifying existing tests', async t => {
+test('AgentDeckUnitTests auto-registers XCTestEventObserver and emits NDJSON events matching swiftIdentifier without modifying existing tests', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'agentdeck-swift-obs-live-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
 
   const eventsPath = join(dir, 'xctest-events.ndjson')
   const res = spawnSync(
     'swift',
-    ['test', '--skip-build', '--filter', '^AgentDeckTests\\.DisplayCopyTests/'],
+    ['test', '--skip-build', '--filter', '^AgentDeckUnitTests\\.DisplayCopyUnitTests/'],
     {
       cwd: repoRoot,
       env: { ...process.env, AGENTDECK_XCTEST_EVENTS_PATH: eventsPath },
@@ -41,10 +41,10 @@ test('AgentDeckTests auto-registers XCTestEventObserver and emits NDJSON events 
   assert.ok(events.some(e => e.type === 'bundle_start'), 'expected bundle_start event')
   const starts = events.filter(e => e.type === 'case_start')
   const finishes = events.filter(e => e.type === 'case_finish')
-  assert.ok(starts.length > 0, 'expected case_start events from DisplayCopyTests')
+  assert.ok(starts.length > 0, 'expected case_start events from DisplayCopyUnitTests')
   assert.equal(starts.length, finishes.length)
   assert.ok(
-    finishes.every(f => f.swiftIdentifier.startsWith('AgentDeckTests.DisplayCopyTests/') && f.outcome === 'passed'),
+    finishes.every(f => f.swiftIdentifier.startsWith('AgentDeckUnitTests.DisplayCopyUnitTests/') && f.outcome === 'passed'),
     `unexpected finishes: ${JSON.stringify(finishes)}`,
   )
 })
