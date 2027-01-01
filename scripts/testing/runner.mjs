@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,6 +15,10 @@ import {
 import { analyzeNodeCoverage } from './node-coverage.mjs'
 import { isRetryableUITimeout, reconcileRun } from './reconcile.mjs'
 import { sanitizeReport } from './sanitize.mjs'
+import {
+  DEFAULT_SUPPORTED_HARNESSES_PATH,
+  checkScenarioCoverage,
+} from './scenario-coverage-checker.mjs'
 import { collectSwiftCoverage, resolveSwiftCodecovPath } from './swift-coverage.mjs'
 
 const nodeEventReporterPath = fileURLToPath(new URL('./node-event-reporter.mjs', import.meta.url))
@@ -491,6 +495,8 @@ export async function runUnifiedTests({
   quiet = false,
   generateVisualCandidates = false,
   visualCandidatesDir = null,
+  includeScenarioCoverage = true,
+  supportManifestPath = DEFAULT_SUPPORTED_HARNESSES_PATH,
 } = {}) {
   const swiftCoverageEnabled = isSwiftCoverageRequested(coverage)
   const collectNodeCoverage = isNodeCoverageRequested(coverage)
@@ -696,6 +702,31 @@ export async function runUnifiedTests({
     rawReport.coverage = {
       ...(rawReport.coverage ?? {}),
       node: rawNodeCoverage,
+    }
+  }
+
+  if (includeScenarioCoverage) {
+    const absSupportManifest = resolve(cwd, supportManifestPath)
+    let hasSupportManifest = false
+    try {
+      await access(absSupportManifest)
+      hasSupportManifest = true
+    } catch {
+      hasSupportManifest = false
+    }
+    if (hasSupportManifest) {
+      rawReport.scenarioCoverage = await checkScenarioCoverage({
+        cwd,
+        supportManifestPath,
+        manifest,
+        runReport: rawReport,
+        nodeSuites,
+        swiftBuild: false,
+        skipSwiftBuild: true,
+        allowStaticSwiftFallback: true,
+        swiftBin,
+        nodeBin,
+      })
     }
   }
 

@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "title": "AgentDeck Supported Harnesses & Independent Monitoring Entry Points",
+  "description": "Canonical CI support manifest derived from ADR-0010 and Vendor/agent-monitor/src/harnesses.json. All 8 harness/host surfaces and all 15 independent monitoring entry points (with DSH Web and DSH Desktop counted independently) require 100% native adapter scenario coverage across observable states, key boundaries, and unobservable no-guessing checks.",
+  "adrReference": "docs/adr/0010-test-user-workflows-in-an-isolated-app.md",
+  "vendorHarnessesPath": "Vendor/agent-monitor/src/harnesses.json",
+  "harnesses": [
+    {
+      "harness": "claude",
+      "displayName": "Claude Code",
+      "declarationFile": "claude-code.json",
+      "entries": [
+        {
+          "entryId": "hook",
+          "displayName": "Claude Code Hook",
+          "entryMethod": "hook",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["process_liveness", "transient_retry", "background_tasks"]
+        },
+        {
+          "entryId": "independent_scan",
+          "displayName": "Claude Code Independent Scan",
+          "entryMethod": "independent_scan",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state", "turn_boundary", "subagent_topology", "transient_retry", "background_tasks"]
+        }
+      ]
+    },
+    {
+      "harness": "codex",
+      "displayName": "Codex",
+      "declarationFile": "codex.json",
+      "entries": [
+        {
+          "entryId": "hook",
+          "displayName": "Codex Hook",
+          "entryMethod": "hook",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "finished", "ended"],
+          "requiredUnobservableSignals": ["approval_state", "user_question", "transient_retry", "process_liveness"]
+        },
+        {
+          "entryId": "disk_scan",
+          "displayName": "Codex Disk Scan",
+          "entryMethod": "disk_scan",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state", "user_question", "transient_retry"]
+        },
+        {
+          "entryId": "t3_host_correlation",
+          "displayName": "Codex T3 Host Correlation",
+          "entryMethod": "t3_host_correlation",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["user_question", "process_liveness"]
+        }
+      ]
+    },
+    {
+      "harness": "agy",
+      "displayName": "Antigravity",
+      "declarationFile": "antigravity.json",
+      "entries": [
+        {
+          "entryId": "hook",
+          "displayName": "Antigravity Hook",
+          "entryMethod": "hook",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state", "user_question", "subagent_topology", "transient_retry", "background_tasks", "process_liveness"]
+        },
+        {
+          "entryId": "status_bar",
+          "displayName": "Antigravity Status Bar",
+          "entryMethod": "status_bar",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "stale"],
+          "requiredUnobservableSignals": ["turn_boundary", "user_question", "subagent_topology", "transient_retry", "background_tasks", "process_liveness"]
+        },
+        {
+          "entryId": "standalone_client_scan",
+          "displayName": "Antigravity Standalone Client Scan",
+          "entryMethod": "disk_scan",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state", "user_question", "transient_retry", "background_tasks", "turn_boundary", "process_liveness"]
+        },
+        {
+          "entryId": "t3_profile_dir_scan",
+          "displayName": "Antigravity T3 Dedicated Profile Dir Scan",
+          "entryMethod": "t3_sqlite",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state", "user_question", "transient_retry", "background_tasks", "turn_boundary", "process_liveness"]
+        }
+      ]
+    },
+    {
+      "harness": "pi",
+      "displayName": "Pi",
+      "declarationFile": "pi.json",
+      "entries": [
+        {
+          "entryId": "extension",
+          "displayName": "Pi Extension",
+          "entryMethod": "extension",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["transient_retry", "approval_state", "user_question", "subagent_topology", "background_tasks", "process_liveness", "turn_boundary"]
+        }
+      ]
+    },
+    {
+      "harness": "dsh",
+      "displayName": "DSH Web",
+      "declarationFile": "dsh.json",
+      "entries": [
+        {
+          "entryId": "dsh_web_plugin",
+          "displayName": "DSH Web Plugin",
+          "entryMethod": "plugin",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["background_tasks", "transient_retry", "process_liveness"]
+        }
+      ]
+    },
+    {
+      "harness": "dsh-desktop",
+      "displayName": "DSH Desktop",
+      "declarationFile": "dsh.json",
+      "entries": [
+        {
+          "entryId": "dsh_desktop_plugin",
+          "displayName": "DSH Desktop Plugin",
+          "entryMethod": "plugin",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["background_tasks", "transient_retry", "process_liveness"]
+        }
+      ]
+    },
+    {
+      "harness": "openclaw",
+      "displayName": "OpenClaw",
+      "declarationFile": "openclaw.json",
+      "entries": [
+        {
+          "entryId": "local_interactive_plugin",
+          "displayName": "OpenClaw Local Interactive Plugin",
+          "entryMethod": "plugin",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state"]
+        },
+        {
+          "entryId": "gateway_subscription",
+          "displayName": "OpenClaw Gateway Subscription",
+          "entryMethod": "gateway",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["local_embedded_tui_without_gateway", "ambiguous_multi_tui_terminal_pid"]
+        }
+      ]
+    },
+    {
+      "harness": "hermes",
+      "displayName": "Hermes",
+      "declarationFile": "hermes.json",
+      "entries": [
+        {
+          "entryId": "interactive_terminal_plugin",
+          "displayName": "Hermes Interactive Terminal Plugin",
+          "entryMethod": "plugin",
+          "requiresNativeCoverage": true,
+          "requiredObservableStates": ["idle", "working", "waiting_input", "finished", "error", "stale"],
+          "requiredUnobservableSignals": ["approval_state"]
+        }
+      ]
+    }
+  ],
+  "crossHarnessDeclarations": [
+    {
+      "declarationId": "cross-harness-retention",
+      "displayName": "Cross-Harness Cancellation, Observation Loss & 24h Retention",
+      "declarationFile": "cross-harness-retention.json"
+    },
+    {
+      "declarationId": "cross-harness-multi-agent",
+      "displayName": "Cross-Harness Subagent Folding, Branch Isolation & Multi-Agent Concurrency",
+      "declarationFile": "cross-harness-multi-agent.json"
+    }
+  ]
+}

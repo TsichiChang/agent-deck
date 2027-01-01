@@ -26,6 +26,11 @@ import {
   DEFAULT_RUN_OUT,
   runUnifiedTests,
 } from './runner.mjs'
+import {
+  DEFAULT_SUPPORTED_HARNESSES_PATH,
+  checkScenarioCoverage,
+  formatScenarioCoverageText,
+} from './scenario-coverage-checker.mjs'
 import { formatSwiftCoverageText } from './swift-coverage.mjs'
 
 const DEFAULT_BASELINE_PATH = 'docs/testing/test-inventory-baseline.json'
@@ -41,6 +46,7 @@ Modes:
   --list | --dry-run          List discovered test manifest (and affected rationale if in affected mode) without executing any tests
   --diff <base> [head]        Compare two manifest JSON files (if head omitted, discovers live manifest)
   --diff-baseline             Compare ${DEFAULT_BASELINE_PATH} against live manifest
+  --check-scenario-coverage   Verify 100% Agent scenario coverage completeness across all supported harnesses & independent entries
 
 Selection & Discovery Options:
   --base <ref>                Git base ref for affected mode (default: origin/main or main merge-base)
@@ -124,6 +130,9 @@ function parseArgs(argv) {
     swiftCoverageOut: null,
     generateVisualCandidates: false,
     visualCandidatesDir: null,
+    supportManifest: DEFAULT_SUPPORTED_HARNESSES_PATH,
+    runSummaryPath: null,
+    requireRunPass: false,
     quiet: false,
     help: false,
   }
@@ -286,6 +295,18 @@ function parseArgs(argv) {
         opts.mode = 'diff'
         opts.diffBase = DEFAULT_BASELINE_PATH
         break
+      case '--check-scenario-coverage':
+        opts.mode = 'scenario-coverage'
+        break
+      case '--support-manifest':
+        opts.supportManifest = requireValue(argv, ++i, '--support-manifest')
+        break
+      case '--run-summary':
+        opts.runSummaryPath = requireValue(argv, ++i, '--run-summary')
+        break
+      case '--require-run-pass':
+        opts.requireRunPass = true
+        break
       default:
         throw new Error(`Unknown option: ${arg}`)
     }
@@ -396,6 +417,13 @@ function formatRunSummaryText(report) {
         `  New Node business lines (${nl.baseRef}): ${nl.coveredLines}/${nl.executableLines} (${nl.lineCoveragePct}%, target ${nl.targetPct}%, gap ${nl.gapToTargetPct}%)`,
       )
     }
+  }
+  if (report.scenarioCoverage) {
+    const sc = report.scenarioCoverage
+    const ep = sc.summary.entryPoints
+    lines.push(
+      `Scenario coverage [${sc.status}]: harnesses=${sc.summary.harnessesCovered}/${sc.summary.harnessesTotal} entries=${ep.covered}/${ep.total} covered (${ep.selectedInRun}/${ep.total} selected, ${ep.passedInRun}/${ep.total} passed)`,
+    )
   }
   if (report.artifacts?.jsonReportPath) {
     lines.push(`JSON report: ${report.artifacts.jsonReportPath}`)
@@ -614,6 +642,50 @@ async function handleRun(opts) {
   process.exitCode = result.exitCode
 }
 
+async function handleScenarioCoverage(opts) {
+  let runReport = null
+  if (opts.runSummaryPath) {
+    try {
+      runReport = JSON.parse(await readFile(resolve(opts.cwd, opts.runSummaryPath), 'utf8'))
+    } catch (error) {
+      process.stderr.write(`Failed to read --run-summary ${opts.runSummaryPath}: ${error.message}\n`)
+      process.exitCode = EXIT_CODES.DISCOVERY_FAILURE
+      return
+    }
+  }
+
+  let result
+  try {
+    result = await checkScenarioCoverage({
+      cwd: opts.cwd,
+      supportManifestPath: opts.supportManifest,
+      runReport,
+      requireRunPass: opts.requireRunPass,
+      nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
+      swiftBuild: false,
+      skipSwiftBuild: true,
+      allowStaticSwiftFallback: true,
+      swiftBin: opts.swiftBin,
+    })
+  } catch (error) {
+    process.stderr.write(`Scenario coverage check failed: ${error.message}\n`)
+    process.exitCode = EXIT_CODES.DISCOVERY_FAILURE
+    return
+  }
+
+  if (opts.out) {
+    await writeJsonFile(resolve(opts.cwd, opts.out), result)
+  }
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(result, null, 2) + '\n')
+  } else {
+    process.stdout.write(formatScenarioCoverageText(result))
+  }
+
+  process.exitCode = result.status === 'passed' ? EXIT_CODES.OK : EXIT_CODES.TEST_FAILURE
+}
+
 async function main() {
   let opts
   try {
@@ -634,6 +706,8 @@ async function main() {
     await handleDiff(opts)
   } else if (opts.mode === 'list') {
     await handleList(opts)
+  } else if (opts.mode === 'scenario-coverage') {
+    await handleScenarioCoverage(opts)
   } else {
     await handleRun(opts)
   }
