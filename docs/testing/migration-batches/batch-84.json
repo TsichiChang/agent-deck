@@ -1,0 +1,2233 @@
+{
+  "schemaVersion": 1,
+  "batchId": "batch-84-onboarding-settings-updater",
+  "ticket": 84,
+  "title": "[P2 · 08] Migrate onboarding, settings, and updater tests into L1/L2/L3",
+  "status": "verified",
+  "sharedFixture": "Tests/AgentDeckTestSupport/OnboardingSettingsTestSupport.swift",
+  "summary": {
+    "legacyFilesMigrated": 13,
+    "legacyCaseCount": 145,
+    "newCaseCount": 146,
+    "layerBreakdown": {
+      "L1": 24,
+      "L2": 59,
+      "L3": 63
+    },
+    "removedRedundantAssertionGroups": 2,
+    "unexpectedSkips": 0,
+    "parallelSafetyStub": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTestsStub.swift",
+    "legacyCompatibilityShims": "Tests/AgentDeckTests/TestSupport/OnboardingSettingsLegacyShims.swift"
+  },
+  "entries": [
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testLightAndDarkTextAndSignalTokensMeetWCAG21AAAcrossAllSurfaces",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testLightAndDarkTextAndSignalTokensMeetWCAG21AAAcrossAllSurfaces",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:33",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AccessibilityPaletteUnitTests/testLightAndDarkTextAndSignalTokensMeetWCAG21AAAcrossAllSurfaces",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AccessibilityPaletteUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testIvoryAndInkControlsContrastInBothAppearances",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testIvoryAndInkControlsContrastInBothAppearances",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:105",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AccessibilityPaletteUnitTests/testIvoryAndInkControlsContrastInBothAppearances",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AccessibilityPaletteUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testMenuBarPreviewKeepsFaceVisibleWhenAppearanceChangesWithStatusDot",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testMenuBarPreviewKeepsFaceVisibleWhenAppearanceChangesWithStatusDot",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:114",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testMenuBarPreviewKeepsFaceVisibleWhenAppearanceChangesWithStatusDot",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testNonTextIdleAndStatusIndicatorsMeetWCAG3To1AcrossLightAndDarkSurfaces",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testNonTextIdleAndStatusIndicatorsMeetWCAG3To1AcrossLightAndDarkSurfaces",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:138",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AccessibilityPaletteUnitTests/testNonTextIdleAndStatusIndicatorsMeetWCAG3To1AcrossLightAndDarkSurfaces",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AccessibilityPaletteUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testIncreaseContrastStrengthensTextBordersAndSignalsWhilePreservingHierarchy",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testIncreaseContrastStrengthensTextBordersAndSignalsWhilePreservingHierarchy",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:168",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AccessibilityPaletteUnitTests/testIncreaseContrastStrengthensTextBordersAndSignalsWhilePreservingHierarchy",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AccessibilityPaletteUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testCriticalMetadataFontFloorIsAtLeast11pt",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testCriticalMetadataFontFloorIsAtLeast11pt",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:240",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AccessibilityPaletteUnitTests/testCriticalMetadataFontFloorIsAtLeast11pt",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AccessibilityPaletteUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testSessionMetadataAndAlertViewsRenderCleanlyInLightAndDarkAppearances",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testSessionMetadataAndAlertViewsRenderCleanlyInLightAndDarkAppearances",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:246",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testSessionMetadataAndAlertViewsRenderCleanlyInLightAndDarkAppearances",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testStudioToggleRowExposesNativeSwitchAccessibilityContractAndFocusRing",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testStudioToggleRowExposesNativeSwitchAccessibilityContractAndFocusRing",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:303",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testStudioToggleRowExposesNativeSwitchAccessibilityContractAndFocusRing",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testStandaloneMiniStudioSwitchExposesAccessibleLabelAndMinimumHitHeight",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testStandaloneMiniStudioSwitchExposesAccessibleLabelAndMinimumHitHeight",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:375",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testStandaloneMiniStudioSwitchExposesAccessibleLabelAndMinimumHitHeight",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testAmbientStateRuleEditorRowMicroButtonsMeet24x24HitTargetAndLabels",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testAmbientStateRuleEditorRowMicroButtonsMeet24x24HitTargetAndLabels",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:415",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testAmbientStateRuleEditorRowMicroButtonsMeet24x24HitTargetAndLabels",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testShortcutRecorderClearAndCardAndPopoverMicroButtonsMeet24x24HitTargets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testShortcutRecorderClearAndCardAndPopoverMicroButtonsMeet24x24HitTargets",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:514",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testShortcutRecorderClearAndCardAndPopoverMicroButtonsMeet24x24HitTargets",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testToastSearchAndQuickSwitcherCloseButtonsMeet24x24HitTargets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testToastSearchAndQuickSwitcherCloseButtonsMeet24x24HitTargets",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:633",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testToastSearchAndQuickSwitcherCloseButtonsMeet24x24HitTargets",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets",
+      "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:757",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testAppVersionParsingAndOrdering",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testAppVersionParsingAndOrdering",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:122",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AppUpdaterUnitTests/testAppVersionParsingAndOrdering",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AppUpdaterUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testParseLatestReleaseSelectsArchitectureAndChecksums",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testParseLatestReleaseSelectsArchitectureAndChecksums",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:150",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AppUpdaterUnitTests/testParseLatestReleaseSelectsArchitectureAndChecksums",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AppUpdaterUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testParseSHA256SumsAndHostValidation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testParseSHA256SumsAndHostValidation",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:190",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AppUpdaterUnitTests/testParseSHA256SumsAndHostValidation",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AppUpdaterUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testResolveInstallTargetChecksBundleAndAppTranslocation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testResolveInstallTargetChecksBundleAndAppTranslocation",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:212",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AppUpdaterUnitTests/testResolveInstallTargetChecksBundleAndAppTranslocation",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AppUpdaterUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testCheckAndInstallVerifiesSHA256AndSchedulesSwap",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testCheckAndInstallVerifiesSHA256AndSchedulesSwap",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:237",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testCheckAndInstallVerifiesSHA256AndSchedulesSwap",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testDownloadRejectsTamperedArchiveBeforeExtraction",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testDownloadRejectsTamperedArchiveBeforeExtraction",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:334",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testDownloadRejectsTamperedArchiveBeforeExtraction",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testSilentBackgroundCheckPreservesAvailableUpdateWhenOffline",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testSilentBackgroundCheckPreservesAvailableUpdateWhenOffline",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:401",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testSilentBackgroundCheckPreservesAvailableUpdateWhenOffline",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testSwapHelperScriptWaitsForPIDReplacesAppAndCleansStaging",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testSwapHelperScriptWaitsForPIDReplacesAppAndCleansStaging",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:446",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testSwapHelperScriptWaitsForPIDReplacesAppAndCleansStaging",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testSwapHelperScriptRollsBackTargetIfReplacementFails",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testSwapHelperScriptRollsBackTargetIfReplacementFails",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:487",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testSwapHelperScriptRollsBackTargetIfReplacementFails",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testAutoCheckUpdatesPreferenceDefaultsTrueAndPersists",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testAutoCheckUpdatesPreferenceDefaultsTrueAndPersists",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:521",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testAutoCheckUpdatesPreferenceDefaultsTrueAndPersists",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testSettingsSearchFindsSoftwareUpdatesEntry",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testSettingsSearchFindsSoftwareUpdatesEntry",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:536",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.AppUpdaterUnitTests/testSettingsSearchFindsSoftwareUpdatesEntry",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/AppUpdaterUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-AppUpdaterTests-testMacOSInstallerExtractsAndValidatesSignedBundleAndRejectsMismatch",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.AppUpdaterTests/testMacOSInstallerExtractsAndValidatesSignedBundleAndRejectsMismatch",
+      "legacySource": "Tests/AgentDeckTests/AppUpdaterTests.swift:543",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testMacOSInstallerExtractsAndValidatesSignedBundleAndRejectsMismatch",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testBundledNodeRuntimePreferredBeforeSystemFallbackAndFullRecursiveRuntimeStampDetectsNestedAdapterEdits",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testBundledNodeRuntimePreferredBeforeSystemFallbackAndFullRecursiveRuntimeStampDetectsNestedAdapterEdits",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:14",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testBundledNodeRuntimePreferredBeforeSystemFallbackAndFullRecursiveRuntimeStampDetectsNestedAdapterEdits",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testCodexScanUsesLsofWithoutPython3AndResolvesFlockWriterPID",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testCodexScanUsesLsofWithoutPython3AndResolvesFlockWriterPID",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:113",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testCodexScanUsesLsofWithoutPython3AndResolvesFlockWriterPID",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testHookForwardingAttachesCallerProcessFingerprintWorkspaceFallbackRoutesAgyAndRefreshRestartsFailedMonitor",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testHookForwardingAttachesCallerProcessFingerprintWorkspaceFallbackRoutesAgyAndRefreshRestartsFailedMonitor",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:234",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testHookForwardingAttachesCallerProcessFingerprintWorkspaceFallbackRoutesAgyAndRefreshRestartsFailedMonitor",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testT3JumpSkipsWebFallbackArchivedThreadsDoNotHijackLiveSessionsAndRefreshT3AvailabilityResyncsAllState",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testT3JumpSkipsWebFallbackArchivedThreadsDoNotHijackLiveSessionsAndRefreshT3AvailabilityResyncsAllState",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:413",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testT3JumpSkipsWebFallbackArchivedThreadsDoNotHijackLiveSessionsAndRefreshT3AvailabilityResyncsAllState",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testHotkeyRecorderSuspensionSingleActiveTargetF21ToF24GuidanceAndRetiredProbeAndRefreshTargetsRemoved",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testHotkeyRecorderSuspensionSingleActiveTargetF21ToF24GuidanceAndRetiredProbeAndRefreshTargetsRemoved",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:562",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testHotkeyRecorderSuspensionSingleActiveTargetF21ToF24GuidanceAndRetiredProbeAndRefreshTargetsRemoved",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-test97KeyMatrixModifierComboHygieneExplicitOptOutCollisionUrgencyAndLightboxIndependence",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/test97KeyMatrixModifierComboHygieneExplicitOptOutCollisionUrgencyAndLightboxIndependence",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:651",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/test97KeyMatrixModifierComboHygieneExplicitOptOutCollisionUrgencyAndLightboxIndependence",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:805",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testChronologicalISO8601SortingAcrossTimezonesEffectiveAttentionStateAndRefreshSecondsStripping",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testChronologicalISO8601SortingAcrossTimezonesEffectiveAttentionStateAndRefreshSecondsStripping",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:877",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testChronologicalISO8601SortingAcrossTimezonesEffectiveAttentionStateAndRefreshSecondsStripping",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testWorkspaceHostProbeDoesNotMisclassifyStatusOnlyTerminalsOrBlockMainActor",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testWorkspaceHostProbeDoesNotMisclassifyStatusOnlyTerminalsOrBlockMainActor",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:1146",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testWorkspaceHostProbeDoesNotMisclassifyStatusOnlyTerminalsOrBlockMainActor",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testEndRecordingRestoresSymbolicHotKeysCarbonRegistrationsAndCleanupEvenWhenWindowCloses",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testEndRecordingRestoresSymbolicHotKeysCarbonRegistrationsAndCleanupEvenWhenWindowCloses",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:1229",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testEndRecordingRestoresSymbolicHotKeysCarbonRegistrationsAndCleanupEvenWhenWindowCloses",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        },
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testSettingsSearchGatesT3OnlyEntriesWhenT3DisabledAndFindsAutoDiscoverWhenEnabled",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0,
+      "removedRedundantAssertions": [
+        {
+          "legacyLines": "1265-1269",
+          "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+          "removedAssertion": "let disabledResults = SettingsSearchIndex.search(\"t3\", includeT3: false).map(\\.id); XCTAssertFalse(disabledResults.contains(\"watch-all-t3\")); XCTAssertFalse(disabledResults.contains(\"t3-sidebar-hotkeys\")); XCTAssertTrue(disabledResults.contains(\"t3-host-integration\"))",
+          "coveredByCaseIds": [
+            "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testSettingsSearchGatesT3OnlyEntriesWhenT3DisabledAndFindsAutoDiscoverWhenEnabled"
+          ],
+          "rationale": "Moved T3-disabled SettingsSearchIndex assertions out of the hotkey recording lifecycle test into the consolidated L1 SettingsSearchIndex unit test while preserving all hotkey recording, symbolic hotkey suspension/resume, Carbon registration restore, and window-close cleanup assertions."
+        }
+      ]
+    },
+    {
+      "scenarioId": "batch-84-CodeReviewFixesTests-testCallerFingerprintHandlesLoginShellsAndMarksHooksSharedAndDynamicT3CLIDiscoveryWorksPostLaunch",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testCallerFingerprintHandlesLoginShellsAndMarksHooksSharedAndDynamicT3CLIDiscoveryWorksPostLaunch",
+      "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:1273",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.RuntimeAndHotkeyRegressionIntegrationTests/testCallerFingerprintHandlesLoginShellsAndMarksHooksSharedAndDynamicT3CLIDiscoveryWorksPostLaunch",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/RuntimeAndHotkeyRegressionIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testHarnessRestartAfterSetupMetadataMatchesCatalogAndOverrides",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testHarnessRestartAfterSetupMetadataMatchesCatalogAndOverrides",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:13",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.OnboardingRulesUnitTests/testHarnessRestartAfterSetupMetadataMatchesCatalogAndOverrides",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/OnboardingRulesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testColdStartEmptyStateProjectionClassifiesDetectionStatesAndUnconfiguredCounts",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testColdStartEmptyStateProjectionClassifiesDetectionStatesAndUnconfiguredCounts",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:52",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testColdStartEmptyStateProjectionClassifiesDetectionStatesAndUnconfiguredCounts",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testActiveT3SessionsStillExposeUnconfiguredLocalHarnessesAndLiveSourceCounts",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testActiveT3SessionsStillExposeUnconfiguredLocalHarnessesAndLiveSourceCounts",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:98",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testActiveT3SessionsStillExposeUnconfiguredLocalHarnessesAndLiveSourceCounts",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testPreviewConfirmationGateCancelsWithoutWritingAndConfirmsForBatchAndSingleRow",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testPreviewConfirmationGateCancelsWithoutWritingAndConfirmsForBatchAndSingleRow",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:171",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testPreviewConfirmationGateCancelsWithoutWritingAndConfirmsForBatchAndSingleRow",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testPendingHostRestartPersistsAcrossRefreshAndAutoClearsOnFirstLiveHeartbeat",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testPendingHostRestartPersistsAcrossRefreshAndAutoClearsOnFirstLiveHeartbeat",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:232",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testPendingHostRestartPersistsAcrossRefreshAndAutoClearsOnFirstLiveHeartbeat",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testColdStartEmptyStateAndDashboardBannerModeAvoidDuplicateBannersWithSpec10",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testColdStartEmptyStateAndDashboardBannerModeAvoidDuplicateBannersWithSpec10",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:291",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.OnboardingRulesUnitTests/testColdStartEmptyStateAndDashboardBannerModeAvoidDuplicateBannersWithSpec10",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/OnboardingRulesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testHarnessRowPresentationEnforcesSinglePrimaryHierarchyDetectionClarityAndRestartHeartbeat",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testHarnessRowPresentationEnforcesSinglePrimaryHierarchyDetectionClarityAndRestartHeartbeat",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:410",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.OnboardingRulesUnitTests/testHarnessRowPresentationEnforcesSinglePrimaryHierarchyDetectionClarityAndRestartHeartbeat",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/OnboardingRulesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ColdStartOnboardingTests-testOffscreenColdStartDashboardHarnessesPaneAndPreviewSheetRenderCleanly",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ColdStartOnboardingTests/testOffscreenColdStartDashboardHarnessesPaneAndPreviewSheetRenderCleanly",
+      "legacySource": "Tests/AgentDeckTests/ColdStartOnboardingTests.swift:514",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testOffscreenColdStartDashboardHarnessesPaneAndPreviewSheetRenderCleanly",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testWelcomeAndSettingsShareLoginApprovalChangesWithoutOpeningSettings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testWelcomeAndSettingsShareLoginApprovalChangesWithoutOpeningSettings",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:32",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testWelcomeAndSettingsShareLoginApprovalChangesWithoutOpeningSettings",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testSkipDuringSyncShowsProgressThenRetryInsteadOfEmptySessions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testSkipDuringSyncShowsProgressThenRetryInsteadOfEmptySessions",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:80",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testSkipDuringSyncShowsProgressThenRetryInsteadOfEmptySessions",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testPairingRemainsActionableAfterSkipUntilInspectionClearsIt",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testPairingRemainsActionableAfterSkipUntilInspectionClearsIt",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:140",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testPairingRemainsActionableAfterSkipUntilInspectionClearsIt",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testChecklistFitsAboveLiveT3AndDismissalDoesNotRestoreTheOldBanner",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testChecklistFitsAboveLiveT3AndDismissalDoesNotRestoreTheOldBanner",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:171",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testChecklistFitsAboveLiveT3AndDismissalDoesNotRestoreTheOldBanner",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testFirstCloseHintExplainsHowToRestoreTheWindowWithoutInput",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testFirstCloseHintExplainsHowToRestoreTheWindowWithoutInput",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:249",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testFirstCloseHintExplainsHowToRestoreTheWindowWithoutInput",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testLightingShortcutReturnsToACompletedChecklistThenFreesTheSessionArea",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testLightingShortcutReturnsToACompletedChecklistThenFreesTheSessionArea",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:264",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testLightingShortcutReturnsToACompletedChecklistThenFreesTheSessionArea",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DashboardQuickStartTests-testEmptyDashboardOffersOneSetupPathAfterDismissalUntilConfigured",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardQuickStartTests/testEmptyDashboardOffersOneSetupPathAfterDismissalUntilConfigured",
+      "legacySource": "Tests/AgentDeckTests/DashboardQuickStartTests.swift:305",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testEmptyDashboardOffersOneSetupPathAfterDismissalUntilConfigured",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DeckAppShellSeamTests-testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DeckAppShellSeamTests/testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment",
+      "legacySource": "Tests/AgentDeckTests/DeckAppShellSeamTests.swift:99",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testDeckAppRuntimeDependenciesWiresSharedAppDelegateWithoutTouchingPersonalEnvironment",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DeckAppShellSeamTests-testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DeckAppShellSeamTests/testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation",
+      "legacySource": "Tests/AgentDeckTests/DeckAppShellSeamTests.swift:150",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testOnboardingAndDashboardExposeStableAccessibilityIdentifiersForL4Automation",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-DeckAppShellSeamTests-testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DeckAppShellSeamTests/testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak",
+      "legacySource": "Tests/AgentDeckTests/DeckAppShellSeamTests.swift:196",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testBlankProfileSkipWelcomeTransitionsToDashboardAndUpdatesAppearanceWithoutPersonalLeak",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testOnlyNewUsersAutomaticallySeeWelcomeAndMenuReopeningDoesNotResetHistory",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testOnlyNewUsersAutomaticallySeeWelcomeAndMenuReopeningDoesNotResetHistory",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:13",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testOnlyNewUsersAutomaticallySeeWelcomeAndMenuReopeningDoesNotResetHistory",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testMonitorFailureCanRetryAndOnlyInitialPreconfiguredInspectionAdvances",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testMonitorFailureCanRetryAndOnlyInitialPreconfiguredInspectionAdvances",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:36",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testMonitorFailureCanRetryAndOnlyInitialPreconfiguredInspectionAdvances",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testOnlyConfirmedSelectionIsWrittenAndDSHReminderSurvivesRestartUntilHeartbeat",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testOnlyConfirmedSelectionIsWrittenAndDSHReminderSurvivesRestartUntilHeartbeat",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:61",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testOnlyConfirmedSelectionIsWrittenAndDSHReminderSurvivesRestartUntilHeartbeat",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testSkippedWelcomeShowsLocalGapsAlongsideLiveT3AndDismissalPersists",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testSkippedWelcomeShowsLocalGapsAlongsideLiveT3AndDismissalPersists",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:112",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testSkippedWelcomeShowsLocalGapsAlongsideLiveT3AndDismissalPersists",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testInstallationCheckAndQuickStartCompletionOnlyAfterOutstandingWork",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testInstallationCheckAndQuickStartCompletionOnlyAfterOutstandingWork",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:148",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testInstallationCheckAndQuickStartCompletionOnlyAfterOutstandingWork",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testOnlyFirstActualMenuBarCloseConsumesTheHint",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testOnlyFirstActualMenuBarCloseConsumesTheHint",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:188",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testOnlyFirstActualMenuBarCloseConsumesTheHint",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testLightingPreviewReachesDisplayWithoutChangingPreferencesOrSessionCounts",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testLightingPreviewReachesDisplayWithoutChangingPreferencesOrSessionCounts",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:204",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testLightingPreviewReachesDisplayWithoutChangingPreferencesOrSessionCounts",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testLoginApprovalFollowsSharedManagerAndDoesNotBlockChecklist",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testLoginApprovalFollowsSharedManagerAndDoesNotBlockChecklist",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:247",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testLoginApprovalFollowsSharedManagerAndDoesNotBlockChecklist",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testRefreshDiscoveryPicksUpNewHarnessWithoutResettingUserSelection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testRefreshDiscoveryPicksUpNewHarnessWithoutResettingUserSelection",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:283",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testRefreshDiscoveryPicksUpNewHarnessWithoutResettingUserSelection",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testWelcomeWaitsForConcurrentSettingsInspectionBeforeReportingReady",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testWelcomeWaitsForConcurrentSettingsInspectionBeforeReportingReady",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:303",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testWelcomeWaitsForConcurrentSettingsInspectionBeforeReportingReady",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testUnknownOperationCannotBeConfirmed",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testUnknownOperationCannotBeConfirmed",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:349",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.OnboardingRulesUnitTests/testUnknownOperationCannotBeConfirmed",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/OnboardingRulesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testExternalSetupAdvancesFirstStepAfterReturningUnlessPreviewIsOpen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testExternalSetupAdvancesFirstStepAfterReturningUnlessPreviewIsOpen",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:359",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testExternalSetupAdvancesFirstStepAfterReturningUnlessPreviewIsOpen",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testOnlyMissingPreferencesStartWelcomeAndBrokenFilesRetainRepairWarning",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testOnlyMissingPreferencesStartWelcomeAndBrokenFilesRetainRepairWarning",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:382",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testOnlyMissingPreferencesStartWelcomeAndBrokenFilesRetainRepairWarning",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testExistingReadStateWithoutPreferencesSkipsWelcome",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testExistingReadStateWithoutPreferencesSkipsWelcome",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:397",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testExistingReadStateWithoutPreferencesSkipsWelcome",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testExternalSetupRefreshesChecklistAndManualStepsWithoutAutoAdvancing",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testExternalSetupRefreshesChecklistAndManualStepsWithoutAutoAdvancing",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:410",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testExternalSetupRefreshesChecklistAndManualStepsWithoutAutoAdvancing",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testLegacyRestartIDsKeepWelcomeHistoryAndWaitForFreshHeartbeat",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testLegacyRestartIDsKeepWelcomeHistoryAndWaitForFreshHeartbeat",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:451",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testLegacyRestartIDsKeepWelcomeHistoryAndWaitForFreshHeartbeat",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testRemovingRestoredDSHConfigurationDoesNotEarnRestartCredit",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testRemovingRestoredDSHConfigurationDoesNotEarnRestartCredit",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:471",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testRemovingRestoredDSHConfigurationDoesNotEarnRestartCredit",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-FirstRunOnboardingTests-testOnlyPostSetupHeartbeatClearsDSHRestartAcrossDisplayUpdatesAndRelaunch",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.FirstRunOnboardingTests/testOnlyPostSetupHeartbeatClearsDSHRestartAcrossDisplayUpdatesAndRelaunch",
+      "legacySource": "Tests/AgentDeckTests/FirstRunOnboardingTests.swift:496",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testOnlyPostSetupHeartbeatClearsDSHRestartAcrossDisplayUpdatesAndRelaunch",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testTemporaryMacPreviewLightsScreenTopWithoutChangingSessionIndicatorsOrPreferences",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testTemporaryMacPreviewLightsScreenTopWithoutChangingSessionIndicatorsOrPreferences",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:23",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testTemporaryMacPreviewLightsScreenTopWithoutChangingSessionIndicatorsOrPreferences",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testFirstScanSupportsRetryThenContinuationWithoutAnyDetectedTools",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testFirstScanSupportsRetryThenContinuationWithoutAnyDetectedTools",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:55",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testFirstScanSupportsRetryThenContinuationWithoutAnyDetectedTools",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testSelectionPreviewCancellationAndConfirmedDSHRestartThroughHeartbeat",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testSelectionPreviewCancellationAndConfirmedDSHRestartThroughHeartbeat",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:98",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testSelectionPreviewCancellationAndConfirmedDSHRestartThroughHeartbeat",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testNoKeyboardCanTryActualLightBeforeOptingIn",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testNoKeyboardCanTryActualLightBeforeOptingIn",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:162",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testNoKeyboardCanTryActualLightBeforeOptingIn",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testHiddenMacLightNeedsVisibleAlternativeOrExplicitSkipAndRespondsToSystemChanges",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testHiddenMacLightNeedsVisibleAlternativeOrExplicitSkipAndRespondsToSystemChanges",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:205",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testHiddenMacLightNeedsVisibleAlternativeOrExplicitSkipAndRespondsToSystemChanges",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testReducedTransparencyExplainsFallbackAndKeyboardCanStillBeTested",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testReducedTransparencyExplainsFallbackAndKeyboardCanStillBeTested",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:247",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testReducedTransparencyExplainsFallbackAndKeyboardCanStillBeTested",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testRelocationAndLoginApprovalAllowEnteringDashboardWithoutChangingInstallation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testRelocationAndLoginApprovalAllowEnteringDashboardWithoutChangingInstallation",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:283",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testRelocationAndLoginApprovalAllowEnteringDashboardWithoutChangingInstallation",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testEscapeLeavesEachStepFromTheWindowKeyboardPath",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testEscapeLeavesEachStepFromTheWindowKeyboardPath",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:310",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testEscapeLeavesEachStepFromTheWindowKeyboardPath",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testWelcomeFitsAllWindowSizesInBothAppearances",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testWelcomeFitsAllWindowSizesInBothAppearances",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:360",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testWelcomeFitsAllWindowSizesInBothAppearances",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testRescanMakesTheEntireBatchSelectionExplicit",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testRescanMakesTheEntireBatchSelectionExplicit",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:406",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testRescanMakesTheEntireBatchSelectionExplicit",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testMacTrialChangesLiveWorkingStripThenRestoresIt",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testMacTrialChangesLiveWorkingStripThenRestoresIt",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:427",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.OnboardingCoordinatorIntegrationTests/testMacTrialChangesLiveWorkingStripThenRestoresIt",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/OnboardingCoordinatorIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testReopenInstructionsFollowMenuBarStyleAndDockMode",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testReopenInstructionsFollowMenuBarStyleAndDockMode",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:446",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testReopenInstructionsFollowMenuBarStyleAndDockMode",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testMultipleKeyboardInterfacesBlockTrialAndChecklistUntilOnlyOneRemains",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testMultipleKeyboardInterfacesBlockTrialAndChecklistUntilOnlyOneRemains",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:468",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testMultipleKeyboardInterfacesBlockTrialAndChecklistUntilOnlyOneRemains",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testTabAndBackTabTraverseAllThreeWelcomeSteps",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testTabAndBackTabTraverseAllThreeWelcomeSteps",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:498",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testTabAndBackTabTraverseAllThreeWelcomeSteps",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testLightingStepDetectsKeyboardOnEntryAndUnplugWhileVisible",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testLightingStepDetectsKeyboardOnEntryAndUnplugWhileVisible",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:542",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testLightingStepDetectsKeyboardOnEntryAndUnplugWhileVisible",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-OnboardingWelcomeTests-testConflictPreviewExplainsSkippedFileForSingleAndMixedPlans",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OnboardingWelcomeTests/testConflictPreviewExplainsSkippedFileForSingleAndMixedPlans",
+      "legacySource": "Tests/AgentDeckTests/OnboardingWelcomeTests.swift:563",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.OnboardingWelcomeComponentTests/testConflictPreviewExplainsSkippedFileForSingleAndMixedPlans",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/OnboardingWelcomeComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testCLIParsesDefaultLaunchAndProfileOptions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testCLIParsesDefaultLaunchAndProfileOptions",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:10",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testCLIParsesDefaultLaunchAndProfileOptions",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:51",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testCLIRejectsInvalidProfileArgumentsAndTestInjectionFlags",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:84",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testProfileIsolatesPreferencesReadStateDefaultsAndSocketAndRecoversAcrossRestart",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:186",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testProfileRejectsRegularFileProfilePathAndInvalidSocketOverridesWithoutDestroyingPreExistingFiles",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:237",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testTwoConcurrentIsolatedProfilesWithIdenticalSessionIDsNeverCrossContaminateAndVerifyFiveTupleIdentity",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:472",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testCleanupPreservesPreExistingFilesAndReapsOnlyRunOwnedProcessAndTempResources",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:530",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testCleanupRefusesAmbiguousOrMismatchedIdentityAndDoesNotTerminateUnrelatedProcesses",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:616",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testAppLaunchContextSuppressesHardwareHotkeysUpdaterLoginItemsAndUsesIsolatedDefaultsAndHome",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-ProfileIsolationTests-testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.ProfileIsolationTests/testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave",
+      "legacySource": "Tests/AgentDeckTests/ProfileIsolationTests.swift:718",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.ProfileIsolationIntegrationTests/testUIControllersHonorIsolatedUserDefaultsAndDisableLoginItemsAndFrameAutosave",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/ProfileIsolationIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:36",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testSwitchingPagesWhileRecordingDoesNotBindTheNavigationShortcutOrTheNextKey",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSwitchingPagesWhileRecordingDoesNotBindTheNavigationShortcutOrTheNextKey",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:86",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testSwitchingPagesWhileRecordingDoesNotBindTheNavigationShortcutOrTheNextKey",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testRecordingCommandKeypadSixBindsThePhysicalKeyInsteadOfSwitchingPages",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testRecordingCommandKeypadSixBindsThePhysicalKeyInsteadOfSwitchingPages",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:111",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testRecordingCommandKeypadSixBindsThePhysicalKeyInsteadOfSwitchingPages",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testSettingsSearchPreservesHistoricalKeywordsAndRoutesToSettingsPanes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSettingsSearchPreservesHistoricalKeywordsAndRoutesToSettingsPanes",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:130",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testSettingsSearchPreservesHistoricalKeywordsAndRoutesToSettingsPanes",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        },
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testSettingsSearchGatesT3OnlyEntriesWhenT3DisabledAndFindsAutoDiscoverWhenEnabled",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0,
+      "removedRedundantAssertions": [
+        {
+          "legacyLines": "198-200",
+          "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+          "removedAssertion": "let excludedT3IDs = Set(SettingsSearchIndex.search(\"t3\", includeT3: false).map(\\.id)); XCTAssertFalse(excludedT3IDs.contains(\"watch-all-t3\")); XCTAssertFalse(excludedT3IDs.contains(\"t3-sidebar-hotkeys\"))",
+          "coveredByCaseIds": [
+            "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testSettingsSearchGatesT3OnlyEntriesWhenT3DisabledAndFindsAutoDiscoverWhenEnabled"
+          ],
+          "rationale": "Consolidated duplicate T3-disabled search gating assertions from SettingsConsolidationAndFocusTests:198-200 and CodeReviewFixesTests:1265-1269 into dedicated L1 SettingsSearchIndex unit test covering includeT3 == false (hiding watch-all-t3 & t3-sidebar-hotkeys while preserving t3-host-integration) and includeT3 == true (finding watch-all-t3 & t3-sidebar-hotkeys)."
+        }
+      ]
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testHistoricalPreferenceJSONDecodesWithFullBackwardCompatibility",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testHistoricalPreferenceJSONDecodesWithFullBackwardCompatibility",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:226",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testHistoricalPreferenceJSONDecodesWithFullBackwardCompatibility",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:305",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testNumberedCommandSearchRevealsTheRequestedCardOrRecorder",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testNumberedCommandSearchRevealsTheRequestedCardOrRecorder",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:386",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testNumberedCommandSearchRevealsTheRequestedCardOrRecorder",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testNativeSettingsWindowUsesTheNewDefaultAndKeepsItsSizeAndSelectionOnReopen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testNativeSettingsWindowUsesTheNewDefaultAndKeepsItsSizeAndSelectionOnReopen",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:409",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testNativeSettingsWindowUsesTheNewDefaultAndKeepsItsSizeAndSelectionOnReopen",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testOffscreenSettingsWindowDoesNotAutoFocusSearchOnOpenOrPaneSwitchAndFocusesOnCmdF",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testOffscreenSettingsWindowDoesNotAutoFocusSearchOnOpenOrPaneSwitchAndFocusesOnCmdF",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:465",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testOffscreenSettingsWindowDoesNotAutoFocusSearchOnOpenOrPaneSwitchAndFocusesOnCmdF",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:537",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMainToolbarAndPopoverSettingsButtonsAreNotHijackedWhenPermissionsMissing",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMainToolbarAndPopoverSettingsButtonsAreNotHijackedWhenPermissionsMissing",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:600",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMainToolbarAndPopoverSettingsButtonsAreNotHijackedWhenPermissionsMissing",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90HeaderAndPreviewAdviceAgreeForFactoryModeAndMultipleInterfaces",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90HeaderAndPreviewAdviceAgreeForFactoryModeAndMultipleInterfaces",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:733",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90HeaderAndPreviewAdviceAgreeForFactoryModeAndMultipleInterfaces",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90SidebarOpensKeyboardSettingsWithoutHardwareOrT3",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90SidebarOpensKeyboardSettingsWithoutHardwareOrT3",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:758",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90SidebarOpensKeyboardSettingsWithoutHardwareOrT3",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90DashboardBadgePopoverStripAndMenuOpenTheSameSettingsWindow",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90DashboardBadgePopoverStripAndMenuOpenTheSameSettingsWindow",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:782",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90DashboardBadgePopoverStripAndMenuOpenTheSameSettingsWindow",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90NarrowModeAndBackgroundControlsRemainAvailableWhenFollowIsOff",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90NarrowModeAndBackgroundControlsRemainAvailableWhenFollowIsOff",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:872",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90NarrowModeAndBackgroundControlsRemainAvailableWhenFollowIsOff",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMacAdvancedControlsFitBelowFixedPreviewAndPersistAtAllSettingsSizes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacAdvancedControlsFitBelowFixedPreviewAndPersistAtAllSettingsSizes",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:937",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMacAdvancedControlsFitBelowFixedPreviewAndPersistAtAllSettingsSizes",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90RulesAndAdvancedSlidersFitTheSettingsColumn",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90RulesAndAdvancedSlidersFitTheSettingsColumn",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1010",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90RulesAndAdvancedSlidersFitTheSettingsColumn",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90OfflinePreviewStaysAboveScrolledRulesWithoutChangingSyncOrMode",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90OfflinePreviewStaysAboveScrolledRulesWithoutChangingSyncOrMode",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1056",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90OfflinePreviewStaysAboveScrolledRulesWithoutChangingSyncOrMode",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90SearchRevealsAndHighlightsTheMatchingControl",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90SearchRevealsAndHighlightsTheMatchingControl",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1101",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMade90SearchRevealsAndHighlightsTheMatchingControl",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testMade90IndicatorPickerVisibilityTruthTable",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMade90IndicatorPickerVisibilityTruthTable",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1155",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testMade90IndicatorPickerVisibilityTruthTable",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testHostedWorkspacesAndHotkeysPaneProgressivelyShowsAndHidesMade90IndicatorPickers",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testHostedWorkspacesAndHotkeysPaneProgressivelyShowsAndHidesMade90IndicatorPickers",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1201",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testHostedWorkspacesAndHotkeysPaneProgressivelyShowsAndHidesMade90IndicatorPickers",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testWrappingFlowLayoutWrapsChipsWithinDefaultAndMinimumWidthsWithoutClipping",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testWrappingFlowLayoutWrapsChipsWithinDefaultAndMinimumWidthsWithoutClipping",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1320",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testWrappingFlowLayoutWrapsChipsWithinDefaultAndMinimumWidthsWithoutClipping",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testAutoDiscoveredT3WorkspaceChipsRenderWithoutHorizontalClippingAtDefaultAndMinimumWidths",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testAutoDiscoveredT3WorkspaceChipsRenderWithoutHorizontalClippingAtDefaultAndMinimumWidths",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1355",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testAutoDiscoveredT3WorkspaceChipsRenderWithoutHorizontalClippingAtDefaultAndMinimumWidths",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testSettingsSearchScrollsBelowTheFoldEntriesIntoViewAt820x640",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSettingsSearchScrollsBelowTheFoldEntriesIntoViewAt820x640",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1415",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testSettingsSearchScrollsBelowTheFoldEntriesIntoViewAt820x640",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testAppearanceEditsSyncedSessionColorAndIndicatorWithoutAKeyboard",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testAppearanceEditsSyncedSessionColorAndIndicatorWithoutAKeyboard",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1548",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testAppearanceEditsSyncedSessionColorAndIndicatorWithoutAKeyboard",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testIndependentSessionColorsSurviveSyncChangesAndMade90PresetsAfterRestart",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testIndependentSessionColorsSurviveSyncChangesAndMade90PresetsAfterRestart",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1589",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testIndependentSessionColorsSurviveSyncChangesAndMade90PresetsAfterRestart",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testResettingSessionColorsResetsOnlyTheVisiblePalette",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testResettingSessionColorsResetsOnlyTheVisiblePalette",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1648",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testResettingSessionColorsResetsOnlyTheVisiblePalette",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testSessionColorSearchExpandsAndRevealsAllPickersAtSettingsWindowSizes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSessionColorSearchExpandsAndRevealsAllPickersAtSettingsWindowSizes",
+      "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:1686",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testSessionColorSearchExpandsAndRevealsAllPickersAtSettingsWindowSizes",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testFocusingCommandTextOrSearchReturnsDeleteToTheEditor",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testFocusingCommandTextOrSearchReturnsDeleteToTheEditor",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:11",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testFocusingCommandTextOrSearchReturnsDeleteToTheEditor",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testRetryingRejectedCommandClearsOnlyItsOwnBanner",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testRetryingRejectedCommandClearsOnlyItsOwnBanner",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:62",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testRetryingRejectedCommandClearsOnlyItsOwnBanner",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testRejectedLightChangesRestoreBothSlidersAndShowTheError",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testRejectedLightChangesRestoreBothSlidersAndShowTheError",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:88",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testRejectedLightChangesRestoreBothSlidersAndShowTheError",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testBothLightingEditorsCanRetryTheLatestBackgroundWrite",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testBothLightingEditorsCanRetryTheLatestBackgroundWrite",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:127",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testBothLightingEditorsCanRetryTheLatestBackgroundWrite",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testRejectedSessionColorsStayInAppearanceAndClearAfterRetry",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testRejectedSessionColorsStayInAppearanceAndClearAfterRetry",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:161",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testRejectedSessionColorsStayInAppearanceAndClearAfterRetry",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testDeviceConflictReplacesStaleHardwareFrameWithLocalPreview",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testDeviceConflictReplacesStaleHardwareFrameWithLocalPreview",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:193",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testDeviceConflictReplacesStaleHardwareFrameWithLocalPreview",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testMacTrialRendersTheChosenAnimationWhileDesktopStripIsOff",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testMacTrialRendersTheChosenAnimationWhileDesktopStripIsOff",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:232",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testMacTrialRendersTheChosenAnimationWhileDesktopStripIsOff",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-SettingsInteractionTests-testRegisteredHotkeysDeferToSettingsOnlyWhileKey",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testRegisteredHotkeysDeferToSettingsOnlyWhileKey",
+      "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:264",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testRegisteredHotkeysDeferToSettingsOnlyWhileKey",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Ticket2SeamsTests-testLegacyPreferencesWithRemovedCodexKeysDecodeAndStripRetiredKeysOnSave",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket2SeamsTests/testLegacyPreferencesWithRemovedCodexKeysDecodeAndStripRetiredKeysOnSave",
+      "legacySource": "Tests/AgentDeckTests/Ticket2SeamsTests.swift:11",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testLegacyPreferencesWithRemovedCodexKeysDecodeAndStripRetiredKeysOnSave",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Ticket2SeamsTests-testPermissionsExposeOnlyAccessibilityAndNotifications",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket2SeamsTests/testPermissionsExposeOnlyAccessibilityAndNotifications",
+      "legacySource": "Tests/AgentDeckTests/Ticket2SeamsTests.swift:57",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testPermissionsExposeOnlyAccessibilityAndNotifications",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Ticket2SeamsTests-testMade90LightingAdapterDrivesAmbientWaveformsReleaseNativeLiveMirrorAndSynchronousStop",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket2SeamsTests/testMade90LightingAdapterDrivesAmbientWaveformsReleaseNativeLiveMirrorAndSynchronousStop",
+      "legacySource": "Tests/AgentDeckTests/Ticket2SeamsTests.swift:83",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testMade90LightingAdapterDrivesAmbientWaveformsReleaseNativeLiveMirrorAndSynchronousStop",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Ticket2SeamsTests-testCLIDiagnosticsAndAmbientSelfCheckUseMade90LightingAndRejectRemovedCodexFlags",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket2SeamsTests/testCLIDiagnosticsAndAmbientSelfCheckUseMade90LightingAndRejectRemovedCodexFlags",
+      "legacySource": "Tests/AgentDeckTests/Ticket2SeamsTests.swift:196",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testCLIDiagnosticsAndAmbientSelfCheckUseMade90LightingAndRejectRemovedCodexFlags",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Ticket2SeamsTests-testNavigationSearchAndMenuBarReflectAmbientSurfaceOnly",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket2SeamsTests/testNavigationSearchAndMenuBarReflectAmbientSurfaceOnly",
+      "legacySource": "Tests/AgentDeckTests/Ticket2SeamsTests.swift:285",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testNavigationSearchAndMenuBarReflectAmbientSurfaceOnly",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testNoOpSnapshotDoesNotPublishLastRefreshChurn",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testNoOpSnapshotDoesNotPublishLastRefreshChurn",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:48",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testNoOpSnapshotDoesNotPublishLastRefreshChurn",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testPrecomputedSnapshotAnchorsFavoritesAndDashboardSurfaceMemoization",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testPrecomputedSnapshotAnchorsFavoritesAndDashboardSurfaceMemoization",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:113",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testPrecomputedSnapshotAnchorsFavoritesAndDashboardSurfaceMemoization",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testRefreshDiscoveredProjectsIgnoresOutOfOrderAndStopMonitoringCancelsInFlight",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testRefreshDiscoveredProjectsIgnoresOutOfOrderAndStopMonitoringCancelsInFlight",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:231",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testRefreshDiscoveredProjectsIgnoresOutOfOrderAndStopMonitoringCancelsInFlight",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testURLSessionAppUpdateTransportDownloadCancelsUnderlyingURLSessionTask",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testURLSessionAppUpdateTransportDownloadCancelsUnderlyingURLSessionTask",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:285",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testURLSessionAppUpdateTransportDownloadCancelsUnderlyingURLSessionTask",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testAppUpdaterDownloadCancellationRevertsToAvailableAndCleansStaging",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testAppUpdaterDownloadCancellationRevertsToAvailableAndCleansStaging",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:324",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testAppUpdaterDownloadCancellationRevertsToAvailableAndCleansStaging",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testAppUpdaterThrottlesDownloadProgressAndSilentCheckDoesNotPublishOnFailure",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testAppUpdaterThrottlesDownloadProgressAndSilentCheckDoesNotPublishOnFailure",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:388",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AppUpdaterIntegrationTests/testAppUpdaterThrottlesDownloadProgressAndSilentCheckDoesNotPublishOnFailure",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AppUpdaterIntegrationTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "batch-84-Wave1CoreHardeningTests-testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans",
+      "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:484",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
+        }
+      ],
+      "unexpectedSkips": 0
+    }
+  ]
+}
