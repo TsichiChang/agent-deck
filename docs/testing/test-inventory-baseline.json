@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "commit": "2d190a5845073142ca956c19c861f1d181db10f3",
+  "commit": "4deb6391a7024ef200394abdec84c05751e5ffb0",
   "selection": {
     "suites": [
       "all"
@@ -11,8 +11,8 @@
   "reason": null,
   "summary": {
     "suiteCount": 3,
-    "discoveredCases": 739,
-    "selectedCases": 739,
+    "discoveredCases": 757,
+    "selectedCases": 757,
     "emptySuites": 0,
     "failedSuites": 0,
     "filteredOutSuites": 0
@@ -42,8 +42,8 @@
       "target": "Tests/TestInfraTests",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 15,
-      "selectedCount": 15
+      "discoveredCount": 33,
+      "selectedCount": 33
     }
   ],
   "cases": [
@@ -6791,6 +6791,204 @@
       "container": "Tests/TestInfraTests/test-inventory.test.mjs",
       "suitePath": [],
       "name": "discoverSwiftSuites matches live swift test list 1:1 on this commit",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-node-event-reporter.test.mjs::node-event-reporter emits per-case NDJSON for pass, fail, skip with reason, parameterized loops, and nested suites",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-node-event-reporter.test.mjs",
+      "container": "Tests/TestInfraTests/test-node-event-reporter.test.mjs",
+      "suitePath": [],
+      "name": "node-event-reporter emits per-case NDJSON for pass, fail, skip with reason, parameterized loops, and nested suites",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-node-event-reporter.test.mjs::node-event-reporter flushes case_start before a test abruptly crashes the process",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-node-event-reporter.test.mjs",
+      "container": "Tests/TestInfraTests/test-node-event-reporter.test.mjs",
+      "suitePath": [],
+      "name": "node-event-reporter flushes case_start before a test abruptly crashes the process",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::classifyLayer maps L1/L2/L3/L4/node/legacy consistently",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "container": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "suitePath": [],
+      "name": "classifyLayer maps L1/L2/L3/L4/node/legacy consistently",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::isRetryableUITimeout allows UI wait timeouts and NEVER allows business assertion failures",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "container": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "suitePath": [],
+      "name": "isRetryableUITimeout allows UI wait timeouts and NEVER allows business assertion failures",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun NEVER masks a business assertion failure even if a subsequent retry attempt passed",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "container": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "suitePath": [],
+      "name": "reconcileRun NEVER masks a business assertion failure even if a subsequent retry attempt passed",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun accurately classifies all 7 case states plus suite_missing and populates full failure diagnostics",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "container": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "suitePath": [],
+      "name": "reconcileRun accurately classifies all 7 case states plus suite_missing and populates full failure diagnostics",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeReport recursively redacts nested report fields and marks report redacted",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "container": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "suitePath": [],
+      "name": "sanitizeReport recursively redacts nested report fields and marks report redacted",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeText redacts API keys, Bearer/Basic tokens, cookies, JWTs, and secret assignments without corrupting code symbols",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "container": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "suitePath": [],
+      "name": "sanitizeText redacts API keys, Bearer/Basic tokens, cookies, JWTs, and secret assignments without corrupting code symbols",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeText redacts raw session transcripts and user prompt payloads",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "container": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "suitePath": [],
+      "name": "sanitizeText redacts raw session transcripts and user prompt payloads",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeText strips personal home paths while keeping repo-relative paths readable",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "container": "Tests/TestInfraTests/test-report-sanitize.test.mjs",
+      "suitePath": [],
+      "name": "sanitizeText strips personal home paths while keeping repo-relative paths readable",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-swift-xctest-observer.test.mjs::AgentDeckTests auto-registers XCTestEventObserver and emits NDJSON events matching swiftIdentifier without modifying existing tests",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-swift-xctest-observer.test.mjs",
+      "container": "Tests/TestInfraTests/test-swift-xctest-observer.test.mjs",
+      "suitePath": [],
+      "name": "AgentDeckTests auto-registers XCTestEventObserver and emits NDJSON events matching swiftIdentifier without modifying existing tests",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-swift-xctest-observer.test.mjs::XCTestEventObserver distinguishes pass, XCTSkip with reason, assertion fail, and crash interrupt in isolated SwiftPM package",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-swift-xctest-observer.test.mjs",
+      "container": "Tests/TestInfraTests/test-swift-xctest-observer.test.mjs",
+      "suitePath": [],
+      "name": "XCTestEventObserver distinguishes pass, XCTSkip with reason, assertion fail, and crash interrupt in isolated SwiftPM package",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Abrupt crash in one Node suite records interrupted + not_started while independent second suite still runs, and redacts secrets from JSON & HTML",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Abrupt crash in one Node suite records interrupted + not_started while independent second suite still runs, and redacts secrets from JSON & HTML",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Emitted reproduceCommand executes cleanly and targets only the specific Swift or Node case",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Emitted reproduceCommand executes cleanly and targets only the specific Swift or Node case",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Missing Swift binary still executes independent Node suite and exits non-zero",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Missing Swift binary still executes independent Node suite and exits non-zero",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Reverse failure: Node assertion failure preserves passing Swift suite result and exits non-zero",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Reverse failure: Node assertion failure preserves passing Swift suite result and exits non-zero",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Swift assertion failure still runs Node suite, writes consistent JSON & HTML reports, and exits non-zero",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Swift assertion failure still runs Node suite, writes consistent JSON & HTML reports, and exits non-zero",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::UI wait timeout retries once and marks flaky (preserving both attempts), while assertion failure is NEVER retried or masked",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "UI wait timeout retries once and marks flaky (preserving both attempts), while assertion failure is NEVER retried or masked",
       "declaredSkip": false,
       "declaredTodo": false
     }

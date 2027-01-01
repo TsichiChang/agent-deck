@@ -50,6 +50,59 @@
       ],
       "removedIds": [],
       "renamed": []
+    },
+    {
+      "baseCommit": "2d190a5845073142ca956c19c861f1d181db10f3",
+      "headCommit": "4deb6391a7024ef200394abdec84c05751e5ffb0",
+      "note": "Add #78 unified test execution, XCTest/Node event reconciliation, retry policy, and redacted JSON/HTML report self-tests",
+      "summary": {
+        "unchanged": 739,
+        "added": 18,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 15,
+          "headCount": 33,
+          "delta": 18
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 691,
+          "headCount": 691,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/test-node-event-reporter.test.mjs::node-event-reporter emits per-case NDJSON for pass, fail, skip with reason, parameterized loops, and nested suites",
+        "node:test-infra:Tests/TestInfraTests/test-node-event-reporter.test.mjs::node-event-reporter flushes case_start before a test abruptly crashes the process",
+        "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::classifyLayer maps L1/L2/L3/L4/node/legacy consistently",
+        "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::isRetryableUITimeout allows UI wait timeouts and NEVER allows business assertion failures",
+        "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun NEVER masks a business assertion failure even if a subsequent retry attempt passed",
+        "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun accurately classifies all 7 case states plus suite_missing and populates full failure diagnostics",
+        "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeReport recursively redacts nested report fields and marks report redacted",
+        "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeText redacts API keys, Bearer/Basic tokens, cookies, JWTs, and secret assignments without corrupting code symbols",
+        "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeText redacts raw session transcripts and user prompt payloads",
+        "node:test-infra:Tests/TestInfraTests/test-report-sanitize.test.mjs::sanitizeText strips personal home paths while keeping repo-relative paths readable",
+        "node:test-infra:Tests/TestInfraTests/test-swift-xctest-observer.test.mjs::AgentDeckTests auto-registers XCTestEventObserver and emits NDJSON events matching swiftIdentifier without modifying existing tests",
+        "node:test-infra:Tests/TestInfraTests/test-swift-xctest-observer.test.mjs::XCTestEventObserver distinguishes pass, XCTSkip with reason, assertion fail, and crash interrupt in isolated SwiftPM package",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Abrupt crash in one Node suite records interrupted + not_started while independent second suite still runs, and redacts secrets from JSON & HTML",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Emitted reproduceCommand executes cleanly and targets only the specific Swift or Node case",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Missing Swift binary still executes independent Node suite and exits non-zero",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Reverse failure: Node assertion failure preserves passing Swift suite result and exits non-zero",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Swift assertion failure still runs Node suite, writes consistent JSON & HTML reports, and exits non-zero",
+        "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::UI wait timeout retries once and marks flaky (preserving both attempts), while assertion failure is NEVER retried or masked"
+      ],
+      "removedIds": [],
+      "renamed": []
     }
   ]
 }
