@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "baseCommit": "d7adfe4497eb0b3c673e7bf5347fe7e25f39f33a",
+      "headCommit": "2d190a5845073142ca956c19c861f1d181db10f3",
+      "note": "Establish #77 test inventory baseline and test-infra self-tests from integration base d7adfe4",
+      "summary": {
+        "unchanged": 724,
+        "added": 15,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 0,
+          "headCount": 15,
+          "delta": 15
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 691,
+          "headCount": 691,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/test-inventory-cli.test.mjs::CLI --diff compares two manifests and can record cross-commit changes",
+        "node:test-infra:Tests/TestInfraTests/test-inventory-cli.test.mjs::CLI --filter executes only matching nested describe/it cases",
+        "node:test-infra:Tests/TestInfraTests/test-inventory-cli.test.mjs::CLI --list writes deterministic JSON manifest without executing test bodies",
+        "node:test-infra:Tests/TestInfraTests/test-inventory-cli.test.mjs::CLI execution mode records pre-run manifest BEFORE running tests and records results after",
+        "node:test-infra:Tests/TestInfraTests/test-inventory-cli.test.mjs::CLI returns distinct non-zero exit codes for discovery_failure, empty_suite, and filtered_out",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::buildManifest distinguishes empty_suite, filtered_out, and discovery_failure",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::buildManifest is byte-for-byte deterministic on repeated runs and records commit, selection, suites, and stable IDs",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::diffManifests identifies added, removed, moved, explicit renames, and similar renames without false positives",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::diffManifests reports zero diff for identical manifests on the same commit",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::discoverNodeSuite discovers real AgentMonitorTests with DSH and monitor modes expanded",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::discoverNodeSuite distinguishes empty suite from discovery failure",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::discoverNodeSuite expands dynamic loops without executing test bodies",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::discoverSwiftSuites builds tests before listing and groups cases by SwiftPM target",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::discoverSwiftSuites distinguishes build/list failure from empty Swift test target",
+        "node:test-infra:Tests/TestInfraTests/test-inventory.test.mjs::discoverSwiftSuites matches live swift test list 1:1 on this commit"
+      ],
+      "removedIds": [],
+      "renamed": []
+    }
+  ]
+}
