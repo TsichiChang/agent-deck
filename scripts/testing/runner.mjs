@@ -144,6 +144,8 @@ async function runSwiftSuite({
   suiteIndex,
   enableCodeCoverage = false,
   nodeV8CoverageDir = null,
+  generateVisualCandidates = false,
+  visualCandidatesDir = null,
 }) {
   const swiftArgs = ['test', '--skip-build']
   if (enableCodeCoverage) {
@@ -173,6 +175,14 @@ async function runSwiftSuite({
     ...process.env,
     AGENTDECK_XCTEST_EVENTS_PATH: eventsPath,
     AGENTDECK_DISALLOW_REAL_MODELS: '1',
+  }
+  if (generateVisualCandidates) {
+    childEnv.AGENTDECK_SNAPSHOT_RECORD_CANDIDATES = '1'
+    if (visualCandidatesDir) {
+      childEnv.AGENTDECK_VISUAL_CANDIDATES_DIR = resolve(cwd, visualCandidatesDir)
+    }
+  } else {
+    delete childEnv.AGENTDECK_SNAPSHOT_RECORD_CANDIDATES
   }
   if (nodeV8CoverageDir) {
     childEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
@@ -471,6 +481,8 @@ export async function runUnifiedTests({
   reproduceCommand = null,
   maxUiRetries = 1,
   quiet = false,
+  generateVisualCandidates = false,
+  visualCandidatesDir = null,
 } = {}) {
   const swiftCoverageEnabled = isSwiftCoverageRequested(coverage)
   const collectNodeCoverage = isNodeCoverageRequested(coverage)
@@ -545,6 +557,8 @@ export async function runUnifiedTests({
         suiteIndex: i,
         enableCodeCoverage: swiftCoverageEnabled,
         nodeV8CoverageDir,
+        generateVisualCandidates,
+        visualCandidatesDir,
       })
       suiteExecutions.push(execResult)
 

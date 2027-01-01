@@ -53,6 +53,11 @@ xcrun actool --compile "$PWD/dist/icon" --platform macosx --target-device mac \
 ./test.sh --layer node
 ./test.sh --scenario dashboard-status-summary
 
+# L3 视觉基准：正常验证绝不覆写已提交基准；仅显式生成候选图供人工审阅，再经人工批准升级正式基准
+./test.sh --layer L3 --filter VisualBaselineComponentTests
+./test.sh --layer L3 --generate-visual-candidates
+node scripts/testing/promote-visual-baselines.mjs --approved-by "<human-reviewer>" --note "Reviewed visual diff"
+
 # 仅列出本提交的可执行用例清单（展开 Node 动态参数，不执行用例体）
 ./test.sh --list
 ./test.sh --list --json --manifest-out .build/test-results/manifest.json

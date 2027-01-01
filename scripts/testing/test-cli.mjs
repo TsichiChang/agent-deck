@@ -50,6 +50,8 @@ Selection & Discovery Options:
   --xcodebuild-bin <path>     Override xcodebuild executable path for L4
   --xcresult-dir <dir>        Directory for retained L4 .xcresult bundles (default: ${DEFAULT_L4_XCRESULT_DIR})
   --l4-artifacts-dir <dir>    Directory for sanitized L4 test-window screenshots (default: ${DEFAULT_L4_ARTIFACTS_DIR})
+  --generate-visual-candidates  Record L3 visual candidate PNGs into .build/test-results/visual-candidates/ for human review (never overwrites committed baselines)
+  --visual-candidates-dir <d> Override output directory for --generate-visual-candidates
   --max-ui-retries <n>        Max diagnostic retries for UI wait timeouts only (default: 1; assertion failures never retry)
   --quiet                     Suppress streaming child suite output
 
@@ -110,6 +112,8 @@ function parseArgs(argv) {
     maxUiRetries: 1,
     swiftCoverageScope: null,
     swiftCoverageOut: null,
+    generateVisualCandidates: false,
+    visualCandidatesDir: null,
     quiet: false,
     help: false,
   }
@@ -159,6 +163,12 @@ function parseArgs(argv) {
         break
       case '--l4-artifacts-dir':
         opts.l4ArtifactsDir = requireValue(argv, ++i, '--l4-artifacts-dir')
+        break
+      case '--generate-visual-candidates':
+        opts.generateVisualCandidates = true
+        break
+      case '--visual-candidates-dir':
+        opts.visualCandidatesDir = requireValue(argv, ++i, '--visual-candidates-dir')
         break
       case '--filter':
         opts.filter = requireValue(argv, ++i, '--filter')
@@ -514,6 +524,8 @@ async function handleRun(opts) {
     reproduceCommand: buildReproducibleRunCommand(opts),
     maxUiRetries: opts.maxUiRetries,
     quiet: opts.quiet || opts.json,
+    generateVisualCandidates: opts.generateVisualCandidates,
+    visualCandidatesDir: opts.visualCandidatesDir,
   })
 
   if (opts.json) {
