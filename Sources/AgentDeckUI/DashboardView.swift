@@ -460,6 +460,7 @@ struct DashboardView: View {
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .fixedSize(horizontal: true, vertical: false)
                 .help("在 \(jumpCount) 条可跳转的待处理会话中依次打开")
+                .accessibilityIdentifier(DeckAccessibilityID.dashboardAttentionJumpButton)
             }
             if inspectCount > 0 {
                 Button("仅查看 (\(inspectCount))") {
