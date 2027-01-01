@@ -422,7 +422,8 @@ async function handleDiff(opts) {
     baseManifest = JSON.parse(await readFile(basePath, 'utf8'))
   } catch (error) {
     process.stderr.write(`Failed to read base manifest ${basePath}: ${error.message}\n`)
-    process.exit(EXIT_CODES.DISCOVERY_FAILURE)
+    process.exitCode = EXIT_CODES.DISCOVERY_FAILURE
+    return
   }
 
   let headManifest
@@ -432,7 +433,8 @@ async function handleDiff(opts) {
       headManifest = JSON.parse(await readFile(headPath, 'utf8'))
     } catch (error) {
       process.stderr.write(`Failed to read head manifest ${headPath}: ${error.message}\n`)
-      process.exit(EXIT_CODES.DISCOVERY_FAILURE)
+      process.exitCode = EXIT_CODES.DISCOVERY_FAILURE
+      return
     }
   } else {
     headManifest = await buildManifest({
@@ -448,7 +450,8 @@ async function handleDiff(opts) {
     })
     if (headManifest.status !== 'ok') {
       process.stderr.write(`Cannot diff: live manifest discovery status=${headManifest.status}: ${headManifest.reason}\n`)
-      process.exit(exitCodeForManifestStatus(headManifest.status))
+      process.exitCode = exitCodeForManifestStatus(headManifest.status)
+      return
     }
   }
 
@@ -530,7 +533,7 @@ async function handleList(opts) {
   if (manifest.status !== 'ok') {
     process.stderr.write(`Test discovery status=${manifest.status}: ${manifest.reason}\n`)
   }
-  process.exit(exitCodeForManifestStatus(manifest.status))
+  process.exitCode = exitCodeForManifestStatus(manifest.status)
 }
 
 function buildReproducibleRunCommand(opts) {
@@ -608,7 +611,7 @@ async function handleRun(opts) {
     process.stdout.write(formatRunSummaryText(result.report))
   }
 
-  process.exit(result.exitCode)
+  process.exitCode = result.exitCode
 }
 
 async function main() {
@@ -617,12 +620,14 @@ async function main() {
     opts = parseArgs(process.argv.slice(2))
   } catch (error) {
     process.stderr.write(`${error.message}\n`)
-    process.exit(EXIT_CODES.DISCOVERY_FAILURE)
+    process.exitCode = EXIT_CODES.DISCOVERY_FAILURE
+    return
   }
 
   if (opts.help) {
     printHelp()
-    process.exit(EXIT_CODES.OK)
+    process.exitCode = EXIT_CODES.OK
+    return
   }
 
   if (opts.mode === 'diff') {

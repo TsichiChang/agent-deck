@@ -487,12 +487,12 @@ async function main() {
       }
     }
   }
-  process.exit(result.ok ? 0 : 1)
+  process.exitCode = result.ok ? 0 : 1
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(error => {
     process.stderr.write(`verify-migration-ledger failed: ${error.message}\n`)
-    process.exit(1)
+    process.exitCode = 1
   })
 }

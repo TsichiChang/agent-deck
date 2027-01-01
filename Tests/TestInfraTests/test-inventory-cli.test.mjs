@@ -252,3 +252,28 @@ describe('outer group', () => {
   const ran = (await readFile(ranPath, 'utf8')).trim().split('\n')
   assert.deepEqual(ran, ['kept'])
 })
+
+test('CLI --list --json flushes piped stdout completely when manifest exceeds 64KB pipe buffer', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentdeck-cli-large-json-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  // Generate 300 parameterized cases so the pretty-printed JSON manifest comfortably exceeds 64KB
+  await writeFile(join(dir, 'many.test.mjs'), `
+import { test } from 'node:test'
+for (let i = 0; i < 300; i += 1) {
+  test('large manifest flush regression case number ' + String(i).padStart(4, '0') + ' with padding payload', () => {})
+}
+`, 'utf8')
+
+  const res = runCli([
+    '--cwd', dir,
+    '--list', '--json',
+    '--suite', 'node:many',
+    '--node-suite', 'node:many=.',
+  ])
+  assert.equal(res.status, 0, res.stderr)
+  assert.ok(Buffer.byteLength(res.stdout, 'utf8') > 65536, `expected >64KB output, got ${Buffer.byteLength(res.stdout, 'utf8')}`)
+  const manifest = JSON.parse(res.stdout)
+  assert.equal(manifest.status, 'ok')
+  assert.equal(manifest.cases.length, 300)
+})
