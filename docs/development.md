@@ -42,8 +42,16 @@ xcrun actool --compile "$PWD/dist/icon" --platform macosx --target-device mac \
 ## 验证与命令行诊断
 
 ```sh
-# 运行全量 Swift XCTest 与 agent-monitor Node 集成测试
+# 运行全量 Swift XCTest 与 Node 测试（执行前先写入 .build/test-results/manifest.json）
 ./test.sh
+
+# 仅列出本提交的可执行用例清单（展开 Node 动态参数，不执行用例体）
+./test.sh --list
+./test.sh --list --json --manifest-out .build/test-results/manifest.json
+
+# 与已提交基线比对增删改名，或比较两份清单文件
+./test.sh --diff-baseline
+./test.sh --diff docs/testing/test-inventory-baseline.json --json
 
 # 单独运行内置监控守护进程、CLI 扫描、慢速读取与父进程退出测试
 node --test Tests/AgentMonitorTests/*.test.mjs
