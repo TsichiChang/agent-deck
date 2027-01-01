@@ -1,0 +1,308 @@
+{
+  "schemaVersion": 1,
+  "harnessFamily": "dsh",
+  "title": "DeepSeek Harness (DSH) Web & Desktop Native Plugin Coverage Declaration",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "entryPoints": [
+    {
+      "entryPointId": "dsh_web_plugin",
+      "harness": "dsh",
+      "displayName": "DeepSeek Harness Web",
+      "shortLabel": "DSH Web",
+      "entryMethod": "plugin",
+      "profile": "web",
+      "configPath": "~/.dsh/profiles/web/cordis.patch.yml",
+      "sessionIdPrefix": "dsh:",
+      "adapterSource": "Vendor/agent-monitor/src/adapters/dsh.js",
+      "setupSource": "Vendor/agent-monitor/src/setup/harnesses/dsh.js",
+      "countsTowardNativeCoverage": true,
+      "independentCounting": true,
+      "scenarioIds": [
+        "dsh-web-plugin-native",
+        "dsh-dual-host-concurrent"
+      ],
+      "observableStates": {
+        "idle": {
+          "applicable": true,
+          "nativeSignals": [
+            "agent/created (status='idle')",
+            "session/event (type='turn/end', reason.kind='aborted')"
+          ],
+          "scenarioIds": ["dsh-web-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["web-agent-created-idle", "web-turn-2-aborted"]
+        },
+        "working": {
+          "applicable": true,
+          "nativeSignals": [
+            "agent/created (status='running')",
+            "session/event (type='turn/start')",
+            "typertGateway pending events cleared -> hitl.resolved"
+          ],
+          "scenarioIds": ["dsh-web-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["web-turn-1-start", "web-approval-resolved-resumes-working"]
+        },
+        "waiting_input": {
+          "applicable": true,
+          "nativeSignals": [
+            "typertGateway.getPendingRemoteEvents() -> event='approval/request' (permission_approval)",
+            "typertGateway.getPendingRemoteEvents() -> event='user-questions/request' (user_question)"
+          ],
+          "scenarioIds": ["dsh-web-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["web-approval-requested", "dual-simultaneous-question-and-approval"]
+        },
+        "finished": {
+          "applicable": true,
+          "nativeSignals": [
+            "session/event (type='turn/end', reason.kind='completed')",
+            "sessionStatus.follow (readTurn === completedTurn, !manualUnread, !failed)"
+          ],
+          "scenarioIds": ["dsh-web-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["web-turn-1-completed", "web-turn-1-read-confirmed"]
+        },
+        "error": {
+          "applicable": true,
+          "nativeSignals": [
+            "agent/error -> error.occurred (runtime_error)",
+            "session/event (type='turn/end', reason.kind='error'|unknown)"
+          ],
+          "scenarioIds": ["dsh-web-plugin-native"],
+          "stepIds": ["web-turn-3-agent-error"]
+        },
+        "observation_lost": {
+          "applicable": true,
+          "nativeSignals": [
+            "persistent adapter disconnect / EOF past reconnectGraceMs -> stale (adapter_disconnected)",
+            "agent/disposed -> instance.ended (exited)"
+          ],
+          "scenarioIds": ["dsh-web-plugin-native"],
+          "stepIds": ["web-disconnect-observation-lost", "web-agent-disposed"]
+        }
+      },
+      "keyBoundaries": [
+        {
+          "id": "dsh_web_independent_setup_and_input",
+          "description": "Web profile (~/.dsh/profiles/web/cordis.patch.yml) setup and plugin events are verified independently; missing Web input cannot be satisfied by Desktop.",
+          "scenarioIds": ["dsh-web-plugin-native"]
+        },
+        {
+          "id": "dsh_web_same_native_id_isolation",
+          "description": "Same native session ID across Web (dsh:<id>) and Desktop (dsh-desktop:<id>) stays two distinct observer-only sessions without T3 or workspace hijacking.",
+          "scenarioIds": ["dsh-dual-host-concurrent"]
+        },
+        {
+          "id": "dsh_web_concurrent_approval_vs_desktop_question",
+          "description": "Answering Desktop's question keeps Web's permission approval intact; approving or rejecting Web's request leaves Desktop's read-state and pending results intact.",
+          "scenarioIds": ["dsh-dual-host-concurrent"]
+        },
+        {
+          "id": "dsh_web_order_swap_duplicate_replay_and_restart",
+          "description": "Swapping event arrival/resolution order, replaying duplicate approval requests, and restarting monitor + DeckStore temp storage preserve exact request counts, notification counts, and host ownership.",
+          "scenarioIds": ["dsh-web-plugin-native", "dsh-dual-host-concurrent"]
+        },
+        {
+          "id": "dsh_web_fork_subagent_and_read_confirm",
+          "description": "Only origin='subagent' aggregates into parent session; normal seeded forks stay top-level; manualUnread blocks read confirmation while matching readTurn clears pending acceptance without changing state_since.",
+          "scenarioIds": ["dsh-web-plugin-native"]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "background_tasks",
+          "declaredBlindSpot": true,
+          "reason": "DSH Cordis plugin does not observe background tasks (declared in defaultBlindSpots).",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-web-plugin-native"],
+          "boundarySteps": ["web-unknown-events-no-guessing"]
+        },
+        {
+          "signal": "transient_retry",
+          "declaredBlindSpot": true,
+          "reason": "DSH Cordis plugin does not observe internal model retry loops (declared in defaultBlindSpots).",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-web-plugin-native"],
+          "boundarySteps": ["web-unknown-events-no-guessing"]
+        },
+        {
+          "signal": "process_liveness",
+          "declaredBlindSpot": true,
+          "reason": "DSH plugin cannot confirm external OS process liveness or backfill turns finished during service downtime; unexpected disconnect marks stale (observation_lost) instead of guessing finished or idle.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-web-plugin-native"],
+          "boundarySteps": ["web-disconnect-observation-lost"]
+        },
+        {
+          "signal": "gateway_temporary_unavailability_and_unknown_events",
+          "declaredBlindSpot": false,
+          "reason": "When typertGateway.getPendingRemoteEvents() throws, plugin keeps last known blocker state; unknown gateway event names or events outside working state are ignored instead of guessing waiting_input.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-web-plugin-native"],
+          "boundarySteps": ["web-unknown-events-no-guessing", "web-gateway-error-preserves-approval"]
+        },
+        {
+          "signal": "historical_and_seeded_turn_replay",
+          "declaredBlindSpot": false,
+          "reason": "Historical events with seq < session.firstLiveSeq and turn/end markers with reason.kind in ['interrupted', 'forked'] are ignored so seeded/recovered history never guesses live completion.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-web-plugin-native"],
+          "boundarySteps": ["web-historical-seq-ignored"]
+        },
+        {
+          "signal": "direct_host_routing_and_focus",
+          "declaredBlindSpot": false,
+          "reason": "DSH Web is observer-only (processHost=false); HostResolver must never guess T3 thread or terminal/IDE host ownership even on native ID and workspace collision.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-web-plugin-native", "dsh-dual-host-concurrent"],
+          "boundarySteps": ["web-agent-created-idle", "dual-sessions-created-same-native-id"]
+        }
+      ]
+    },
+    {
+      "entryPointId": "dsh_desktop_plugin",
+      "harness": "dsh-desktop",
+      "displayName": "DeepSeek Harness Desktop",
+      "shortLabel": "DSH Desktop",
+      "entryMethod": "plugin",
+      "profile": "desktop",
+      "configPath": "~/.dsh/profiles/desktop/cordis.patch.yml",
+      "sessionIdPrefix": "dsh-desktop:",
+      "adapterSource": "Vendor/agent-monitor/src/adapters/dsh.js",
+      "setupSource": "Vendor/agent-monitor/src/setup/harnesses/dsh.js",
+      "countsTowardNativeCoverage": true,
+      "independentCounting": true,
+      "scenarioIds": [
+        "dsh-desktop-plugin-native",
+        "dsh-dual-host-concurrent"
+      ],
+      "observableStates": {
+        "idle": {
+          "applicable": true,
+          "nativeSignals": [
+            "agent/created (status='idle')",
+            "session/event (type='turn/end', reason.kind='aborted')"
+          ],
+          "scenarioIds": ["dsh-desktop-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["desktop-agent-created-idle", "desktop-historical-markers-ignored"]
+        },
+        "working": {
+          "applicable": true,
+          "nativeSignals": [
+            "agent/created (status='running')",
+            "session/event (type='turn/start')",
+            "typertGateway pending events cleared -> hitl.resolved"
+          ],
+          "scenarioIds": ["dsh-desktop-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["desktop-turn-1-start", "desktop-question-answered-resumes-working"]
+        },
+        "waiting_input": {
+          "applicable": true,
+          "nativeSignals": [
+            "typertGateway.getPendingRemoteEvents() -> event='user-questions/request' (user_question)",
+            "typertGateway.getPendingRemoteEvents() -> event='approval/request' (permission_approval)"
+          ],
+          "scenarioIds": ["dsh-desktop-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["desktop-question-requested", "dual-simultaneous-question-and-approval"]
+        },
+        "finished": {
+          "applicable": true,
+          "nativeSignals": [
+            "session/event (type='turn/end', reason.kind='completed')",
+            "sessionStatus.follow (readTurn === completedTurn, !manualUnread, !failed)"
+          ],
+          "scenarioIds": ["dsh-desktop-plugin-native", "dsh-dual-host-concurrent"],
+          "stepIds": ["desktop-turn-1-completed", "desktop-turn-1-read-confirmed"]
+        },
+        "error": {
+          "applicable": true,
+          "nativeSignals": [
+            "session/event (type='turn/end', reason.kind='error'|unknown)",
+            "agent/error -> error.occurred (runtime_error)"
+          ],
+          "scenarioIds": ["dsh-desktop-plugin-native"],
+          "stepIds": ["desktop-turn-2-unknown-error"]
+        },
+        "observation_lost": {
+          "applicable": true,
+          "nativeSignals": [
+            "persistent adapter disconnect / EOF past reconnectGraceMs -> stale (adapter_disconnected)",
+            "agent/disposed -> instance.ended (exited)"
+          ],
+          "scenarioIds": ["dsh-desktop-plugin-native"],
+          "stepIds": ["desktop-disconnect-observation-lost", "desktop-agent-disposed"]
+        }
+      },
+      "keyBoundaries": [
+        {
+          "id": "dsh_desktop_independent_setup_and_input",
+          "description": "Desktop profile (~/.dsh/profiles/desktop/cordis.patch.yml) setup and plugin events are verified independently; missing Desktop input cannot be satisfied by Web.",
+          "scenarioIds": ["dsh-desktop-plugin-native"]
+        },
+        {
+          "id": "dsh_desktop_same_native_id_isolation",
+          "description": "Same native session ID across Desktop (dsh-desktop:<id>) and Web (dsh:<id>) stays two distinct observer-only sessions without T3 or workspace hijacking.",
+          "scenarioIds": ["dsh-dual-host-concurrent"]
+        },
+        {
+          "id": "dsh_desktop_question_vs_web_approval_isolation",
+          "description": "Answering Desktop's question keeps Web's approval intact; approving or rejecting Web's request leaves Desktop's read-state and pending results intact.",
+          "scenarioIds": ["dsh-dual-host-concurrent"]
+        },
+        {
+          "id": "dsh_desktop_order_swap_duplicate_replay_and_restart",
+          "description": "Swapping event arrival/resolution order, replaying duplicate question requests or stale turn settlements, and restarting monitor + DeckStore temp storage preserve exact request counts, notification counts, and host ownership.",
+          "scenarioIds": ["dsh-desktop-plugin-native", "dsh-dual-host-concurrent"]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "background_tasks",
+          "declaredBlindSpot": true,
+          "reason": "DSH Desktop Cordis plugin does not observe background tasks (declared in defaultBlindSpots).",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-desktop-plugin-native"],
+          "boundarySteps": ["desktop-unknown-events-no-guessing"]
+        },
+        {
+          "signal": "transient_retry",
+          "declaredBlindSpot": true,
+          "reason": "DSH Desktop Cordis plugin does not observe internal model retry loops (declared in defaultBlindSpots).",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-desktop-plugin-native"],
+          "boundarySteps": ["desktop-unknown-events-no-guessing"]
+        },
+        {
+          "signal": "process_liveness",
+          "declaredBlindSpot": true,
+          "reason": "DSH Desktop plugin cannot confirm external OS process liveness or backfill turns finished during service downtime; unexpected disconnect marks stale (observation_lost) instead of guessing finished or idle.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-desktop-plugin-native"],
+          "boundarySteps": ["desktop-disconnect-observation-lost"]
+        },
+        {
+          "signal": "gateway_temporary_unavailability_and_unknown_events",
+          "declaredBlindSpot": false,
+          "reason": "When typertGateway.getPendingRemoteEvents() throws, plugin keeps last known question blocker; unknown gateway event names or events while not working are ignored.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-desktop-plugin-native"],
+          "boundarySteps": ["desktop-unknown-events-no-guessing", "desktop-gateway-error-preserves-question"]
+        },
+        {
+          "signal": "historical_and_seeded_turn_replay",
+          "declaredBlindSpot": false,
+          "reason": "turn/end markers with reason.kind in ['interrupted', 'forked'] and stale turn numbers (turn < row.turn) are ignored rather than guessing live turn outcomes.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-desktop-plugin-native"],
+          "boundarySteps": ["desktop-historical-markers-ignored", "desktop-stale-turn-ignored"]
+        },
+        {
+          "signal": "direct_host_routing_and_focus",
+          "declaredBlindSpot": false,
+          "reason": "DSH Desktop is observer-only (processHost=false); HostResolver must never guess T3 thread or terminal/IDE host ownership even on native ID and workspace collision.",
+          "mustNotGuess": true,
+          "boundaryScenarioIds": ["dsh-desktop-plugin-native", "dsh-dual-host-concurrent"],
+          "boundarySteps": ["desktop-agent-created-idle", "dual-sessions-created-same-native-id"]
+        }
+      ]
+    }
+  ]
+}
