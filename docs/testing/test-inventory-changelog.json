@@ -237,6 +237,79 @@
         "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue"
       ],
       "renamed": []
+    },
+    {
+      "baseCommit": "632107365b667a660d381cd4493d00ca45ad3efb",
+      "headCommit": "242705c682ba90aed23029f860b05e79b19a0030",
+      "note": "Sync test inventory after merging feat/spec-70-layered-testing (#80 node-coverage and #108 real-acceptance-runner)",
+      "summary": {
+        "unchanged": 800,
+        "added": 20,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 64,
+          "headCount": 84,
+          "delta": 20
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 699,
+          "headCount": 699,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 2,
+          "headCount": 2,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::CLI --coverage node and --coverage-base write sanitized JSON and HTML coverage reports",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::CLI --coverage without argument enables Node coverage and invalid --coverage value exits 2",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::computes new/modified business line coverage against git base ref and 85% target",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::empty or missing V8 coverage directory marks all business modules uncollected",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::merging V8 coverage dumps from repeated executions keeps line counts and denominators identical",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::omitting subprocess or module coverage marks modules uncollected and never reuses prior run data",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::real spawn path with rebuilt clean env collects coverage for branch executed only in child process",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::separates AgentDeck business modules by role from upstream, generated, dependencies, and tests",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::source, packaged dist/ copy, and deleted temp copy deduplicate to count once while ignoring unrelated stubs",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::correlateTurnEvidence passes only when all 4 pillars correlate on same session, turn, entry, project, UI state, and verified result",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::correlateTurnEvidence rejects wrong session, wrong/missing turn, process-launch-only, card-only, entry mismatch, stale evidence, and missing task result as functional_failure",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::createBudgetGuard enforces task scope, invocation count, cost, duration, and abort signal limits",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::daily unified test runner enforces AGENTDECK_DISALLOW_REAL_MODELS=1 and never triggers real model calls",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::end-to-end local bounded safe-task run verifies real signed ZIP, isolated process/socket, 4-way correlation, sanitized reports, and scoped cleanup without touching personal files",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::evaluateRealModelAuthorization blocks real model calls unless explicit release-acceptance opt-in is granted",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::run-real-acceptance CLI enforces --help, invalid args, unauthorized real-model rejection, and --safe-self-check execution",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance enforces unauthorized block, out-of-scope task, maxInvocations, maxCostUsd, timeout, and AbortSignal with scoped cleanup",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance preflight rejects bad candidate ZIP, unverified instance identity, and blocks unauthenticated tools before any task executes",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance preserves all 4 distinct outcomes in mixed runs and reaps driver child processes on abort/timeout",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials, personal paths, and raw session transcripts"
+      ],
+      "removedIds": [],
+      "renamed": []
     }
   ]
 }

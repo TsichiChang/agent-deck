@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "commit": "632107365b667a660d381cd4493d00ca45ad3efb",
+  "commit": "242705c682ba90aed23029f860b05e79b19a0030",
   "selection": {
     "suites": [
       "all"
@@ -11,8 +11,8 @@
   "reason": null,
   "summary": {
     "suiteCount": 6,
-    "discoveredCases": 800,
-    "selectedCases": 800,
+    "discoveredCases": 820,
+    "selectedCases": 820,
     "emptySuites": 0,
     "failedSuites": 0,
     "filteredOutSuites": 0
@@ -75,8 +75,8 @@
       "layer": "node",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 64,
-      "selectedCount": 64
+      "discoveredCount": 84,
+      "selectedCount": 84
     }
   ],
   "cases": [
@@ -7503,6 +7503,246 @@
       "container": "Tests/AgentMonitorTests/t3-activity.test.mjs",
       "suitePath": [],
       "name": "an ACP writer without an index row cannot invalidate confirmed conversations",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::CLI --coverage node and --coverage-base write sanitized JSON and HTML coverage reports",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "CLI --coverage node and --coverage-base write sanitized JSON and HTML coverage reports",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::CLI --coverage without argument enables Node coverage and invalid --coverage value exits 2",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "CLI --coverage without argument enables Node coverage and invalid --coverage value exits 2",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::computes new/modified business line coverage against git base ref and 85% target",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "computes new/modified business line coverage against git base ref and 85% target",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::empty or missing V8 coverage directory marks all business modules uncollected",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "empty or missing V8 coverage directory marks all business modules uncollected",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::merging V8 coverage dumps from repeated executions keeps line counts and denominators identical",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "merging V8 coverage dumps from repeated executions keeps line counts and denominators identical",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::omitting subprocess or module coverage marks modules uncollected and never reuses prior run data",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "omitting subprocess or module coverage marks modules uncollected and never reuses prior run data",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::real spawn path with rebuilt clean env collects coverage for branch executed only in child process",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "real spawn path with rebuilt clean env collects coverage for branch executed only in child process",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::separates AgentDeck business modules by role from upstream, generated, dependencies, and tests",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "separates AgentDeck business modules by role from upstream, generated, dependencies, and tests",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::source, packaged dist/ copy, and deleted temp copy deduplicate to count once while ignoring unrelated stubs",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/node-coverage.test.mjs",
+      "suitePath": [],
+      "name": "source, packaged dist/ copy, and deleted temp copy deduplicate to count once while ignoring unrelated stubs",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::correlateTurnEvidence passes only when all 4 pillars correlate on same session, turn, entry, project, UI state, and verified result",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "correlateTurnEvidence passes only when all 4 pillars correlate on same session, turn, entry, project, UI state, and verified result",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::correlateTurnEvidence rejects wrong session, wrong/missing turn, process-launch-only, card-only, entry mismatch, stale evidence, and missing task result as functional_failure",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "correlateTurnEvidence rejects wrong session, wrong/missing turn, process-launch-only, card-only, entry mismatch, stale evidence, and missing task result as functional_failure",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::createBudgetGuard enforces task scope, invocation count, cost, duration, and abort signal limits",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "createBudgetGuard enforces task scope, invocation count, cost, duration, and abort signal limits",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::daily unified test runner enforces AGENTDECK_DISALLOW_REAL_MODELS=1 and never triggers real model calls",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "daily unified test runner enforces AGENTDECK_DISALLOW_REAL_MODELS=1 and never triggers real model calls",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::end-to-end local bounded safe-task run verifies real signed ZIP, isolated process/socket, 4-way correlation, sanitized reports, and scoped cleanup without touching personal files",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "end-to-end local bounded safe-task run verifies real signed ZIP, isolated process/socket, 4-way correlation, sanitized reports, and scoped cleanup without touching personal files",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::evaluateRealModelAuthorization blocks real model calls unless explicit release-acceptance opt-in is granted",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "evaluateRealModelAuthorization blocks real model calls unless explicit release-acceptance opt-in is granted",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::run-real-acceptance CLI enforces --help, invalid args, unauthorized real-model rejection, and --safe-self-check execution",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "run-real-acceptance CLI enforces --help, invalid args, unauthorized real-model rejection, and --safe-self-check execution",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance enforces unauthorized block, out-of-scope task, maxInvocations, maxCostUsd, timeout, and AbortSignal with scoped cleanup",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "runRealAcceptance enforces unauthorized block, out-of-scope task, maxInvocations, maxCostUsd, timeout, and AbortSignal with scoped cleanup",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance preflight rejects bad candidate ZIP, unverified instance identity, and blocks unauthenticated tools before any task executes",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "runRealAcceptance preflight rejects bad candidate ZIP, unverified instance identity, and blocks unauthenticated tools before any task executes",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance preserves all 4 distinct outcomes in mixed runs and reaps driver child processes on abort/timeout",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "runRealAcceptance preserves all 4 distinct outcomes in mixed runs and reaps driver child processes on abort/timeout",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials, personal paths, and raw session transcripts",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "container": "Tests/TestInfraTests/real-acceptance-runner.test.mjs",
+      "suitePath": [],
+      "name": "sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials, personal paths, and raw session transcripts",
       "declaredSkip": false,
       "declaredTodo": false
     },
