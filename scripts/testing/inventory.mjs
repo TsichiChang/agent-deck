@@ -218,11 +218,16 @@ function parseSwiftTestIdentifier(line) {
 export function discoverSwiftSuites({
   cwd,
   skipBuild = false,
+  enableCodeCoverage = false,
   swiftBin = 'swift',
   exec = defaultExec,
 }) {
   if (!skipBuild) {
-    const buildRun = exec(swiftBin, ['build', '--build-tests'], { cwd })
+    const buildArgs = ['build', '--build-tests']
+    if (enableCodeCoverage) {
+      buildArgs.push('--enable-code-coverage')
+    }
+    const buildRun = exec(swiftBin, buildArgs, { cwd })
     if (buildRun.error || buildRun.status !== 0) {
       const detail = buildRun.error
         ? buildRun.error.message
@@ -400,6 +405,7 @@ export async function buildManifest({
   suites: suiteSelectors = ['all'],
   filter = null,
   skipBuild = false,
+  enableCodeCoverage = false,
   commit,
   nodeSuites = DEFAULT_NODE_SUITES,
   swiftBin = 'swift',
@@ -458,7 +464,7 @@ export async function buildManifest({
   const discoveredCases = []
 
   if (wantAllSwift || explicitSwiftSelectors.length > 0) {
-    const swiftResult = discoverSwiftSuites({ cwd, skipBuild, swiftBin, exec })
+    const swiftResult = discoverSwiftSuites({ cwd, skipBuild, enableCodeCoverage, swiftBin, exec })
     if (swiftResult.suites.some(s => s.status !== 'ok')) {
       discoveredSuites.push(...swiftResult.suites)
     } else if (wantAllSwift) {

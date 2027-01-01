@@ -6,4 +6,5 @@
 *.xcuserstate
 *.log
 *.local.json
+*.profraw
 .env

@@ -16,6 +16,7 @@ import {
   DEFAULT_RUN_OUT,
   runUnifiedTests,
 } from './runner.mjs'
+import { formatSwiftCoverageText } from './swift-coverage.mjs'
 
 const DEFAULT_BASELINE_PATH = 'docs/testing/test-inventory-baseline.json'
 
@@ -47,6 +48,8 @@ Output & Tracking Options:
   --html-out <path>           Write post-run HTML report (default on run: ${DEFAULT_HTML_OUT})
   --coverage [scope]          Collect line coverage: all (default if omitted), node, swift, or none
   --coverage-base <ref>       Git base ref for new/modified business lines comparison (target 85%)
+  --swift-coverage-scope <p>  Override Swift coverage scope JSON path
+  --swift-coverage-out <path> Write standalone sanitized Swift coverage JSON artifact
   --node-coverage-out <path>  Write standalone Node coverage JSON (default when enabled: ${DEFAULT_NODE_COVERAGE_OUT})
   --out <path>                Write diff JSON to <path>
   --renames <map.json>        Optional JSON map of { "oldId": "newId" } for --diff
@@ -87,6 +90,8 @@ function parseArgs(argv) {
     nodeSuites: null,
     swiftBin: 'swift',
     maxUiRetries: 1,
+    swiftCoverageScope: null,
+    swiftCoverageOut: null,
     quiet: false,
     help: false,
   }
@@ -142,11 +147,23 @@ function parseArgs(argv) {
         }
         break
       }
+      case '--coverage=all':
+      case '--coverage=swift':
+      case '--coverage=node':
+      case '--coverage=none':
+        opts.coverage = arg.slice('--coverage='.length)
+        break
       case '--coverage-base':
         opts.coverageBase = requireValue(argv, ++i, '--coverage-base')
         break
       case '--node-coverage-out':
         opts.nodeCoverageOut = requireValue(argv, ++i, '--node-coverage-out')
+        break
+      case '--swift-coverage-scope':
+        opts.swiftCoverageScope = requireValue(argv, ++i, '--swift-coverage-scope')
+        break
+      case '--swift-coverage-out':
+        opts.swiftCoverageOut = requireValue(argv, ++i, '--swift-coverage-out')
         break
       case '--out':
         opts.out = requireValue(argv, ++i, '--out')
@@ -266,6 +283,9 @@ function formatRunSummaryText(report) {
       (suite.reason ? ` — ${suite.reason}` : ''),
     )
   }
+  if (report.coverage?.swift) {
+    lines.push(formatSwiftCoverageText(report.coverage.swift))
+  }
   if (report.coverage?.node) {
     const nc = report.coverage.node
     const biz = nc.summary.business
@@ -292,6 +312,9 @@ function formatRunSummaryText(report) {
   }
   if (report.artifacts?.htmlReportPath) {
     lines.push(`HTML report: ${report.artifacts.htmlReportPath}`)
+  }
+  if (report.artifacts?.swiftCoveragePath) {
+    lines.push(`Swift coverage JSON: ${report.artifacts.swiftCoveragePath}`)
   }
   if (report.artifacts?.nodeCoveragePath) {
     lines.push(`Node coverage JSON: ${report.artifacts.nodeCoveragePath}`)
@@ -387,6 +410,23 @@ async function handleList(opts) {
   process.exit(exitCodeForManifestStatus(manifest.status))
 }
 
+function buildReproducibleRunCommand(opts) {
+  const parts = ['./test.sh']
+  for (const s of opts.suites) {
+    parts.push('--suite', s)
+  }
+  if (opts.filter) {
+    parts.push('--filter', opts.filter)
+  }
+  if (opts.coverage && opts.coverage !== 'none') {
+    parts.push('--coverage', opts.coverage)
+  }
+  if (opts.coverageBase) {
+    parts.push('--coverage-base', opts.coverageBase)
+  }
+  return parts.join(' ')
+}
+
 async function handleRun(opts) {
   const result = await runUnifiedTests({
     cwd: opts.cwd,
@@ -401,6 +441,9 @@ async function handleRun(opts) {
     coverage: opts.coverage,
     coverageBase: opts.coverageBase,
     nodeCoverageOut: opts.nodeCoverageOut,
+    swiftCoverageScope: opts.swiftCoverageScope,
+    swiftCoverageOut: opts.swiftCoverageOut,
+    reproduceCommand: buildReproducibleRunCommand(opts),
     maxUiRetries: opts.maxUiRetries,
     quiet: opts.quiet || opts.json,
   })

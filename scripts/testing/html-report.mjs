@@ -1,3 +1,5 @@
+import { renderSwiftCoverageHtmlSection } from './swift-coverage.mjs'
+
 function escapeHtml(value) {
   if (value === null || value === undefined) return ''
   return String(value)
@@ -266,6 +268,10 @@ export function renderHtmlReport(report) {
   <td>${escapeHtml(c.skipReason ?? c.actual ?? '')}</td>
 </tr>`).join('\n')
 
+  const swiftCoverageSection = report.coverage?.swift
+    ? renderSwiftCoverageHtmlSection(report.coverage.swift)
+    : ''
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -347,6 +353,7 @@ export function renderHtmlReport(report) {
       ${suiteRows}
     </tbody>
   </table>
+  ${swiftCoverageSection}
   ${renderNodeCoverageSection(report.coverage?.node)}
 
   <h2>Non-Passing &amp; Diagnostic Case Details (${escapeHtml(nonPassedCases.length)})</h2>
