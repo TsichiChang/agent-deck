@@ -147,6 +147,96 @@
       ],
       "removedIds": [],
       "renamed": []
+    },
+    {
+      "baseCommit": "1458be4035a28e8d99289621c66886c30d691c0c",
+      "headCommit": "632107365b667a660d381cd4493d00ca45ad3efb",
+      "note": "Pilot L1/L2/L3 split for dashboard-status-summary (#81) and sync #107 release-package-verification tests",
+      "summary": {
+        "unchanged": 765,
+        "added": 35,
+        "removed": 1,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 33,
+          "headCount": 64,
+          "delta": 31
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 0,
+          "headCount": 1,
+          "delta": 1
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 0,
+          "headCount": 1,
+          "delta": 1
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 700,
+          "headCount": 699,
+          "delta": -1
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 0,
+          "headCount": 2,
+          "delta": 2
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::buildIsolatedAppEnv strips repo-override variables and locks PATH to system directories",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verify-release-package CLI exits 0 on valid candidate and writes structured JSON report",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verify-release-package CLI exits 1 on verification failure and still writes failing step report",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verify-release-package CLI handles --help (exit 0) and missing/unknown arguments (exit 2)",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at source_and_sha256 when SHA256SUMS.txt disagrees with ZIP hash",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at source_and_sha256 when expected SHA-256 does not match and records candidate metadata",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at source_and_sha256 when expected source does not match",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundle_resources when monitor entrypoint is not executable",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundle_resources when required agent-monitor files or runtime/bin/node are missing",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_monitor when monitor child fails to start",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_monitor when monitor child runs an external non-bundled Node binary",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_node when bundled Node is below minimum 22.5.0",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_node when bundled Node links non-system dylibs",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_node when bundled Node version mismatches test runner Node version",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_clean_shutdown when child process or socket leaks after SIGTERM and force-reaps leftovers",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_codesign when bundle is tampered after signing",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_info_plist when version or build number mismatches",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_no_test_hooks when binary embeds forbidden mock-host symbol",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_no_test_hooks when bundle packages preset-sessions or mock-host resources",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_no_test_hooks when release binary accepts forbidden --scenario CLI flag",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_process_origin when instance identity claims a different bundle origin",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_ui_health when menu bar or dashboard window is unavailable",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage passes full static + runtime lifecycle and cleans up all per-run processes and resources",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage rejects a bundle symlink escaping outside the extracted app",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::CLI --scenario dashboard-status-summary executes L1, L2, and L3 cleanly with zero skips",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::CLI exposes --layer and --scenario flags and returns non-zero on invalid layer or empty scenario",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::XCTestEventObserver auto-registers and emits per-case NDJSON across L1, L2, L3, and legacy Swift targets",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::buildManifest selects tests by --scenario via migration ledger and combines with --layer",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::buildManifest supports independent --layer selection (L1, L2, L3, legacy, node) and rejects unknown layers",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::inventory classifies multi-target Swift suites and Node suites into L1/L2/L3/legacy/node layers",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::live migration ledger matches discovered SwiftPM layered targets with zero dangling or duplicate legacy IDs",
+        "swift:AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testTopBarStatusButtonsNavigateToMatchingSessionsAndPreviewErrorWithoutClearingUnreadCount",
+        "swift:AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testSnapshotAggregationKeepsBothApprovalsOnSingleCodexSessionAndDistinguishesTopBarFromAttentionQueue",
+        "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testSingleWaitingSessionDisplaysBlockerCountAndAnomalyTerminology",
+        "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testTopBarTelemetryLabelsAndTooltipsMatchEachStatus"
+      ],
+      "removedIds": [
+        "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue"
+      ],
+      "renamed": []
     }
   ]
 }
