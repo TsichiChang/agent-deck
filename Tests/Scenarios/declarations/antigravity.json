@@ -1,0 +1,596 @@
+{
+  "schemaVersion": 1,
+  "harness": "agy",
+  "displayName": "Antigravity",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "entryPoints": [
+    {
+      "entryId": "hook",
+      "displayName": "Antigravity Hook",
+      "entryMethod": "hook",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/agy.js",
+      "adapterExport": "hook",
+      "scenarioId": "antigravity-hook-native",
+      "countsTowardNativeCoverage": true,
+      "provenance": {
+        "sourceKind": "hook",
+        "adapterIdPrefix": "agy-hook"
+      },
+      "observableStates": [
+        {
+          "state": "idle",
+          "reasons": ["initialized", "user_interrupted", "unknown"],
+          "nativeTriggers": [
+            "SessionStart -> instance.started (initialized)",
+            "Stop(terminationReason=USER_CANCELED) -> turn.interrupted (user_interrupted)",
+            "Stop(terminationReason=NO_TOOL_CALL, fullyIdle=false) -> inferred state.snapshot (idle/unknown)"
+          ],
+          "scenarioSteps": [
+            "hook-session-start",
+            "hook-stop-not-fully-idle",
+            "hook-turn-2-user-canceled"
+          ]
+        },
+        {
+          "state": "working",
+          "reasons": ["running"],
+          "nativeTriggers": [
+            "PreInvocation(invocationNum=0) -> turn.started",
+            "PreInvocation(invocationNum>0) / PostInvocation / PreToolUse(non-ask_question) / PostToolUse -> turn.activity"
+          ],
+          "scenarioSteps": [
+            "hook-turn-1-start",
+            "hook-tool-run-command",
+            "hook-ask-question-post",
+            "hook-continuation-resumes"
+          ]
+        },
+        {
+          "state": "waiting_input",
+          "reasons": ["user_question"],
+          "nativeTriggers": [
+            "PreToolUse(toolCall.name=ask_question) -> scoped inferred state.snapshot (waiting_input/user_question)"
+          ],
+          "scenarioSteps": [
+            "hook-ask-question-pre"
+          ]
+        },
+        {
+          "state": "finished",
+          "reasons": ["turn_completed"],
+          "nativeTriggers": [
+            "Stop(terminationReason=NO_TOOL_CALL, fullyIdle=true) -> turn.ended(skip_classifier=true)"
+          ],
+          "scenarioSteps": [
+            "hook-turn-1-stop-fully-idle"
+          ]
+        },
+        {
+          "state": "error",
+          "reasons": ["runtime_error", "quota_exhausted"],
+          "nativeTriggers": [
+            "Stop(terminationReason=MAX_INVOCATIONS, error=...) -> error.occurred(runtime_error, error_code=MAX_INVOCATIONS)",
+            "Stop(terminationReason=ERROR, error=quota...) -> error.occurred(quota_exhausted)"
+          ],
+          "scenarioSteps": [
+            "hook-turn-3-runtime-limit-error",
+            "hook-turn-4-quota-error"
+          ]
+        },
+        {
+          "state": "stale",
+          "reasons": ["heartbeat_timeout"],
+          "nativeTriggers": [
+            "Silent working hook without process fingerprint past unprotectedTimeoutMs (30m) -> stale/heartbeat_timeout"
+          ],
+          "scenarioSteps": [
+            "hook-turn-5-lost-monitoring"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "boundaryId": "hook-stop-missing-reason-no-guess",
+          "description": "Stop without terminationReason emits no events, retains working state, and raises no completion reminder.",
+          "scenarioSteps": ["hook-stop-missing-reason"]
+        },
+        {
+          "boundaryId": "hook-stop-not-fully-idle-no-premature-finish",
+          "description": "Stop with terminationReason=NO_TOOL_CALL and fullyIdle=false does not emit turn.ended; continuation resumes same turn and only final fullyIdle=true emits one completion reminder.",
+          "scenarioSteps": [
+            "hook-stop-not-fully-idle",
+            "hook-continuation-resumes",
+            "hook-turn-1-stop-fully-idle",
+            "hook-turn-1-duplicate-snapshot"
+          ]
+        },
+        {
+          "boundaryId": "hook-stop-with-active-subagent-retains-working",
+          "description": "Stop arriving while a linked subagent task is still running retains working aggregated state with zero completion reminder until all tasks finish.",
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-hook-native] Stop with active linked subagent retains working state until subagent completes",
+            "swift:AgentDeckIntegrationTests.AntigravityReplayIntegrationTests/testScenario_antigravityStopWithActiveSubagentRetainsWorkingThenNotifiesOnce"
+          ]
+        },
+        {
+          "boundaryId": "hook-ask-question-scoped-clearance",
+          "description": "PreToolUse(ask_question) uses per-call sourceScope adapter_id so matching PostToolUse clears the inferred user_question hint cleanly.",
+          "scenarioSteps": ["hook-ask-question-pre", "hook-ask-question-post"]
+        },
+        {
+          "boundaryId": "hook-user-canceled-no-completion-reminder",
+          "description": "Stop(USER_CANCELED) emits turn.interrupted (idle/user_interrupted) with zero completion reminder.",
+          "scenarioSteps": ["hook-turn-2-user-canceled"]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "approval_state",
+          "reason": "Antigravity Hook PreToolUse does not signal permission confirmation prompts (only status_bar exposes tool_confirmation_pending).",
+          "noGuessingAssertion": "PreToolUse for ordinary tool (run_command) emits turn.activity and keeps approval_state in blind_spots without guessing waiting_input/permission_approval.",
+          "scenarioSteps": ["hook-tool-run-command"]
+        },
+        {
+          "signal": "user_question",
+          "reason": "Hook lacks authoritative HITL blocker protocol; ask_question is inferred-only and remains declared in HOOK_GAPS.",
+          "noGuessingAssertion": "ask_question PreToolUse emits confidence=inferred with user_question in blind_spots and zero synthetic pending_blockers.",
+          "scenarioSteps": ["hook-ask-question-pre"]
+        },
+        {
+          "signal": "subagent_topology",
+          "reason": "Hook payloads carry only a single conversationId without parent/child lineage.",
+          "noGuessingAssertion": "Hook frames always declare subagent_topology in blind_spots and never fabricate parent_instance_id.",
+          "scenarioSteps": ["hook-session-start"]
+        },
+        {
+          "signal": "transient_retry",
+          "reason": "Hook cannot distinguish model retry loops from regular multi-step invocations.",
+          "noGuessingAssertion": "Subsequent PreInvocation(invocationNum>0) emits turn.activity (running), never guessing retry.started.",
+          "scenarioSteps": ["hook-continuation-resumes"]
+        },
+        {
+          "signal": "background_tasks",
+          "reason": "Hook does not enumerate active background tasks; only exposes boolean fullyIdle on Stop.",
+          "noGuessingAssertion": "Stop(NO_TOOL_CALL, fullyIdle=false) refuses to guess finished and emits inferred idle/unknown with turn_boundary in blind_spots.",
+          "scenarioSteps": ["hook-stop-not-fully-idle"]
+        },
+        {
+          "signal": "process_liveness",
+          "reason": "Antigravity syncHook stays within 50ms budget and does not probe caller PID.",
+          "noGuessingAssertion": "Hook payloads omit process fingerprint, declare process_liveness in blind_spots, and rely on unprotectedTimeoutMs for stale detection.",
+          "scenarioSteps": ["hook-session-start", "hook-turn-5-lost-monitoring"]
+        }
+      ],
+      "entryMissingControl": {
+        "description": "Supplying only status_bar, standalone_client_scan, or t3_profile_dir_scan signals cannot pass the hook entry check.",
+        "maskedByEntries": ["status_bar", "standalone_client_scan", "t3_profile_dir_scan"],
+        "controlCaseId": "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-hook-native] entry-missing control: status_bar signals alone CANNOT satisfy hook entry check"
+      }
+    },
+    {
+      "entryId": "status_bar",
+      "displayName": "Antigravity Status Bar",
+      "entryMethod": "status_bar",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/agy.js",
+      "adapterExport": "statusLine",
+      "scenarioId": "antigravity-status-bar-native",
+      "countsTowardNativeCoverage": true,
+      "provenance": {
+        "sourceKind": "poller",
+        "adapterIdPrefix": "agy-statusline"
+      },
+      "observableStates": [
+        {
+          "state": "idle",
+          "reasons": ["unknown"],
+          "nativeTriggers": [
+            "agent_state=idle with tool_confirmation_pending!=true -> inferred state.snapshot (idle/unknown)"
+          ],
+          "scenarioSteps": [
+            "status-bar-idle-bootstrap",
+            "status-bar-idle-after-working-no-finish-guess"
+          ]
+        },
+        {
+          "state": "working",
+          "reasons": ["running"],
+          "nativeTriggers": [
+            "agent_state in {working, tool_use, thinking} with tool_confirmation_pending!=true -> inferred state.snapshot (working/running)"
+          ],
+          "scenarioSteps": [
+            "status-bar-thinking-working",
+            "status-bar-approval-cleared-working",
+            "status-bar-session-id-fallback-working"
+          ]
+        },
+        {
+          "state": "waiting_input",
+          "reasons": ["permission_approval"],
+          "nativeTriggers": [
+            "tool_confirmation_pending=true (takes precedence over active agent_state) -> inferred state.snapshot (waiting_input/permission_approval)"
+          ],
+          "scenarioSteps": [
+            "status-bar-permission-approval-pending"
+          ]
+        },
+        {
+          "state": "stale",
+          "reasons": ["heartbeat_timeout"],
+          "nativeTriggers": [
+            "Silent working status bar past unprotectedTimeoutMs (30m) without persistent lease -> stale/heartbeat_timeout"
+          ],
+          "scenarioSteps": [
+            "status-bar-lost-monitoring"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "boundaryId": "status-bar-approval-overrides-active-state",
+          "description": "tool_confirmation_pending=true overrides agent_state=tool_use and emits waiting_input/permission_approval.",
+          "scenarioSteps": ["status-bar-permission-approval-pending"]
+        },
+        {
+          "boundaryId": "status-bar-unknown-agent-state-ignored",
+          "description": "Unrecognized agent_state (e.g. completed or error) emits zero events and does not fabricate finished or error.",
+          "scenarioSteps": ["status-bar-unknown-agent-state-no-guess"]
+        },
+        {
+          "boundaryId": "status-bar-idle-never-guesses-finished",
+          "description": "Transitioning from working to agent_state=idle emits idle/unknown with zero completion reminder because turn_boundary is unobservable.",
+          "scenarioSteps": ["status-bar-idle-after-working-no-finish-guess"]
+        },
+        {
+          "boundaryId": "status-bar-session-id-fallback",
+          "description": "When conversation_id is omitted, statusLine accepts session_id as canonical identifier.",
+          "scenarioSteps": ["status-bar-session-id-fallback-working"]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "turn_boundary",
+          "reason": "Status bar JSON reports only instantaneous agent_state and cannot distinguish turn completion (finished) or turn error from idle.",
+          "noGuessingAssertion": "agent_state=idle emits idle/unknown with turn_boundary in blind_spots and zero completion reminder; unknown states like completed/error emit [].",
+          "scenarioSteps": [
+            "status-bar-unknown-agent-state-no-guess",
+            "status-bar-idle-after-working-no-finish-guess"
+          ]
+        },
+        {
+          "signal": "user_question",
+          "reason": "Status bar exposes tool_confirmation_pending (permission_approval) only, not ask_question prompts.",
+          "noGuessingAssertion": "Status bar frames declare user_question in blind_spots and never emit user_question.",
+          "scenarioSteps": ["status-bar-permission-approval-pending"]
+        },
+        {
+          "signal": "subagent_topology",
+          "reason": "Status bar payload represents only the active root conversation without subagent links.",
+          "noGuessingAssertion": "Status bar frames declare subagent_topology in blind_spots.",
+          "scenarioSteps": ["status-bar-idle-bootstrap"]
+        },
+        {
+          "signal": "transient_retry",
+          "reason": "Status bar collapses retries into working/thinking.",
+          "noGuessingAssertion": "Status bar frames declare transient_retry in blind_spots and emit running, never retrying.",
+          "scenarioSteps": ["status-bar-thinking-working"]
+        },
+        {
+          "signal": "background_tasks",
+          "reason": "Status bar does not report background task counts.",
+          "noGuessingAssertion": "Status bar frames declare background_tasks in blind_spots.",
+          "scenarioSteps": ["status-bar-idle-bootstrap"]
+        },
+        {
+          "signal": "process_liveness",
+          "reason": "Status bar command is a stateless one-shot poller without caller PID fingerprinting.",
+          "noGuessingAssertion": "Status bar frames declare process_liveness in blind_spots and transition to stale/heartbeat_timeout after 30m of silence while working.",
+          "scenarioSteps": ["status-bar-lost-monitoring"]
+        }
+      ],
+      "entryMissingControl": {
+        "description": "Supplying only hook, standalone_client_scan, or t3_profile_dir_scan signals cannot pass the status_bar entry check or observe permission_approval.",
+        "maskedByEntries": ["hook", "standalone_client_scan", "t3_profile_dir_scan"],
+        "controlCaseId": "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-status-bar-native] entry-missing control: hook signals alone CANNOT satisfy status_bar entry check"
+      }
+    },
+    {
+      "entryId": "standalone_client_scan",
+      "displayName": "Antigravity Standalone Client Scan",
+      "entryMethod": "disk_scan",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/agy/scan.js",
+      "adapterExport": "scanActive",
+      "scenarioId": "antigravity-client-scan-native",
+      "countsTowardNativeCoverage": true,
+      "provenance": {
+        "sourceKind": "poller",
+        "adapterIdPrefix": "agy-watch-standalone"
+      },
+      "observableStates": [
+        {
+          "state": "idle",
+          "reasons": ["unknown"],
+          "nativeTriggers": [
+            "CASCADE_RUN_STATUS_IDLE with not_fully_idle=1, pending tool_calls, or stale transcript -> inferred state.snapshot (idle/unknown)"
+          ],
+          "scenarioSteps": [
+            "client-scan-pending-tool-calls-no-finish",
+            "client-scan-turn-2-stale-transcript-idle"
+          ]
+        },
+        {
+          "state": "working",
+          "reasons": ["running"],
+          "nativeTriggers": [
+            "CASCADE_RUN_STATUS_RUNNING on root or linked child conversation (parent_conversation_id) -> inferred state.snapshot (working/running)"
+          ],
+          "scenarioSteps": [
+            "client-scan-running-with-subagent",
+            "client-scan-stop-while-tasks-active",
+            "client-scan-turn-2-running"
+          ]
+        },
+        {
+          "state": "finished",
+          "reasons": ["turn_completed", "cancelled"],
+          "nativeTriggers": [
+            "CASCADE_RUN_STATUS_IDLE + not_fully_idle=0 + matching PLANNER_RESPONSE(DONE, no tool_calls) -> finished/turn_completed",
+            "killed=1 -> authoritative state.snapshot (finished/cancelled, lifecycle=ended)"
+          ],
+          "scenarioSteps": [
+            "client-scan-all-tasks-finished",
+            "client-scan-killed-session"
+          ]
+        },
+        {
+          "state": "error",
+          "reasons": ["api_error"],
+          "nativeTriggers": [
+            "CASCADE_RUN_STATUS_IDLE + matching transcript ERROR_MESSAGE(ERROR) -> error/<errorKind>"
+          ],
+          "scenarioSteps": [
+            "client-scan-turn-2-error"
+          ]
+        },
+        {
+          "state": "stale",
+          "reasons": ["process_lost"],
+          "nativeTriggers": [
+            "Full sync batch after conversation disappears from agy conversations list --limit 0 -> stale/process_lost"
+          ],
+          "scenarioSteps": [
+            "client-scan-lost-monitoring"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "boundaryId": "client-scan-stop-while-subagent-active-retains-working",
+          "description": "Root reaches CASCADE_RUN_STATUS_IDLE with not_fully_idle=1 while child subagent is still CASCADE_RUN_STATUS_RUNNING -> session retains working state with zero completion reminder until all tasks finish.",
+          "scenarioSteps": [
+            "client-scan-stop-while-tasks-active",
+            "client-scan-all-tasks-finished",
+            "client-scan-duplicate-rescan"
+          ]
+        },
+        {
+          "boundaryId": "client-scan-pending-tool-calls-no-premature-finish",
+          "description": "PLANNER_RESPONSE(DONE) with non-empty tool_calls refuses to emit finished and stays idle/unknown.",
+          "scenarioSteps": ["client-scan-pending-tool-calls-no-finish"]
+        },
+        {
+          "boundaryId": "client-scan-stale-transcript-guard",
+          "description": "Transcript step older than last_user_input_step_index or last_user_input_time is ignored so old turn results never replay as finished or error.",
+          "scenarioSteps": ["client-scan-turn-2-stale-transcript-idle"]
+        },
+        {
+          "boundaryId": "client-scan-killed-session-authoritative-cancelled",
+          "description": "killed=1 emits finished/cancelled (lifecycle=ended, confidence=authoritative) without raising a completion reminder.",
+          "scenarioSteps": ["client-scan-killed-session"]
+        },
+        {
+          "boundaryId": "client-scan-isolates-standalone-from-t3-profile-dir",
+          "description": "Standalone scan reads only ~/.gemini/antigravity* + agy CLI list; createFastAgyScanner ignores ~/.t3/userdata/providers/antigravity handles.",
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-client-scan-native] entry-missing control: T3 profile dir handles alone CANNOT trigger or leak into standalone client scan",
+            "swift:AgentDeckIntegrationTests.AntigravityReplayIntegrationTests/testScenario_antigravityStandaloneAndT3HostIsolation"
+          ]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "approval_state",
+          "reason": "conversation_summaries.db and transcript.jsonl do not expose interactive tool confirmation prompts.",
+          "noGuessingAssertion": "Scan snapshots declare approval_state in blind_spots and never fabricate waiting_input/permission_approval.",
+          "scenarioSteps": ["client-scan-running-with-subagent"]
+        },
+        {
+          "signal": "user_question",
+          "reason": "SQLite summary rows do not distinguish ask_question prompts from normal running/idle turns.",
+          "noGuessingAssertion": "Scan snapshots declare user_question in blind_spots and never fabricate waiting_input/user_question.",
+          "scenarioSteps": ["client-scan-running-with-subagent"]
+        },
+        {
+          "signal": "transient_retry",
+          "reason": "SQLite status reports CASCADE_RUN_STATUS_RUNNING without retry differentiation.",
+          "noGuessingAssertion": "Scan snapshots declare transient_retry in blind_spots and emit running, never retrying.",
+          "scenarioSteps": ["client-scan-running-with-subagent"]
+        },
+        {
+          "signal": "background_tasks",
+          "reason": "SQLite only exposes aggregate not_fully_idle flag rather than individual background task descriptors.",
+          "noGuessingAssertion": "When not_fully_idle=1, scanner declares background_tasks in blind_spots and refuses to guess finished.",
+          "scenarioSteps": ["client-scan-stop-while-tasks-active"]
+        },
+        {
+          "signal": "turn_boundary",
+          "reason": "Turn outcomes are inferred from last_user_input_step_index + transcript.jsonl tail rather than explicit turn events.",
+          "noGuessingAssertion": "Scan snapshots declare turn_boundary in blind_spots and refuse to infer finished when transcript step is stale or has pending tool_calls.",
+          "scenarioSteps": [
+            "client-scan-pending-tool-calls-no-finish",
+            "client-scan-turn-2-stale-transcript-idle"
+          ]
+        },
+        {
+          "signal": "process_liveness",
+          "reason": "agy CLI listing and SQLite DB do not provide OS process fingerprints.",
+          "noGuessingAssertion": "Scan snapshots declare process_liveness in blind_spots and rely on full-sync reconciliation to detect process_lost.",
+          "scenarioSteps": ["client-scan-lost-monitoring"]
+        }
+      ],
+      "entryMissingControl": {
+        "description": "Supplying only T3 profile dir handles, hook, or status_bar signals cannot pass standalone_client_scan.",
+        "maskedByEntries": ["t3_profile_dir_scan", "hook", "status_bar"],
+        "controlCaseId": "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-client-scan-native] entry-missing control: T3 profile dir handles alone CANNOT trigger or leak into standalone client scan"
+      }
+    },
+    {
+      "entryId": "t3_profile_dir_scan",
+      "displayName": "Antigravity T3 Dedicated Profile Dir Scan",
+      "entryMethod": "t3_sqlite",
+      "adapterModule": "Vendor/agent-monitor/agentdeck-t3-agy.mjs",
+      "adapterExport": "createT3AgyScanner",
+      "scenarioId": "antigravity-t3-dir-scan-native",
+      "countsTowardNativeCoverage": true,
+      "provenance": {
+        "sourceKind": "poller",
+        "adapterIdPrefix": "agy-watch-t3"
+      },
+      "observableStates": [
+        {
+          "state": "idle",
+          "reasons": ["unknown"],
+          "nativeTriggers": [
+            "Same-process T3 ACP index + conversation DB open with CASCADE_RUN_STATUS_IDLE and not_fully_idle=1 or no finished transcript step -> inferred state.snapshot (idle/unknown)"
+          ],
+          "scenarioSteps": [
+            "t3-scan-stop-while-subagent-active"
+          ]
+        },
+        {
+          "state": "working",
+          "reasons": ["running"],
+          "nativeTriggers": [
+            "Same-process antigravity/agy holds <profile>/antigravity-acp/conversation_summaries.db and conversations/<id>.db with CASCADE_RUN_STATUS_RUNNING -> inferred state.snapshot (working/running)"
+          ],
+          "scenarioSteps": [
+            "t3-scan-same-process-running-with-subagent",
+            "t3-scan-stop-while-subagent-active",
+            "t3-scan-partial-uncommitted-protects-live",
+            "t3-scan-turn-2-running"
+          ]
+        },
+        {
+          "state": "finished",
+          "reasons": ["turn_completed"],
+          "nativeTriggers": [
+            "Same-process T3 ACP root reaches CASCADE_RUN_STATUS_IDLE + not_fully_idle=0 + matching PLANNER_RESPONSE(DONE, no tool_calls) while completed subagent is filtered out -> root finished/turn_completed"
+          ],
+          "scenarioSteps": [
+            "t3-scan-all-tasks-finished"
+          ]
+        },
+        {
+          "state": "error",
+          "reasons": ["quota_exhausted"],
+          "nativeTriggers": [
+            "Same-process T3 ACP root reaches CASCADE_RUN_STATUS_IDLE + matching ERROR_MESSAGE(ERROR) -> error/<errorKind>"
+          ],
+          "scenarioSteps": [
+            "t3-scan-turn-2-error"
+          ]
+        },
+        {
+          "state": "stale",
+          "reasons": ["process_lost"],
+          "nativeTriggers": [
+            "T3 ACP process exits or closes DB handles -> full sync with 0 snapshots -> stale/process_lost"
+          ],
+          "scenarioSteps": [
+            "t3-scan-lost-monitoring"
+          ]
+        }
+      ],
+      "keyBoundaryScenarios": [
+        {
+          "boundaryId": "t3-scan-same-process-index-and-conversation-check",
+          "description": "Requires the SAME antigravity/agy process to open both conversation_summaries.db and conversations/<id>.db under the SAME profile directory; rejects split PIDs, non-agy processes, cross-profile handles, and closed obsolete RUNNING rows.",
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-t3-dir-scan-native] drives real createT3AgyScanner() with same-process index+DB check, partial scan, subagent retention, and standalone isolation"
+          ]
+        },
+        {
+          "boundaryId": "t3-scan-partial-uncommitted-row-protection",
+          "description": "When an open conversations/<new>.db has no index row yet alongside confirmed conversations, scanner returns scope=partial and calls onIncomplete without evicting live sessions.",
+          "scenarioSteps": ["t3-scan-partial-uncommitted-protects-live"]
+        },
+        {
+          "boundaryId": "t3-scan-stop-while-subagent-active-retains-working",
+          "description": "Root reaches CASCADE_RUN_STATUS_IDLE with not_fully_idle=1 while child subagent is still RUNNING -> session retains working state with zero completion reminder; once all tasks end, live root finished/turn_completed produces exactly one completion reminder even when completed subagent is omitted by T3 ACP filter.",
+          "scenarioSteps": [
+            "t3-scan-stop-while-subagent-active",
+            "t3-scan-all-tasks-finished",
+            "t3-scan-duplicate-rescan"
+          ]
+        },
+        {
+          "boundaryId": "t3-scan-isolates-t3-profiles-from-standalone-agy",
+          "description": "T3 scanner ignores ~/.gemini/antigravity-cli handles in lsof and keeps T3 profiles isolated from standalone Antigravity hosts.",
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-t3-dir-scan-native] entry-missing control: standalone client handles alone CANNOT satisfy T3 profile dir scan",
+            "swift:AgentDeckIntegrationTests.AntigravityReplayIntegrationTests/testScenario_antigravityStandaloneAndT3HostIsolation"
+          ]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "signal": "approval_state",
+          "reason": "T3 ACP SQLite summaries and transcript tail do not report interactive tool confirmation prompts.",
+          "noGuessingAssertion": "T3 scan snapshots declare approval_state in blind_spots and never fabricate waiting_input/permission_approval.",
+          "scenarioSteps": ["t3-scan-same-process-running-with-subagent"]
+        },
+        {
+          "signal": "user_question",
+          "reason": "T3 ACP SQLite summaries do not report ask_question prompts.",
+          "noGuessingAssertion": "T3 scan snapshots declare user_question in blind_spots and never fabricate waiting_input/user_question.",
+          "scenarioSteps": ["t3-scan-same-process-running-with-subagent"]
+        },
+        {
+          "signal": "transient_retry",
+          "reason": "SQLite status does not distinguish retries from CASCADE_RUN_STATUS_RUNNING.",
+          "noGuessingAssertion": "T3 scan snapshots declare transient_retry in blind_spots and emit running, never retrying.",
+          "scenarioSteps": ["t3-scan-same-process-running-with-subagent"]
+        },
+        {
+          "signal": "background_tasks",
+          "reason": "Only aggregate not_fully_idle flag is present in conversation_summaries.db.",
+          "noGuessingAssertion": "When not_fully_idle=1, scanner declares background_tasks in blind_spots and refuses to guess finished.",
+          "scenarioSteps": ["t3-scan-stop-while-subagent-active"]
+        },
+        {
+          "signal": "turn_boundary",
+          "reason": "Turn outcomes are inferred from last_user_input_step_index + transcript.jsonl tail.",
+          "noGuessingAssertion": "T3 scan snapshots declare turn_boundary in blind_spots and only emit finished on matching DONE PLANNER_RESPONSE with empty tool_calls and not_fully_idle=0.",
+          "scenarioSteps": ["t3-scan-all-tasks-finished"]
+        },
+        {
+          "signal": "process_liveness",
+          "reason": "createT3AgyScanner verifies open FDs via lsof during scan but does not attach process fingerprint in state.snapshot payload.",
+          "noGuessingAssertion": "T3 scan snapshots declare process_liveness in blind_spots and detect exit via full-sync reconciliation.",
+          "scenarioSteps": ["t3-scan-lost-monitoring"]
+        },
+        {
+          "signal": "killed_ended_session",
+          "reason": "createT3AgyScanner filters out lifecycle!=alive (killed=1) and completed subagents because ACP retains file handles after completion.",
+          "noGuessingAssertion": "Completed subagents and killed rows are omitted rather than re-emitting obsolete ended snapshots.",
+          "scenarioSteps": ["t3-scan-all-tasks-finished"]
+        }
+      ],
+      "entryMissingControl": {
+        "description": "Supplying only standalone ~/.gemini/antigravity-cli handles, hook, or status_bar signals cannot pass t3_profile_dir_scan.",
+        "maskedByEntries": ["standalone_client_scan", "hook", "status_bar"],
+        "controlCaseId": "node:agent-monitor:Tests/AgentMonitorTests/replay-antigravity.test.mjs::scenario[antigravity-t3-dir-scan-native] entry-missing control: standalone client handles alone CANNOT satisfy T3 profile dir scan"
+      }
+    }
+  ]
+}

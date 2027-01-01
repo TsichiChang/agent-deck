@@ -302,6 +302,7 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var description: String
     package var advanceMs: Int?
     package var duplicateSnapshot: Bool?
+    package var ingestTickSnapshot: Bool?
     package var captureSessionRef: ScenarioCaptureSessionRef?
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
@@ -318,6 +319,7 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var harness: String
     package var entryMethod: String
     package var secondaryEntryMethods: [String]?
+    package var entryPoint: String?
     package var countsTowardNativeCoverage: Bool
     package var host: ScenarioHostSpec
     package var monitorProtocolVersion: String
@@ -401,6 +403,7 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 
 package struct ScenarioReplayFailure: Equatable, Sendable {
     package let entry: String?
+    package var entryPoint: String? { entry }
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -620,7 +623,7 @@ package enum ScenarioReplayEngine {
 
             let notificationsBefore = notificationCountTotal
 
-            if monitorStep.hadProtocolEvents {
+            if monitorStep.hadProtocolEvents || step.ingestTickSnapshot == true {
                 store.ingestSnapshot(monitorStep.snapshot)
                 lastIngestedSnapshot = monitorStep.snapshot
             } else if step.duplicateSnapshot == true, let prev = lastIngestedSnapshot {
@@ -652,7 +655,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
-                    entry: monitorStep.entry ?? scenario.entryMethod,
+                    entry: monitorStep.entry ?? scenario.entryPoint ?? scenario.entryMethod,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,

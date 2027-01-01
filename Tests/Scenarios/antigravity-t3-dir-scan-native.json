@@ -1,0 +1,1081 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "antigravity-t3-dir-scan-native",
+  "title": "Antigravity T3 dedicated profile directory scan replay with same-process index+DB check, partial scan protection, subagent retention, error, and lost monitoring",
+  "description": "Drives real Vendor/agent-monitor/agentdeck-t3-agy.mjs createT3AgyScanner() over isolated <profile>/antigravity-acp SQLite databases, transcript.jsonl, and sanitized lsof output while isolating standalone ~/.gemini/antigravity-cli handles.",
+  "harness": "agy",
+  "entryMethod": "t3_sqlite",
+  "entryPoint": "t3_profile_dir_scan",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "t3",
+    "threadId": "t3-agy-thread-1",
+    "workspacePath": "/Users/dev/t3-agy-workspace",
+    "environmentId": "env-local",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T12:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "agy:t3-main-1",
+      "instanceId": "agy:t3-main-1",
+      "harness": "agy",
+      "title": "T3 Antigravity Thread",
+      "cwd": "/Users/dev/t3-agy-workspace",
+      "workspaceRoot": "/Users/dev/t3-agy-workspace",
+      "adapterId": "agy-watch-t3",
+      "sourceKind": "poller",
+      "host": {
+        "kind": "t3",
+        "threadId": "t3-agy-thread-1",
+        "workspacePath": "/Users/dev/t3-agy-workspace",
+        "environmentId": "env-local",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "t3-turn-1",
+      "sessionId": "agy:t3-main-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: same-process root+subagent running -> root idle(not_fully_idle=1) while subagent active -> partial uncommitted scan -> all tasks finish -> jump confirmed",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "t3-turn-2",
+      "sessionId": "agy:t3-main-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: running -> quota_exhausted error -> acknowledged",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "t3-turn-3",
+      "sessionId": "agy:t3-main-1",
+      "turnGeneration": 3,
+      "label": "Turn 3: running -> T3 ACP process closes DB handles -> stale (lost monitoring)",
+      "expectedOutcome": "stale"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "t3-scan-same-process-running-with-subagent",
+      "turnId": "t3-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Same antigravity process opens profile-a index + t3-main-1 + t3-sub-1 while closed obsolete RUNNING row and standalone handle are ignored",
+      "advanceMs": 0,
+      "nativeT3DirScanInput": {
+        "syncReason": "bootstrap",
+        "expectedScope": "full",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-sub-1.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-past-sub.db" }
+            ]
+          },
+          {
+            "pid": 402,
+            "command": "agy",
+            "files": [
+              { "scope": "standalone", "relPath": "conversation_summaries.db" },
+              { "scope": "standalone", "relPath": "conversations/standalone-leak-check.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:00Z",
+            "last_user_input_time": "2026-12-21T11:59:58Z",
+            "last_user_input_step_index": 0,
+            "step_count": 2
+          },
+          {
+            "conversation_id": "t3-sub-1",
+            "parent_conversation_id": "t3-main-1",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:00Z",
+            "last_user_input_time": "2026-12-21T11:59:59Z",
+            "last_user_input_step_index": 0,
+            "step_count": 1
+          },
+          {
+            "conversation_id": "t3-past-sub",
+            "parent_conversation_id": "t3-main-1",
+            "status": "CASCADE_RUN_STATUS_IDLE",
+            "not_fully_idle": 0,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T11:30:00Z",
+            "last_user_input_time": "2026-12-21T11:29:00Z",
+            "last_user_input_step_index": 0,
+            "step_count": 1
+          },
+          {
+            "conversation_id": "t3-obsolete-closed",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-20T10:00:00Z",
+            "last_user_input_time": "2026-12-20T09:59:00Z",
+            "last_user_input_step_index": 0,
+            "step_count": 1
+          }
+        ]
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.hello",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "connection_mode": "persistent",
+            "adapter_epoch": "epoch-t3-dir-scan-1"
+          }
+        },
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-same-process-running-with-subagent",
+            "reason": "bootstrap",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:00.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "working",
+            "reason": "running",
+            "sync_id": "sync-t3-scan-same-process-running-with-subagent"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-sub-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:00.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "topology": {
+              "parent_instance_id": "agy:t3-main-1",
+              "link_confidence": "explicit",
+              "participation": "participant"
+            },
+            "primary_state": "working",
+            "reason": "running",
+            "sync_id": "sync-t3-scan-same-process-running-with-subagent"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-same-process-running-with-subagent",
+            "reason": "bootstrap",
+            "scope": "full",
+            "snapshot_count": 2
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "blindSpotsIncludes": ["approval_state", "user_question", "process_liveness"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "working",
+          "runningCount": 1,
+          "inAttentionQueue": false,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-stop-while-subagent-active",
+      "turnId": "t3-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Root reaches CASCADE_RUN_STATUS_IDLE with not_fully_idle=1 while subagent t3-sub-1 is still running: working state retained and zero completion reminder",
+      "advanceMs": 4000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "full",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-sub-1.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_IDLE",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:04Z",
+            "last_user_input_time": "2026-12-21T11:59:58Z",
+            "last_user_input_step_index": 0,
+            "step_count": 3
+          },
+          {
+            "conversation_id": "t3-sub-1",
+            "parent_conversation_id": "t3-main-1",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:04Z",
+            "last_user_input_time": "2026-12-21T11:59:59Z",
+            "last_user_input_step_index": 0,
+            "step_count": 2
+          }
+        ],
+        "transcripts": {
+          "t3-main-1": [
+            {
+              "step_index": 2,
+              "type": "PLANNER_RESPONSE",
+              "status": "DONE",
+              "created_at": "2026-12-21T12:00:03Z",
+              "tool_calls": []
+            }
+          ]
+        }
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-stop-while-subagent-active",
+            "reason": "resync",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:04.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "idle",
+            "reason": "unknown",
+            "sync_id": "sync-t3-scan-stop-while-subagent-active"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-sub-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:04.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "topology": {
+              "parent_instance_id": "agy:t3-main-1",
+              "link_confidence": "explicit",
+              "participation": "participant"
+            },
+            "primary_state": "working",
+            "reason": "running",
+            "sync_id": "sync-t3-scan-stop-while-subagent-active"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-stop-while-subagent-active",
+            "reason": "resync",
+            "scope": "full",
+            "snapshot_count": 2
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "working",
+          "rootState": "idle",
+          "rootReason": "unknown"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "working",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-partial-uncommitted-protects-live",
+      "turnId": "t3-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "An open conversation DB without an index row marks scan scope=partial and protects existing live sessions from eviction",
+      "advanceMs": 3000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "partial",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-sub-1.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-uncommitted.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_IDLE",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:07Z",
+            "last_user_input_time": "2026-12-21T11:59:58Z",
+            "last_user_input_step_index": 0,
+            "step_count": 3
+          },
+          {
+            "conversation_id": "t3-sub-1",
+            "parent_conversation_id": "t3-main-1",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:07Z",
+            "last_user_input_time": "2026-12-21T11:59:59Z",
+            "last_user_input_step_index": 0,
+            "step_count": 2
+          }
+        ],
+        "transcripts": {
+          "t3-main-1": [
+            {
+              "step_index": 2,
+              "type": "PLANNER_RESPONSE",
+              "status": "DONE",
+              "created_at": "2026-12-21T12:00:03Z",
+              "tool_calls": []
+            }
+          ]
+        }
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-partial-uncommitted-protects-live",
+            "reason": "resync",
+            "scope": "partial"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:07.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "idle",
+            "reason": "unknown",
+            "sync_id": "sync-t3-scan-partial-uncommitted-protects-live"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-sub-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:07.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "topology": {
+              "parent_instance_id": "agy:t3-main-1",
+              "link_confidence": "explicit",
+              "participation": "participant"
+            },
+            "primary_state": "working",
+            "reason": "running",
+            "sync_id": "sync-t3-scan-partial-uncommitted-protects-live"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-partial-uncommitted-protects-live",
+            "reason": "resync",
+            "scope": "partial",
+            "snapshot_count": 2
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "working",
+          "rootState": "idle"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "working",
+          "hasUnseenFinished": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-all-tasks-finished",
+      "turnId": "t3-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Subagent finishes (omitted by T3 ACP completed-subagent filter) and root reaches not_fully_idle=0 with DONE PLANNER_RESPONSE: DeckStore resolves live root finished/turn_completed and emits exactly one reminder",
+      "advanceMs": 5000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "full",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-sub-1.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_IDLE",
+            "not_fully_idle": 0,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:12Z",
+            "last_user_input_time": "2026-12-21T11:59:58Z",
+            "last_user_input_step_index": 0,
+            "step_count": 4
+          },
+          {
+            "conversation_id": "t3-sub-1",
+            "parent_conversation_id": "t3-main-1",
+            "status": "CASCADE_RUN_STATUS_IDLE",
+            "not_fully_idle": 0,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:11Z",
+            "last_user_input_time": "2026-12-21T11:59:59Z",
+            "last_user_input_step_index": 0,
+            "step_count": 2
+          }
+        ],
+        "transcripts": {
+          "t3-main-1": [
+            {
+              "step_index": 3,
+              "type": "PLANNER_RESPONSE",
+              "status": "DONE",
+              "created_at": "2026-12-21T12:00:11Z",
+              "tool_calls": []
+            }
+          ]
+        }
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-all-tasks-finished",
+            "reason": "resync",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:12.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "finished",
+            "reason": "turn_completed",
+            "sync_id": "sync-t3-scan-all-tasks-finished"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-all-tasks-finished",
+            "reason": "resync",
+            "scope": "full",
+            "snapshot_count": 1
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:t3-main-1",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-duplicate-rescan",
+      "turnId": "t3-turn-1",
+      "checkLocation": "host_action",
+      "description": "Duplicate T3 scan snapshot does not emit a second completion reminder",
+      "advanceMs": 1000,
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-jump-confirm-turn-1",
+      "turnId": "t3-turn-1",
+      "checkLocation": "host_action",
+      "description": "Jumping to and confirming the T3 thread clears Turn 1 pending acceptance",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "t3:t3-agy-thread-1",
+        "receiptId": "receipt-t3-turn-1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "jumpCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-turn-2-running",
+      "turnId": "t3-turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 starts running in T3 dedicated profile dir",
+      "advanceMs": 3000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "full",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:17Z",
+            "last_user_input_time": "2026-12-21T12:00:16Z",
+            "last_user_input_step_index": 4,
+            "step_count": 5
+          }
+        ]
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-turn-2-running",
+            "reason": "resync",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:17.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "working",
+            "reason": "running",
+            "sync_id": "sync-t3-scan-turn-2-running"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-turn-2-running",
+            "reason": "resync",
+            "scope": "full",
+            "snapshot_count": 1
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "working",
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-turn-2-error",
+      "turnId": "t3-turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 hits quota_exhausted in T3 transcript tail",
+      "advanceMs": 4000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "full",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_IDLE",
+            "not_fully_idle": 0,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:21Z",
+            "last_user_input_time": "2026-12-21T12:00:16Z",
+            "last_user_input_step_index": 4,
+            "step_count": 6
+          }
+        ],
+        "transcripts": {
+          "t3-main-1": [
+            {
+              "step_index": 5,
+              "type": "ERROR_MESSAGE",
+              "status": "ERROR",
+              "created_at": "2026-12-21T12:00:20Z",
+              "error": "Quota exhausted for Antigravity workspace"
+            }
+          ]
+        }
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-turn-2-error",
+            "reason": "resync",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:21.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "error",
+            "reason": "quota_exhausted",
+            "sync_id": "sync-t3-scan-turn-2-error"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-turn-2-error",
+            "reason": "resync",
+            "scope": "full",
+            "snapshot_count": 1
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "quota_exhausted"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "errorCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-turn-2-error-ack",
+      "turnId": "t3-turn-2",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 2 quota error",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "t3:t3-agy-thread-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-turn-3-running",
+      "turnId": "t3-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 3 starts running in T3 dedicated profile dir before T3 ACP exits",
+      "advanceMs": 3000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "full",
+        "lsofProcesses": [
+          {
+            "pid": 401,
+            "command": "antigravity",
+            "files": [
+              { "profile": "profile-a", "relPath": "conversation_summaries.db" },
+              { "profile": "profile-a", "relPath": "conversations/t3-main-1.db" }
+            ]
+          }
+        ],
+        "dbRows": [
+          {
+            "conversation_id": "t3-main-1",
+            "parent_conversation_id": "",
+            "status": "CASCADE_RUN_STATUS_RUNNING",
+            "not_fully_idle": 1,
+            "killed": 0,
+            "last_modified_time": "2026-12-21T12:00:25Z",
+            "last_user_input_time": "2026-12-21T12:00:24Z",
+            "last_user_input_step_index": 6,
+            "step_count": 7
+          }
+        ]
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-turn-3-running",
+            "reason": "resync",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "state.snapshot",
+          "instance_id": "agy:t3-main-1",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "occurred_at": "2026-12-21T12:00:25.000Z",
+          "payload": {
+            "lifecycle": "alive",
+            "confidence": "inferred",
+            "blind_spots": [
+              "approval_state",
+              "user_question",
+              "transient_retry",
+              "background_tasks",
+              "turn_boundary",
+              "process_liveness"
+            ],
+            "primary_state": "working",
+            "reason": "running",
+            "sync_id": "sync-t3-scan-turn-3-running"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-turn-3-running",
+            "reason": "resync",
+            "scope": "full",
+            "snapshot_count": 1
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "working",
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-scan-lost-monitoring",
+      "turnId": "t3-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "When T3 ACP process closes DB handles, full-sync reconciliation marks root stale/process_lost",
+      "advanceMs": 5000,
+      "nativeT3DirScanInput": {
+        "syncReason": "resync",
+        "expectedScope": "full",
+        "lsofProcesses": [],
+        "dbRows": []
+      },
+      "protocolEvents": [
+        {
+          "type": "adapter.sync_start",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-lost-monitoring",
+            "reason": "resync",
+            "scope": "full"
+          }
+        },
+        {
+          "type": "adapter.sync_end",
+          "adapter_id": "agy-watch-t3",
+          "source_kind": "poller",
+          "connection_id": "conn:agy-watch-t3",
+          "payload": {
+            "sync_id": "sync-t3-scan-lost-monitoring",
+            "reason": "resync",
+            "scope": "full",
+            "snapshot_count": 0
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "agy:t3-main-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "process_lost"
+        },
+        "store": {
+          "sessionId": "t3:t3-agy-thread-1",
+          "displayState": "stale",
+          "inAttentionQueue": false
+        }
+      }
+    }
+  ]
+}

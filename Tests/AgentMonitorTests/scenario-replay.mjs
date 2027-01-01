@@ -8,9 +8,10 @@ import { encodeFrame } from '../../Vendor/agent-monitor/src/wire.js'
 import { validateScenario } from '../../scripts/testing/scenario-registry.mjs'
 import { isClaudeNativeScenario, replayClaudeCodeScenario } from './claude-code-replay.mjs'
 
-function formatDiagnosticPrefix({ scenarioId, stepId, turnId, checkLocation }) {
+function formatDiagnosticPrefix({ entryPoint, scenarioId, stepId, turnId, checkLocation }) {
   const turnLabel = turnId ?? 'none'
-  return `[scenario: ${scenarioId}] [step: ${stepId}] [turn: ${turnLabel}] [checkLocation: ${checkLocation}]`
+  const entryPrefix = entryPoint ? `[entry: ${entryPoint}] ` : ''
+  return `${entryPrefix}[scenario: ${scenarioId}] [step: ${stepId}] [turn: ${turnLabel}] [checkLocation: ${checkLocation}]`
 }
 
 function defaultSessionMeta(scenario, instanceId) {
@@ -25,13 +26,14 @@ function defaultSessionMeta(scenario, instanceId) {
   )
 }
 
-function evaluateProtocolExpectations({ scenarioId, step, snapshot }) {
+function evaluateProtocolExpectations({ entryPoint, scenarioId, step, snapshot }) {
   const expectProto = step.expect?.protocol
   if (!expectProto) return []
 
   const failures = []
   const checkLocation = step.checkLocation === 'adapter_translation' ? 'adapter_translation' : 'protocol_reduction'
   const prefix = formatDiagnosticPrefix({
+    entryPoint,
     scenarioId,
     stepId: step.stepId,
     turnId: step.turnId ?? null,
@@ -95,6 +97,7 @@ export function replayScenarioInMonitor(scenario, options = {}) {
     throw new Error(`Invalid scenario ${scenario?.scenarioId ?? 'unknown'}: ${validationErrors.join('; ')}`)
   }
 
+  const entryPoint = scenario.entryPoint ?? scenario.entryMethod ?? null
   const baseMs = Date.parse(scenario.baseTime)
   let virtualNow = baseMs
   const core = new MonitorCore({
@@ -214,6 +217,7 @@ export function replayScenarioInMonitor(scenario, options = {}) {
       })
     }
     const stepFailures = evaluateProtocolExpectations({
+      entryPoint,
       scenarioId: scenario.scenarioId,
       step,
       snapshot,
