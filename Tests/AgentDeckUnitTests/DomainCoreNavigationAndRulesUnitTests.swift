@@ -1,0 +1,341 @@
+@testable import AgentDeckDomain
+@testable import AgentDeckRuntime
+@testable import AgentDeckUI
+import Foundation
+import Made90Lighting
+import XCTest
+
+final class DomainCoreNavigationAndRulesUnitTests: XCTestCase {
+    private var tempDirs: [URL] = []
+
+    override func tearDown() {
+        for dir in tempDirs {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        tempDirs.removeAll()
+        super.tearDown()
+    }
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agentdeck-unit-core-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        tempDirs.append(dir)
+        return dir
+    }
+
+    private func makeSession(
+        id: String,
+        state: DeckState,
+        updatedAt: String = "2026-12-25T10:00:00.000Z",
+        workspace: String = "/tmp/repo-alpha",
+        host: DeckHost = .vscode(workspacePath: "/tmp/repo-alpha"),
+        blockers: Int = 0,
+        hasUnseenError: Bool? = nil,
+        hasUnseenFinished: Bool? = nil
+    ) -> DeckSession {
+        let pending = (0..<blockers).map { idx in
+            MonitorPendingBlocker(
+                blockerId: "blk-\(id)-\(idx)",
+                kind: "approval",
+                summary: "Blocker \(idx)",
+                requestedAt: updatedAt
+            )
+        }
+        return DeckSession(
+            sessionId: id,
+            state: state,
+            title: id,
+            cwd: workspace,
+            workspaceRoot: workspace,
+            project: DeckProject(path: workspace),
+            updatedAt: updatedAt,
+            pendingBlockers: pending,
+            host: host,
+            hasUnseenError: hasUnseenError,
+            hasUnseenFinished: hasUnseenFinished
+        )
+    }
+
+    func testPathNormalizerStandardizesTildeDotSegmentsAndContainment() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        XCTAssertEqual(PathNormalizer.normalize("~/Projects/../Projects/agent-deck/"), "\(home)/Projects/agent-deck")
+        XCTAssertEqual(PathNormalizer.normalize("/tmp/a/./b/../c/"), "/tmp/a/c")
+        XCTAssertEqual(DeckProject.normalizePath("/tmp/x/../y/"), PathNormalizer.normalize("/tmp/x/../y/"))
+
+        XCTAssertTrue(PathNormalizer.isSameOrDescendant("/tmp/app", of: "/tmp/app/"))
+        XCTAssertTrue(PathNormalizer.isSameOrDescendant("/tmp/app/sub/dir", of: "/tmp/app"))
+        XCTAssertFalse(PathNormalizer.isSameOrDescendant("/tmp/app2", of: "/tmp/app"))
+        XCTAssertFalse(PathNormalizer.isSameOrDescendant("/tmp/app2/sub", of: "/tmp/app"))
+        XCTAssertTrue(PathNormalizer.isSameOrDescendant("/anything", of: "/"))
+    }
+
+    func testRFC3339DateParserParsesOffsetsFractionalSecondsLeapYearsAndOrdering() throws {
+        let utc = try XCTUnwrap(RFC3339DateParser.parse("2026-12-25T10:00:00Z"))
+        let utcFrac = try XCTUnwrap(RFC3339DateParser.parse("2026-12-25T10:00:00.500Z"))
+        let shanghai = try XCTUnwrap(RFC3339DateParser.parse("2026-12-25T18:00:00+08:00"))
+        let nyMinus = try XCTUnwrap(RFC3339DateParser.parse("2026-12-25T05:00:00-05:00"))
+        let compactOffset = try XCTUnwrap(RFC3339DateParser.parse("2026-12-25t18:00:00+0800"))
+
+        XCTAssertEqual(utc.timeIntervalSince1970, shanghai.timeIntervalSince1970, accuracy: 0.0001)
+        XCTAssertEqual(utc.timeIntervalSince1970, nyMinus.timeIntervalSince1970, accuracy: 0.0001)
+        XCTAssertEqual(utc.timeIntervalSince1970, compactOffset.timeIntervalSince1970, accuracy: 0.0001)
+        XCTAssertEqual(utcFrac.timeIntervalSince1970 - utc.timeIntervalSince1970, 0.5, accuracy: 0.0001)
+
+        XCTAssertEqual(DeckSession.parseISO8601("2026-12-25T18:00:00+08:00"), shanghai)
+
+        XCTAssertNotNil(RFC3339DateParser.parse("2024-02-29T12:00:00Z"))
+        XCTAssertNil(RFC3339DateParser.parse("2026-02-29T12:00:00Z"))
+        XCTAssertNil(RFC3339DateParser.parse("2026-13-01T00:00:00Z"))
+        XCTAssertNil(RFC3339DateParser.parse("2026-12-25T24:00:00Z"))
+        XCTAssertNil(RFC3339DateParser.parse("2026-12-25T10:00:00."))
+        XCTAssertNil(RFC3339DateParser.parse("2026-12-25T10:00:00Zextra"))
+        XCTAssertNil(RFC3339DateParser.parse(""))
+        XCTAssertNil(RFC3339DateParser.parse(nil))
+
+        XCTAssertEqual(
+            RFC3339DateParser.compareDescending("2026-12-25T18:00:01+08:00", "2026-12-25T10:00:00Z"),
+            .orderedAscending
+        )
+        XCTAssertEqual(
+            RFC3339DateParser.compareDescending("2026-12-25T18:00:00+08:00", "2026-12-25T10:00:00Z"),
+            .orderedSame
+        )
+        XCTAssertEqual(
+            RFC3339DateParser.compareDescending("2026-12-25T09:59:59Z", "2026-12-25T18:00:00+08:00"),
+            .orderedDescending
+        )
+    }
+
+    func testDeckColorParsingHexRoundTripCodableAndMade90Bridge() throws {
+        let parsed = try XCTUnwrap(DeckColor(hex: " #58a7Ff "))
+        XCTAssertEqual(parsed, DeckColor(r: 0x58, g: 0xA7, b: 0xFF))
+        XCTAssertEqual(parsed.rgbValue, 0x58A7FF)
+        XCTAssertEqual(parsed.hexString, "58A7FF")
+        XCTAssertEqual(DeckColor(rgbValue: 0x58A7FF), parsed)
+        XCTAssertEqual(DeckColorHex.deckColor("#58a7ff"), parsed)
+
+        XCTAssertNil(DeckColor(hex: "##58A7FF"))
+        XCTAssertNil(DeckColor(hex: "12345"))
+        XCTAssertNil(DeckColor(hex: "ZZZZZZ"))
+        XCTAssertEqual(DeckColor(hex: "bad", fallback: .white), .white)
+
+        let encoded = try JSONEncoder().encode(parsed)
+        let decoded = try JSONDecoder().decode(DeckColor.self, from: encoded)
+        XCTAssertEqual(decoded, parsed)
+
+        let hw = parsed.made90Color
+        XCTAssertEqual(hw, Made90Color(r: 0x58, g: 0xA7, b: 0xFF))
+        XCTAssertEqual(DeckColor(hw), parsed)
+        XCTAssertEqual(DeckColorHex.made90Color("#58a7ff"), hw)
+    }
+
+    func testAttentionQueueNavigatorOrderingRoutingCyclingAndDynamicPreemption() {
+        let w2 = makeSession(id: "claude:w2", state: .waitingInput, updatedAt: "2026-12-25T10:01:00Z", blockers: 2)
+        let w1 = makeSession(id: "claude:w1", state: .waitingInput, updatedAt: "2026-12-25T10:05:00Z", blockers: 1)
+        let err = makeSession(id: "codex:err", state: .error, updatedAt: "2026-12-25T10:06:00Z")
+        let fin = makeSession(id: "claude:fin", state: .finished, updatedAt: "2026-12-25T10:07:00Z")
+        let work = makeSession(id: "claude:work", state: .working, updatedAt: "2026-12-25T10:08:00Z")
+        let ackErr = makeSession(id: "codex:ack", state: .error, updatedAt: "2026-12-25T10:09:00Z", hasUnseenError: false)
+        let nonRoutable = makeSession(
+            id: "dsh:obs",
+            state: .waitingInput,
+            updatedAt: "2026-12-25T10:10:00Z",
+            host: .statusOnly(kind: .observer),
+            blockers: 3
+        )
+
+        let ordered = AttentionQueueNavigator.orderedQueue(from: [work, fin, ackErr, err, w1, w2])
+        XCTAssertEqual(ordered.map(\.id), ["claude:w2", "claude:w1", "codex:err", "claude:fin"])
+
+        XCTAssertEqual(
+            AttentionQueueNavigator.navigationCandidates(from: [nonRoutable, w2, err]).map(\.id),
+            ["claude:w2", "codex:err"]
+        )
+        XCTAssertEqual(
+            AttentionQueueNavigator.navigationCandidates(from: [nonRoutable]).map(\.id),
+            ["dsh:obs"]
+        )
+
+        var navigator = AttentionQueueNavigator()
+        let queue1 = [w2, w1, err]
+
+        XCTAssertEqual(navigator.nextSession(from: queue1)?.id, "claude:w2")
+        XCTAssertEqual(navigator.nextSession(from: queue1)?.id, "claude:w1")
+        XCTAssertEqual(navigator.nextSession(from: queue1)?.id, "codex:err")
+        XCTAssertEqual(navigator.nextSession(from: queue1)?.id, "claude:w2")
+
+        XCTAssertEqual(navigator.nextSession(from: [w2, err])?.id, "codex:err")
+
+        let urgent = makeSession(id: "claude:urgent", state: .waitingInput, updatedAt: "2026-12-25T10:20:00Z", blockers: 5)
+        XCTAssertEqual(navigator.nextSession(from: [urgent, w2, err])?.id, "claude:urgent")
+
+        XCTAssertNil(navigator.nextSession(from: []))
+        XCTAssertTrue(navigator.cycleSnapshotIDs.isEmpty)
+        XCTAssertTrue(navigator.nextSuccessorIDs.isEmpty)
+
+        XCTAssertEqual(
+            AttentionQueueNavigator.nextMatchingSession(in: [w2, w1, err], currentSelectedID: "claude:w2") { $0.state == .waitingInput }?.id,
+            "claude:w1"
+        )
+        XCTAssertEqual(
+            AttentionQueueNavigator.nextMatchingSession(in: [w2, w1, err], currentSelectedID: "claude:w1") { $0.state == .waitingInput }?.id,
+            "claude:w2"
+        )
+    }
+
+    func testAnchorCoordinatorUrgencyMatchingActivationPlansAndSurfaceMetadata() {
+        let coordinator = AnchorCoordinator()
+        let repoA = "/tmp/ws-alpha"
+        let repoEmpty = "/tmp/ws-empty"
+
+        let stale = makeSession(id: "claude:stale", state: .stale, workspace: repoA)
+        let working = makeSession(id: "claude:work", state: .working, updatedAt: "2026-12-25T10:05:00Z", workspace: repoA)
+        let waitingObserver = makeSession(
+            id: "dsh:wait",
+            state: .waitingInput,
+            updatedAt: "2026-12-25T10:06:00Z",
+            workspace: repoA,
+            host: .statusOnly(kind: .observer)
+        )
+        let waitingJumpable = makeSession(
+            id: "claude:wait",
+            state: .waitingInput,
+            updatedAt: "2026-12-25T10:04:00Z",
+            workspace: repoA,
+            host: .vscode(workspacePath: repoA)
+        )
+        let ackFinished = makeSession(
+            id: "claude:ack-fin",
+            state: .finished,
+            updatedAt: "2026-12-25T10:09:00Z",
+            workspace: repoA,
+            hasUnseenFinished: false
+        )
+
+        XCTAssertEqual(AnchorCoordinator.urgencyTier(for: waitingJumpable), 0)
+        XCTAssertEqual(AnchorCoordinator.urgencyTier(for: working), 3)
+        XCTAssertEqual(AnchorCoordinator.urgencyTier(for: ackFinished), 4)
+        XCTAssertEqual(AnchorCoordinator.urgencyTier(for: stale), 5)
+
+        let alphaAnchor = DeckAnchor(
+            label: "Alpha",
+            target: .workspace(path: repoA, preferredHost: .t3),
+            indicatorKey: .numpad1
+        )
+        let emptyAnchor = DeckAnchor(
+            label: "Empty",
+            target: .workspace(path: repoEmpty, preferredHost: .codexDesktop),
+            indicatorKey: .numpad2
+        )
+        let offlineSessionAnchor = DeckAnchor(
+            label: "Pinned",
+            target: .session(sessionId: "claude:gone", titleHint: "Missing Thread"),
+            indicatorKey: .numpad3
+        )
+
+        let sessions = [stale, ackFinished, working, waitingObserver, waitingJumpable]
+
+        let matches = coordinator.matchingSessions(for: alphaAnchor, in: sessions)
+        XCTAssertEqual(matches.map(\.id), ["claude:wait", "dsh:wait", "claude:work", "claude:ack-fin"])
+        XCTAssertEqual(coordinator.primarySession(for: alphaAnchor, in: sessions)?.id, "claude:wait")
+        XCTAssertEqual(coordinator.anchors(matching: working, in: [alphaAnchor, emptyAnchor, offlineSessionAnchor]), [alphaAnchor])
+
+        XCTAssertEqual(coordinator.activationPlan(for: alphaAnchor, in: sessions), .jumpToSession(waitingJumpable))
+        XCTAssertEqual(
+            coordinator.activationPlan(for: emptyAnchor, in: sessions),
+            .openWorkspace(path: PathNormalizer.normalize(repoEmpty), preferredHost: .codexDesktop)
+        )
+        if case .offlineSession(let msg) = coordinator.activationPlan(for: offlineSessionAnchor, in: sessions) {
+            XCTAssertTrue(msg.contains("Pinned"))
+            XCTAssertTrue(msg.contains("Missing Thread"))
+        } else {
+            XCTFail("Expected .offlineSession plan for missing pinned session")
+        }
+
+        let errSession = makeSession(id: "codex:err", state: .error, workspace: "/tmp/other")
+        let metadata = coordinator.surfaceMetadata(
+            anchors: [alphaAnchor, emptyAnchor],
+            attentionIndicatorKey: .numpad0,
+            sessions: sessions + [errSession],
+            attentionQueue: [waitingJumpable, errSession]
+        )
+        XCTAssertEqual(metadata.labelsBySessionID["claude:wait"], ["Alpha"])
+        XCTAssertEqual(metadata.labelsBySessionID["claude:work"], ["Alpha"])
+        XCTAssertNil(metadata.labelsBySessionID["codex:err"])
+        XCTAssertEqual(metadata.indicators[.numpad1], .state(.waitingInput))
+        XCTAssertNil(metadata.indicators[.numpad2])
+        XCTAssertEqual(metadata.indicators[.numpad0], .state(.waitingInput))
+    }
+
+    func testHarnessCatalogResolvesStandaloneWithoutAgentMonitorRuntime() throws {
+        let root = try makeTempDir()
+        let harnessesPayload = """
+        [
+          { "id": "claude", "displayName": "Claude Code", "shortLabel": "Claude" },
+          { "id": "custom-wave3", "displayName": "Wave3 Agent", "shortLabel": "W3" }
+        ]
+        """
+
+        let vendorSrc = root.appendingPathComponent("Vendor/agent-monitor/src", isDirectory: true)
+        let deepSourceFile = root
+            .appendingPathComponent("Sources/AgentDeckDomain/Nested/Deep/DeckHarness.swift")
+        try FileManager.default.createDirectory(at: vendorSrc, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: deepSourceFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(harnessesPayload.utf8).write(to: vendorSrc.appendingPathComponent("harnesses.json"))
+        try Data().write(to: deepSourceFile)
+
+        let walkedDir = HarnessCatalog.locateBundledRuntimeDirectory(
+            environment: [:],
+            bundleResourceURL: nil,
+            startingFrom: deepSourceFile.path
+        )
+        XCTAssertEqual(walkedDir?.standardizedFileURL, root.appendingPathComponent("Vendor/agent-monitor").standardizedFileURL)
+        let walkedCatalog = HarnessCatalog.loadBundledDefault(
+            environment: [:],
+            bundleResourceURL: nil,
+            startingFrom: deepSourceFile.path
+        )
+        let customID = try XCTUnwrap(DeckHarness(rawValue: "custom-wave3"))
+        XCTAssertEqual(walkedCatalog.displayName(for: customID), "Wave3 Agent")
+        XCTAssertEqual(walkedCatalog.shortLabel(for: customID), "W3")
+
+        let bundleRes = root.appendingPathComponent("BundleResources", isDirectory: true)
+        let bundleMonitorSrc = bundleRes.appendingPathComponent("agent-monitor/src", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundleMonitorSrc, withIntermediateDirectories: true)
+        try Data("""
+        [{ "id": "bundle-agent", "displayName": "Bundled Only" }]
+        """.utf8).write(to: bundleMonitorSrc.appendingPathComponent("harnesses.json"))
+
+        let bundledCatalog = HarnessCatalog.loadBundledDefault(
+            environment: [:],
+            bundleResourceURL: bundleRes,
+            startingFrom: deepSourceFile.path
+        )
+        XCTAssertEqual(bundledCatalog.displayName(for: try XCTUnwrap(DeckHarness(rawValue: "bundle-agent"))), "Bundled Only")
+
+        let envOverrideDir = root.appendingPathComponent("EnvOverride", isDirectory: true)
+        try FileManager.default.createDirectory(at: envOverrideDir.appendingPathComponent("src"), withIntermediateDirectories: true)
+        try Data("""
+        [{ "id": "env-agent", "displayName": "Env Override Agent" }]
+        """.utf8).write(to: envOverrideDir.appendingPathComponent("src/harnesses.json"))
+
+        let envCatalog = HarnessCatalog.loadBundledDefault(
+            environment: ["AGENTDECK_MONITOR_BUNDLE_DIR": envOverrideDir.path],
+            bundleResourceURL: bundleRes,
+            startingFrom: deepSourceFile.path
+        )
+        XCTAssertEqual(envCatalog.displayName(for: try XCTUnwrap(DeckHarness(rawValue: "env-agent"))), "Env Override Agent")
+
+        let emptyRoot = try makeTempDir()
+        let emptyCatalog = HarnessCatalog.loadBundledDefault(
+            environment: [:],
+            bundleResourceURL: nil,
+            startingFrom: emptyRoot.appendingPathComponent("Nowhere.swift").path
+        )
+        XCTAssertTrue(emptyCatalog.definitions.isEmpty)
+
+        XCTAssertNotNil(HarnessCatalog.bundledDefault[DeckHarness(rawValue: "claude")!])
+        XCTAssertNotNil(HarnessCatalog.bundledDefault[DeckHarness(rawValue: "codex")!])
+    }
+}
