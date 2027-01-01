@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "commit": "f20f0a6f3458e516edc4d54378bea63db8a0595d",
+  "commit": "51400e9c00bf008084ec9d693c088b7095fa8feb",
   "selection": {
     "suites": [
       "all"
@@ -11,8 +11,8 @@
   "reason": null,
   "summary": {
     "suiteCount": 5,
-    "discoveredCases": 1170,
-    "selectedCases": 1170,
+    "discoveredCases": 1181,
+    "selectedCases": 1181,
     "emptySuites": 0,
     "failedSuites": 0,
     "filteredOutSuites": 0
@@ -25,8 +25,8 @@
       "layer": "L3",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 222,
-      "selectedCount": 222
+      "discoveredCount": 224,
+      "selectedCount": 224
     },
     {
       "id": "swift:AgentDeckIntegrationTests",
@@ -65,8 +65,8 @@
       "layer": "node",
       "status": "ok",
       "reason": null,
-      "discoveredCount": 275,
-      "selectedCount": 275
+      "discoveredCount": 284,
+      "selectedCount": 284
     }
   ],
   "cases": [
@@ -209,6 +209,16 @@
       "container": "DashboardLayoutAndInteractionComponentTests",
       "name": "testDashboardRetryOpensOriginalSessionAfterSelectionChanges",
       "swiftIdentifier": "AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardRetryOpensOriginalSessionAfterSelectionChanges"
+    },
+    {
+      "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardWorkspaceAndHostFilterMenusExposeDistinctAccessibilityIDs",
+      "suite": "swift:AgentDeckComponentTests",
+      "runner": "swift",
+      "target": "AgentDeckComponentTests",
+      "layer": "L3",
+      "container": "DashboardLayoutAndInteractionComponentTests",
+      "name": "testDashboardWorkspaceAndHostFilterMenusExposeDistinctAccessibilityIDs",
+      "swiftIdentifier": "AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardWorkspaceAndHostFilterMenusExposeDistinctAccessibilityIDs"
     },
     {
       "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
@@ -2279,6 +2289,16 @@
       "container": "VisualBaselineComponentTests",
       "name": "testMenuBarPopoverVisualBaselinesLightAndDark",
       "swiftIdentifier": "AgentDeckComponentTests.VisualBaselineComponentTests/testMenuBarPopoverVisualBaselinesLightAndDark"
+    },
+    {
+      "id": "swift:AgentDeckComponentTests.VisualBaselineComponentTests/testPerOSBaselineProfilesCoexistAndResolveStrictlyByHostOS",
+      "suite": "swift:AgentDeckComponentTests",
+      "runner": "swift",
+      "target": "AgentDeckComponentTests",
+      "layer": "L3",
+      "container": "VisualBaselineComponentTests",
+      "name": "testPerOSBaselineProfilesCoexistAndResolveStrictlyByHostOS",
+      "swiftIdentifier": "AgentDeckComponentTests.VisualBaselineComponentTests/testPerOSBaselineProfilesCoexistAndResolveStrictlyByHostOS"
     },
     {
       "id": "swift:AgentDeckComponentTests.VisualBaselineComponentTests/testSettingsVisualBaselinesLightAndDark",
@@ -10677,6 +10697,18 @@
       "declaredTodo": false
     },
     {
+      "id": "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::classifies Sources/AgentDeckUI/DeckAppDelegate.swift as core_business (AgentDeckUI-business), not pure_layout",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/swift-coverage.test.mjs",
+      "container": "Tests/TestInfraTests/swift-coverage.test.mjs",
+      "suitePath": [],
+      "name": "classifies Sources/AgentDeckUI/DeckAppDelegate.swift as core_business (AgentDeckUI-business), not pure_layout",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
       "id": "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::classifies core business vs pure layout, generated code, dependencies, and excludes tests",
       "suite": "node:test-infra",
       "runner": "node",
@@ -10805,6 +10837,18 @@
       "container": "Tests/TestInfraTests/test-affected-selector.test.mjs",
       "suitePath": [],
       "name": "collectGitChanges reports explicit fallback reason when baseRef is missing or cwd is not a git repo",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-affected-selector.test.mjs::every recommendedL4 workflow filter in docs/testing/affected-map.json matches >= 1 real discovered L4 case",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-affected-selector.test.mjs",
+      "container": "Tests/TestInfraTests/test-affected-selector.test.mjs",
+      "suitePath": [],
+      "name": "every recommendedL4 workflow filter in docs/testing/affected-map.json matches >= 1 real discovered L4 case",
       "declaredSkip": false,
       "declaredTodo": false
     },
@@ -11517,6 +11561,18 @@
       "declaredTodo": false
     },
     {
+      "id": "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::L4 runner forwards -only-testing for ONLY selected cases when run with --layer L4 --scenario (without --filter)",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-l4-runner.test.mjs",
+      "suitePath": [],
+      "name": "L4 runner forwards -only-testing for ONLY selected cases when run with --layer L4 --scenario (without --filter)",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
       "id": "node:test-infra:Tests/TestInfraTests/test-l4-runner.test.mjs::daily default selection never discovers or runs L4; --layer L4 runs only L4; --all-layers runs daily + L4",
       "suite": "node:test-infra",
       "runner": "node",
@@ -12105,6 +12161,30 @@
       "declaredTodo": false
     },
     {
+      "id": "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun allows explicitly optional (required: false) skipped cases to pass while still counting them as skipped",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "container": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "suitePath": [],
+      "name": "reconcileRun allows explicitly optional (required: false) skipped cases to pass while still counting them as skipped",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-reconcile-and-reports.test.mjs::reconcileRun marks suite and run incomplete with non-zero exitCode when any required case is skipped, while preserving skipReason",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "container": "Tests/TestInfraTests/test-reconcile-and-reports.test.mjs",
+      "suitePath": [],
+      "name": "reconcileRun marks suite and run incomplete with non-zero exitCode when any required case is skipped, while preserving skipReason",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
       "id": "node:test-infra:Tests/TestInfraTests/test-release-drill.test.mjs::Slice 1: runReleaseDecisionDrills verifies all 4 decision paths (pass, wait, manual_skip, and every reject path) across local and GitHub gates without publishing or pushing tags",
       "suite": "node:test-infra",
       "runner": "node",
@@ -12465,6 +12545,18 @@
       "declaredTodo": false
     },
     {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Required skipped case in unified runner exits non-zero with incomplete status while preserving skipReason",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Required skipped case in unified runner exits non-zero with incomplete status while preserving skipReason",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
       "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Reverse failure: Node assertion failure preserves passing Swift suite result and exits non-zero",
       "suite": "node:test-infra",
       "runner": "node",
@@ -12473,6 +12565,18 @@
       "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
       "suitePath": [],
       "name": "Reverse failure: Node assertion failure preserves passing Swift suite result and exits non-zero",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Swift UI-timeout retry preserves --enable-code-coverage when Swift coverage is enabled",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Swift UI-timeout retry preserves --enable-code-coverage when Swift coverage is enabled",
       "declaredSkip": false,
       "declaredTodo": false
     },
@@ -12489,6 +12593,18 @@
       "declaredTodo": false
     },
     {
+      "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::Swift subset with > 200 selected cases chunks --filter invocations and NEVER executes unselected cases",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
+      "suitePath": [],
+      "name": "Swift subset with > 200 selected cases chunks --filter invocations and NEVER executes unselected cases",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
       "id": "node:test-infra:Tests/TestInfraTests/test-unified-runner.test.mjs::UI wait timeout retries once and marks flaky (preserving both attempts), while assertion failure is NEVER retried or masked",
       "suite": "node:test-infra",
       "runner": "node",
@@ -12497,6 +12613,18 @@
       "container": "Tests/TestInfraTests/test-unified-runner.test.mjs",
       "suitePath": [],
       "name": "UI wait timeout retries once and marks flaky (preserving both attempts), while assertion failure is NEVER retried or masked",
+      "declaredSkip": false,
+      "declaredTodo": false
+    },
+    {
+      "id": "node:test-infra:Tests/TestInfraTests/test-visual-baselines.test.mjs::promote-visual-baselines maintains OS-keyed profiles so macos-27 and macos-15 coexist without colliding",
+      "suite": "node:test-infra",
+      "runner": "node",
+      "layer": "node",
+      "file": "Tests/TestInfraTests/test-visual-baselines.test.mjs",
+      "container": "Tests/TestInfraTests/test-visual-baselines.test.mjs",
+      "suitePath": [],
+      "name": "promote-visual-baselines maintains OS-keyed profiles so macos-27 and macos-15 coexist without colliding",
       "declaredSkip": false,
       "declaredTodo": false
     },

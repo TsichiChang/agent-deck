@@ -11,6 +11,7 @@ import {
   selectAffectedTests,
 } from '../../scripts/testing/affected.mjs'
 import { buildManifest } from '../../scripts/testing/inventory.mjs'
+import { discoverL4Suite } from '../../scripts/testing/l4-discovery.mjs'
 import { runUnifiedTests } from '../../scripts/testing/runner.mjs'
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
@@ -653,4 +654,30 @@ test('CLI ./test.sh affected and --affected support --base, --dry-run/--list, pr
   const releaseWorkflow = await readFile(join(repoRoot, '.github/workflows/release.yml'), 'utf8')
   assert.doesNotMatch(releaseScript, /test\.sh\s+(--)?affected/)
   assert.doesNotMatch(releaseWorkflow, /test\.sh\s+(--)?affected/)
+})
+
+test('every recommendedL4 workflow filter in docs/testing/affected-map.json matches >= 1 real discovered L4 case', async () => {
+  const affectedMap = JSON.parse(await readFile(join(repoRoot, 'docs/testing/affected-map.json'), 'utf8'))
+  const discovery = await discoverL4Suite({ cwd: repoRoot })
+  assert.equal(discovery.suite.status, 'ok', `L4 discovery failed: ${discovery.suite.reason}`)
+  assert.ok(discovery.cases.length > 0, 'Expected discovered L4 cases in UITests/AgentDeckUITests')
+
+  const workflows = Object.values(affectedMap.l4Workflows ?? {})
+  assert.ok(workflows.length > 0, 'Expected l4Workflows in affected-map.json')
+
+  for (const workflow of workflows) {
+    assert.ok(workflow.filter, `l4Workflow ${workflow.id} missing filter`)
+    const rx = new RegExp(workflow.filter, 'i')
+    const matched = discovery.cases.filter(c =>
+      rx.test(c.id) || rx.test(c.container) || rx.test(c.name) || rx.test(c.xcuitestIdentifier ?? ''),
+    )
+    assert.ok(
+      matched.length >= 1,
+      `l4Workflow '${workflow.id}' filter '${workflow.filter}' matched 0 discovered L4 cases (available containers: ${[...new Set(discovery.cases.map(c => c.container))].join(', ')})`,
+    )
+    assert.ok(
+      workflow.command.includes(`--filter ${workflow.filter}`),
+      `l4Workflow '${workflow.id}' command '${workflow.command}' must match its filter '${workflow.filter}'`,
+    )
+  }
 })

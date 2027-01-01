@@ -145,6 +145,7 @@ export async function runL4Suite({
   manifest,
   cwd,
   filter,
+  scenario = null,
   xcodebuildBin = 'xcodebuild',
   quiet = false,
   maxUiRetries = 1,
@@ -208,7 +209,8 @@ export async function runL4Suite({
   })
 
   try {
-    const onlyTesting = filter
+    const isSubset = suiteCases.length > 0 && typeof suite.discoveredCount === 'number' && suiteCases.length < suite.discoveredCount
+    const onlyTesting = (filter || scenario || isSubset)
       ? suiteCases.map(c => c.xcuitestIdentifier).filter(Boolean)
       : []
 

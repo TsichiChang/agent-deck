@@ -44,6 +44,7 @@
       "files": [
         "Sources/AgentDeckUI/ColdStartOnboardingPresentation.swift",
         "Sources/AgentDeckUI/CommandConfirmationPanelController.swift",
+        "Sources/AgentDeckUI/DeckAppDelegate.swift",
         "Sources/AgentDeckUI/DeckSessionPresentation.swift",
         "Sources/AgentDeckUI/DeckView.swift",
         "Sources/AgentDeckUI/LightingStudioModels.swift",

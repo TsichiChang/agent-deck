@@ -788,10 +788,11 @@ function computeSuiteStatus(manifestSuite, suiteExec, suiteCases) {
     return 'environment_error'
   }
   const counts = summarizeCaseCounts(suiteCases)
+  const requiredSkipped = suiteCases.filter(c => c.status === 'skipped' && c.required !== false).length
   if (counts.failed > 0) return 'failed'
   if (counts.interrupted > 0) return 'interrupted'
   if (counts.environment_error > 0) return 'environment_error'
-  if (counts.not_started > 0) return 'incomplete'
+  if (counts.not_started > 0 || requiredSkipped > 0) return 'incomplete'
   if (counts.flaky > 0) return 'flaky'
   if (suiteExec.signal) return 'interrupted'
   if (suiteExec.exitCode !== 0 && suiteExec.exitCode !== null) return 'failed'
@@ -916,6 +917,10 @@ export function reconcileRun({
     s => !['discovery_failure', 'empty_suite', 'filtered_out'].includes(s.status),
   )
 
+  const requiredSkippedCount = allReconciledCases.filter(
+    c => c.status === 'skipped' && c.required !== false,
+  ).length
+
   let overallStatus = 'passed'
   let exitCode = EXIT_CODES.OK
 
@@ -939,7 +944,7 @@ export function reconcileRun({
   } else if (reconciledSuites.some(s => s.status === 'environment_error') || summary.environment_error > 0) {
     overallStatus = 'environment_error'
     exitCode = EXIT_CODES.ENVIRONMENT_ERROR
-  } else if (summary.not_started > 0) {
+  } else if (summary.not_started > 0 || requiredSkippedCount > 0 || reconciledSuites.some(s => s.status === 'incomplete')) {
     overallStatus = 'incomplete'
     exitCode = EXIT_CODES.TEST_FAILURE
   } else if (reconciledSuites.some(s => s.status === 'empty_suite')) {

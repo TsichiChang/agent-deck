@@ -4,17 +4,17 @@ import { sanitizeReport, sanitizeText } from '../../scripts/testing/sanitize.mjs
 
 test('sanitizeText strips personal home paths while keeping repo-relative paths readable', () => {
   const input = [
-    'Error at /Users/ziqizhang/Repos/agent-deck/Tests/AgentDeckTests/FooTests.swift:42',
+    'Error at /Users/example-dev/Repos/agent-deck/Tests/AgentDeckTests/FooTests.swift:42',
     'Reading /Users/alice/.codex/sessions/2026/session.jsonl',
     'Fallback /home/developer/Library/Application Support/AgentDeck/prefs.json',
   ].join('\n')
 
   const output = sanitizeText(input, {
-    cwd: '/Users/ziqizhang/Repos/agent-deck',
-    homeDir: '/Users/ziqizhang',
+    cwd: '/Users/example-dev/Repos/agent-deck',
+    homeDir: '/Users/example-dev',
   })
 
-  assert.doesNotMatch(output, /ziqizhang/)
+  assert.doesNotMatch(output, /example-dev/)
   assert.doesNotMatch(output, /\/Users\/alice/)
   assert.doesNotMatch(output, /\/home\/developer/)
   assert.match(output, /<REPO>\/Tests\/AgentDeckTests\/FooTests\.swift:42/)

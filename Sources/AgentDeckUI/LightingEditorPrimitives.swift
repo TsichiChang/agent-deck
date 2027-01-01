@@ -486,18 +486,11 @@ struct LightingSliderRow: View {
                 if !editing { onCommit() }
             }
             .accessibilityLabel(title)
-            if let readoutAccessibilityIdentifier {
-                Text(readout)
-                    .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
-                    .foregroundStyle(readoutColor)
-                    .frame(width: readoutWidth, alignment: .trailing)
-                    .accessibilityIdentifier(readoutAccessibilityIdentifier)
-            } else {
-                Text(readout)
-                    .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
-                    .foregroundStyle(readoutColor)
-                    .frame(width: readoutWidth, alignment: .trailing)
-            }
+            Text(readout)
+                .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
+                .foregroundStyle(readoutColor)
+                .frame(width: readoutWidth, alignment: .trailing)
+                .accessibilityIdentifier(readoutAccessibilityIdentifier ?? "")
         }
     }
 }

@@ -78,6 +78,10 @@ package struct VisualEnvironmentContract: Codable, Equatable, Sendable {
         )
     }
 
+    package var osProfileKey: String {
+        String(osMajorVersion)
+    }
+
     package func mismatchReasons(against expected: VisualEnvironmentContract) -> [String] {
         var mismatches: [String] = []
         if osName != expected.osName {
@@ -156,6 +160,31 @@ package struct VisualBaselineManifestEntry: Codable, Equatable, Sendable {
     package let description: String
 }
 
+package struct VisualBaselineEnvironmentProfile: Codable, Equatable, Sendable {
+    package let environment: VisualEnvironmentContract
+    package let directory: String?
+    package let approvedBy: String
+    package let approvedAt: String
+    package let note: String?
+    package let baselines: [VisualBaselineManifestEntry]
+
+    package init(
+        environment: VisualEnvironmentContract,
+        directory: String? = ".",
+        approvedBy: String,
+        approvedAt: String,
+        note: String? = nil,
+        baselines: [VisualBaselineManifestEntry]
+    ) {
+        self.environment = environment
+        self.directory = directory
+        self.approvedBy = approvedBy
+        self.approvedAt = approvedAt
+        self.note = note
+        self.baselines = baselines
+    }
+}
+
 package struct VisualBaselineManifest: Codable, Equatable, Sendable {
     package let schemaVersion: Int
     package let environment: VisualEnvironmentContract
@@ -163,6 +192,25 @@ package struct VisualBaselineManifest: Codable, Equatable, Sendable {
     package let approvedAt: String
     package let note: String?
     package let baselines: [VisualBaselineManifestEntry]
+    package let environments: [String: VisualBaselineEnvironmentProfile]?
+
+    package init(
+        schemaVersion: Int,
+        environment: VisualEnvironmentContract,
+        approvedBy: String,
+        approvedAt: String,
+        note: String?,
+        baselines: [VisualBaselineManifestEntry],
+        environments: [String: VisualBaselineEnvironmentProfile]? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.environment = environment
+        self.approvedBy = approvedBy
+        self.approvedAt = approvedAt
+        self.note = note
+        self.baselines = baselines
+        self.environments = environments
+    }
 }
 
 package struct VisualCandidateEntry: Codable, Equatable, Sendable {
@@ -598,11 +646,22 @@ package final class VisualBaselineVerifier {
         pngData: Data,
         environment: VisualEnvironmentContract,
         baselinesDirectory: URL,
-        approvedBy: String = "test-fixture"
+        approvedBy: String = "test-fixture",
+        osSubdirectory: String? = nil
     ) throws {
         let fm = FileManager.default
+        let targetDir: URL
+        let normalizedDirectory: String
+        if let osSubdirectory, !osSubdirectory.isEmpty, osSubdirectory != "." {
+            targetDir = baselinesDirectory.appendingPathComponent(osSubdirectory, isDirectory: true)
+            normalizedDirectory = osSubdirectory
+        } else {
+            targetDir = baselinesDirectory
+            normalizedDirectory = "."
+        }
         try fm.createDirectory(at: baselinesDirectory, withIntermediateDirectories: true)
-        let baselineURL = baselinesDirectory.appendingPathComponent(spec.fileName)
+        try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        let baselineURL = targetDir.appendingPathComponent(spec.fileName)
         try pngData.write(to: baselineURL, options: .atomic)
         let dims = VisualImageCodec.dimensions(of: pngData)
         let entry = VisualBaselineManifestEntry(
@@ -620,25 +679,64 @@ package final class VisualBaselineVerifier {
             description: spec.description
         )
         let manifestURL = baselinesDirectory.appendingPathComponent("manifest.json")
-        var entries: [VisualBaselineManifestEntry] = []
-        if let existingData = try? Data(contentsOf: manifestURL),
-           let existing = try? JSONDecoder().decode(VisualBaselineManifest.self, from: existingData) {
-            entries = existing.baselines.filter { $0.id != spec.id }
+        var existingManifest: VisualBaselineManifest?
+        if let existingData = try? Data(contentsOf: manifestURL) {
+            existingManifest = try? JSONDecoder().decode(VisualBaselineManifest.self, from: existingData)
         }
-        entries.append(entry)
-        entries.sort { $0.id < $1.id }
-        let manifest = VisualBaselineManifest(
-            schemaVersion: 1,
+
+        let osKey = environment.osProfileKey
+        var profiles: [String: VisualBaselineEnvironmentProfile] = [:]
+        if let existingProfiles = existingManifest?.environments, !existingProfiles.isEmpty {
+            profiles = existingProfiles
+        } else if let existingManifest {
+            profiles[existingManifest.environment.osProfileKey] = VisualBaselineEnvironmentProfile(
+                environment: existingManifest.environment,
+                directory: ".",
+                approvedBy: existingManifest.approvedBy,
+                approvedAt: existingManifest.approvedAt,
+                note: existingManifest.note,
+                baselines: existingManifest.baselines
+            )
+        }
+
+        var profileEntries = (profiles[osKey]?.baselines ?? []).filter { $0.id != spec.id }
+        profileEntries.append(entry)
+        profileEntries.sort { $0.id < $1.id }
+
+        let updatedProfile = VisualBaselineEnvironmentProfile(
             environment: environment,
+            directory: normalizedDirectory,
             approvedBy: approvedBy,
             approvedAt: environment.referenceTimestamp,
             note: "Seeded fixture",
-            baselines: entries
+            baselines: profileEntries
+        )
+        profiles[osKey] = updatedProfile
+
+        let rootProfile = profiles.values.first(where: { ($0.directory ?? ".") == "." }) ?? updatedProfile
+        let manifest = VisualBaselineManifest(
+            schemaVersion: 1,
+            environment: rootProfile.environment,
+            approvedBy: rootProfile.approvedBy,
+            approvedAt: rootProfile.approvedAt,
+            note: rootProfile.note,
+            baselines: rootProfile.baselines,
+            environments: profiles
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let encoded = try encoder.encode(manifest)
         try encoded.write(to: manifestURL, options: .atomic)
+    }
+
+    private static let candidateGenerationHint =
+        "Generate candidates on this OS with './test.sh --layer L3 --generate-visual-candidates' and promote after human review via 'node scripts/testing/promote-visual-baselines.mjs --approved-by <human-reviewer>'."
+
+    private func resolveProfileDirectory(_ directory: String?) -> URL {
+        guard let directory, !directory.isEmpty, directory != "." else {
+            return baselinesDirectory
+        }
+        return baselinesDirectory.appendingPathComponent(directory, isDirectory: true)
     }
 
     package func verify(
@@ -653,39 +751,106 @@ package final class VisualBaselineVerifier {
         }
 
         let fm = FileManager.default
-        let baselineURL = baselinesDirectory.appendingPathComponent(spec.fileName)
         let manifestURL = baselinesDirectory.appendingPathComponent("manifest.json")
+        var resolvedBaselinesDir = baselinesDirectory
 
-        // 1. Validate baseline environment contract FIRST (never silently pass or overwrite!)
+        // 1. Validate OS-keyed (or legacy) baseline environment contract FIRST (never silently pass or overwrite!)
         if let manifestData = try? Data(contentsOf: manifestURL),
            let manifest = try? JSONDecoder().decode(VisualBaselineManifest.self, from: manifestData) {
-            let mismatches = hostEnvironment.mismatchReasons(against: manifest.environment)
-            if !mismatches.isEmpty {
-                let actualPath = writeSingleActualArtifact(spec: spec, actualPNG: actualPNG)
-                let reason = "AGENTDECK_ENV_ERROR: Visual baseline environment mismatch for '\(spec.id)': \(mismatches.joined(separator: "; ")). Refusing to pass or overwrite baseline."
-                recordObserverEvent(
-                    snapshotName: spec.id,
-                    status: "environment_error",
-                    baselinePath: fm.fileExists(atPath: baselineURL.path) ? portablePath(baselineURL) : nil,
-                    actualPath: portablePath(URL(fileURLWithPath: actualPath)),
-                    diffPath: nil,
-                    changedPixels: 0,
-                    totalPixels: 0,
-                    environmentMismatch: reason,
-                    reproduceCommand: reproduceCommand
-                )
-                return .environmentMismatch(
-                    VisualEnvironmentMismatchReport(
-                        specID: spec.id,
-                        reason: reason,
-                        expected: manifest.environment,
-                        actual: hostEnvironment,
-                        actualArtifactPath: actualPath,
+            if let profiles = manifest.environments, !profiles.isEmpty {
+                if let matchedProfile = profiles[hostEnvironment.osProfileKey] {
+                    let mismatches = hostEnvironment.mismatchReasons(against: matchedProfile.environment)
+                    if !mismatches.isEmpty {
+                        let actualPath = writeSingleActualArtifact(spec: spec, actualPNG: actualPNG)
+                        let candidateDir = resolveProfileDirectory(matchedProfile.directory)
+                        let candidateBaseURL = candidateDir.appendingPathComponent(spec.fileName)
+                        let reason = "AGENTDECK_ENV_ERROR: Visual baseline environment mismatch for '\(spec.id)' (OS profile \(hostEnvironment.osProfileKey)): \(mismatches.joined(separator: "; ")). Refusing to pass or overwrite baseline. \(Self.candidateGenerationHint)"
+                        recordObserverEvent(
+                            snapshotName: spec.id,
+                            status: "environment_error",
+                            baselinePath: fm.fileExists(atPath: candidateBaseURL.path) ? portablePath(candidateBaseURL) : nil,
+                            actualPath: portablePath(URL(fileURLWithPath: actualPath)),
+                            diffPath: nil,
+                            changedPixels: 0,
+                            totalPixels: 0,
+                            environmentMismatch: reason,
+                            reproduceCommand: reproduceCommand
+                        )
+                        return .environmentMismatch(
+                            VisualEnvironmentMismatchReport(
+                                specID: spec.id,
+                                reason: reason,
+                                expected: matchedProfile.environment,
+                                actual: hostEnvironment,
+                                actualArtifactPath: actualPath,
+                                reproduceCommand: reproduceCommand
+                            )
+                        )
+                    }
+                    resolvedBaselinesDir = resolveProfileDirectory(matchedProfile.directory)
+                } else {
+                    let actualPath = writeSingleActualArtifact(spec: spec, actualPNG: actualPNG)
+                    let availableKeys = profiles.keys.sorted().joined(separator: ", ")
+                    let fallbackExpected = manifest.environment
+                    let extraMismatches = hostEnvironment.mismatchReasons(against: fallbackExpected)
+                    let detail = extraMismatches.isEmpty
+                        ? "osMajorVersion(expected=[\(availableKeys)], actual=\(hostEnvironment.osMajorVersion))"
+                        : extraMismatches.joined(separator: "; ")
+                    let reason = "AGENTDECK_ENV_ERROR: No approved visual baseline profile for '\(spec.id)' on \(hostEnvironment.osName) \(hostEnvironment.osMajorVersion) (available OS profiles: [\(availableKeys)]; \(detail)). Refusing to pass or overwrite baseline. \(Self.candidateGenerationHint)"
+                    recordObserverEvent(
+                        snapshotName: spec.id,
+                        status: "environment_error",
+                        baselinePath: nil,
+                        actualPath: portablePath(URL(fileURLWithPath: actualPath)),
+                        diffPath: nil,
+                        changedPixels: 0,
+                        totalPixels: 0,
+                        environmentMismatch: reason,
                         reproduceCommand: reproduceCommand
                     )
-                )
+                    return .environmentMismatch(
+                        VisualEnvironmentMismatchReport(
+                            specID: spec.id,
+                            reason: reason,
+                            expected: fallbackExpected,
+                            actual: hostEnvironment,
+                            actualArtifactPath: actualPath,
+                            reproduceCommand: reproduceCommand
+                        )
+                    )
+                }
+            } else {
+                let mismatches = hostEnvironment.mismatchReasons(against: manifest.environment)
+                if !mismatches.isEmpty {
+                    let actualPath = writeSingleActualArtifact(spec: spec, actualPNG: actualPNG)
+                    let legacyURL = baselinesDirectory.appendingPathComponent(spec.fileName)
+                    let reason = "AGENTDECK_ENV_ERROR: Visual baseline environment mismatch for '\(spec.id)': \(mismatches.joined(separator: "; ")). Refusing to pass or overwrite baseline. \(Self.candidateGenerationHint)"
+                    recordObserverEvent(
+                        snapshotName: spec.id,
+                        status: "environment_error",
+                        baselinePath: fm.fileExists(atPath: legacyURL.path) ? portablePath(legacyURL) : nil,
+                        actualPath: portablePath(URL(fileURLWithPath: actualPath)),
+                        diffPath: nil,
+                        changedPixels: 0,
+                        totalPixels: 0,
+                        environmentMismatch: reason,
+                        reproduceCommand: reproduceCommand
+                    )
+                    return .environmentMismatch(
+                        VisualEnvironmentMismatchReport(
+                            specID: spec.id,
+                            reason: reason,
+                            expected: manifest.environment,
+                            actual: hostEnvironment,
+                            actualArtifactPath: actualPath,
+                            reproduceCommand: reproduceCommand
+                        )
+                    )
+                }
             }
         }
+
+        let baselineURL = resolvedBaselinesDir.appendingPathComponent(spec.fileName)
 
         // 2. Check committed baseline existence BEFORE calling SnapshotTesting (record: .never guarantees no writes)
         guard fm.fileExists(atPath: baselineURL.path),
@@ -744,7 +909,7 @@ package final class VisualBaselineVerifier {
             as: strategy,
             named: spec.variant,
             record: .never,
-            snapshotDirectory: baselinesDirectory.path,
+            snapshotDirectory: resolvedBaselinesDir.path,
             file: file,
             testName: spec.surface,
             line: line
@@ -907,7 +1072,21 @@ package final class VisualBaselineVerifier {
         let candidateURL = candidatesDirectory.appendingPathComponent(spec.fileName)
         try? actualPNG.write(to: candidateURL, options: .atomic)
 
-        let baselineURL = baselinesDirectory.appendingPathComponent(spec.fileName)
+        let manifestURL = baselinesDirectory.appendingPathComponent("manifest.json")
+        var baselineURLForCurrentOS: URL? = baselinesDirectory.appendingPathComponent(spec.fileName)
+        if let manifestData = try? Data(contentsOf: manifestURL),
+           let manifest = try? JSONDecoder().decode(VisualBaselineManifest.self, from: manifestData) {
+            if let profiles = manifest.environments, !profiles.isEmpty {
+                if let matchedProfile = profiles[hostEnvironment.osProfileKey] {
+                    baselineURLForCurrentOS = resolveProfileDirectory(matchedProfile.directory)
+                        .appendingPathComponent(spec.fileName)
+                } else {
+                    baselineURLForCurrentOS = nil
+                }
+            } else if manifest.environment.osMajorVersion != hostEnvironment.osMajorVersion {
+                baselineURLForCurrentOS = nil
+            }
+        }
         let dims = VisualImageCodec.dimensions(of: actualPNG)
         let candidateHash = Self.sha256Hex(actualPNG)
 
@@ -918,7 +1097,7 @@ package final class VisualBaselineVerifier {
         var diffFileRel: String? = nil
         var diffAbsPath: String? = nil
 
-        if let baselineData = try? Data(contentsOf: baselineURL) {
+        if let baselineURLForCurrentOS, let baselineData = try? Data(contentsOf: baselineURLForCurrentOS) {
             baselineHash = Self.sha256Hex(baselineData)
             if let comparison = try? VisualImageCodec.compare(baselinePNG: baselineData, actualPNG: actualPNG) {
                 changedPixels = comparison.changedPixels

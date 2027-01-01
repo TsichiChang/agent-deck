@@ -256,3 +256,103 @@ test('test-cli --help advertises --generate-visual-candidates option', async () 
   ])
   assert.ok(stdout.includes('--generate-visual-candidates'))
 })
+
+test('promote-visual-baselines maintains OS-keyed profiles so macos-27 and macos-15 coexist without colliding', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'agentdeck-promote-per-os-'))
+  try {
+    const candidates27Dir = join(workDir, 'candidates-27')
+    const candidates15Dir = join(workDir, 'candidates-15')
+    const baselinesDir = join(workDir, 'baselines')
+    await mkdir(candidates27Dir, { recursive: true })
+    await mkdir(candidates15Dir, { recursive: true })
+    await mkdir(baselinesDir, { recursive: true })
+
+    const png27 = Buffer.from('MACOS-27-DASHBOARD-LIGHT-PNG')
+    const png15 = Buffer.from('MACOS-15-DASHBOARD-LIGHT-PNG')
+    await writeFile(join(candidates27Dir, 'dashboard.light.png'), png27)
+    await writeFile(join(candidates15Dir, 'dashboard.light.png'), png15)
+
+    const makeManifest = (osMajorVersion, png) => ({
+      schemaVersion: 1,
+      generatedAt: '2026-12-21T07:00:00.000Z',
+      environment: {
+        osName: 'macOS',
+        osMajorVersion,
+        architecture: 'arm64',
+        backingScale: 2,
+        colorSpace: 'sRGB',
+        localeIdentifier: 'zh_CN',
+        timeZoneIdentifier: 'UTC',
+        referenceTimestamp: '2026-12-21T07:00:00.000Z',
+        animationsDisabled: true,
+      },
+      promoteCommand: 'node scripts/testing/promote-visual-baselines.mjs --approved-by <your-name>',
+      candidates: [
+        {
+          id: 'dashboard.light',
+          surface: 'dashboard',
+          variant: 'light',
+          status: 'new',
+          candidateFile: 'dashboard.light.png',
+          baselineFile: 'dashboard.light.png',
+          diffFile: null,
+          logicalWidth: 1040,
+          logicalHeight: 740,
+          pixelWidth: 2080,
+          pixelHeight: 1480,
+          backingScale: 2,
+          appearance: 'light',
+          candidateSha256: sha256(png),
+          baselineSha256: null,
+          changedPixels: 0,
+          totalPixels: 2080 * 1480,
+          description: 'Dashboard light mode',
+        },
+      ],
+    })
+
+    await writeFile(join(candidates27Dir, 'candidates-manifest.json'), JSON.stringify(makeManifest(27, png27), null, 2))
+    await writeFile(join(candidates15Dir, 'candidates-manifest.json'), JSON.stringify(makeManifest(15, png15), null, 2))
+
+    // 1. Promote macOS 27 first -> lands at root "." and registers environments["27"]
+    await execFileAsync(process.execPath, [
+      promoteScriptPath,
+      '--candidates-dir', candidates27Dir,
+      '--baselines-dir', baselinesDir,
+      '--approved-by', 'ReviewerA',
+      '--note', 'Approve macOS 27',
+    ])
+    assert.deepEqual(await readFile(join(baselinesDir, 'dashboard.light.png')), png27)
+
+    // 2. Promote macOS 15 second -> lands in macos-15/ and registers environments["15"] WITHOUT clobbering macOS 27!
+    await execFileAsync(process.execPath, [
+      promoteScriptPath,
+      '--candidates-dir', candidates15Dir,
+      '--baselines-dir', baselinesDir,
+      '--approved-by', 'ReviewerB',
+      '--note', 'Approve macOS 15 CI',
+    ])
+
+    // Both PNG files coexist cleanly without colliding
+    assert.deepEqual(await readFile(join(baselinesDir, 'dashboard.light.png')), png27)
+    assert.deepEqual(await readFile(join(baselinesDir, 'macos-15', 'dashboard.light.png')), png15)
+
+    const manifest = JSON.parse(await readFile(join(baselinesDir, 'manifest.json'), 'utf8'))
+    assert.ok(manifest.environments && typeof manifest.environments === 'object', 'manifest must contain OS-keyed environments map')
+    assert.equal(manifest.environments['27'].environment.osMajorVersion, 27)
+    assert.equal(manifest.environments['27'].directory, '.')
+    assert.equal(manifest.environments['27'].approvedBy, 'ReviewerA')
+    assert.equal(manifest.environments['27'].baselines[0].sha256, sha256(png27))
+
+    assert.equal(manifest.environments['15'].environment.osMajorVersion, 15)
+    assert.equal(manifest.environments['15'].directory, 'macos-15')
+    assert.equal(manifest.environments['15'].approvedBy, 'ReviewerB')
+    assert.equal(manifest.environments['15'].baselines[0].sha256, sha256(png15))
+
+    // Backwards-compatible top-level fields remain intact for primary root profile
+    assert.equal(manifest.environment.osMajorVersion, 27)
+    assert.equal(manifest.baselines[0].sha256, sha256(png27))
+  } finally {
+    await rm(workDir, { recursive: true, force: true })
+  }
+})

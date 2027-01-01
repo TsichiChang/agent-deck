@@ -99,5 +99,110 @@
       "sha256": "cd1ffc0b525695ce2b6c1d47c9f5fbd8c85d10d75016e7f4e6da334938252a3f",
       "description": "Settings window showing General pane (appearance cards, session colors, menu bar style) with active sidebar search results (light)"
     }
-  ]
+  ],
+  "environments": {
+    "27": {
+      "environment": {
+        "animationsDisabled": true,
+        "architecture": "arm64",
+        "backingScale": 2,
+        "colorSpace": "sRGB",
+        "localeIdentifier": "zh_CN",
+        "osMajorVersion": 27,
+        "osName": "macOS",
+        "referenceTimestamp": "2026-12-21T07:00:00.000Z",
+        "timeZoneIdentifier": "UTC"
+      },
+      "directory": ".",
+      "approvedBy": "pending-human-review",
+      "approvedAt": "2027-01-01T10:32:46.482Z",
+      "note": "Initial deterministic visual baseline set for #99; awaiting human visual review and sign-off via scripts/testing/promote-visual-baselines.mjs --approved-by <human>.",
+      "baselines": [
+        {
+          "id": "dashboard.dark",
+          "surface": "dashboard",
+          "variant": "dark",
+          "file": "dashboard.dark.png",
+          "logicalWidth": 1040,
+          "logicalHeight": 740,
+          "pixelWidth": 2080,
+          "pixelHeight": 1480,
+          "backingScale": 2,
+          "appearance": "dark",
+          "sha256": "c7fc8aef4c72c171efa78f462a9c74765014f4e6f61cdf4fd931b63dbeed74ba",
+          "description": "Dashboard with long session titles, multi-request waiting badge (question+approval), unread error, pending acceptance, and working session (dark)"
+        },
+        {
+          "id": "dashboard.light",
+          "surface": "dashboard",
+          "variant": "light",
+          "file": "dashboard.light.png",
+          "logicalWidth": 1040,
+          "logicalHeight": 740,
+          "pixelWidth": 2080,
+          "pixelHeight": 1480,
+          "backingScale": 2,
+          "appearance": "light",
+          "sha256": "79fdbee7c9f0dded738062b29abaa19cfa501c15e63a31ebe64dc9d43fc729d2",
+          "description": "Dashboard with long session titles, multi-request waiting badge (question+approval), unread error, pending acceptance, and working session (light)"
+        },
+        {
+          "id": "popover.dark",
+          "surface": "popover",
+          "variant": "dark",
+          "file": "popover.dark.png",
+          "logicalWidth": 376,
+          "logicalHeight": 540,
+          "pixelWidth": 752,
+          "pixelHeight": 1080,
+          "backingScale": 2,
+          "appearance": "dark",
+          "sha256": "f3fe334eaeb0c9f23a4a1e78674340e3a9d886e30c1dfbdc2e90fb753199e2c3",
+          "description": "Menu bar popover with long session titles, multi-request waiting badge, status counts, pending items, and footer controls (dark)"
+        },
+        {
+          "id": "popover.light",
+          "surface": "popover",
+          "variant": "light",
+          "file": "popover.light.png",
+          "logicalWidth": 376,
+          "logicalHeight": 540,
+          "pixelWidth": 752,
+          "pixelHeight": 1080,
+          "backingScale": 2,
+          "appearance": "light",
+          "sha256": "f797e627ce7a94241746f410963cb7a6e78fbe23471bdb9b51a258f7bc9f92f7",
+          "description": "Menu bar popover with long session titles, multi-request waiting badge, status counts, pending items, and footer controls (light)"
+        },
+        {
+          "id": "settings.dark",
+          "surface": "settings",
+          "variant": "dark",
+          "file": "settings.dark.png",
+          "logicalWidth": 780,
+          "logicalHeight": 600,
+          "pixelWidth": 1560,
+          "pixelHeight": 1200,
+          "backingScale": 2,
+          "appearance": "dark",
+          "sha256": "8b5346e5e042c65b4976875a5f67153476a50d3bde03a97d2e0c92fc8e776d58",
+          "description": "Settings window showing General pane (appearance cards, session colors, menu bar style) with active sidebar search results (dark)"
+        },
+        {
+          "id": "settings.light",
+          "surface": "settings",
+          "variant": "light",
+          "file": "settings.light.png",
+          "logicalWidth": 780,
+          "logicalHeight": 600,
+          "pixelWidth": 1560,
+          "pixelHeight": 1200,
+          "backingScale": 2,
+          "appearance": "light",
+          "sha256": "cd1ffc0b525695ce2b6c1d47c9f5fbd8c85d10d75016e7f4e6da334938252a3f",
+          "description": "Settings window showing General pane (appearance cards, session colors, menu bar style) with active sidebar search results (light)"
+        }
+      ]
+    }
+  }
 }

@@ -152,9 +152,9 @@ async function runSwiftSuite({
   generateVisualCandidates = false,
   visualCandidatesDir = null,
 }) {
-  const swiftArgs = ['test', '--skip-build']
+  const baseSwiftArgs = ['test', '--skip-build']
   if (enableCodeCoverage) {
-    swiftArgs.push('--enable-code-coverage')
+    baseSwiftArgs.push('--enable-code-coverage')
   }
   const suiteCases = manifest.cases.filter(c => c.suite === suite.id)
   const isSubset = suiteCases.length > 0 && suiteCases.length < suite.discoveredCount
@@ -164,38 +164,81 @@ async function runSwiftSuite({
     (layers?.length ?? 0) > 0 ||
     suites.some(sel => sel.startsWith('swift:'))
 
+  const MAX_SWIFT_FILTER_IDENTIFIERS = 200
+  const swiftFilterBatches = []
   if (isSubset || filter || scenario) {
     const swiftIdentifiers = suiteCases.map(c => c.swiftIdentifier).filter(Boolean)
-    if (swiftIdentifiers.length > 0 && swiftIdentifiers.length <= 200) {
-      swiftArgs.push('--filter', `^(${swiftIdentifiers.map(escapeRegex).join('|')})$`)
+    if (swiftIdentifiers.length > 0) {
+      for (let offset = 0; offset < swiftIdentifiers.length; offset += MAX_SWIFT_FILTER_IDENTIFIERS) {
+        const chunk = swiftIdentifiers.slice(offset, offset + MAX_SWIFT_FILTER_IDENTIFIERS)
+        swiftFilterBatches.push(`^(${chunk.map(escapeRegex).join('|')})$`)
+      }
     } else {
-      swiftArgs.push('--filter', `^${escapeRegex(suite.target)}\\.`)
+      swiftFilterBatches.push(`^${escapeRegex(suite.target)}\\.`)
     }
   } else if (hasExplicitSwiftScope) {
-    swiftArgs.push('--filter', `^${escapeRegex(suite.target)}\\.`)
+    swiftFilterBatches.push(`^${escapeRegex(suite.target)}\\.`)
+  } else {
+    swiftFilterBatches.push(null)
   }
 
-  const eventsPath = join(eventsDir, `swift-${suiteIndex}.ndjson`)
-  const childEnv = {
-    ...process.env,
-    AGENTDECK_XCTEST_EVENTS_PATH: eventsPath,
-    AGENTDECK_DISALLOW_REAL_MODELS: '1',
-  }
-  if (generateVisualCandidates) {
-    childEnv.AGENTDECK_SNAPSHOT_RECORD_CANDIDATES = '1'
-    if (visualCandidatesDir) {
-      childEnv.AGENTDECK_VISUAL_CANDIDATES_DIR = resolve(cwd, visualCandidatesDir)
+  let aggregateExitCode = 0
+  let aggregateSignal = null
+  let aggregateSpawnError = null
+  const stdoutParts = []
+  const stderrParts = []
+  const events = []
+
+  for (let batchIdx = 0; batchIdx < swiftFilterBatches.length; batchIdx += 1) {
+    const batchFilter = swiftFilterBatches[batchIdx]
+    const swiftArgs = batchFilter ? [...baseSwiftArgs, '--filter', batchFilter] : [...baseSwiftArgs]
+    const eventsPath = swiftFilterBatches.length === 1
+      ? join(eventsDir, `swift-${suiteIndex}.ndjson`)
+      : join(eventsDir, `swift-${suiteIndex}-batch-${batchIdx}.ndjson`)
+    const childEnv = {
+      ...process.env,
+      AGENTDECK_XCTEST_EVENTS_PATH: eventsPath,
+      AGENTDECK_DISALLOW_REAL_MODELS: '1',
     }
-  } else {
-    delete childEnv.AGENTDECK_SNAPSHOT_RECORD_CANDIDATES
+    if (generateVisualCandidates) {
+      childEnv.AGENTDECK_SNAPSHOT_RECORD_CANDIDATES = '1'
+      if (visualCandidatesDir) {
+        childEnv.AGENTDECK_VISUAL_CANDIDATES_DIR = resolve(cwd, visualCandidatesDir)
+      }
+    } else {
+      delete childEnv.AGENTDECK_SNAPSHOT_RECORD_CANDIDATES
+    }
+    if (nodeV8CoverageDir) {
+      childEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
+    } else {
+      delete childEnv.NODE_V8_COVERAGE
+    }
+    const batchRun = await spawnCapture(swiftBin, swiftArgs, { cwd, env: childEnv, quiet })
+    const batchEvents = await readNdjsonEvents(eventsPath)
+    events.push(...batchEvents)
+    if (batchRun.stdout) stdoutParts.push(batchRun.stdout)
+    if (batchRun.stderr) stderrParts.push(batchRun.stderr)
+    if (batchRun.spawnError) {
+      aggregateSpawnError = batchRun.spawnError
+      aggregateExitCode = batchRun.exitCode
+      aggregateSignal = batchRun.signal
+      break
+    }
+    if (batchRun.signal && !aggregateSignal) {
+      aggregateSignal = batchRun.signal
+    }
+    if (batchRun.exitCode !== 0 && aggregateExitCode === 0) {
+      aggregateExitCode = batchRun.exitCode
+    }
   }
-  if (nodeV8CoverageDir) {
-    childEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
-  } else {
-    delete childEnv.NODE_V8_COVERAGE
+
+  const run = {
+    exitCode: aggregateExitCode,
+    signal: aggregateSignal,
+    spawnError: aggregateSpawnError,
+    stdout: stdoutParts.join(''),
+    stderr: stderrParts.join(''),
   }
-  const run = await spawnCapture(swiftBin, swiftArgs, { cwd, env: childEnv, quiet })
-  const events = await readNdjsonEvents(eventsPath)
 
   const suiteExec = {
     id: suite.id,
@@ -232,9 +275,14 @@ async function runSwiftSuite({
           AGENTDECK_XCTEST_EVENTS_PATH: retryEventsPath,
           AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
+        const retrySwiftArgs = ['test', '--skip-build']
+        if (enableCodeCoverage) {
+          retrySwiftArgs.push('--enable-code-coverage')
+        }
+        retrySwiftArgs.push('--filter', `^${escapeRegex(targetCase.swiftIdentifier)}$`)
         const retryRun = await spawnCapture(
           swiftBin,
-          ['test', '--skip-build', '--filter', `^${escapeRegex(targetCase.swiftIdentifier)}$`],
+          retrySwiftArgs,
           { cwd, env: retryEnv, quiet },
         )
         const retryEvents = await readNdjsonEvents(retryEventsPath)
@@ -641,6 +689,7 @@ export async function runUnifiedTests({
         manifest,
         cwd,
         filter,
+        scenario,
         xcodebuildBin,
         quiet,
         maxUiRetries,

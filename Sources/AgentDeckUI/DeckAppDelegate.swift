@@ -622,7 +622,7 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         teardownSessionAndProfile()
     }
 
-    package func teardownForTesting() {
+    package func shutdown() {
         teardownSessionAndProfile()
     }
 
