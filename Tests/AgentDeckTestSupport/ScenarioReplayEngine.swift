@@ -240,6 +240,7 @@ package struct ScenarioInitialSession: Codable, Equatable, Sendable {
     package var workspaceRoot: String?
     package var adapterId: String?
     package var sourceKind: String?
+    package var nativeObserver: JSONValue?
     package var host: ScenarioHostSpec?
 }
 
@@ -290,6 +291,7 @@ package struct ScenarioStoreExpectation: Codable, Equatable, Sendable {
 }
 
 package struct ScenarioStepExpectation: Codable, Equatable, Sendable {
+    package var adapter: JSONValue?
     package var `protocol`: JSONValue?
     package var provenance: JSONValue?
     package var store: ScenarioStoreExpectation?
@@ -306,6 +308,8 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var captureSessionRef: ScenarioCaptureSessionRef?
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
+    package var nativeEvents: [JSONValue]?
+    package var connectionAction: JSONValue?
     package var protocolEvents: [JSONValue]?
     package var claudeHookEvents: [JSONValue]?
     package var claudeScan: JSONValue?
@@ -404,6 +408,7 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 package struct ScenarioReplayFailure: Equatable, Sendable {
     package let entry: String?
     package var entryPoint: String? { entry }
+    package var entryMethod: String { entry ?? "protocol" }
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -455,6 +460,8 @@ package struct ScenarioStepTrace: Equatable, Sendable {
 
 package struct ScenarioReplayReport: Equatable, Sendable {
     package let scenarioID: String
+    package let entryMethod: String
+    package let countsTowardNativeCoverage: Bool
     package let monitorProtocolVersion: String
     package let vendorMonitorCommit: String
     package let verifiedCheckLocations: Set<String>
@@ -605,6 +612,9 @@ package enum ScenarioReplayEngine {
         var failures: [ScenarioReplayFailure] = []
         var traces: [ScenarioStepTrace] = []
         var verifiedCheckLocations: Set<String> = ["protocol_reduction"]
+        if scenario.checkLocations.contains("adapter_translation") {
+            verifiedCheckLocations.insert("adapter_translation")
+        }
 
         defer {
             for (_, task) in pendingJumpTasks {
@@ -687,6 +697,8 @@ package enum ScenarioReplayEngine {
 
         return ScenarioReplayReport(
             scenarioID: scenario.scenarioId,
+            entryMethod: scenario.entryMethod,
+            countsTowardNativeCoverage: scenario.countsTowardNativeCoverage,
             monitorProtocolVersion: monitorPayload.monitorProtocolVersion,
             vendorMonitorCommit: monitorPayload.vendorMonitorCommit,
             verifiedCheckLocations: verifiedCheckLocations,

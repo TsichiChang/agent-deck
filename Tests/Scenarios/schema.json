@@ -192,6 +192,10 @@
           "type": "string",
           "enum": ["daemon", "extension", "acp", "hook", "file_watcher", "poller"]
         },
+        "nativeObserver": {
+          "type": "object",
+          "description": "Optional configuration for driving a real bundled native adapter observer (e.g. Pi extension observer)."
+        },
         "host": { "$ref": "#/$defs/HostSpec" }
       }
     },
@@ -264,6 +268,28 @@
         "checkLocation": { "$ref": "#/$defs/CheckLocation" },
         "description": { "type": "string", "minLength": 1 },
         "advanceMs": { "type": "integer", "minimum": 0 },
+        "nativeEvents": {
+          "type": "array",
+          "description": "Sanitized raw native adapter events fed into the real bundled adapter.",
+          "items": {
+            "type": "object",
+            "required": ["event"],
+            "properties": {
+              "sessionId": { "type": "string" },
+              "occurred_at": { "type": "string" },
+              "occurredAtOffsetMs": { "type": "integer" },
+              "event": { "type": "object" }
+            }
+          }
+        },
+        "connectionAction": {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["eof", "disconnect"] },
+            "sessionId": { "type": "string" }
+          }
+        },
         "protocolEvents": {
           "type": "array",
           "items": { "$ref": "#/$defs/ProtocolEventInput" }
@@ -290,6 +316,7 @@
         "expect": {
           "type": "object",
           "properties": {
+            "adapter": { "type": "object" },
             "protocol": { "type": "object" },
             "provenance": { "type": "object" },
             "store": { "type": "object" }

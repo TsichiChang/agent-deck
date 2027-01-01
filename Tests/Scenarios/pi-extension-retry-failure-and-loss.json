@@ -1,0 +1,682 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "pi-extension-retry-failure-and-loss",
+  "title": "Pi extension native replay: retry final failure, duplicate non-notify, and observation loss between retries vs after confirmed turn",
+  "description": "Drives the bundled Vendor/agent-monitor Pi extension observer across two Pi sessions. Session A verifies final retry failure producing an error alert (not finished), duplicate signal non-notification, and observation loss between retry attempts remaining stale (never inferring intermediate agent_end as final success). Session B verifies observation loss after a confirmed agent_settled turn retains the confirmed finished state and reminder.",
+  "harness": "pi",
+  "entryMethod": "extension",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "tmux",
+    "paneId": "%43",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:30:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "pi:42002:pi-sess-retry-fail",
+      "instanceId": "pi:42002:pi-sess-retry-fail",
+      "harness": "pi",
+      "title": "Pi Retry Failure And Mid-Retry Loss",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "pi-ext:42002:pi-sess-retry-fail",
+      "sourceKind": "extension",
+      "nativeObserver": {
+        "pid": 42002,
+        "nativeSessionId": "pi-sess-retry-fail",
+        "mode": "tui",
+        "hasUI": true,
+        "model": "claude-sonnet-4-5",
+        "processStartedAt": "2026-12-21T09:29:00.000Z",
+        "processShared": false
+      },
+      "host": {
+        "kind": "tmux",
+        "paneId": "%43",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "pi:42003:pi-sess-confirmed-loss",
+      "instanceId": "pi:42003:pi-sess-confirmed-loss",
+      "harness": "pi",
+      "title": "Pi Confirmed Result Before Observation Loss",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "pi-ext:42003:pi-sess-confirmed-loss",
+      "sourceKind": "extension",
+      "nativeObserver": {
+        "pid": 42003,
+        "nativeSessionId": "pi-sess-confirmed-loss",
+        "mode": "tui",
+        "hasUI": true,
+        "model": "claude-sonnet-4-5",
+        "processStartedAt": "2026-12-21T09:29:10.000Z",
+        "processShared": false
+      },
+      "host": {
+        "kind": "tmux",
+        "paneId": "%44",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-a1",
+      "sessionId": "pi:42002:pi-sess-retry-fail",
+      "turnGeneration": 1,
+      "label": "Session A Turn 1: auto-retry exhausts and settles as api_error",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "turn-a2",
+      "sessionId": "pi:42002:pi-sess-retry-fail",
+      "turnGeneration": 2,
+      "label": "Session A Turn 2: intermediate agent_end followed by observation loss between retries",
+      "expectedOutcome": "stale_unknown_never_inferred_finished"
+    },
+    {
+      "turnId": "turn-b1",
+      "sessionId": "pi:42003:pi-sess-confirmed-loss",
+      "turnGeneration": 1,
+      "label": "Session B Turn 1: confirmed finished before observation loss retains confirmed result",
+      "expectedOutcome": "confirmed_finished_retained_across_loss"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "sessions-extension-start",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Both Pi sessions initialize via real extension session_start events",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "session_start",
+            "reason": "startup",
+            "isIdle": true,
+            "hasPendingMessages": false
+          }
+        },
+        {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "event": {
+            "type": "session_start",
+            "reason": "startup",
+            "isIdle": true,
+            "hasPendingMessages": false
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "sourceKind": "extension",
+          "adapterIdPrefix": "pi-ext:",
+          "emittedTypes": [
+            "instance.started"
+          ]
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-start",
+      "turnId": "turn-a1",
+      "checkLocation": "adapter_translation",
+      "description": "Session A starts Turn 1 via agent_start",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_start"
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedTypes": [
+            "turn.started"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-attempt-1-agent-end-no-premature-alert",
+      "turnId": "turn-a1",
+      "checkLocation": "adapter_translation",
+      "description": "Attempt 1 receives agent_end(stopReason=error) before retry; MUST NOT emit error or finish yet",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "error",
+                "content": []
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedCount": 0,
+          "emittedTypes": []
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "working",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "errorCount": 0,
+          "finishedCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-auto-retry-start",
+      "turnId": "turn-a1",
+      "checkLocation": "adapter_translation",
+      "description": "Session A enters auto-retry backoff (working/retrying)",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "auto_retry_start",
+            "attempt": 1,
+            "delayMs": 1500
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedTypes": [
+            "retry.started"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "retrying",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "working",
+          "hasUnseenError": false,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-attempt-2-exhausted",
+      "turnId": "turn-a1",
+      "checkLocation": "adapter_translation",
+      "description": "Retry attempt 2 reuses the same turn, fails again, and auto_retry_end(success=false) marks terminal error pending settlement",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_start"
+          }
+        },
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "error",
+                "content": []
+              }
+            ]
+          }
+        },
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "auto_retry_end",
+            "attempt": 2,
+            "success": false,
+            "finalError": "Rate limit exceeded"
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedTypes": [
+            "turn.activity",
+            "retry.ended"
+          ],
+          "sameTurnIdAsStep": "session-a-turn-1-start"
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "hasUnseenError": false,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-agent-settled-error",
+      "turnId": "turn-a1",
+      "checkLocation": "adapter_translation",
+      "description": "Final agent_settled after failed retries produces error/api_error and raises unread error alert (not finished)",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_settled",
+            "aborted": false
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedTypes": [
+            "error.occurred"
+          ],
+          "firstPayloadMatches": {
+            "kind": "api_error",
+            "fatal": false
+          }
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "error",
+          "turnGeneration": 1,
+          "hasUnseenError": true,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1,
+          "finishedCount": 0,
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-duplicate-settled-no-renotify",
+      "turnId": "turn-a1",
+      "checkLocation": "adapter_translation",
+      "description": "Duplicate agent_settled and duplicate snapshot do not re-notify on Turn 1 error",
+      "advanceMs": 500,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_settled",
+            "aborted": false
+          }
+        }
+      ],
+      "duplicateSnapshot": true,
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedCount": 0,
+          "emittedTypes": []
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "hasUnseenFinished": false,
+          "errorCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-1-error-acknowledged",
+      "turnId": "turn-a1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 error, clearing Attention Queue",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "pi:42002:pi-sess-retry-fail"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "errorCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-2-intermediate-agent-end-then-retry",
+      "turnId": "turn-a2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 begins, emits intermediate agent_end(stopReason=stop) WITHOUT agent_settled, and enters retry",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_start"
+          }
+        },
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "stop",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Intermediate attempt finished before queued retry"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "event": {
+            "type": "auto_retry_start",
+            "attempt": 1,
+            "delayMs": 2000
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "emittedTypes": [
+            "turn.started",
+            "retry.started"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "retrying",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "working",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-2-disconnect-between-retries",
+      "turnId": "turn-a2",
+      "checkLocation": "protocol_reduction",
+      "description": "Extension connection drops between retry attempts before agent_settled",
+      "advanceMs": 1000,
+      "connectionAction": {
+        "kind": "eof",
+        "sessionId": "pi:42002:pi-sess-retry-fail"
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "retrying",
+          "turnGeneration": 2
+        }
+      }
+    },
+    {
+      "stepId": "session-a-turn-2-loss-becomes-stale-never-infers-success",
+      "turnId": "turn-a2",
+      "checkLocation": "protocol_reduction",
+      "description": "Reconnect grace expires: Session A transitions to stale/adapter_disconnected and NEVER infers intermediate agent_end as final success",
+      "advanceMs": 6000,
+      "expect": {
+        "protocol": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "pi:42002:pi-sess-retry-fail",
+          "displayState": "stale",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "runningCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "session-b-turn-1-confirmed-finished",
+      "turnId": "turn-b1",
+      "checkLocation": "adapter_translation",
+      "description": "Session B completes Turn 1 with confirmed agent_settled(aborted=false)",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "event": {
+            "type": "agent_start"
+          }
+        },
+        {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "stop",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Confirmed Turn 1 output for Session B"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "event": {
+            "type": "agent_settled",
+            "aborted": false
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "emittedTypes": [
+            "turn.started",
+            "turn.ended"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "session-b-disconnect-after-confirmed-turn",
+      "turnId": "turn-b1",
+      "checkLocation": "protocol_reduction",
+      "description": "Session B extension disconnects AFTER Turn 1 was confirmed",
+      "advanceMs": 1000,
+      "connectionAction": {
+        "kind": "eof",
+        "sessionId": "pi:42003:pi-sess-confirmed-loss"
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed"
+        }
+      }
+    },
+    {
+      "stepId": "session-b-loss-retains-confirmed-finished",
+      "turnId": "turn-b1",
+      "checkLocation": "protocol_reduction",
+      "description": "Reconnect grace expires: MonitorCore reports stale/adapter_disconnected while DeckStore retains confirmed finished state and pending reminder",
+      "advanceMs": 6000,
+      "expect": {
+        "protocol": {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42003:pi-sess-confirmed-loss",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    }
+  ]
+}
