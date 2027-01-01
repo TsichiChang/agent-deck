@@ -1,12 +1,13 @@
 @testable import AgentDeckDomain
 @testable import AgentDeckRuntime
 @testable import AgentDeckUI
+import AgentDeckTestSupport
 import XCTest
 
-final class DisplayCopyTests: XCTestCase {
+final class DisplayCopyUnitTests: XCTestCase {
     func testMatchedT3TitleTakesPrecedenceWithoutChangingSessionIdentity() {
-        let aggregate = TestSupport.aggregate(
-            id: "codex:one", harness: .codex, state: .working, cwd: "/tmp/deck", title: "Native title"
+        let aggregate = DashboardHostTestHelpers.aggregate(
+            id: "codex:one", harness: TestHarnessFixtures.codex, state: .working, cwd: "/tmp/deck", title: "Native title"
         )
         let host = DeckHost.t3(.init(threadId: "thread", title: "调整按钮焦点"))
         let session = DeckSession(aggregate: aggregate, projects: [], host: host)
@@ -18,9 +19,9 @@ final class DisplayCopyTests: XCTestCase {
     }
 
     func testUntitledSessionsAvoidRepeatingAgentAndMissingWorkspace() {
-        let session = DeckSession(sessionId: "codex:one", harness: .codex, state: .working, cwd: "/tmp/deck")
+        let session = DeckSession(sessionId: "codex:one", harness: TestHarnessFixtures.codex, state: .working, cwd: "/tmp/deck")
         XCTAssertEqual(session.title, "deck")
-        let unknown = DeckSession(sessionId: "agy:one", harness: .agy, state: .working)
+        let unknown = DeckSession(sessionId: "agy:one", harness: TestHarnessFixtures.agy, state: .working)
         XCTAssertEqual(unknown.title, "未命名会话")
     }
 
@@ -79,7 +80,7 @@ final class DisplayCopyTests: XCTestCase {
 
         let matchingHarnessWorkspace = DeckSession(
             sessionId: "claude:four",
-            harness: .claude,
+            harness: TestHarnessFixtures.claude,
             state: .working,
             title: "重构顶栏文案",
             cwd: "/tmp/CLAUDE",

@@ -1,14 +1,15 @@
-import AgentDeckDomain
-import AgentDeckRuntime
+@testable import AgentDeckDomain
+@testable import AgentDeckRuntime
+import AgentDeckTestSupport
 import XCTest
 
 @MainActor
-final class HostJumpResultTests: XCTestCase {
+final class HostJumpResultIntegrationTests: XCTestCase {
     private let id = "codex:branch"
 
     private func snapshot(_ state: DeckState, generation: Int = 1) -> MonitorSnapshot {
-        let row = TestSupport.aggregate(
-            id: id, harness: .codex, state: state,
+        let row = DashboardHostTestHelpers.aggregate(
+            id: id, harness: TestHarnessFixtures.codex, state: state,
             reason: state == .error ? "tool_failed" : "turn_completed",
             cwd: "/tmp/repo", title: "部署", turnGeneration: generation
         )
@@ -76,8 +77,8 @@ final class HostJumpResultTests: XCTestCase {
             hostRouter: HostRouter(backend: backend)
         )
         var board = snapshot(.error)
-        board.sessions.append(TestSupport.aggregate(
-            id: "codex:other", harness: .codex, state: .error, reason: "tool_failed",
+        board.sessions.append(DashboardHostTestHelpers.aggregate(
+            id: "codex:other", harness: TestHarnessFixtures.codex, state: .error, reason: "tool_failed",
             cwd: "/tmp/repo", title: "部署"
         ))
         store.ingestSnapshot(board)
@@ -164,6 +165,9 @@ final class HostJumpResultTests: XCTestCase {
         XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
     }
 
+    /// Consolidates kitty activation-failure check into `testFailedFocusOnlyReportsActivationIfTheApplicationOpened`
+    /// per docs/test-suite-review.md (#83 dup reduction #4). Preserves normal pane focus for all 3 terminals
+    /// (cmux, kitty, wezterm) and the cmux workspace-only fallback when focus-pane fails.
     func testOnlySuccessfulPaneFocusOpensATerminalSession() async {
         let backend = RecordingHostExecutionBackend()
         let router = HostRouter(backend: backend)
@@ -177,13 +181,10 @@ final class HostJumpResultTests: XCTestCase {
         }
 
         backend.stubCLIOutput(executableSuffix: "/cmux", matchingArg: "focus-pane", result: .init(exitCode: 1))
-        backend.stubCLIOutput(executableSuffix: "/kitten", matchingArg: "focus-window", result: .init(exitCode: 1))
         let pane = await router.jump(to: DeckSession(sessionId: id, state: .error, host: cmux), t3Enabled: true)
-        let window = await router.jump(to: DeckSession(sessionId: id, state: .error, host: kitty), t3Enabled: true)
-        guard case .jumped(_, _, .workspace) = pane, case .jumped(_, _, .application) = window else {
-            return XCTFail("Only the workspace or application opened, got \(pane) and \(window)")
+        guard case .jumped(_, _, .workspace) = pane else {
+            return XCTFail("Expected cmux workspace-only fallback when focus-pane fails, got \(pane)")
         }
-        XCTAssertNotNil(window.userMessage)
     }
 
     private struct RemappedHost: SessionHostResolving {
@@ -212,8 +213,10 @@ final class HostJumpResultTests: XCTestCase {
             )
             store.ingestSnapshot(failed)
             store.acknowledgeSession("t3:fork")
-            let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
-                                              cwd: "/tmp/repo", title: "部署", updatedAt: "2026-12-21T07:03:00Z")
+            let lost = DashboardHostTestHelpers.aggregate(
+                id: id, harness: TestHarnessFixtures.codex, state: .stale, reason: "process_lost",
+                cwd: "/tmp/repo", title: "部署", updatedAt: "2026-12-21T07:03:00Z"
+            )
             store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
             XCTAssertEqual(store.selection?.displayState, .stale, "\(replacement)")
             store.ingestSnapshot(.init(capturedAt: "2026-12-21T07:04:00Z", sessions: failed.sessions))
@@ -275,7 +278,7 @@ final class HostJumpResultTests: XCTestCase {
             var reply: CheckedContinuation<HostJumpOutcome, Never>?
             router.jumpResult = { _ in await withCheckedContinuation { reply = $0 } }
             let jump = Task { await store.jumpSilently(to: target) }
-            await TestSupport.waitUntil { reply != nil }
+            await DashboardHostTestHelpers.waitUntil { reply != nil }
             let response = try XCTUnwrap(reply)
             var next = first
             next.capturedAt = "2026-12-21T07:00:01.000Z"
@@ -376,7 +379,7 @@ final class HostJumpResultTests: XCTestCase {
 
                 router.jumpResult = nil
                 store.retryFailedJump()
-                await TestSupport.waitUntil { store.attentionQueue.isEmpty }
+                await DashboardHostTestHelpers.waitUntil { store.attentionQueue.isEmpty }
                 XCTAssertTrue(store.attentionQueue.isEmpty)
                 XCTAssertEqual(store.sessions.first?.displayState, state)
                 XCTAssertEqual(store.finishedCount + store.errorCount, 0)
@@ -449,10 +452,9 @@ final class HostJumpResultTests: XCTestCase {
         var board = snapshot(.error)
         store.ingestSnapshot(board)
         let original = try XCTUnwrap(store.attentionQueue.first)
-        // Two failures reported within one second can have identical Codex timestamps.
         board.capturedAt = "2026-12-21T07:00:01.000Z"
-        board.sessions.append(TestSupport.aggregate(
-            id: "codex:worker", harness: .codex, state: .error, reason: "tool_failed",
+        board.sessions.append(DashboardHostTestHelpers.aggregate(
+            id: "codex:worker", harness: TestHarnessFixtures.codex, state: .error, reason: "tool_failed",
             cwd: "/tmp/repo", title: "子任务", updatedAt: "2026-12-21T07:00:00.000Z"
         ))
         router.jumpResult = { [unowned store] _ in
