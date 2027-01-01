@@ -1,0 +1,631 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "claude-code-scan-native",
+  "title": "Claude Code independent scan native replay across interactive/background states, no-guessing boundaries, duplicate polls, and observation loss",
+  "description": "Drives Vendor/agent-monitor/src/adapters/claude/scan.js scan(options) directly with isolated mock CLI rows and sessions/<pid>.json host registrations (zero hook input) and verifies MonitorCore + DeckStore state, source provenance, SCAN_BLIND_SPOTS, no-guessing boundaries, and full-sync observation loss.",
+  "harness": "claude",
+  "entryMethod": "independent_scan",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "vscode",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:10:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "claude:cc-scan-1",
+      "instanceId": "claude:cc-scan-1",
+      "harness": "claude",
+      "title": "Claude Scan Interactive",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-watch-replay",
+      "sourceKind": "poller",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "claude:cc-scan-bg-done",
+      "instanceId": "claude:cc-scan-bg-done",
+      "harness": "claude",
+      "title": "Claude Background Clean Exit",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-watch-replay",
+      "sourceKind": "poller",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "claude:cc-scan-bg-fail",
+      "instanceId": "claude:cc-scan-bg-fail",
+      "harness": "claude",
+      "title": "Claude Background Failure",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-watch-replay",
+      "sourceKind": "poller",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [],
+  "steps": [
+    {
+      "stepId": "scan-session-idle",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Initial independent scan discovers interactive idle session with host registration metadata while filtering unwitnessed historical terminal rows",
+      "advanceMs": 0,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "idle",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:00.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-bg-historical-done",
+            "state": "done",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Historical Completed Run"
+          }
+        ],
+        "sessionRegistrations": [
+          {
+            "pid": 41001,
+            "sessionId": "cc-scan-1",
+            "procStart": "2026-12-21 09:05:00",
+            "version": "2.1.12",
+            "status": "idle",
+            "statusUpdatedAt": "2026-12-21T09:10:00.000Z"
+          }
+        ],
+        "fingerprints": {
+          "41001": {
+            "pid": 41001,
+            "started_at": "2026-12-21T09:05:00.000Z"
+          }
+        }
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "lifecycle": "alive",
+          "turnGeneration": 0,
+          "processPid": 41001,
+          "harnessVersion": "2.1.12",
+          "blindSpotsIncludes": [
+            "approval_state",
+            "subagent_topology",
+            "transient_retry",
+            "turn_boundary",
+            "background_tasks"
+          ]
+        },
+        "provenance": {
+          "sessionId": "claude:cc-scan-1",
+          "requiredEntries": ["independent_scan"],
+          "forbiddenEntries": ["hook"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "runningCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-session-working",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Independent scan observes interactive busy session and two active background sessions",
+      "advanceMs": 3000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "busy",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 3,
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 3,
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "working",
+          "runningCount": 3,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "scan-session-waiting-permission",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Independent scan maps waiting + 'permission prompt' to waiting_input(permission_approval) without fabricating named blockers",
+      "advanceMs": 3000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "waiting",
+            "waitingFor": "permission prompt",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:06.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "waiting_input",
+          "inAttentionQueue": true,
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-session-waiting-question",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Independent scan maps waiting + 'input needed' to waiting_input(user_question)",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "waiting",
+            "waitingFor": "input needed",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:08.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "user_question"
+        },
+        "store": {
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "waiting_input",
+          "inAttentionQueue": true,
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-session-waiting-unknown-no-guess",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "When waitingFor is unrecognized after busy, scan maps waiting_input with reason='unknown' without guessing permission_approval or user_question",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "busy",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:09.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ],
+        "followUpRows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "waiting",
+            "waitingFor": "unrecognized modal",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:10.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "unknown"
+        },
+        "store": {
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "waiting_input",
+          "inAttentionQueue": true,
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-session-idle-after-working-no-guess-finished",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "When interactive status returns to idle, scan keeps idle without fabricating finished (turn_boundary blind spot)",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "idle",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:12.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-bg-session-finished",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Previously active background session transitioning to state='done' reports finished(exited, ended)",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "idle",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:12.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "done",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:14.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "working",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:03.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-bg-done",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "exited",
+          "lifecycle": "ended"
+        },
+        "store": {
+          "sessionCount": 2,
+          "finishedCount": 0,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-bg-session-failed",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Previously active background session transitioning to state='failed' reports error(unknown, ended) and raises unread error alert",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "idle",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:12.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "done",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:14.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "failed",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:16.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-bg-fail",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "unknown",
+          "lifecycle": "ended"
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "claude:cc-scan-bg-fail",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "scan-duplicate-poll-no-duplicate-reminder",
+      "turnId": null,
+      "checkLocation": "protocol_reduction",
+      "description": "Repeating identical poll output emits zero duplicate reminders",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-scan-1",
+            "status": "idle",
+            "pid": 41001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Scan Interactive",
+            "statusUpdatedAt": "2026-12-21T09:10:12.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-done",
+            "state": "done",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Clean Exit",
+            "statusUpdatedAt": "2026-12-21T09:10:14.000Z"
+          },
+          {
+            "kind": "background",
+            "sessionId": "cc-scan-bg-fail",
+            "state": "failed",
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Background Failure",
+            "statusUpdatedAt": "2026-12-21T09:10:16.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-bg-fail",
+          "aggregatedState": "error",
+          "rootState": "error"
+        },
+        "store": {
+          "sessionId": "claude:cc-scan-bg-fail",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "errorCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-bg-error-acknowledged",
+      "turnId": null,
+      "checkLocation": "host_action",
+      "description": "User acknowledges background failure alert",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:cc-scan-bg-fail"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 1,
+          "attentionQueueCount": 0,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "scan-session-observation-lost",
+      "turnId": null,
+      "checkLocation": "protocol_reduction",
+      "description": "Full sync returning empty rows marks previously bound active interactive session stale(process_lost)",
+      "advanceMs": 3000,
+      "claudeScan": {
+        "rows": []
+      },
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-scan-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "process_lost"
+        },
+        "provenance": {
+          "sessionId": "claude:cc-scan-1",
+          "requiredEntries": ["independent_scan"],
+          "forbiddenEntries": ["hook"]
+        },
+        "store": {
+          "sessionId": "claude:cc-scan-1",
+          "displayState": "stale",
+          "inAttentionQueue": false,
+          "runningCount": 0
+        }
+      }
+    }
+  ]
+}

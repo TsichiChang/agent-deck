@@ -55,6 +55,7 @@
       "enum": [
         "protocol",
         "hook",
+        "independent_scan",
         "disk_scan",
         "status_bar",
         "extension",
@@ -63,6 +64,23 @@
         "t3_sqlite",
         "ui_preset"
       ]
+    },
+    "secondaryEntryMethods": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "hook",
+          "independent_scan",
+          "disk_scan",
+          "status_bar",
+          "extension",
+          "gateway",
+          "plugin",
+          "t3_sqlite"
+        ]
+      }
     },
     "countsTowardNativeCoverage": {
       "type": "boolean",
@@ -249,6 +267,15 @@
           "type": "array",
           "items": { "$ref": "#/$defs/ProtocolEventInput" }
         },
+        "claudeHookEvents": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Sanitized raw Claude Code hook payloads passed directly into Vendor/agent-monitor/src/adapters/claude.js hook(input)."
+        },
+        "claudeScan": {
+          "type": "object",
+          "description": "Sanitized isolated Claude Code scan fixture (CLI agents rows, sessions/<pid>.json host registrations, process fingerprints) passed into Vendor/agent-monitor/src/adapters/claude/scan.js scan(options)."
+        },
         "duplicateSnapshot": { "type": "boolean" },
         "captureSessionRef": {
           "type": "object",
@@ -263,6 +290,7 @@
           "type": "object",
           "properties": {
             "protocol": { "type": "object" },
+            "provenance": { "type": "object" },
             "store": { "type": "object" }
           }
         }

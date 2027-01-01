@@ -6,6 +6,7 @@ import { MonitorCore } from '../../Vendor/agent-monitor/src/core.js'
 import { validReadModel } from '../../Vendor/agent-monitor/src/schema.js'
 import { encodeFrame } from '../../Vendor/agent-monitor/src/wire.js'
 import { validateScenario } from '../../scripts/testing/scenario-registry.mjs'
+import { isClaudeNativeScenario, replayClaudeCodeScenario } from './claude-code-replay.mjs'
 
 function formatDiagnosticPrefix({ scenarioId, stepId, turnId, checkLocation }) {
   const turnLabel = turnId ?? 'none'
@@ -259,7 +260,11 @@ async function mainCli() {
   }
   const filePath = resolve(process.cwd(), args[emitIdx + 1])
   const scenario = JSON.parse(readFileSync(filePath, 'utf8'))
-  const result = replayScenarioInMonitor(scenario)
+  const disableHookInput = args.includes('--disable-hook-input')
+  const disableScanInput = args.includes('--disable-scan-input')
+  const result = isClaudeNativeScenario(scenario)
+    ? await replayClaudeCodeScenario(scenario, { disableHookInput, disableScanInput })
+    : replayScenarioInMonitor(scenario)
   if (result.failures.length > 0) {
     process.stderr.write(result.failures.map(f => f.message).join('\n') + '\n')
     process.exit(1)

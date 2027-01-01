@@ -290,6 +290,8 @@ package struct ScenarioStoreExpectation: Codable, Equatable, Sendable {
 }
 
 package struct ScenarioStepExpectation: Codable, Equatable, Sendable {
+    package var `protocol`: JSONValue?
+    package var provenance: JSONValue?
     package var store: ScenarioStoreExpectation?
 }
 
@@ -304,6 +306,8 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
     package var protocolEvents: [JSONValue]?
+    package var claudeHookEvents: [JSONValue]?
+    package var claudeScan: JSONValue?
 }
 
 package struct ScenarioSpec: Codable, Equatable, Sendable {
@@ -313,6 +317,7 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var description: String?
     package var harness: String
     package var entryMethod: String
+    package var secondaryEntryMethods: [String]?
     package var countsTowardNativeCoverage: Bool
     package var host: ScenarioHostSpec
     package var monitorProtocolVersion: String
@@ -322,6 +327,7 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var initialSessions: [ScenarioInitialSession]
     package var turns: [ScenarioTurnDeclaration]
     package var steps: [ScenarioStepSpec]
+    package var linkedCases: [String]?
 }
 
 /// Lossless JSON container so Swift can round-trip mutated `ScenarioSpec` (including `protocolEvents`)
@@ -377,6 +383,7 @@ private struct NodeMonitorReplayStep: Decodable, Sendable {
     let stepId: String
     let turnId: String?
     let checkLocation: String
+    let entry: String?
     let timestampMs: Int64
     let timestampIso: String
     let hadProtocolEvents: Bool
@@ -393,6 +400,7 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 // MARK: - Replay Diagnostics & Report
 
 package struct ScenarioReplayFailure: Equatable, Sendable {
+    package let entry: String?
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -401,9 +409,30 @@ package struct ScenarioReplayFailure: Equatable, Sendable {
     package let expected: String
     package let actual: String
 
+    package init(
+        entry: String? = nil,
+        scenarioID: String,
+        stepID: String,
+        turnID: String?,
+        checkLocation: String,
+        field: String,
+        expected: String,
+        actual: String
+    ) {
+        self.entry = entry
+        self.scenarioID = scenarioID
+        self.stepID = stepID
+        self.turnID = turnID
+        self.checkLocation = checkLocation
+        self.field = field
+        self.expected = expected
+        self.actual = actual
+    }
+
     package var formattedMessage: String {
         let turnLabel = turnID ?? "none"
-        return "[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
+        let entryPrefix = entry.map { "[entry: \($0)] " } ?? ""
+        return "\(entryPrefix)[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
     }
 }
 
@@ -492,7 +521,8 @@ package enum ScenarioReplayEngine {
     @MainActor
     package static func replay(
         scenario: ScenarioSpec,
-        scenarioFileURL: URL? = nil
+        scenarioFileURL: URL? = nil,
+        extraEmitterArguments: [String] = []
     ) async throws -> ScenarioReplayReport {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-scenario-\(scenario.scenarioId)-\(UUID().uuidString)", isDirectory: true)
@@ -511,7 +541,10 @@ package enum ScenarioReplayEngine {
             effectiveScenarioURL = tempScenarioURL
         }
 
-        let monitorPayload = try emitMonitorSnapshots(scenarioURL: effectiveScenarioURL)
+        let monitorPayload = try emitMonitorSnapshots(
+            scenarioURL: effectiveScenarioURL,
+            extraArguments: extraEmitterArguments
+        )
         let monitorStepByID = Dictionary(uniqueKeysWithValues: monitorPayload.steps.map { ($0.stepId, $0) })
 
         guard let baseDate = DeckSession.parseISO8601(scenario.baseTime) else {
@@ -619,6 +652,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
+                    entry: monitorStep.entry ?? scenario.entryMethod,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,
@@ -627,6 +661,8 @@ package enum ScenarioReplayEngine {
                     notificationDelta: notificationsDelta
                 )
                 failures.append(contentsOf: stepFailures)
+            } else if step.checkLocation == "adapter_translation" {
+                verifiedCheckLocations.insert(step.checkLocation)
             }
 
             traces.append(
@@ -771,6 +807,7 @@ package enum ScenarioReplayEngine {
     @MainActor
     private static func evaluateStoreExpectation(
         _ expect: ScenarioStoreExpectation,
+        entry: String?,
         scenarioID: String,
         step: ScenarioStepSpec,
         store: DeckStore,
@@ -786,6 +823,7 @@ package enum ScenarioReplayEngine {
             if expected != actual {
                 failures.append(
                     ScenarioReplayFailure(
+                        entry: entry,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -813,6 +851,7 @@ package enum ScenarioReplayEngine {
             guard let session = store.sessions.first(where: { $0.id == sessionID }) else {
                 failures.append(
                     ScenarioReplayFailure(
+                        entry: entry,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -841,7 +880,10 @@ package enum ScenarioReplayEngine {
 
     // MARK: - Subprocess Invocation of Real MonitorCore Emitter
 
-    private static func emitMonitorSnapshots(scenarioURL: URL) throws -> NodeMonitorReplayPayload {
+    private static func emitMonitorSnapshots(
+        scenarioURL: URL,
+        extraArguments: [String] = []
+    ) throws -> NodeMonitorReplayPayload {
         guard let node = NodeRuntimeResolver.resolve(probeLoginShellPath: false)
                 ?? NodeRuntimeResolver.resolve() else {
             throw ScenarioReplayError.nodeRuntimeUnavailable
@@ -854,7 +896,7 @@ package enum ScenarioReplayEngine {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: node.executablePath)
-        process.arguments = [scriptURL.path, "--emit-snapshots", scenarioURL.path]
+        process.arguments = [scriptURL.path, "--emit-snapshots", scenarioURL.path] + extraArguments
         process.currentDirectoryURL = repoRootURL
 
         let stdoutPipe = Pipe()
