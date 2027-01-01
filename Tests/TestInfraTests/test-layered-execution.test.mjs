@@ -37,7 +37,7 @@ function makeMockSwiftExec(identifiers) {
   }
 }
 
-test('inventory classifies multi-target Swift suites and Node suites into L1/L2/L3/legacy/node layers', async t => {
+test('inventory classifies multi-target Swift suites and Node suites into L1/L2/L3/node layers without legacy target', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'agentdeck-layer-inv-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   await mkdir(join(dir, 'Tests/NodeSample'), { recursive: true })
@@ -50,7 +50,6 @@ test('node smoke', () => {})
     'AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testSingleWaitingSessionDisplaysBlockerCount',
     'AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testSnapshotAggregationCounts',
     'AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testTopBarClicksNavigate',
-    'AgentDeckTests.LegacySuiteTests/testUnmigratedCase',
   ])
 
   const manifest = await buildManifest({
@@ -65,7 +64,6 @@ test('node smoke', () => {})
   assert.deepEqual(suiteLayerById, {
     'swift:AgentDeckComponentTests': 'L3',
     'swift:AgentDeckIntegrationTests': 'L2',
-    'swift:AgentDeckTests': 'legacy',
     'swift:AgentDeckUnitTests': 'L1',
     'node:sample': 'node',
   })
@@ -76,11 +74,11 @@ test('node smoke', () => {})
   assert.equal(classifyLayer({ target: 'AgentDeckUnitTests', runner: 'swift' }), 'L1')
   assert.equal(classifyLayer({ target: 'AgentDeckIntegrationTests', runner: 'swift' }), 'L2')
   assert.equal(classifyLayer({ target: 'AgentDeckComponentTests', runner: 'swift' }), 'L3')
-  assert.equal(classifyLayer({ target: 'AgentDeckTests', runner: 'swift' }), 'legacy')
+  assert.equal(classifyLayer({ target: 'AgentDeckTests', runner: 'swift' }), 'unknown')
   assert.equal(classifyLayer({ suite: 'node:agent-monitor', runner: 'node' }), 'node')
 })
 
-test('buildManifest supports independent --layer selection (L1, L2, L3, legacy, node) and rejects unknown layers', async t => {
+test('buildManifest supports independent --layer selection (L1, L2, L3, node) and rejects unknown or removed legacy layers', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'agentdeck-layer-select-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   await mkdir(join(dir, 'Tests/NodeSample'), { recursive: true })
@@ -93,7 +91,6 @@ test('node smoke', () => {})
     'AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testUnit',
     'AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testIntegration',
     'AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testComponent',
-    'AgentDeckTests.LegacyTests/testLegacy',
   ])
   const nodeSuites = [{ id: 'node:sample', target: 'Tests/NodeSample' }]
 
@@ -113,10 +110,9 @@ test('node smoke', () => {})
   assert.deepEqual(l3.suites.map(s => s.id), ['swift:AgentDeckComponentTests'])
   assert.deepEqual(l3.cases.map(c => c.name), ['testComponent'])
 
-  const legacy = await buildManifest({ cwd: dir, layers: ['legacy'], nodeSuites, exec })
-  assert.equal(legacy.status, 'ok')
-  assert.deepEqual(legacy.suites.map(s => s.id), ['swift:AgentDeckTests'])
-  assert.deepEqual(legacy.cases.map(c => c.name), ['testLegacy'])
+  const removedLegacy = await buildManifest({ cwd: dir, layers: ['legacy'], nodeSuites, exec })
+  assert.equal(removedLegacy.status, 'discovery_failure')
+  assert.match(removedLegacy.reason, /Unknown layer/i)
 
   const nodeOnly = await buildManifest({ cwd: dir, layers: ['node'], nodeSuites, exec })
   assert.equal(nodeOnly.status, 'ok')
@@ -164,7 +160,6 @@ test('unrelated node case', () => {})
     'AgentDeckUnitTests.OtherUnitTests/testUnrelated',
     'AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testIntegration',
     'AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testComponent',
-    'AgentDeckTests.LegacyTests/testLegacy',
   ])
   const nodeSuites = [{ id: 'node:sample', target: 'Tests/NodeSample' }]
 
@@ -259,10 +254,12 @@ test('live migration ledger matches discovered SwiftPM layered targets with zero
 
   const caseById = new Map(manifest.cases.map(c => [c.id, c]))
   const suiteLayers = Object.fromEntries(manifest.suites.map(s => [s.id, s.layer]))
-  assert.equal(suiteLayers['swift:AgentDeckUnitTests'], 'L1')
-  assert.equal(suiteLayers['swift:AgentDeckIntegrationTests'], 'L2')
-  assert.equal(suiteLayers['swift:AgentDeckComponentTests'], 'L3')
-  assert.equal(suiteLayers['swift:AgentDeckTests'], 'legacy')
+  assert.deepEqual(suiteLayers, {
+    'swift:AgentDeckComponentTests': 'L3',
+    'swift:AgentDeckIntegrationTests': 'L2',
+    'swift:AgentDeckUnitTests': 'L1',
+  })
+  assert.equal('swift:AgentDeckTests' in suiteLayers, false)
 
   for (const batch of ledger.batches) {
     assert.ok(batch.batchId && Number.isInteger(batch.ticket))
@@ -292,7 +289,7 @@ test('live migration ledger matches discovered SwiftPM layered targets with zero
   }
 })
 
-test('XCTestEventObserver auto-registers and emits per-case NDJSON across L1, L2, L3, and legacy Swift targets', async t => {
+test('XCTestEventObserver auto-registers and emits per-case NDJSON across L1, L2, and L3 Swift targets', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'agentdeck-multitarget-obs-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
 
@@ -314,12 +311,6 @@ test('XCTestEventObserver auto-registers and emits per-case NDJSON across L1, L2
       target: 'AgentDeckComponentTests',
       filter: '^AgentDeckComponentTests\\.DashboardStatusSummaryComponentTests/',
       expectedId: 'AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testTopBarStatusButtonsNavigateToMatchingSessionsAndPreviewErrorWithoutClearingUnreadCount',
-    },
-    {
-      layer: 'legacy',
-      target: 'AgentDeckTests',
-      filter: '^AgentDeckTests\\.SettingsConsolidationAndFocusTests/testLegacyTargetPendingRemovalInTicket86$',
-      expectedId: 'AgentDeckTests.SettingsConsolidationAndFocusTests/testLegacyTargetPendingRemovalInTicket86',
     },
   ]
 

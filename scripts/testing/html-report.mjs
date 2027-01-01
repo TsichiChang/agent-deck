@@ -1,3 +1,4 @@
+import { renderScenarioCoverageHtmlSection } from './scenario-coverage-checker.mjs'
 import { renderSwiftCoverageHtmlSection } from './swift-coverage.mjs'
 
 function escapeHtml(value) {
@@ -387,6 +388,9 @@ export function renderHtmlReport(report) {
   const swiftCoverageSection = report.coverage?.swift
     ? renderSwiftCoverageHtmlSection(report.coverage.swift)
     : ''
+  const scenarioCoverageSection = report.scenarioCoverage
+    ? renderScenarioCoverageHtmlSection(report.scenarioCoverage)
+    : ''
   const affectedSection = renderAffectedSelectionSection(report.selection)
   const selectionMode = report.selection?.mode ?? 'full'
   const isPartial = Boolean(report.selection?.isPartial)
@@ -505,6 +509,7 @@ export function renderHtmlReport(report) {
   </table>
   ${swiftCoverageSection}
   ${renderNodeCoverageSection(report.coverage?.node)}
+  ${scenarioCoverageSection}
 
   <h2>Non-Passing &amp; Diagnostic Case Details (${escapeHtml(nonPassedCases.length)})</h2>
   <section id="case-details">
