@@ -1,0 +1,2404 @@
+{
+  "schemaVersion": 1,
+  "batchId": "batch-85-lighting-and-screens",
+  "ticket": 85,
+  "title": "Migrate lighting and multi-screen tests to L1/L2/L3",
+  "status": "verified",
+  "sharedFixture": "Tests/AgentDeckTestSupport/LightingScreenTestSupport.swift",
+  "summary": {
+    "legacyFilesRemoved": 13,
+    "legacyCasesMapped": 137,
+    "newCasesAdded": 3,
+    "totalLayeredCases": 140,
+    "byLayer": {
+      "L1": 31,
+      "L2": 39,
+      "L3": 70
+    },
+    "consolidations": 0,
+    "deletions": 0,
+    "unexpectedSkips": 0
+  },
+  "entries": [
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testMade90PresenceProbePropagatesToStoreSliceAndSurfaceSnapshotWithoutOpeningHardware",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:39-74",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testMade90PresenceProbePropagatesToStoreSliceAndSurfaceSnapshotWithoutOpeningHardware",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testMade90SettingsTrackPlugAndUnplugWhileSyncIsOff",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:75-98",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testMade90SettingsTrackPlugAndUnplugWhileSyncIsOff",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testMade90PreviewExplainsAndHonorsBothSwitchesOnDetectedKeyboard",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:99-131",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testMade90PreviewExplainsAndHonorsBothSwitchesOnDetectedKeyboard",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testMade90OfflineEditsSurviveReconnectAndPreferenceReload",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:132-200",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testMade90OfflineEditsSurviveReconnectAndPreferenceReload",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testScreenLightRowsShowDisabledWhenMasterIsOffAndNoScreenTrialIsRunning",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:201-211",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testScreenLightRowsShowDisabledWhenMasterIsOffAndNoScreenTrialIsRunning",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testScreenLightRowsShowActiveOnlyOnVisibleTargetScreens",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:212-221",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testScreenLightRowsShowActiveOnlyOnVisibleTargetScreens",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testScreenLightRowsShowStandbyOnIdleTargetScreens",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:222-229",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testScreenLightRowsShowStandbyOnIdleTargetScreens",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testScreenLightRowsDistinguishUnavailableFramesFromIdleAndHiddenScreens",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:230-244",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testScreenLightRowsDistinguishUnavailableFramesFromIdleAndHiddenScreens",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testScreenLightRowsDistinguishUnselectedScreensFromIdleTargets",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:245-253",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testScreenLightRowsDistinguishUnselectedScreensFromIdleTargets",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testLightingSettingsShowOnlyTheSelectedDeviceAndKeepTheirOwnControls",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:254-321",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testLightingSettingsShowOnlyTheSelectedDeviceAndKeepTheirOwnControls",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testMade90KeepsKeyboardBacklightButDoesNotDuplicateSessionColorControls",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:322-336",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testMade90KeepsKeyboardBacklightButDoesNotDuplicateSessionColorControls",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testMacLightPreviewStaysVisibleWhilePlayingRulesInScrolledWindow",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:337-392",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testMacLightPreviewStaysVisibleWhilePlayingRulesInScrolledWindow",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testHiddenStripNeverClaimsToBeActiveInPopoverOrOnScreen",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:393-414",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testHiddenStripNeverClaimsToBeActiveInPopoverOrOnScreen",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testPopoverLightingTileTruthTableAcrossAllMacAndMade90States",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:415-470",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testPopoverLightingTileTruthTableAcrossAllMacAndMade90States",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testPopoverMacTopLightPresetActionImmediatelyActivatesAndUpdatesMacLightWithoutMade90",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:471-530",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testPopoverMacTopLightPresetActionImmediatelyActivatesAndUpdatesMacLightWithoutMade90",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testSimulatedLightBarHiddenInDashboardAndPopoverUnlessHardwareLightingEnabled",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:531-591",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testSimulatedLightBarHiddenInDashboardAndPopoverUnlessHardwareLightingEnabled",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testLightModeWaitingInputAmberBreathLiftsVisualFloorWithoutMutatingHIDRule",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:592-658",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testLightModeWaitingInputAmberBreathLiftsVisualFloorWithoutMutatingHIDRule",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testAmbientPreviewHeaderOrbAlwaysMatchesLiveMacroAndPreviewStateColor",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:659-743",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testAmbientPreviewHeaderOrbAlwaysMatchesLiveMacroAndPreviewStateColor",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testAmbientPreviewHeaderOrbTracksHardwareMirrorFlashExpiryFallback",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:744-894",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testAmbientPreviewHeaderOrbTracksHardwareMirrorFlashExpiryFallback",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testPriorityReorderSupportsIndexAndTargetDropsForBothMade90AndMacTopLight",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:895-923",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testPriorityReorderSupportsIndexAndTargetDropsForBothMade90AndMacTopLight",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testPriorityReorderPersistsImmediatelyAndUpdatesSurfaceMacroAndMenuBarLight",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:924-1013",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testPriorityReorderPersistsImmediatelyAndUpdatesSurfaceMacroAndMenuBarLight",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testHostedPriorityListsRetainAccessible24ptArrowsAndPersistOnPress",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:1014-1063",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testHostedPriorityListsRetainAccessible24ptArrowsAndPersistOnPress",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-studio-signal-truth",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.LightingStudioSignalTruthTests/testHostedPopoverLightingTileUpdatesVisuallyWhenMacTopLightPresetApplied",
+      "legacySource": "Tests/AgentDeckTests/LightingStudioSignalTruthTests.swift:1064-1116",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testHostedPopoverLightingTileUpdatesVisuallyWhenMacTopLightPresetApplied",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightHeightAppliesToAllTargetsImmediatelyAndAfterRestart",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:98-139",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightHeightAppliesToAllTargetsImmediatelyAndAfterRestart",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightWindowPreviewFollowsHeightWithoutTurningOnDesktopLight",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:140-157",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightWindowPreviewFollowsHeightWithoutTurningOnDesktopLight",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRowsFollowVisiblePanelsWithoutChangingSelection",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:158-187",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightRowsFollowVisiblePanelsWithoutChangingSelection",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRowsAndPanelsFollowAccessibilityChangesWithoutSessionUpdates",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:188-232",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightRowsAndPanelsFollowAccessibilityChangesWithoutSessionUpdates",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightOnboardingTrialRespondsToAccessibilityWhileSessionLightsAreOff",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:233-273",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightOnboardingTrialRespondsToAccessibilityWhileSessionLightsAreOff",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRowsDistinguishUnselectedAndOfflineAndKeepRemovalAvailableWithoutScreens",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:274-315",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightRowsDistinguishUnselectedAndOfflineAndKeepRemovalAvailableWithoutScreens",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRowsReopenWithCurrentPlacementAfterSpaceAndWakeChanges",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:316-356",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightRowsReopenWithCurrentPlacementAfterSpaceAndWakeChanges",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-surface",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightStaysOnBothScreensWhenTheIconIsDisabledAndTheSpaceChanges",
+      "legacySource": "Tests/AgentDeckTests/MacLightDisplayTests.swift:357-384",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightDisplayComponentTests/testMacLightStaysOnBothScreensWhenTheIconIsDisabledAndTheSpaceChanges",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightDisplayComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightDetectsAnotherAppsFullScreenSpaceWithoutPresentationFlag",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:38-81",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightDetectsAnotherAppsFullScreenSpaceWithoutPresentationFlag",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialStaysOnSelectedScreenWhenAnotherAppExitsFullScreen",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:82-109",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightTrialStaysOnSelectedScreenWhenAnotherAppExitsFullScreen",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightHidesBackgroundPresentationWhenSwitchOrTrialStartsOnOtherScreen",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:110-141",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightHidesBackgroundPresentationWhenSwitchOrTrialStartsOnOtherScreen",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRemembersPresentationStartedWhileTransparencyWasReduced",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:142-163",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightRemembersPresentationStartedWhileTransparencyWasReduced",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRevalidatesBackgroundPresentationAfterIncompleteSample",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:164-208",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightRevalidatesBackgroundPresentationAfterIncompleteSample",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRetriesMissingWindowListWithoutAnotherSpaceChange",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:209-226",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightRetriesMissingWindowListWithoutAnotherSpaceChange",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenNeedsPresentationAndWindowEvidenceOnTheSameScreen",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:227-266",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenNeedsPresentationAndWindowEvidenceOnTheSameScreen",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenRechecksTheBackgroundWindowAfterSamplingResumes",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:267-319",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenRechecksTheBackgroundWindowAfterSamplingResumes",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenRecognizesCameraInsetAndSplitViewWithoutHidingTiledDesktops",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:320-350",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightFullScreenRecognizesCameraInsetAndSplitViewWithoutHidingTiledDesktops",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenSettingAlsoAppliesDuringThreeSecondTrial",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:351-374",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenSettingAlsoAppliesDuringThreeSecondTrial",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenIsCheckedWhenStartingScreenTrialWithMasterOff",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:375-398",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenIsCheckedWhenStartingScreenTrialWithMasterOff",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenOnOnlySelectedDisplayNeverFallsBackWithSettingsClosed",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:399-446",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenOnOnlySelectedDisplayNeverFallsBackWithSettingsClosed",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenUsesVisibleApplicationBoundsInPointsAcrossDisplays",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:447-485",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightFullScreenUsesVisibleApplicationBoundsInPointsAcrossDisplays",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenSwitchImmediatelyHidesOnlyTheCoveredScreen",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:486-513",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenSwitchImmediatelyHidesOnlyTheCoveredScreen",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-fullscreen",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFullScreenSwitchDefaultsOffAndSurvivesRestartWithOtherPreferences",
+      "legacySource": "Tests/AgentDeckTests/MacLightFullScreenTests.swift:514-542",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightFullScreenComponentTests/testMacLightFullScreenSwitchDefaultsOffAndSurvivesRestartWithOtherPreferences",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightFullScreenComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightKeepsConflictSeenBeforeSelectionAcrossReconnectAndRestart",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:38-71",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightKeepsConflictSeenBeforeSelectionAcrossReconnectAndRestart",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRecoversOriginalUniqueUUIDOnlyWhenSerialIsMissingAndUnclaimed",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:72-105",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightRecoversOriginalUniqueUUIDOnlyWhenSerialIsMissingAndUnclaimed",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRejectsUUIDFallbackAfterADifferentSerialUsedThatUUID",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:106-125",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightRejectsUUIDFallbackAfterADifferentSerialUsedThatUUID",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightCanSelectNewScreenReusingOldUUIDWhileOriginalScreenIsOnline",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:126-189",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightCanSelectNewScreenReusingOldUUIDWhileOriginalScreenIsOnline",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightKeepsReusedUUIDUntrustedWhenSelectingOtherSerialOrSwitchingPortsBack",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:190-223",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightKeepsReusedUUIDUntrustedWhenSelectingOtherSerialOrSwitchingPortsBack",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRetainsUUIDConflictWhenRestartingOnAnotherPort",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:224-227",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightRetainsUUIDConflictWhenRestartingOnAnotherPort",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRetainsConflictWhenAnotherScreenReusesTheOldPortAfterTheMove",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:228-231",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightRetainsConflictWhenAnotherScreenReusesTheOldPortAfterTheMove",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightOnlyRejectsFormerPortAfterConfirmedReuseWhileOffline",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:232-281",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.ScreenDisplayLayoutAndIdentityUnitTests/testMacLightOnlyRejectsFormerPortAfterConfirmedReuseWhileOffline",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/ScreenDisplayLayoutAndIdentityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightExcludesFormerPortOwnerWhenChoosingReplacementWhileOwnerIsOffline",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:282-315",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightExcludesFormerPortOwnerWhenChoosingReplacementWhileOwnerIsOffline",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightUsesSavedPortOwnerWhenSelectingReplacementAfterRestart",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:316-336",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.ScreenDisplayLayoutAndIdentityUnitTests/testMacLightUsesSavedPortOwnerWhenSelectingReplacementAfterRestart",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/ScreenDisplayLayoutAndIdentityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTracksMirrorMembersButDrawsOnlyOnceOnTheSourceUntilExtendedAgain",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:337-420",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightTracksMirrorMembersButDrawsOnlyOnceOnTheSourceUntilExtendedAgain",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightWaitsForFirstSpecificChoiceWhenThePrimaryCannotBeIdentified",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:421-442",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightWaitsForFirstSpecificChoiceWhenThePrimaryCannotBeIdentified",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTracksUniqueUUIDWhenHardwareDetailsAreMissingAndRejectsUnidentifiedScreens",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:443-479",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightTracksUniqueUUIDWhenHardwareDetailsAreMissingAndRejectsUnidentifiedScreens",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTracksLegacyUUIDAndHardwareChoicesWithoutRestoringTemporaryNumbers",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:480-526",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightTracksLegacyUUIDAndHardwareChoicesWithoutRestoringTemporaryNumbers",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTracksOnlyUnambiguousDevicesThenTemporarilyUsesPrimaryUntilRecovery",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:527-573",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightTracksOnlyUnambiguousDevicesThenTemporarilyUsesPrimaryUntilRecovery",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRemembersHardwareConflictWhenOnlyTheOtherDisplayReturnsAfterRestart",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:574-625",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightRemembersHardwareConflictWhenOnlyTheOtherDisplayReturnsAfterRestart",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightOnlyThisScreenReplacesTheOfflineChoiceWithTheSameSerialAcrossRestart",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:626-668",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightOnlyThisScreenReplacesTheOfflineChoiceWithTheSameSerialAcrossRestart",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRemembersACollisionFirstSeenWhileCheckingFullScreenForATrial",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:669-697",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightRemembersACollisionFirstSeenWhileCheckingFullScreenForATrial",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightOnlyAssociatesLegacyUUIDWithConfirmedHardwareBeforePortSwap",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:698-739",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightOnlyAssociatesLegacyUUIDWithConfirmedHardwareBeforePortSwap",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-identity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTracksSameModelDisplayAfterSwappingPortsPrimaryAndRestarting",
+      "legacySource": "Tests/AgentDeckTests/MacLightIdentityTests.swift:740-779",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightIdentityComponentTests/testMacLightTracksSameModelDisplayAfterSwappingPortsPrimaryAndRestarting",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightIdentityComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightLegacyTargetsSurviveSavingAndRestartWithDifferentScreens",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:38-80",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightLegacyTargetsSurviveSavingAndRestartWithDifferentScreens",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightFollowsSystemPrimaryWithSettingsClosedAndNoSessionUpdates",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:81-109",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightFollowsSystemPrimaryWithSettingsClosedAndNoSessionUpdates",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRecoversMissingPrimaryWithoutFullScreenSamplingOrAnotherNotification",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:110-129",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightRecoversMissingPrimaryWithoutFullScreenSamplingOrAnotherNotification",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightWaitsForSystemPrimaryBeforeFollowingFallingBackOrConvertingWindowCoordinates",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:130-160",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightWaitsForSystemPrimaryBeforeFollowingFallingBackOrConvertingWindowCoordinates",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightUsesCurrentPrimaryOnlyWhileEveryChosenDisplayIsDisconnected",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:161-209",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightUsesCurrentPrimaryOnlyWhileEveryChosenDisplayIsDisconnected",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightIdleOrHiddenChosenDisplayDoesNotTriggerTakeover",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:210-236",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightIdleOrHiddenChosenDisplayDoesNotTriggerTakeover",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightModeChangesKeepOfflineSelectionAndLeaveLightingSettingsAlone",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:237-274",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightModeChangesKeepOfflineSelectionAndLeaveLightingSettingsAlone",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-display-selection",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightRemovingOrUncheckingTheLastChoiceReturnsToPrimaryEvenAfterReconnect",
+      "legacySource": "Tests/AgentDeckTests/MacLightSelectionTests.swift:275-310",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightSelectionComponentTests/testMacLightRemovingOrUncheckingTheLastChoiceReturnsToPrimaryEvenAfterReconnect",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightSelectionComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialEndsAfterElapsedSecondsDespiteWallClockAdjustments",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:10-26",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightTrialEndsAfterElapsedSecondsDespiteWallClockAdjustments",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialContinuesThroughRegisteredMenuSurfaceWithIconAndSettingsHidden",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:27-63",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialContinuesThroughRegisteredMenuSurfaceWithIconAndSettingsHidden",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialWithUnreadErrorUsesLatestEnabledRulesAndMasterSwitchAtExpiry",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:64-100",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialWithUnreadErrorUsesLatestEnabledRulesAndMasterSwitchAtExpiry",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialOnChosenDisplayContinuesOnPrimaryUntilTheOriginalDeadline",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:101-155",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialOnChosenDisplayContinuesOnPrimaryUntilTheOriginalDeadline",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialRespectsMotionAndTransparencyWithoutPausingItsDeadline",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:156-189",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialRespectsMotionAndTransparencyWithoutPausingItsDeadline",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialEndsInStandbyWhenTheQuestionWasResolvedAndWindowPreviewStaysLocal",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:190-223",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialEndsInStandbyWhenTheQuestionWasResolvedAndWindowPreviewStaysLocal",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialKeepsWaitingFlashProgressWhenAnErrorArrivesAndClears",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:224-258",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialKeepsWaitingFlashProgressWhenAnErrorArrivesAndClears",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialFromWelcomeDoesNotReplayAnExistingWaitingFlash",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:259-287",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialFromWelcomeDoesNotReplayAnExistingWaitingFlash",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialKeepsItsColorWhileApprovalAndNewErrorsUpdateBadgeQueueAndNotifications",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:288-336",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialKeepsItsColorWhileApprovalAndNewErrorsUpdateBadgeQueueAndNotifications",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-screen-trial",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacLightTrialUsesSelectedScreensEvenWhenDisabledAndLeavesPreferencesAlone",
+      "legacySource": "Tests/AgentDeckTests/MacLightTrialTests.swift:337-390",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacLightTrialComponentTests/testMacLightTrialUsesSelectedScreensEvenWhenDisabledAndLeavesPreferencesAlone",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacLightTrialComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-menubar-settings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSidebarOpensMacStripEditorWithoutT3OrKeyboard",
+      "legacySource": "Tests/AgentDeckTests/MacMenuBarSettingsTests.swift:73-85",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacMenuBarSettingsComponentTests/testSidebarOpensMacStripEditorWithoutT3OrKeyboard",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacMenuBarSettingsComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-menubar-settings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testGeneralEditsOnlyTheMenuBarIconAndMacStripSwitchPersistsIndependently",
+      "legacySource": "Tests/AgentDeckTests/MacMenuBarSettingsTests.swift:86-117",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacMenuBarSettingsComponentTests/testGeneralEditsOnlyTheMenuBarIconAndMacStripSwitchPersistsIndependently",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacMenuBarSettingsComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-menubar-settings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacStripEditorPersistsPresetScreenPriorityAndTransitionWithoutKeyboard",
+      "legacySource": "Tests/AgentDeckTests/MacMenuBarSettingsTests.swift:118-161",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacMenuBarSettingsComponentTests/testMacStripEditorPersistsPresetScreenPriorityAndTransitionWithoutKeyboard",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacMenuBarSettingsComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-menubar-settings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testReselectingHighlightedSearchResultScrollsToItAgain",
+      "legacySource": "Tests/AgentDeckTests/MacMenuBarSettingsTests.swift:162-186",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacMenuBarSettingsComponentTests/testReselectingHighlightedSearchResultScrollsToItAgain",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacMenuBarSettingsComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-menubar-settings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testMacStripSearchHighlightsVisibleControlsBelowFixedPreviewAtAllSettingsSizes",
+      "legacySource": "Tests/AgentDeckTests/MacMenuBarSettingsTests.swift:187-228",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacMenuBarSettingsComponentTests/testMacStripSearchHighlightsVisibleControlsBelowFixedPreviewAtAllSettingsSizes",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacMenuBarSettingsComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-menubar-settings",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testPopoverMacStripSettingsReusesSettingsWindowWithoutOpeningDashboard",
+      "legacySource": "Tests/AgentDeckTests/MacMenuBarSettingsTests.swift:229-301",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.MacMenuBarSettingsComponentTests/testPopoverMacStripSettingsReusesSettingsWindowWithoutOpeningDashboard",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/MacMenuBarSettingsComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Decoupled from extension SettingsConsolidationAndFocusTests into standalone XCTestCase in target layer; all baseline assertions and historical regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testJoiningAndLeavingDuringBreathingKeepsEveryScreenInPhase",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:56-77",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testJoiningAndLeavingDuringBreathingKeepsEveryScreenInPhase",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testReduceMotionKeepsAllScreensStaticAndResumesAtTheCurrentPhase",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:78-96",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testReduceMotionKeepsAllScreensStaticAndResumesAtTheCurrentPhase",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testSweepUsesRelativePositionAfterResizingMovingAndRestoringScreens",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:97-123",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testSweepUsesRelativePositionAfterResizingMovingAndRestoringScreens",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testFlashFinishesOnceAcrossReconnectsUntilANewQuestionOrHigherPriorityAlert",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:124-164",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testFlashFinishesOnceAcrossReconnectsUntilANewQuestionOrHigherPriorityAlert",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testFullScreenAndBrightnessChangesDoNotRestartFlashesEvenWithOnlyCounts",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:165-205",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testFullScreenAndBrightnessChangesDoNotRestartFlashesEvenWithOnlyCounts",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testMacLightFullScreenTransitionSettlesWithoutReplayingAFinishedFlash",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:206-243",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testMacLightFullScreenTransitionSettlesWithoutReplayingAFinishedFlash",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "mac-light-playback-sync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightPlaybackTests/testNewScreenJoinsTheTransitionToTheHighestEnabledState",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightPlaybackTests.swift:244-281",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testNewScreenJoinsTheTransitionToTheHighestEnabledState",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testMenuBarIconAndScreenLightStripAreIndependentAndMigrateLegacyLightBarStyle",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:8-75",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testMenuBarIconAndScreenLightStripAreIndependentAndMigrateLegacyLightBarStyle",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testMenuBarLightingIsIndependentFromMade90LightingAndMigratesLegacyPreferences",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:76-128",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testMenuBarLightingIsIndependentFromMade90LightingAndMigratesLegacyPreferences",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testLightAndMenuCountFollowConfiguredLightingPriorityOrder",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:129-173",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testLightAndMenuCountFollowConfiguredLightingPriorityOrder",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testQuietStatesAndDisabledLightsDoNotCreateABackdrop",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:174-213",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testQuietStatesAndDisabledLightsDoNotCreateABackdrop",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testTopLightUses24PointsAcrossTheFullScreenWidthRegardlessOfMenuBarHeight",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:214-225",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.ScreenDisplayLayoutAndIdentityUnitTests/testTopLightUses24PointsAcrossTheFullScreenWidthRegardlessOfMenuBarHeight",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/ScreenDisplayLayoutAndIdentityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testAllScreensDeduplicatesIdenticalDesktopsAndPreservesEachTopEdge",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:226-235",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.ScreenDisplayLayoutAndIdentityUnitTests/testAllScreensDeduplicatesIdenticalDesktopsAndPreservesEachTopEdge",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/ScreenDisplayLayoutAndIdentityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testMultiScreenDisplayTargetFiltersSpecificScreensAllScreensAndNormalizes",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:236-306",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.ScreenDisplayLayoutAndIdentityUnitTests/testMultiScreenDisplayTargetFiltersSpecificScreensAllScreensAndNormalizes",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/ScreenDisplayLayoutAndIdentityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testStatusBarIconHonorsOrthogonalStyleAndMenuBarControllerTogglesStatusItemVisibility",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:307-372",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.MacLightPlaybackAndFullScreenIntegrationTests/testStatusBarIconHonorsOrthogonalStyleAndMenuBarControllerTogglesStatusItemVisibility",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/MacLightPlaybackAndFullScreenIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testFullHeightMenuBarLightUsesLighterOverlayBeforeMacOS26",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:373-406",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testFullHeightMenuBarLightUsesLighterOverlayBeforeMacOS26",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testPanelLeavesMenuInputAloneAndHonorsReduceMotion",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:407-437",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testPanelLeavesMenuInputAloneAndHonorsReduceMotion",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "menubar-light-core",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.MenuBarLightTests/testOpticalLightBarNSViewRunsPureGPUAnimationsWithoutTimersAndSwitchesToDirectFrameStreaming",
+      "legacySource": "Tests/AgentDeckTests/MenuBarLightTests.swift:438-554",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testOpticalLightBarNSViewRunsPureGPUAnimationsWithoutTimersAndSwitchesToDirectFrameStreaming",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testDeckStoreBroadcastsUnifiedSnapshotToDisplaySurfacesAndMigratesLegacyFollowSlot",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:13-183",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testDeckStoreBroadcastsUnifiedSnapshotToDisplaySurfacesAndMigratesLegacyFollowSlot",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testCachedSingleDeviceFrameCannotClearNewPresenceConflict",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:184-205",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testCachedSingleDeviceFrameCannotClearNewPresenceConflict",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testFreshSingleInterfaceProbeClearsCachedConflictDuringNativeIdle",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:206-235",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testFreshSingleInterfaceProbeClearsCachedConflictDuringNativeIdle",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testTransitionDemoAdvancesFromNativeIdleWithoutAnOpenKeyboardConnection",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:236-257",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testTransitionDemoAdvancesFromNativeIdleWithoutAnOpenKeyboardConnection",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testMade90AmbientDisplaySurfaceProjectsSingleGlobalPriorityStateAndConfigurableFinishedRule",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:258-401",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testMade90AmbientDisplaySurfaceProjectsSingleGlobalPriorityStateAndConfigurableFinishedRule",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testOptionalMade90KeyMatrixModeDrivesBoundIndicatorKeysQuietBackgroundAndRestoresFactoryBacklight",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:402-529",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testOptionalMade90KeyMatrixModeDrivesBoundIndicatorKeysQuietBackgroundAndRestoresFactoryBacklight",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-display-surface-seams",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket4SeamsTests/testGraphicalDisplaySurfacesProjectTwelveConcurrentCrossHarnessSessionsWithoutSixItemTruncation",
+      "legacySource": "Tests/AgentDeckTests/Ticket4SeamsTests.swift:530-686",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testGraphicalDisplaySurfacesProjectTwelveConcurrentCrossHarnessSessionsWithoutSixItemTruncation",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testMenuBarLightDisabledTopRuleFallsThroughToNextEnabledState",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:41-125",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testMenuBarLightDisabledTopRuleFallsThroughToNextEnabledState",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testMenuBarSemanticToneAndAmbientStateKeyRoundTrip",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:126-141",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testMenuBarSemanticToneAndAmbientStateKeyRoundTrip",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testHotkeyCenterBindPerformsSingleSyncWithoutReentrancyStorm",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:142-185",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testHotkeyCenterBindPerformsSingleSyncWithoutReentrancyStorm",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testMacHotkeyPlatformBackendCallbackBoxIsSafeAfterBackendDeallocation",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:186-219",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testMacHotkeyPlatformBackendCallbackBoxIsSafeAfterBackendDeallocation",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testAmbientLiveStateIsolates25HzRGBFramesFromLowFrequencyStatusObservers",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:220-276",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testAmbientLiveStateIsolates25HzRGBFramesFromLowFrequencyStatusObservers",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testLocalAmbientPreviewModelDrivesTimerOnlyWhenVisibleAndAnimating",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:277-309",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testLocalAmbientPreviewModelDrivesTimerOnlyWhenVisibleAndAnimating",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testPopoverInteractionModelMemoizesPartitionsAndMatchesRenderedListWhenProjectFilterStales",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:310-401",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testPopoverInteractionModelMemoizesPartitionsAndMatchesRenderedListWhenProjectFilterStales",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-and-ui-hardware-fixes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave1UIHardwareFixesTests/testQuickSwitcherFocusTriggerIncrementsOnPresentationAndConfirmationControllerHasNoIdleSubscription",
+      "legacySource": "Tests/AgentDeckTests/Wave1UIHardwareFixesTests.swift:402-431",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testQuickSwitcherFocusTriggerIncrementsOnPresentationAndConfirmationControllerHasNoIdleSubscription",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testDebouncedPreferenceDraftCoalescesRapidEditsIntoSingleCommit",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:13-49",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDebouncedPreferenceDraftCoalescesRapidEditsIntoSingleCommit",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testDebouncedPreferenceDraftRevertingToBaselineCancelsPendingSaveWithoutCommit",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:50-74",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDebouncedPreferenceDraftRevertingToBaselineCancelsPendingSaveWithoutCommit",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testDebouncedPreferenceDraftGatesExternalSyncWhileEditingAndAdoptsWhenClean",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:75-125",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDebouncedPreferenceDraftGatesExternalSyncWhileEditingAndAdoptsWhenClean",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testDebouncedPreferenceDraftImmediateFlushAndCommitAreIdempotent",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:126-182",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDebouncedPreferenceDraftImmediateFlushAndCommitAreIdempotent",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testDebouncedPreferenceDraftCancelsPendingSaveOnDeinit",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:183-206",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDebouncedPreferenceDraftCancelsPendingSaveOnDeinit",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testDebouncedPreferenceDraftNormalizesLightingConfigAndPersistsViaDeckStore",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:207-239",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testDebouncedPreferenceDraftNormalizesLightingConfigAndPersistsViaDeckStore",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testLightingTransitionPresetCanonicalValuesAndRoundTrip",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:240-305",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testLightingTransitionPresetCanonicalValuesAndRoundTrip",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testAmbientSpeedPresetQuantizationRoundTripAndLabels",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:306-360",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testAmbientSpeedPresetQuantizationRoundTripAndLabels",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-primitives-and-presets",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2LightingPrimitivesTests/testViewInitializersRemainCompatibleAndDraftAvoidsSpuriousEmissions",
+      "legacySource": "Tests/AgentDeckTests/Wave2LightingPrimitivesTests.swift:361-391",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testViewInitializersRemainCompatibleAndDraftAvoidsSpuriousEmissions",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-key-bijection-and-runtime",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3ModularizationTests/testDeckKeyCodeAndPreferencesLegacyMade90KeyJSONRoundTrip",
+      "legacySource": "Tests/AgentDeckTests/Wave3ModularizationTests.swift:17-112",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDeckKeyCodeAndPreferencesLegacyMade90KeyJSONRoundTrip",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-key-bijection-and-runtime",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3ModularizationTests/testDeckKeyCodeAndMade90KeyExhaustive97KeyBijection",
+      "legacySource": "Tests/AgentDeckTests/Wave3ModularizationTests.swift:113-143",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testDeckKeyCodeAndMade90KeyExhaustive97KeyBijection",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-key-bijection-and-runtime",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3ModularizationTests/testDeviceAgnosticDeckSurfaceSnapshotRoundTripsThroughMade90LightingAdapter",
+      "legacySource": "Tests/AgentDeckTests/Wave3ModularizationTests.swift:144-218",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testDeviceAgnosticDeckSurfaceSnapshotRoundTripsThroughMade90LightingAdapter",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-key-bijection-and-runtime",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3ModularizationTests/testMacAppActivationSkipsRunningApplicationsOffMainAndFallsBackToLaunchServicesAndApplicationsScan",
+      "legacySource": "Tests/AgentDeckTests/Wave3ModularizationTests.swift:219-300",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testMacAppActivationSkipsRunningApplicationsOffMainAndFallsBackToLaunchServicesAndApplicationsScan",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "made90-key-bijection-and-runtime",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3ModularizationTests/testT3EnabledStateReachesThePreferencesSlice",
+      "legacySource": "Tests/AgentDeckTests/Wave3ModularizationTests.swift:301-319",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.LightingSupportingRuntimeIntegrationTests/testT3EnabledStateReachesThePreferencesSlice",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/LightingSupportingRuntimeIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Migrated to target layer using isolated in-memory stores, controllable screen snapshots, and mock HID transport; all assertions and regression checks preserved."
+    },
+    {
+      "scenarioId": "lighting-presets-and-restore-defaults",
+      "status": "added",
+      "legacyCaseId": null,
+      "legacySource": null,
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.LightingConfigAndSignalPriorityUnitTests/testLightingPresetSwitchAndRestoreDefaultsPreserveDeviceIndependence",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/LightingConfigAndSignalPriorityUnitTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Added for #85 AC #1: L1 pure rule assertions for preset switching and restoring defaults independently across MADE90 and Mac Top Light."
+    },
+    {
+      "scenarioId": "lighting-presets-and-restore-defaults",
+      "status": "added",
+      "legacyCaseId": null,
+      "legacySource": null,
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.Made90LightingAdapterIntegrationTests/testMockMade90AdapterRecordsExactRequestCountPresetSwitchRestoreDefaultsAndZeroPostStopWrites",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/Made90LightingAdapterIntegrationTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Added for #85 AC #1: L2 mock MADE90 device verification of exact packet payload, request count, preset switch, restore defaults, and zero post-stop writes."
+    },
+    {
+      "scenarioId": "lighting-presets-and-restore-defaults",
+      "status": "added",
+      "legacyCaseId": null,
+      "legacySource": null,
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.LightingStudioComponentTests/testOffscreenLightingEditorsRestoreDefaultsIndependentlyViaButtons",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/LightingStudioComponentTests.swift"
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0,
+      "notes": "Added for #85 AC #1: L3 offscreen UI button verification for restoring Mac Top Light and MADE90 lighting defaults independently without activating foreground windows."
+    }
+  ]
+}
