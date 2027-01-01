@@ -150,6 +150,7 @@ async function runSwiftSuite({
   const childEnv = {
     ...process.env,
     AGENTDECK_XCTEST_EVENTS_PATH: eventsPath,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
   }
   if (nodeV8CoverageDir) {
     childEnv.NODE_V8_COVERAGE = nodeV8CoverageDir
@@ -193,6 +194,7 @@ async function runSwiftSuite({
         const retryEnv = {
           ...process.env,
           AGENTDECK_XCTEST_EVENTS_PATH: retryEventsPath,
+          AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
         const retryRun = await spawnCapture(
           swiftBin,
@@ -272,6 +274,7 @@ async function runNodeSuite({
   const childEnv = {
     ...process.env,
     AGENTDECK_NODE_EVENTS_PATH: eventsPath,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
   }
   delete childEnv.NODE_TEST_CONTEXT
   if (nodeV8CoverageDir) {
@@ -316,6 +319,7 @@ async function runNodeSuite({
         const retryEnv = {
           ...process.env,
           AGENTDECK_NODE_EVENTS_PATH: retryEventsPath,
+          AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
         delete retryEnv.NODE_TEST_CONTEXT
         if (nodeV8CoverageDir) {
