@@ -7,6 +7,7 @@ import { renderHtmlReport } from './html-report.mjs'
 import { DEFAULT_NODE_SUITES, buildManifest } from './inventory.mjs'
 import { isRetryableUITimeout, reconcileRun } from './reconcile.mjs'
 import { sanitizeReport } from './sanitize.mjs'
+import { collectSwiftCoverage, resolveSwiftCodecovPath } from './swift-coverage.mjs'
 
 const nodeEventReporterPath = fileURLToPath(new URL('./node-event-reporter.mjs', import.meta.url))
 const nodeExecHookPath = fileURLToPath(new URL('./node-exec-hook.mjs', import.meta.url))
@@ -131,8 +132,12 @@ async function runSwiftSuite({
   maxUiRetries,
   eventsDir,
   suiteIndex,
+  enableCodeCoverage = false,
 }) {
   const swiftArgs = ['test', '--skip-build']
+  if (enableCodeCoverage) {
+    swiftArgs.push('--enable-code-coverage')
+  }
   const totalSwiftSuites = manifest.suites.filter(s => s.runner === 'swift').length
   if (filter) {
     const swiftFilter = filter.startsWith('swift:')
@@ -369,13 +374,20 @@ export async function runUnifiedTests({
   htmlOut = DEFAULT_HTML_OUT,
   maxUiRetries = 1,
   quiet = false,
+  coverage = null,
+  coverageBase = null,
+  swiftCoverageScope = null,
+  swiftCoverageOut = null,
+  reproduceCommand = null,
 } = {}) {
   const normalizedSuites = suites.length > 0 ? suites : ['all']
+  const swiftCoverageEnabled = coverage === 'all' || coverage === 'swift'
   const manifest = await buildManifest({
     cwd,
     suites: normalizedSuites,
     filter,
     skipBuild,
+    enableCodeCoverage: swiftCoverageEnabled,
     commit,
     nodeSuites,
     swiftBin,
@@ -385,6 +397,7 @@ export async function runUnifiedTests({
   const manifestAbs = manifestOut ? resolve(cwd, manifestOut) : null
   const runAbs = runOut ? resolve(cwd, runOut) : null
   const htmlAbs = htmlOut ? resolve(cwd, htmlOut) : null
+  const swiftCovAbs = swiftCoverageOut ? resolve(cwd, swiftCoverageOut) : null
 
   // Always write pre-run manifest BEFORE running any test suite
   if (manifestAbs) {
@@ -395,12 +408,15 @@ export async function runUnifiedTests({
     manifestPath: portablePath(cwd, manifestAbs),
     jsonReportPath: portablePath(cwd, runAbs),
     htmlReportPath: portablePath(cwd, htmlAbs),
+    ...(swiftCovAbs ? { swiftCoveragePath: portablePath(cwd, swiftCovAbs) } : {}),
   }
 
   const runnableSwiftSuites = manifest.suites.filter(s => s.runner === 'swift' && s.status === 'ok' && s.selectedCount > 0)
   const runnableNodeSuites = manifest.suites.filter(s => s.runner === 'node' && s.status === 'ok' && s.selectedCount > 0)
 
   const suiteExecutions = []
+  const swiftCodecovExports = []
+  const swiftCodecovPaths = []
   const eventsDir = await mkdtemp(join(tmpdir(), 'agentdeck-test-events-'))
 
   try {
@@ -417,8 +433,22 @@ export async function runUnifiedTests({
         maxUiRetries,
         eventsDir,
         suiteIndex: i,
+        enableCodeCoverage: swiftCoverageEnabled,
       })
       suiteExecutions.push(execResult)
+
+      if (swiftCoverageEnabled && !execResult.spawnError) {
+        const { path: codecovPath } = resolveSwiftCodecovPath({ cwd, swiftBin })
+        if (codecovPath) {
+          swiftCodecovPaths.push(codecovPath)
+          try {
+            const rawCodecov = await readFile(codecovPath, 'utf8')
+            swiftCodecovExports.push(JSON.parse(rawCodecov))
+          } catch {
+            // Unreadable codecov JSON leaves affected modules explicitly marked uncollected
+          }
+        }
+      }
     }
 
     for (let i = 0; i < runnableNodeSuites.length; i += 1) {
@@ -445,11 +475,31 @@ export async function runUnifiedTests({
     artifacts,
   })
 
+  if (swiftCoverageEnabled) {
+    const swiftCoverage = await collectSwiftCoverage({
+      cwd,
+      swiftBin,
+      codecovExports: swiftCodecovExports,
+      codecovPaths: [...new Set(swiftCodecovPaths)],
+      baseRef: coverageBase,
+      scopeConfigPath: swiftCoverageScope,
+      command: reproduceCommand ?? `./test.sh --coverage ${coverage}${coverageBase ? ` --coverage-base ${coverageBase}` : ''}`,
+      commit: manifest.commit,
+    })
+    rawReport.coverage = {
+      ...(rawReport.coverage ?? {}),
+      swift: swiftCoverage,
+    }
+  }
+
   const report = sanitizeReport(rawReport, { cwd })
   const html = renderHtmlReport(report)
 
   if (runAbs) {
     await writeJsonFile(runAbs, report)
+  }
+  if (swiftCovAbs && report.coverage?.swift) {
+    await writeJsonFile(swiftCovAbs, report.coverage.swift)
   }
   if (htmlAbs) {
     await writeTextFile(htmlAbs, html)
