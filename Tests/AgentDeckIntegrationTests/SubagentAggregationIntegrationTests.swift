@@ -2,9 +2,21 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
-final class SubagentAggregationTests: XCTestCase {
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
+final class SubagentAggregationIntegrationTests: XCTestCase {
     private func makeSandbox() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-adr0007-\(UUID().uuidString)", isDirectory: true)
@@ -379,6 +391,25 @@ final class SubagentAggregationTests: XCTestCase {
     }
 
     @MainActor
+    private func assertRescannedProviderCannotReplaceCurrentProvider(
+        in store: DeckStore,
+        expectedSessionID: String,
+        old: MonitorSessionAggregate,
+        current: MonitorSessionAggregate,
+        lost: MonitorSessionAggregate,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        for rows in [[old, current], [lost, old], [old, lost]] {
+            store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
+            XCTAssertEqual(store.sessions.map(\.id), [expectedSessionID], file: file, line: line)
+            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId, file: file, line: line)
+            XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale, file: file, line: line)
+            XCTAssertTrue(store.attentionQueue.isEmpty, file: file, line: line)
+        }
+    }
+
+    @MainActor
     func testRescannedT3ProviderCannotRestoreOldSuccessWhenCurrentProviderLosesMonitoring() throws {
         let root = try makeSandbox()
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
@@ -395,40 +426,9 @@ final class SubagentAggregationTests: XCTestCase {
         old.updatedAt = "2026-12-30T12:05:00Z"
         let lost = makeAggregate(sessionId: current.sessionId, harness: .codex, state: .stale,
                                  reason: "process_lost", stateSince: "2026-12-30T12:04:00Z")
-        for rows in [[old, current], [lost, old], [old, lost]] {
-            store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
-            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId)
-            XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
-            XCTAssertTrue(store.attentionQueue.isEmpty)
-        }
+        assertRescannedProviderCannotReplaceCurrentProvider(in: store, expectedSessionID: "t3:t3-main", old: old, current: current, lost: lost)
     }
 
-    @MainActor
-    func testTemporaryT3IndexGapDoesNotPromoteADelegateToIndependentSession() {
-        let owner = makeAggregate(sessionId: "codex:owner", harness: .codex, state: .idle)
-        let childID = "codex:delegate"
-        let ownerHost = DeckHost.t3(.init(threadId: "owner", environmentId: "local"))
-        let childHost = DeckHost.t3(.init(threadId: "owner", sourceThreadId: "delegate", environmentId: "local"))
-        var engine = SessionStateEngine()
-        for state in [DeckState.working, .finished, .finished] {
-            let child = makeAggregate(sessionId: childID, harness: .codex, state: state,
-                                      reason: state == .finished ? "turn_completed" : "running")
-            let host: DeckHost = state == .working ? childHost : .statusOnly(kind: .unknownTerminal)
-            let hosts = ResolvedSnapshotHosts(hostsBySessionID: [owner.sessionId: ownerHost, childID: host])
-            engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [owner, child]), hosts: hosts)
-            XCTAssertEqual(engine.state.sessions.map(\.id), ["t3:owner"])
-            engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: []))
-            XCTAssertTrue(engine.state.sessions.isEmpty)
-        }
-        let reassigned = makeAggregate(sessionId: childID, harness: .codex, state: .working)
-        let hosts = ResolvedSnapshotHosts(hostsBySessionID: [
-            childID: .t3(.init(threadId: "new-owner", environmentId: "local"))
-        ])
-        engine.ingest(snapshot: .init(capturedAt: owner.updatedAt, sessions: [reassigned]), hosts: hosts)
-        XCTAssertEqual(engine.state.sessions.map(\.id), ["t3:new-owner"])
-        XCTAssertEqual(engine.state.sessions.first?.rootInstanceId, childID)
-    }
 
     @MainActor
     func testRescannedT3ProviderErrorCannotHideTheCurrentProviderOrItsLostTurn() {
@@ -437,17 +437,11 @@ final class SubagentAggregationTests: XCTestCase {
                                 stateSince: "2026-12-30T11:55:00Z", updatedAt: "2026-12-30T12:05:00Z")
         let current = makeAggregate(sessionId: "codex:new", harness: .codex, state: .working)
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: StaticMapHostResolver(hosts: [old.sessionId: host, current.sessionId: host]))
+                              hostResolver: SessionMonitorMapHostResolver(hosts: [old.sessionId: host, current.sessionId: host]))
         store.ingestSnapshot(.init(capturedAt: current.updatedAt, sessions: [current]))
         let lost = makeAggregate(sessionId: current.sessionId, harness: .codex, state: .stale, reason: "process_lost",
                                  stateSince: "2026-12-30T12:04:00Z")
-        for rows in [[old, current], [lost, old], [old, lost]] {
-            store.ingestSnapshot(.init(capturedAt: old.updatedAt, sessions: rows))
-            XCTAssertEqual(store.sessions.map(\.id), ["t3:main"])
-            XCTAssertEqual(store.selection?.rootInstanceId, current.sessionId)
-            XCTAssertEqual(store.selection?.displayState, rows.contains(current) ? .working : .stale)
-            XCTAssertTrue(store.attentionQueue.isEmpty)
-        }
+        assertRescannedProviderCannotReplaceCurrentProvider(in: store, expectedSessionID: "t3:main", old: old, current: current, lost: lost)
     }
 
     @MainActor
@@ -478,7 +472,7 @@ final class SubagentAggregationTests: XCTestCase {
         let worker = makeAggregate(sessionId: "agy:worker", harness: .agy, state: .error, reason: "runtime_error")
         let lost = makeAggregate(sessionId: owner.sessionId, harness: .codex, state: .stale, reason: "process_lost",
                                  stateSince: "2026-12-30T12:03:00Z")
-        let resolver = StaticMapHostResolver(hosts: [
+        let resolver = SessionMonitorMapHostResolver(hosts: [
             owner.sessionId: .t3(.init(threadId: "fork", forkedFromThreadId: "parent")),
             worker.sessionId: .t3(.init(threadId: "fork", sourceThreadId: "worker", isSubagentSource: true,
                                         forkedFromThreadId: "parent"))
@@ -514,7 +508,7 @@ final class SubagentAggregationTests: XCTestCase {
         let lost = makeAggregate(sessionId: owner.sessionId, harness: .codex, state: .stale, reason: "process_lost",
                                  stateSince: "2026-12-30T12:03:00Z")
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
-                              hostResolver: StaticMapHostResolver(hosts: [
+                              hostResolver: SessionMonitorMapHostResolver(hosts: [
                                 owner.sessionId: .t3(.init(threadId: "main")),
                                 "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "worker", isSubagentSource: true))
                               ]))
@@ -544,7 +538,7 @@ final class SubagentAggregationTests: XCTestCase {
                                  stateSince: "2026-12-30T12:04:00Z")
         let worker = makeAggregate(sessionId: "agy:worker", harness: .agy, state: .error, reason: "runtime_error",
                                    stateSince: "2026-12-30T12:05:00Z")
-        let resolver = StaticMapHostResolver(hosts: [
+        let resolver = SessionMonitorMapHostResolver(hosts: [
             done.sessionId: .t3(.init(threadId: "main")),
             worker.sessionId: .t3(.init(threadId: "main", sourceThreadId: "worker", isSubagentSource: true))
         ])

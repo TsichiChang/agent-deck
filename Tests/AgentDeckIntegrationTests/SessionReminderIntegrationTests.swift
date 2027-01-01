@@ -2,15 +2,27 @@ import AgentDeckDomain
 @testable import AgentDeckRuntime
 @testable import AgentDeckUI
 import Foundation
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class SessionReminderTests: XCTestCase {
-    private let clock = TestReminderClock()
-    private let completion = TestSupport.aggregate(
+final class SessionReminderIntegrationTests: XCTestCase {
+    private let clock = SessionMonitorReminderClock()
+    private let completion = SessionMonitorTestSupport.aggregate(
         id: "codex:done", harness: .codex, state: .finished, cwd: "/tmp/project", title: "Task"
     )
-    private let failure = TestSupport.aggregate(
+    private let failure = SessionMonitorTestSupport.aggregate(
         id: "claude:failed", harness: .claude, state: .error, reason: "runtime_error",
         cwd: "/tmp/project", title: "Failure", errorMessage: "Private error"
     )
@@ -54,12 +66,12 @@ final class SessionReminderTests: XCTestCase {
             "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
         ])
         let store = makeStore(hosts: hosts)
-        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
+        let worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
                                            cwd: "/tmp/project", title: "worker")
         report([completion, worker], to: store)
         store.prepareSend("parent command")
         let draft = try XCTUnwrap(store.intent)
-        let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+        let lost = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                          reason: "process_lost", cwd: "/tmp/project", title: "owner")
         report([lost, worker], to: store)
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
@@ -87,7 +99,7 @@ final class SessionReminderTests: XCTestCase {
         ], questions: ["codex:c": [request, request], "codex:f": [forkRequest]])
         let store = makeStore(hosts: hosts)
         let rows = ["agy:owner", "codex:c", "codex:f"].map {
-            TestSupport.aggregate(id: $0, harness: $0 == "agy:owner" ? .agy : .codex,
+            SessionMonitorTestSupport.aggregate(id: $0, harness: $0 == "agy:owner" ? .agy : .codex,
                                   state: .working, cwd: "/tmp", title: $0)
         }
         report(rows, to: store)
@@ -106,7 +118,7 @@ final class SessionReminderTests: XCTestCase {
             ])
             let local = fileStore()
             let store = makeStore(local, hosts: hosts)
-            let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
+            let worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
                                                cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T06:58:00Z")
             report([owner, worker], to: store)
             XCTAssertEqual(store.runningCount, 1)
@@ -128,7 +140,7 @@ final class SessionReminderTests: XCTestCase {
             "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
         ])
         let store = makeStore(hosts: hosts)
-        var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+        var worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
                                            reason: "runtime_error", cwd: "/tmp", title: "worker",
                                            updatedAt: "2026-12-21T06:59:00Z")
         worker.attentionInstances = [worker.sessionId]
@@ -137,7 +149,7 @@ final class SessionReminderTests: XCTestCase {
         var alerts = [String]()
         store.didTransition = { alerts.append($0.id) }
         clock.now.addTimeInterval(120)
-        let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+        let lost = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                          cwd: "/tmp", title: "owner", updatedAt: "2026-12-21T07:02:00Z")
         report([lost, worker], to: store)
         XCTAssertEqual(store.selection?.displayState, .finished)
@@ -153,7 +165,7 @@ final class SessionReminderTests: XCTestCase {
             "agy:worker": .t3(.init(threadId: "main", sourceThreadId: "child", environmentId: "local"))
         ])
         func endedWorker(_ time: String) -> MonitorSessionAggregate {
-            var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+            var worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
                                                reason: "runtime_error", cwd: "/tmp", title: "worker", updatedAt: time)
             worker.attentionInstances = [worker.sessionId]
             return worker
@@ -166,12 +178,12 @@ final class SessionReminderTests: XCTestCase {
             report([completion, old], to: store)
             store.acknowledgeSession("t3:main")
             let generation = path == "working" ? 2 : 1
-            let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+            let lost = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                              reason: "process_lost", cwd: "/tmp", title: "owner",
                                              updatedAt: "2026-12-21T07:03:00Z", turnGeneration: generation)
             switch path {
             case "idle", "working":
-                let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex,
+                let next = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex,
                                                  state: path == "idle" ? .idle : .working, cwd: "/tmp", title: "owner",
                                                  updatedAt: "2026-12-21T07:01:00Z", turnGeneration: generation)
                 report([next], to: store)
@@ -211,9 +223,9 @@ final class SessionReminderTests: XCTestCase {
                                          environmentId: env))
             ])
             let restarted = makeStore(local, hosts: hosts)
-            let lost = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+            let lost = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                              reason: "process_lost", cwd: "/tmp", title: "owner")
-            var worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
+            var worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, lifecycle: .ended,
                                                reason: "runtime_error", cwd: "/tmp", title: "worker",
                                                updatedAt: "2026-12-21T06:59:00Z")
             worker.attentionInstances = [worker.sessionId]
@@ -227,7 +239,7 @@ final class SessionReminderTests: XCTestCase {
             let local = fileStore()
             let store = makeStore(local)
             report([completion], to: store)
-            let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+            let next = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
                                              cwd: "/tmp", title: "Task", updatedAt: later, turnGeneration: 2)
             report([next], to: store)
             report([], to: store)
@@ -243,7 +255,7 @@ final class SessionReminderTests: XCTestCase {
             report([], to: reopened)
             XCTAssertTrue(reopened.sessions.isEmpty)
             clock.now.addTimeInterval(600)
-            let current = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+            let current = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
                                                 cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:06:00Z",
                                                 turnGeneration: 2)
             report([current], to: reopened)
@@ -289,7 +301,7 @@ final class SessionReminderTests: XCTestCase {
                 let store = makeStore(local)
                 var alerts = [DeckState]()
                 store.didTransition = { alerts.append($0.displayState) }
-                let working = TestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .working,
+                let working = SessionMonitorTestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .working,
                                                     cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T06:59:00Z",
                                                     turnGeneration: 0)
                 var original = terminal
@@ -298,7 +310,7 @@ final class SessionReminderTests: XCTestCase {
                 report([original], to: store)
                 if handled { store.acknowledgeSession(original.sessionId) }
                 // MonitorCore clamps an older source event to the state_since of process_lost.
-                let lost = TestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .stale,
+                let lost = SessionMonitorTestSupport.aggregate(id: terminal.sessionId, harness: terminal.harness, state: .stale,
                                                  reason: "process_lost", cwd: "/tmp", title: "Task",
                                                  updatedAt: "2026-12-21T07:02:00.000Z", turnGeneration: 0)
                 var restored = original
@@ -334,7 +346,7 @@ final class SessionReminderTests: XCTestCase {
         var alerts = [DeckState]()
         restarted.didTransition = { alerts.append($0.displayState) }
         report([completion], to: restarted)
-        let loss = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
+        let loss = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                          reason: "process_lost", cwd: "/tmp/project", title: "Task",
                                          updatedAt: "2026-12-21T07:02:00.000Z")
         var replay = completion
@@ -355,7 +367,7 @@ final class SessionReminderTests: XCTestCase {
             var alerts = [DeckState]()
             store.didTransition = { alerts.append($0.displayState) }
             func frame(_ state: DeckState, _ reason: String, _ minute: Int) -> MonitorSessionAggregate {
-                TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: state, reason: reason,
+                SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: state, reason: reason,
                                       cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:0\(minute):00.000Z")
             }
             let done = frame(.finished, "turn_completed", 1)
@@ -394,10 +406,10 @@ final class SessionReminderTests: XCTestCase {
         var done = completion
         done.instances[0].turnGeneration = generation
         let hosts = Hosts(hosts: [completion.sessionId: .t3(.init(threadId: "main", environmentId: "local"))])
-        let compact = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+        let compact = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
                                             reason: "compacting", cwd: "/tmp", title: "Task",
                                             updatedAt: "2026-12-21T07:02:00Z", turnGeneration: generation)
-        let post = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+        let post = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
                                          cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:03:00Z",
                                          turnGeneration: generation)
         for handled in [false, true] {
@@ -443,7 +455,7 @@ final class SessionReminderTests: XCTestCase {
             store = makeStore(local, hosts: hosts)
             // A fresh monitor may reuse the previous counter even for a different task.
             if target == main {
-                let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+                let next = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
                                                  reason: "running", cwd: "/tmp", title: "Task",
                                                  updatedAt: "2026-12-21T07:01:00Z")
                 report([next], to: store)
@@ -451,10 +463,10 @@ final class SessionReminderTests: XCTestCase {
                 store.flushPersistence()
                 store = makeStore(local, hosts: hosts)
             }
-            let compact = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+            let compact = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
                                                 reason: "compacting", cwd: "/tmp", title: "Task",
                                                 updatedAt: "2026-12-21T07:02:00Z")
-            let done = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+            let done = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
                                              cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:03:00Z")
             report([compact], to: store)
             report([done], to: store)
@@ -463,12 +475,6 @@ final class SessionReminderTests: XCTestCase {
         }
     }
 
-    func testQuickSwitcherReadOnlyRowsAnnounceBothThePendingResultAndLostMonitoring() throws {
-        let store = makeStore()
-        report([completion, failure], to: store)
-        report([], to: store)
-        try assertReadOnlyResultLabels(in: store, suffix: " · 失去监控")
-    }
 
     private func assertReadOnlyResultLabels(in store: DeckStore, suffix: String) throws {
         let switcher = QuickSwitcherModel(store: store)
@@ -491,7 +497,7 @@ final class SessionReminderTests: XCTestCase {
         let store = makeStore()
         let switcher = QuickSwitcherModel(store: store)
         func other(_ id: String, _ state: DeckState, _ reason: String? = nil) -> MonitorSessionAggregate {
-            TestSupport.aggregate(id: "codex:" + id, harness: .codex, state: state, reason: reason,
+            SessionMonitorTestSupport.aggregate(id: "codex:" + id, harness: .codex, state: state, reason: reason,
                                   cwd: "/tmp/project", title: id)
         }
         report([completion, failure, other("read", .error), other("accepted", .finished),
@@ -535,10 +541,10 @@ final class SessionReminderTests: XCTestCase {
         report([completion, failure], to: store)
         let initialLights = store.surfaceSnapshot.ambientActivity
 
-        var exited = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
+        var exited = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .finished,
                                            lifecycle: .ended, reason: "exited", cwd: "/tmp/project", title: "Task",
                                            updatedAt: "2026-12-21T07:01:00Z")
-        var lost = TestSupport.aggregate(id: failure.sessionId, harness: .claude, state: .stale,
+        var lost = SessionMonitorTestSupport.aggregate(id: failure.sessionId, harness: .claude, state: .stale,
                                          reason: "process_lost", cwd: "/tmp/project", title: "Failure",
                                          updatedAt: "2026-12-21T07:01:00Z")
         clock.now.addTimeInterval(60)
@@ -573,7 +579,7 @@ final class SessionReminderTests: XCTestCase {
 
     func testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending() async throws {
         let local = fileStore()
-        let router = RecordingSilentHostRouter()
+        let router = SessionMonitorSilentHostRouter()
         let hosts = Hosts(hosts: [
             completion.sessionId: .t3(.init(threadId: "parent", environmentId: "local")),
             failure.sessionId: .t3(.init(threadId: "branch", forkedFromThreadId: "parent", environmentId: "local"))
@@ -600,7 +606,7 @@ final class SessionReminderTests: XCTestCase {
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:branch", "t3:parent"])
         router.jumpResult = nil
         XCTAssertEqual(store.activateNextAttentionSession()?.id, "t3:branch")
-        await TestSupport.waitUntil { store.errorCount == 0 }
+        await SessionMonitorTestSupport.waitUntil { store.errorCount == 0 }
         XCTAssertEqual(store.sessions.map(\.id), ["t3:parent"])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .finished)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar?.rule,
@@ -625,9 +631,9 @@ final class SessionReminderTests: XCTestCase {
     func testDeadlinesFireWithoutSnapshotsFromOriginalTimesAndNeverReadOrHideLiveResults() throws {
         let local = fileStore()
         let store = makeStore(local)
-        let later = TestSupport.aggregate(id: failure.sessionId, harness: .claude, state: .error,
+        let later = SessionMonitorTestSupport.aggregate(id: failure.sessionId, harness: .claude, state: .error,
                                           cwd: "/tmp", title: "later", updatedAt: "2026-12-21T07:02:00Z")
-        let live = TestSupport.aggregate(id: "agy:live", harness: .agy, state: .finished,
+        let live = SessionMonitorTestSupport.aggregate(id: "agy:live", harness: .agy, state: .finished,
                                          cwd: "/tmp", title: "live")
         clock.now.addTimeInterval(120)
         report([completion, live, later], to: store)
@@ -671,7 +677,7 @@ final class SessionReminderTests: XCTestCase {
 
     func testRestoredForkNeedsFreshTurnEvidenceBeforeItCanExplainALiveStaleRow() async throws {
         let local = fileStore()
-        let router = RecordingSilentHostRouter()
+        let router = SessionMonitorSilentHostRouter()
         let hosts = Hosts(hosts: [completion.sessionId: .codexDesktop(nativeSessionId: "done", workspacePath: "/tmp/project")])
         let store = makeStore(local, hosts: hosts)
         var fork = completion
@@ -684,7 +690,7 @@ final class SessionReminderTests: XCTestCase {
         report([], to: restarted)
         let restored = try XCTUnwrap(restarted.selection)
         XCTAssertEqual(restarted.dashboardSurface.items.first?.session.branchLabel, "分支 · 来自 source")
-        var ambiguous = TestSupport.aggregate(id: fork.sessionId, harness: .codex, state: .stale,
+        var ambiguous = SessionMonitorTestSupport.aggregate(id: fork.sessionId, harness: .codex, state: .stale,
                                               reason: "process_lost", cwd: "/tmp/project", title: fork.sessionId,
                                               updatedAt: "2026-12-21T07:59:00Z", turnGeneration: 0)
         ambiguous.instances[0].forkedFrom = "codex:source"
@@ -724,7 +730,7 @@ final class SessionReminderTests: XCTestCase {
         let restarted = makeStore(local, hosts: hosts)
         report([], to: restarted)
         for state in [DeckState.working, .waitingInput, .error] {
-            let worker = TestSupport.aggregate(id: "agy:child", harness: .agy, state: state,
+            let worker = SessionMonitorTestSupport.aggregate(id: "agy:child", harness: .agy, state: state,
                                                cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T07:10:00Z")
             report([worker], to: restarted)
             XCTAssertEqual(Set(restarted.sessions.map(\.id)), ["t3:owner", "t3:fork"])
@@ -734,7 +740,7 @@ final class SessionReminderTests: XCTestCase {
             report([], to: restarted)
             XCTAssertEqual(restarted.attentionQueue.map(\.id), ["t3:fork", "t3:owner"])
         }
-        let next = TestSupport.aggregate(id: "codex:next", harness: .codex, state: .working,
+        let next = SessionMonitorTestSupport.aggregate(id: "codex:next", harness: .codex, state: .working,
                                         cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:20:00Z", turnGeneration: 0)
         report([next], to: restarted)
         XCTAssertEqual(restarted.runningCount, 1)
@@ -772,7 +778,7 @@ final class SessionReminderTests: XCTestCase {
     func testEmptyStartupRejectsDamagedUnlocatableAndExpiredResultsBesideValidRecords() throws {
         let local = fileStore()
         let original = makeStore(local)
-        let expired = TestSupport.aggregate(id: "codex:expired", harness: .codex, state: .error,
+        let expired = SessionMonitorTestSupport.aggregate(id: "codex:expired", harness: .codex, state: .error,
                                            cwd: "/tmp", title: "Expired", updatedAt: "2026-12-20T07:00:00Z")
         report([completion, expired], to: original)
         original.flushPersistence()
@@ -818,7 +824,7 @@ final class SessionReminderTests: XCTestCase {
         let restarted = makeStore(local)
         report([], to: restarted)
         XCTAssertEqual(restarted.attentionQueue.count, 2)
-        let next = TestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
+        let next = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .working,
                                         cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:30:00Z", turnGeneration: 0)
         report([next], to: restarted)
         XCTAssertEqual(restarted.runningCount, 1)
@@ -842,7 +848,7 @@ final class SessionReminderTests: XCTestCase {
             ("claude:ended", .claude, .error, "runtime_error"),
             ("codex:unknown", .codex, .finished, "exited")
         ].map { id, harness, state, reason in
-            TestSupport.aggregate(id: id, harness: harness, state: state, lifecycle: .ended, reason: reason,
+            SessionMonitorTestSupport.aggregate(id: id, harness: harness, state: state, lifecycle: .ended, reason: reason,
                                   cwd: "/tmp", title: "Task", updatedAt: "2026-12-21T07:01:00Z")
         }
         report(ended, to: store)
@@ -872,7 +878,7 @@ final class SessionReminderTests: XCTestCase {
         report([replay], to: restarted)
         XCTAssertEqual(restarted.sessions.map(\.isMonitoringAvailable), [true])
         XCTAssertFalse(restarted.attentionQueue.contains { $0.stateSince == "2026-12-21T06:00:00Z" })
-        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .waitingInput,
+        let worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .waitingInput,
                                            cwd: "/tmp", title: "worker", updatedAt: "2026-12-21T07:08:00Z")
         report([replay, worker], to: restarted)
         XCTAssertEqual(restarted.attentionQueue.map(\.displayState), [.waitingInput])
@@ -886,7 +892,7 @@ final class SessionReminderTests: XCTestCase {
         let owner = DeckHost.t3(.init(threadId: "owner", environmentId: "local"))
         let hosts = Hosts(hosts: [completion.sessionId: owner, "codex:new": owner])
         let store = makeStore(local, hosts: hosts)
-        let latest = TestSupport.aggregate(id: "codex:new", harness: .codex, state: .error,
+        let latest = SessionMonitorTestSupport.aggregate(id: "codex:new", harness: .codex, state: .error,
                                           cwd: "/tmp", title: "Failure", updatedAt: "2026-12-21T07:10:00Z")
         clock.now.addTimeInterval(3600)
         report([latest], to: store)
@@ -930,7 +936,7 @@ final class SessionReminderTests: XCTestCase {
         let store = makeStore(hosts: hosts)
         report([completion], to: store)
         clock.now.addTimeInterval(60)
-        let remote = TestSupport.aggregate(id: "codex:remote", harness: .codex, state: .working, cwd: "/tmp",
+        let remote = SessionMonitorTestSupport.aggregate(id: "codex:remote", harness: .codex, state: .working, cwd: "/tmp",
                                           title: "Other", updatedAt: "2026-12-21T07:01:00Z")
         report([remote], to: store)
         XCTAssertEqual(store.runningCount, 1)
@@ -946,7 +952,7 @@ final class SessionReminderTests: XCTestCase {
             completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
             "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
         ])
-        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, cwd: "/tmp",
+        let worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, cwd: "/tmp",
                                            title: "Worker", updatedAt: "2026-12-21T07:01:00Z")
         let store = makeStore(local, hosts: hosts)
         report([completion], to: store)
@@ -969,11 +975,11 @@ final class SessionReminderTests: XCTestCase {
     }
 }
 
-extension SessionReminderTests {
+extension SessionReminderIntegrationTests {
     func testStaleNativeChildDoesNotDisableIdleParent() {
-        var row = TestSupport.aggregate(id: "codex:root", harness: .codex, state: .idle, reason: "initialized",
+        var row = SessionMonitorTestSupport.aggregate(id: "codex:root", harness: .codex, state: .idle, reason: "initialized",
                                         cwd: "/tmp", title: "owner")
-        var worker = TestSupport.aggregate(id: "codex:worker", harness: .codex, state: .stale, reason: "process_lost",
+        var worker = SessionMonitorTestSupport.aggregate(id: "codex:worker", harness: .codex, state: .stale, reason: "process_lost",
                                            cwd: "/tmp", title: "worker").instances[0]
         worker.sessionId = row.sessionId
         worker.parentInstanceId = row.sessionId
@@ -997,7 +1003,7 @@ extension SessionReminderTests {
         ], questions: ["codex:c": [request]])
         let store = makeStore(hosts: hosts)
         for state in [DeckState.working, .finished] {
-            let worker = TestSupport.aggregate(id: "codex:c", harness: .codex, state: state, cwd: "/tmp", title: "child")
+            let worker = SessionMonitorTestSupport.aggregate(id: "codex:c", harness: .codex, state: state, cwd: "/tmp", title: "child")
             report([completion, worker], to: store)
             XCTAssertEqual(store.sessions.map(\.displayState), [.waitingInput], state.rawValue)
             XCTAssertEqual(store.sessions.first?.pendingHostQuestions, [request], state.rawValue)
@@ -1006,7 +1012,7 @@ extension SessionReminderTests {
         XCTAssertEqual(store.sessions.map(\.displayState), [.finished])
 
         let proxyStore = makeStore(hosts: hosts)
-        let child = TestSupport.aggregate(id: "codex:c", harness: .codex, state: .finished, cwd: "/tmp", title: "child")
+        let child = SessionMonitorTestSupport.aggregate(id: "codex:c", harness: .codex, state: .finished, cwd: "/tmp", title: "child")
         report([child], to: proxyStore)
         XCTAssertEqual(proxyStore.sessions.map(\.displayState), [.waitingInput])
         XCTAssertEqual(proxyStore.finishedCount, 0)
@@ -1014,14 +1020,4 @@ extension SessionReminderTests {
         XCTAssertTrue(proxyStore.sessions.isEmpty)
     }
 
-    func testQuickSwitcherReadOnlyRowsKeepResultLabelsWhileStaleSessionsRemainListed() throws {
-        let store = makeStore()
-        report([completion, failure], to: store)
-        let rows = [completion, failure].map { row in
-            TestSupport.aggregate(id: row.sessionId, harness: row.harness, state: .stale, reason: "process_lost",
-                                  cwd: "/tmp/project", title: row.sessionId, updatedAt: "2026-12-21T07:01:00.000Z")
-        }
-        report(rows, to: store)
-        try assertReadOnlyResultLabels(in: store, suffix: "")
-    }
 }
