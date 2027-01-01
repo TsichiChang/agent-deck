@@ -445,6 +445,6 @@ final class LightingPresetRestoreSeamTests: XCTestCase {
             UserDefaults.standard.removePersistentDomain(forName: suiteName)
         }
 
-        XCTAssertEqual(DeckAccessibilityID.settingsWindow, "agentdeck.settingsWindow")
+        XCTAssertEqual(DeckAccessibilityID.settingsWindow, "settings.window")
     }
 }

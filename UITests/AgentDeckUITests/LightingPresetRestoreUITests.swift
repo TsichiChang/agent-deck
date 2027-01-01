@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class LightingPresetRestoreUITests: L4UITestCase {
     private let dashboardSettingsButtonID = "dashboard.toolbar.settingsButton"
-    private let settingsWindowID = "agentdeck.settingsWindow"
+    private let settingsWindowID = "settings.window"
     private let settingsSidebarMade90ID = "settings.sidebar.made90"
 
     private let presetStandardID = "lighting.made90.preset.standard"
@@ -268,7 +268,7 @@ final class LightingPresetRestoreUITests: L4UITestCase {
                 && abs(last.brightness - 0.8) < 0.001
                 && last.idleStyle == "releaseNative"
         }
-        captureTestWindowScreenshot(window: settingsWindow, step: "initial-focus-preset")
+        captureTestWindowScreenshot(app: app, step: "initial-focus-preset", window: settingsWindow)
 
         // 2. Switch from Focus -> Minimal preset via real preset card click.
         minimalButton.click()
@@ -324,7 +324,7 @@ final class LightingPresetRestoreUITests: L4UITestCase {
             self.staticTextString(previewStatus).hasPrefix("预览 · ")
                 && self.staticTextString(previewBar).hasPrefix("预览 · ")
         }
-        captureTestWindowScreenshot(window: settingsWindow, step: "preset-minimal-preview-active")
+        captureTestWindowScreenshot(app: app, step: "preset-minimal-preview-active", window: settingsWindow)
 
         // Verify saved preferences.json reflects Minimal preset.
         waitForCondition(
@@ -403,7 +403,7 @@ final class LightingPresetRestoreUITests: L4UITestCase {
             "100%",
             "[scenario: \(scenario)] [step: verify-default-brightness] Expected '100%' | Actual: '\(staticTextString(brightnessReadout))' | Reproduce: \(reproduce)"
         )
-        captureTestWindowScreenshot(window: settingsWindow, step: "preset-restored-default")
+        captureTestWindowScreenshot(app: app, step: "preset-restored-default", window: settingsWindow)
 
         // Verify saved preferences.json reflects default (.standard) configuration.
         waitForCondition(
@@ -472,9 +472,10 @@ final class LightingPresetRestoreUITests: L4UITestCase {
         )
 
         // 5. Relaunch AgentDeckTestApp against the SAME isolated temp profile and confirm Default persists.
-        relaunchIsolatedApp(run)
+        let relaunchedRun = relaunchIsolatedApp(run, scenario: scenario, step: "relaunch-after-restore")
+        let relaunchedApp = relaunchedRun.app
 
-        let relaunchedSettings = openMade90LightingStudio(app: app, scenario: scenario, stepPrefix: "relaunch")
+        let relaunchedSettings = openMade90LightingStudio(app: relaunchedApp, scenario: scenario, stepPrefix: "relaunch")
         assertPresetSelection(
             in: relaunchedSettings,
             selectedID: presetStandardID,
@@ -487,9 +488,9 @@ final class LightingPresetRestoreUITests: L4UITestCase {
             "空闲 · 呼吸 · #F5F8FF · 100%",
             "[scenario: \(scenario)] [step: verify-default-preview-after-relaunch] Expected '空闲 · 呼吸 · #F5F8FF · 100%' | Actual: '\(staticTextString(relaunchedSettings.staticTexts[previewBarID]))' | Reproduce: \(reproduce)"
         )
-        captureTestWindowScreenshot(window: relaunchedSettings, step: "relaunch-default-persisted")
+        captureTestWindowScreenshot(app: relaunchedApp, step: "relaunch-default-persisted", window: relaunchedSettings)
 
-        let finalRender = recordedAmbientRenders(at: run.recordedRequestsURL).last
+        let finalRender = recordedAmbientRenders(at: relaunchedRun.recordedRequestsURL).last
         XCTAssertEqual(
             finalRender?.preset,
             "standard",

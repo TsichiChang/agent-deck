@@ -149,7 +149,8 @@ struct MacMenuBarLightStudioContent: View {
                     isOn: Binding(
                         get: { preferences.menuBarLightHideInFullScreen },
                         set: { _ = store.edit(.menuBarLightHideInFullScreen($0)) }
-                    )
+                    ),
+                    accessibilityIdentifier: DeckAccessibilityID.settingsMenuBarLightHideInFullScreenToggle
                 )
                 .settingsSearchHighlight([SettingsSearchID.menuBarLightFullScreen], highlightedID: highlightedEntryID, cornerRadius: 6)
 
