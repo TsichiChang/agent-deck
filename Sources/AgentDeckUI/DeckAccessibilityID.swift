@@ -63,10 +63,28 @@ public enum DeckAccessibilityID {
     public static let lightingMade90PresetMinimal = "lighting.made90.preset.minimal"
     public static let lightingMade90BrightnessReadout = "lighting.made90.brightnessReadout"
 
-    // Dashboard Session Cards, Draft Composer, Confirmation Sheet & Feedback Toast
+    // Menu Bar Status Item & Popover
+    public static let menuBarStatusItem = "menuBar.statusItem"
+    public static let menuBarPopoverPanel = "menuBar.popover.panel"
+    public static let popoverOpenDashboardButton = "menuBar.popover.openDashboardButton"
+    public static let popoverFocusHint = "menuBar.popover.focusHint"
+
+    public static func popoverSessionRow(_ sessionID: String) -> String {
+        "menuBar.popover.row.\(sessionID)"
+    }
+
+    // Dashboard Session Cards, Inspector, Draft Composer, Confirmation Sheet & Feedback Toast
     public static func dashboardSessionCard(_ sessionID: String) -> String {
         "session-deck-card-\(sessionID)"
     }
+
+    public static let dashboardInspectorTitle = "dashboard.inspector.title"
+    public static let dashboardInspectorStatus = "dashboard.inspector.status"
+    public static let dashboardInspectorWorkspace = "dashboard.inspector.workspace"
+    public static let dashboardInspectorHost = "dashboard.inspector.host"
+    public static let dashboardInspectorMetadata = "dashboard.inspector.metadata"
+    public static let dashboardInspectorWorkspacePath = "dashboard.inspector.workspacePath"
+    public static let dashboardInspectorCalloutDetail = "dashboard.inspector.calloutDetail"
 
     public static let inspectorDraftEditor = "dashboard.inspector.draftEditor"
     public static let inspectorDraftTargetHint = "dashboard.inspector.draftTargetHint"

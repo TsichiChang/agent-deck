@@ -366,6 +366,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.setAccessibilityIdentifier(DeckAccessibilityID.menuBarStatusItem)
         }
         lightBar.visibilityChanged = { [weak self] in self?.updateStatusItem(force: true) }
         screenInventory.trackSelection(in: store)
@@ -537,8 +538,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             interaction: interaction,
             updater: updater,
             onOpenDashboard: { [weak self] in
-                self?.closePanel()
-                self?.actions.openDashboard()
+                self?.openDashboardPreservingFocusedSession()
             },
             onOpenQuickSwitcher: { [weak self] in
                 self?.closePanel()
@@ -580,9 +580,12 @@ package final class MenuBarController: NSObject, DisplaySurface {
             height: max(220, min(680, initialSize.height))
         )
 
-        return panelHost.ensurePanel(initialRect: NSRect(origin: .zero, size: resolvedSize)) {
+        let panel = panelHost.ensurePanel(initialRect: NSRect(origin: .zero, size: resolvedSize)) {
             controller
         }
+        panel.title = "AgentDeck 菜单栏浮窗"
+        panel.setAccessibilityIdentifier(DeckAccessibilityID.menuBarPopoverPanel)
+        return panel
     }
 
     private func currentPreferredSize() -> NSSize {
@@ -677,8 +680,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
                             self.store.input(.refresh)
                             return nil
                         case "o":
-                            self.closePanel()
-                            self.actions.openDashboard()
+                            self.openDashboardPreservingFocusedSession()
                             return nil
                         case "q":
                             self.closePanel()
@@ -766,6 +768,20 @@ package final class MenuBarController: NSObject, DisplaySurface {
                 self.closePanel()
             }
         )
+    }
+
+    private func openDashboardPreservingFocusedSession() {
+        let focusedTarget: DeckSession? = if interaction.focusedSessionID != nil {
+            interaction.focusedSession(in: store)
+        } else {
+            nil
+        }
+        closePanel()
+        if let focusedTarget {
+            actions.inspectSession(focusedTarget)
+        } else {
+            actions.openDashboard()
+        }
     }
 
     private func statusButtonExemptRects() -> [NSRect] {
