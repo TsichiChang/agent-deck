@@ -1,0 +1,110 @@
+name: PR Full L1-L3 Tests
+
+# Observable PR / pre-release full L1–L3 + Node gate (#117).
+# Always executes the complete current-commit manifest for L1, L2, L3, and Node suites
+# without launching desktop L4 UI or calling real models.
+# Required merge check enforcement is intentionally deferred until release drills complete (#122).
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Git base ref for new-business-lines coverage diff"
+        required: false
+        default: "origin/main"
+        type: string
+      coverage_stage:
+        description: "Staged coverage threshold mode (observe | enforce_new | enforce_all)"
+        required: false
+        default: "observe"
+        type: string
+  workflow_call:
+    inputs:
+      base_ref:
+        description: "Git base ref for new-business-lines coverage diff"
+        required: false
+        default: "origin/main"
+        type: string
+      coverage_stage:
+        description: "Staged coverage threshold mode (observe | enforce_new | enforce_all)"
+        required: false
+        default: "observe"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-l1-l3-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  AGENTDECK_DISALLOW_REAL_MODELS: "1"
+
+jobs:
+  pr-l1-l3-gate:
+    name: Full L1-L3 & Node Gate
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup standalone Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve coverage diff base ref
+        id: base
+        env:
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          if [ -n "$INPUT_BASE_REF" ]; then
+            BASE_REF="$INPUT_BASE_REF"
+          elif [ -n "$PR_BASE_SHA" ]; then
+            BASE_REF="$PR_BASE_SHA"
+          elif [ -n "$PR_BASE_REF" ]; then
+            BASE_REF="origin/${PR_BASE_REF}"
+          else
+            BASE_REF="origin/main"
+          fi
+          if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+            BASE_REF="origin/main"
+          fi
+          echo "ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Run full L1-L3 + Node PR gate
+        env:
+          AGENTDECK_DISALLOW_REAL_MODELS: "1"
+          BASE_REF: ${{ steps.base.outputs.ref }}
+          COVERAGE_STAGE: ${{ inputs.coverage_stage || 'observe' }}
+        run: |
+          node scripts/testing/run-pr-gate.mjs \
+            --base "${BASE_REF}" \
+            --coverage all \
+            --coverage-stage "${COVERAGE_STAGE}" \
+            --out-dir .build/test-results/pr-gate
+
+      - name: Upload sanitized PR test & coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-l1-l3-gate-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            .build/test-results/pr-gate/pr-gate-report.json
+            .build/test-results/pr-gate/pr-gate-report.html
+            .build/test-results/pr-gate/manifest.json
+            .build/test-results/pr-gate/run-summary.json
+            .build/test-results/pr-gate/unified-report.html
+            .build/test-results/pr-gate/swift-coverage.json
+            .build/test-results/pr-gate/node-coverage.json
