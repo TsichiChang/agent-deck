@@ -81,7 +81,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private let readPresentation: @MainActor () -> (pid_t?, Bool)
     private let readWindows: @MainActor () -> [NSDictionary]?
     private var conflicts = ScreenIdentityConflicts()
-    private var fullScreenHistory = ScreenFullScreenHistory()
+    private var fullScreenHistory: ScreenFullScreenHistory
     private var sampleRetry: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private weak var store: DeckStore?
@@ -94,10 +94,15 @@ package final class ScreenInventoryMonitor: ObservableObject {
             (NSWorkspace.shared.frontmostApplication?.processIdentifier,
              NSApplication.shared.currentSystemPresentationOptions.contains(.fullScreen))
         },
+        isWindowManager: @escaping @MainActor (pid_t) -> Bool = {
+            NSRunningApplication(processIdentifier: $0)?.bundleIdentifier == "com.apple.WindowManager"
+        },
         readWindows: @escaping @MainActor () -> [NSDictionary]? = {
-            CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [NSDictionary]
+            // Full-screen Space backdrops are desktop elements.
+            CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [NSDictionary]
         }
     ) {
+        fullScreenHistory = ScreenFullScreenHistory(isWindowManager: isWindowManager)
         self.readPresentation = readPresentation
         self.readWindows = readWindows
         self.readEnvironment = readEnvironment

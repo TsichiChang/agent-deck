@@ -10,9 +10,9 @@ struct ScreenFullScreenWindow {
     let id: ID
     let frame: CGRect
 
-    init?(_ info: NSDictionary) {
-        guard info[kCGWindowIsOnscreen] as? Bool == true,
-              info[kCGWindowLayer] as? Int == 0,
+    init?(_ info: NSDictionary, layer: Int = 0) {
+        guard info[kCGWindowLayer] as? Int == layer,
+              info[kCGWindowIsOnscreen] as? Bool == true,
               let alpha = info[kCGWindowAlpha] as? Double, alpha > 0,
               let owner = info[kCGWindowOwnerPID] as? pid_t,
               let number = info[kCGWindowNumber] as? CGWindowID,
@@ -45,10 +45,20 @@ struct ScreenFullScreenWindow {
     }
 }
 
-/// Remember only confirmed window IDs. The presentation flag is meaningful while
-/// the application is frontmost, which can be before the user opens Settings.
+/// AppKit may only report the presentation flag inside the full-screen app.
+/// Keep presentation history separate from evidence visible in the current Space.
 struct ScreenFullScreenHistory {
+    private let isWindowManager: @MainActor (pid_t) -> Bool
     private var confirmed: ScreenEnvironment.FullScreenWindows = [:]
+    private var spaceWindows: ScreenEnvironment.FullScreenWindows = [:]
+
+    init(isWindowManager: @escaping @MainActor (pid_t) -> Bool) {
+        self.isWindowManager = isWindowManager
+    }
+
+    private var hiddenWindows: ScreenEnvironment.FullScreenWindows {
+        confirmed.merging(spaceWindows) { _, current in current }
+    }
 
     func needsObservation(_ presentation: (pid_t?, Bool)) -> Bool {
         let (pid, fullScreen) = presentation
@@ -65,19 +75,27 @@ struct ScreenFullScreenHistory {
         guard !environment.displays.isEmpty else { return false }
         let desktops = Set(environment.displays.map(\.desktopID))
         confirmed = confirmed.filter { desktops.contains($0.key) }
+        spaceWindows = spaceWindows.filter { desktops.contains($0.key) }
         let shouldHide = hide && !environment.reduceTransparency
         guard shouldHide || needsObservation(presentation) else { return true }
         guard let primary = environment.primary, !primary.frame.isEmpty, let metadata = readWindows() else {
             // Missing data is not evidence that the window closed.
-            if shouldHide { environment.fullScreenWindows = confirmed }
+            if shouldHide { environment.fullScreenWindows = hiddenWindows }
             return false
         }
 
         let (frontmostPID, fullScreen) = presentation
         // Quartz lists windows front to back. The system presentation option belongs
         // only to the active application, not to every screen or all its windows.
-        let windows = metadata.compactMap(ScreenFullScreenWindow.init)
+        let windows = metadata.compactMap { ScreenFullScreenWindow($0) }
         let front = windows.first { $0.id.owner == frontmostPID }
+        // On macOS 27 WindowManager puts a backdrop just above the desktop in
+        // each full-screen Space. Require both that backdrop and an app covering
+        // the same display. A borderless desktop window alone is not sufficient.
+        let backdropLayer = Int(CGWindowLevelForKey(.desktopWindow)) + 1
+        let backdrops = metadata.compactMap { ScreenFullScreenWindow($0, layer: backdropLayer) }
+            .filter { isWindowManager($0.id.owner) }.map(\.frame)
+        spaceWindows.removeAll(keepingCapacity: true)
         for display in environment.displays where !display.frame.isEmpty {
             let frame = display.frame
             let screen = CGRect(x: frame.minX - primary.frame.minX, y: primary.frame.maxY - frame.maxY,
@@ -92,14 +110,19 @@ struct ScreenFullScreenHistory {
                 confirmed[desktop] = nil
                 continue
             }
-            if let front, ids.contains(front.id) {
+            if backdrops.contains(screen) {
+                // A later complete sample can prove the Space ended even when
+                // the same window still covers the desktop in the background.
+                spaceWindows[desktop] = ids
+                confirmed[desktop] = nil
+            } else if let front, ids.contains(front.id) {
                 confirmed[desktop] = fullScreen ? ids : nil
             } else if confirmed[desktop] != ids {
                 // Focus may move to another display, but a replacement window must not inherit the state.
                 confirmed[desktop] = nil
             }
         }
-        if shouldHide { environment.fullScreenWindows = confirmed }
+        if shouldHide { environment.fullScreenWindows = hiddenWindows }
         return true
     }
 }

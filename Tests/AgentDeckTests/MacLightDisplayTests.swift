@@ -8,6 +8,7 @@ import XCTest
 
 @MainActor
 struct MacLightDisplayFixture {
+    static let windowManagerPID: pid_t = 77
     static let builtIn = ConnectedDisplayInfo(
         identity: .init(uuid: "A"), displayID: 1, name: "内置屏幕",
         frame: NSRect(x: -15000, y: -15000, width: 900, height: 700),
@@ -33,6 +34,7 @@ struct MacLightDisplayFixture {
             ScreenInventoryMonitor(
                 readEnvironment: { self.environment },
                 readPresentation: { (self.frontmostPID, self.fullScreen) },
+                isWindowManager: { $0 == MacLightDisplayFixture.windowManagerPID },
                 readWindows: {
                     XCTAssertTrue(self.windowReadsAllowed, "暂停全屏判断时不应读取窗口列表")
                     return self.windows
