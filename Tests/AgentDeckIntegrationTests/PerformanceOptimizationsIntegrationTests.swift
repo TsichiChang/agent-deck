@@ -2,9 +2,21 @@
 @testable import AgentDeckRuntime
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
-final class PerformanceOptimizationsTests: XCTestCase {
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
+final class PerformanceOptimizationsIntegrationTests: XCTestCase {
     // MARK: - 1. T3SQLiteStore Materialized Lineage CTE Correctness & Performance
 
     func testT3SQLiteStoreMaterializedLineagePreservesHierarchyForksCyclesAndPerformance() throws {
@@ -185,7 +197,7 @@ final class PerformanceOptimizationsTests: XCTestCase {
         store.startMonitoring()
         defer { store.stopMonitoring(synchronously: false) }
 
-        let finished = TestSupport.aggregate(
+        let finished = SessionMonitorTestSupport.aggregate(
             id: "codex:noisy-1",
             harness: .codex,
             state: .finished,
@@ -207,7 +219,7 @@ final class PerformanceOptimizationsTests: XCTestCase {
 
         // Once a real visit timestamp arrives, the next wake clears unread state and stops hostVisitTask.
         resolver.setVisitDate(DeckSession.parseISO8601("2026-12-26T10:00:05.000Z"))
-        await TestSupport.waitUntil(timeout: .seconds(2)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(2)) {
             store.finishedCount == 0
         }
         XCTAssertTrue(store.attentionQueue.isEmpty)

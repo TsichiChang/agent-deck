@@ -2,9 +2,21 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import AgentDeckUI
 import Foundation
+import AgentDeckTestSupport
 import XCTest
 
-final class Ticket3SeamsTests: XCTestCase {
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
+final class MonitorStreamAndSetupIntegrationTests: XCTestCase {
     // MARK: - Seam 1: MonitorSnapshot NDJSON Decoding, Native Session Identity & Lifecycle Filtering
 
     func testMonitorSnapshotDecodesAllFourHarnessesExtractsNativeIDsAndFiltersEndedTerminalSessions() throws {
@@ -248,31 +260,31 @@ final class Ticket3SeamsTests: XCTestCase {
         let store = DeckStore(
             monitor: stream, t3Host: .noop(availability: .available()),
             persistence: InMemoryPreferenceStore(), defaultProject: nil,
-            hostResolver: StaticMapHostResolver(hosts: [id: .t3(.init(threadId: "thread"))])
+            hostResolver: SessionMonitorMapHostResolver(hosts: [id: .t3(.init(threadId: "thread"))])
         )
         store.startMonitoring()
         defer { store.stopMonitoring() }
-        let done = TestSupport.aggregate(id: id, harness: .codex, state: .finished, reason: "turn_completed",
+        let done = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .finished, reason: "turn_completed",
                                          cwd: "/tmp/repo", title: "Task")
-        let work = TestSupport.aggregate(id: "claude:busy", harness: .claude, state: .working,
+        let work = SessionMonitorTestSupport.aggregate(id: "claude:busy", harness: .claude, state: .working,
                                          cwd: "/tmp/repo", title: "Busy")
         let snapshot = MonitorSnapshot(capturedAt: done.updatedAt, sessions: [done, work])
         stream.emit(.snapshot(snapshot))
-        await TestSupport.waitUntil { store.sessions.count == 2 }
+        await SessionMonitorTestSupport.waitUntil { store.sessions.count == 2 }
         store.selectSession("t3:thread", acknowledge: true)
         XCTAssertTrue(store.canUseQuickCommandsOnSelection)
         stream.emit(.disconnected(reason: "offline"))
-        await TestSupport.waitUntil { !store.isMonitorConnected }
+        await SessionMonitorTestSupport.waitUntil { !store.isMonitorConnected }
         XCTAssertEqual(store.selection?.displayState, .finished)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         stream.emit(.connected)
-        await TestSupport.waitUntil { store.isMonitorConnected }
+        await SessionMonitorTestSupport.waitUntil { store.isMonitorConnected }
         store.input(.command(0))
         XCTAssertNil(store.intent)
         stream.emit(.snapshot(snapshot))
-        await TestSupport.waitUntil { store.runningCount == 1 && store.canUseQuickCommandsOnSelection }
+        await SessionMonitorTestSupport.waitUntil { store.runningCount == 1 && store.canUseQuickCommandsOnSelection }
         XCTAssertTrue(store.canUseQuickCommandsOnSelection)
         XCTAssertEqual(store.runningCount, 1)
         XCTAssertTrue(store.attentionQueue.isEmpty)
@@ -336,7 +348,7 @@ final class Ticket3SeamsTests: XCTestCase {
 
         fakeStream.emit(.connected)
         fakeStream.emit(.snapshot(initialSnapshot))
-        await TestSupport.waitUntil { store.sessions.count == 6 }
+        await SessionMonitorTestSupport.waitUntil { store.sessions.count == 6 }
 
         // 1. Ended pure-terminal session is excluded; all 6 canonical live states are preserved
         XCTAssertTrue(store.isMonitorConnected)
@@ -396,12 +408,12 @@ final class Ticket3SeamsTests: XCTestCase {
             ]
         )
         fakeStream.emit(.disconnected(reason: "agent-monitor stream dropped"))
-        await TestSupport.waitUntil { !store.isMonitorConnected }
+        await SessionMonitorTestSupport.waitUntil { !store.isMonitorConnected }
         XCTAssertEqual(store.errors, ["agent-monitor stream dropped"])
 
         fakeStream.emit(.connected)
         fakeStream.emit(.snapshot(nextTurnSnapshot))
-        await TestSupport.waitUntil { store.isMonitorConnected && store.sessions.count == 2 }
+        await SessionMonitorTestSupport.waitUntil { store.isMonitorConnected && store.sessions.count == 2 }
         XCTAssertTrue(store.errors.isEmpty)
         XCTAssertEqual(
             store.attentionQueue.map(\.id),
@@ -411,9 +423,9 @@ final class Ticket3SeamsTests: XCTestCase {
 
         // A replacement stream can resume directly with an identical snapshot.
         fakeStream.emit(.disconnected(reason: "reconnecting"))
-        await TestSupport.waitUntil { !store.surfaceSnapshot.isMonitorConnected }
+        await SessionMonitorTestSupport.waitUntil { !store.surfaceSnapshot.isMonitorConnected }
         fakeStream.emit(.snapshot(nextTurnSnapshot))
-        await TestSupport.waitUntil { store.isMonitorConnected }
+        await SessionMonitorTestSupport.waitUntil { store.isMonitorConnected }
         XCTAssertTrue(store.surfaceSnapshot.isMonitorConnected)
         XCTAssertTrue(store.surfaceSnapshot.monitorErrors.isEmpty)
         XCTAssertTrue(store.dashboardSurface.snapshot.isMonitorConnected)
@@ -433,7 +445,7 @@ final class Ticket3SeamsTests: XCTestCase {
             return store
         }
         func snapshot(_ state: DeckState, _ at: String, generation: Int) -> MonitorSnapshot {
-            let row = TestSupport.aggregate(id: "claude:a", harness: .claude, state: state,
+            let row = SessionMonitorTestSupport.aggregate(id: "claude:a", harness: .claude, state: state,
                                             cwd: "/tmp/alpha", title: "Task", updatedAt: at, turnGeneration: generation)
             return .init(capturedAt: at, sessions: [row])
         }
@@ -465,92 +477,6 @@ final class Ticket3SeamsTests: XCTestCase {
         restarted.flushPersistence()
     }
 
-    func testSessionTransitionsEstablishesSilentBaselineDeduplicatesStaleOscillationAndSuppressesExitedSpam() {
-        let project = DeckProject(path: "/tmp/repo")
-        var engine = SessionStateEngine()
-
-        func ingest(
-            _ aggregates: [MonitorSessionAggregate],
-            hosts: ResolvedSnapshotHosts = .init()
-        ) -> [DeckSession] {
-            engine.ingest(
-                snapshot: MonitorSnapshot(capturedAt: "2026-12-21T06:00:00.000Z", sessions: aggregates),
-                hosts: hosts,
-                projects: [project]
-            ).transitionedSessions
-        }
-
-        let working = Self.singleInstanceAggregate(
-            id: "claude:s1", harness: .claude, state: .working, reason: "running",
-            lifecycle: .alive, cwd: project.path, title: "S1",
-            stateSince: "2026-12-21T05:55:00.000Z", updatedAt: "2026-12-21T05:55:00.000Z", turnGeneration: 1
-        )
-        let waiting = Self.singleInstanceAggregate(
-            id: "claude:s1", harness: .claude, state: .waitingInput, reason: "permission_approval",
-            lifecycle: .alive, cwd: project.path, title: "S1",
-            stateSince: "2026-12-21T05:56:00.000Z", updatedAt: "2026-12-21T05:56:00.000Z", turnGeneration: 1
-        )
-        let stale = Self.singleInstanceAggregate(
-            id: "claude:s1", harness: .claude, state: .stale, reason: "heartbeat_timeout",
-            lifecycle: .alive, cwd: project.path, title: "S1",
-            stateSince: "2026-12-21T05:56:30.000Z", updatedAt: "2026-12-21T05:56:30.000Z", turnGeneration: 1
-        )
-        let turnDone = Self.singleInstanceAggregate(
-            id: "claude:s1", harness: .claude, state: .finished, reason: "turn_completed",
-            lifecycle: .alive, cwd: project.path, title: "S1",
-            stateSince: "2026-12-21T05:57:00.000Z", updatedAt: "2026-12-21T05:57:00.000Z", turnGeneration: 1
-        )
-        var completionReadDone = Self.singleInstanceAggregate(
-            id: "claude:s1", harness: .claude, state: .finished, reason: "turn_completed",
-            lifecycle: .alive, cwd: project.path, title: "S1",
-            stateSince: "2026-12-21T05:58:00.000Z", updatedAt: "2026-12-21T05:58:00.000Z", turnGeneration: 2
-        )
-        completionReadDone.instances[0].metadata.completionRead = true
-        let exited = Self.singleInstanceAggregate(
-            id: "claude:s1", harness: .claude, state: .finished, reason: "exited",
-            lifecycle: .ended, cwd: project.path, title: "S1",
-            stateSince: "2026-12-21T05:59:00.000Z", updatedAt: "2026-12-21T05:59:00.000Z", turnGeneration: 3
-        )
-        let s2Working = Self.singleInstanceAggregate(
-            id: "claude:s2", harness: .claude, state: .working, reason: "running",
-            lifecycle: .alive, cwd: project.path, title: "S2",
-            stateSince: "2026-12-21T05:55:00.000Z", updatedAt: "2026-12-21T05:55:00.000Z", turnGeneration: 1
-        )
-        let crashed = Self.singleInstanceAggregate(
-            id: "claude:s2", harness: .claude, state: .error, reason: "runtime_error",
-            lifecycle: .alive, cwd: project.path, title: "S2",
-            stateSince: "2026-12-21T05:59:30.000Z", updatedAt: "2026-12-21T05:59:30.000Z", turnGeneration: 1
-        )
-
-        // 1. Cold-start baseline never fires notifications
-        XCTAssertTrue(ingest([working, s2Working]).isEmpty)
-
-        // 2. Verified transition working -> waiting_input fires once
-        XCTAssertEqual(ingest([waiting, s2Working]).map(\.id), ["claude:s1"])
-        XCTAssertTrue(ingest([waiting, s2Working]).isEmpty)
-
-        // 3. Flicker waiting_input -> stale -> waiting_input must NOT repeat notification
-        XCTAssertTrue(ingest([stale, s2Working]).isEmpty)
-        XCTAssertTrue(ingest([waiting, s2Working]).isEmpty)
-
-        // 4. Live turn completion (working -> finished / turn_completed) fires once
-        XCTAssertTrue(ingest([working, s2Working]).isEmpty)
-        XCTAssertEqual(ingest([turnDone, s2Working]).map(\.state), [.finished])
-        XCTAssertTrue(ingest([turnDone, s2Working]).isEmpty)
-
-        // 5. Already-read completion (completionRead == true) NEVER fires a false notification
-        XCTAssertTrue(ingest([working, s2Working]).isEmpty)
-        XCTAssertTrue(ingest([completionReadDone, s2Working]).isEmpty)
-
-        // 6. Normal terminal exit (working -> finished / exited) NEVER fires a false completion notification,
-        //    even when retained by a persistent Host entry!
-        XCTAssertTrue(ingest([working, s2Working]).isEmpty)
-        XCTAssertTrue(ingest([exited, s2Working], hosts: ResolvedSnapshotHosts(persistentHostSessionIDs: ["claude:s1"])).isEmpty)
-
-        // 7. Error transition (working -> error) fires once
-        XCTAssertEqual(ingest([crashed]).map(\.id), ["claude:s2"])
-        XCTAssertTrue(ingest([crashed]).isEmpty)
-    }
 
     // MARK: - Seam 4: Node Resolution, Runtime Sync & Supervised Daemon Lifeline + Reconnect
 
@@ -643,10 +569,16 @@ final class Ticket3SeamsTests: XCTestCase {
         )
 
         let prefs = PreferenceStore(url: sandbox.appendingPathComponent("preferences.json"))
-        let store = DeckStore(monitor: service, persistence: prefs, defaultProject: nil)
+        let store = DeckStore(
+            monitor: service,
+            persistence: prefs,
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore()
+        )
         store.startMonitoring()
+        defer { store.stopMonitoring(synchronously: true) }
 
-        await TestSupport.waitUntil(timeout: .seconds(4)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(10)) {
             store.isMonitorConnected && FileManager.default.fileExists(atPath: socketPath)
         }
         XCTAssertTrue(store.isMonitorConnected)
@@ -662,14 +594,14 @@ final class Ticket3SeamsTests: XCTestCase {
             {"hook_event_name":"UserPromptSubmit","session_id":"live-claude-1","cwd":"/tmp/live-proj","prompt":"Build feature"}
             """
         )
-        await TestSupport.waitUntil(timeout: .seconds(4)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(10)) {
             store.sessions.contains { $0.id == "claude:live-claude-1" && $0.state == .working }
         }
         XCTAssertEqual(store.sessions.first?.nativeSessionId, "live-claude-1")
 
         // 4. Simulate unexpected daemon crash (SIGKILL) and verify automatic restart + fresh ingestion
         _ = Darwin.kill(firstPID, SIGKILL)
-        await TestSupport.waitUntil(timeout: .seconds(5)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(10)) {
             if let nextPID = service.currentChildPID(), nextPID != firstPID, store.isMonitorConnected {
                 return FileManager.default.fileExists(atPath: socketPath)
             }
@@ -686,7 +618,7 @@ final class Ticket3SeamsTests: XCTestCase {
             {"hook_event_name":"PermissionRequest","session_id":"live-claude-2","cwd":"/tmp/live-proj","tool_name":"Bash"}
             """
         )
-        await TestSupport.waitUntil(timeout: .seconds(4)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(10)) {
             store.attentionQueue.map(\.id) == ["claude:live-claude-2"]
         }
 

@@ -2,10 +2,22 @@ import AgentDeckDomain
 @testable import AgentDeckRuntime
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class CanonicalT3SessionIdentityTests: XCTestCase {
+final class CanonicalT3SessionIdentityIntegrationTests: XCTestCase {
     private final class RecordingJumpRouter: HostRouting, @unchecked Sendable {
         private let lock = NSLock()
         private var jumpedSessions: [DeckSession] = []
@@ -133,7 +145,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
     private func makeT3Store(
         root: URL,
         router: any HostRouting = RecordingJumpRouter(),
-        clock: TestReminderClock? = nil,
+        clock: SessionMonitorReminderClock? = nil,
         nowProvider: @escaping @Sendable () -> Date = Date.init
     ) -> (store: DeckStore, prefsStore: PreferenceStore, prefsURL: URL) {
         let prefsURL = root.appendingPathComponent("preferences.json")
@@ -164,7 +176,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
         let (store, _, _) = makeT3Store(root: root)
 
-        let mainWorking = TestSupport.aggregate(
+        let mainWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .working,
@@ -172,7 +184,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             title: "Main",
             updatedAt: "2026-12-30T12:00:00Z"
         )
-        let forkWorking = TestSupport.aggregate(
+        let forkWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-fork",
             harness: .codex,
             state: .working,
@@ -180,7 +192,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             title: "Fork",
             updatedAt: "2026-12-30T12:01:00Z"
         )
-        let nonT3Standalone = TestSupport.aggregate(
+        let nonT3Standalone = SessionMonitorTestSupport.aggregate(
             id: "claude:plain-terminal",
             harness: .claude,
             state: .working,
@@ -214,7 +226,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         XCTAssertTrue(plain.isMonitoringAvailable)
 
         // When parent unloads and only a subagent runs, temporary proxy keeps `t3:t3-main` with isMonitoringAvailable == false
-        let subWorking = TestSupport.aggregate(
+        let subWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -238,7 +250,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         let root = try makeSandbox()
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
 
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:15:00Z"))
         clock.now = now
         let router = RecordingJumpRouter()
@@ -252,7 +264,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         }
 
         // Peer session that is newer, so selection staying on `t3:t3-main` proves continuity rather than defaulting to first item
-        let otherNewer = TestSupport.aggregate(
+        let otherNewer = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-other",
             harness: .codex,
             state: .working,
@@ -260,7 +272,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             title: "Other",
             updatedAt: "2026-12-30T12:14:00Z"
         )
-        let mainOldWorking = TestSupport.aggregate(
+        let mainOldWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-old",
             harness: .codex,
             state: .working,
@@ -297,7 +309,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         XCTAssertTrue(store.edit(.upsertAnchor(legacyAnchor)))
 
         // 2. Provider rotates to `cx-main-new` and finishes turn 1
-        let mainNewDone = TestSupport.aggregate(
+        let mainNewDone = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .finished,
@@ -322,7 +334,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         XCTAssertEqual(completionNotifications, ["t3:t3-main|2026-12-30T12:00:00Z"])
 
         // 3. Parent unloads -> temporary proxy backed by active subagent `codex:cx-sub-1`
-        let sub1Working = TestSupport.aggregate(
+        let sub1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -346,7 +358,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
 
         // 4. Subagent exits and ended persisted parent `cx-main-new` returns with the SAME completed turn
         //    (Must NOT stay stuck in the proxy's working state AND must NOT re-notify!)
-        let mainNewEnded = TestSupport.aggregate(
+        let mainNewEnded = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .finished,
@@ -369,7 +381,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         XCTAssertEqual(completionNotifications, ["t3:t3-main|2026-12-30T12:00:00Z"], "Same turn must never re-notify after proxy round-trip")
 
         // 5. Third provider rotation `cx-main-v3` starts and completes a new turn -> notifies ONCE for turn 2
-        let mainV3Working = TestSupport.aggregate(
+        let mainV3Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-v3",
             harness: .codex,
             state: .working,
@@ -378,7 +390,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             updatedAt: "2026-12-30T12:10:00Z",
             turnGeneration: 1
         )
-        let mainV3Done = TestSupport.aggregate(
+        let mainV3Done = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-v3",
             harness: .codex,
             state: .finished,
@@ -420,11 +432,11 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         do {
             let root = try makeSandbox()
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, prefsURL) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-            let mainDone = TestSupport.aggregate(
+            let mainDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -474,13 +486,13 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             let originalBytes = Data(legacyJSON.utf8)
             try originalBytes.write(to: readStore.url)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             var notifications: [String] = []
             store.didTransition = { notifications.append($0.id) }
 
-            let mainDone = TestSupport.aggregate(
+            let mainDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -540,7 +552,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             """
             try Data(legacyJSON.utf8).write(to: readStore.url)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: []))
@@ -581,10 +593,10 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             let originalBytes = Data(bareJSON.utf8)
             try originalBytes.write(to: readStore.url)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
-            let turn1 = TestSupport.aggregate(
+            let turn1 = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -600,7 +612,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: readStore.url), originalBytes)
 
             // Turn 2 completes -> writes canonical `t3:t3-main` and retires legacy bare key `cx-main-new`
-            let turn2 = TestSupport.aggregate(
+            let turn2 = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -624,7 +636,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
                 ResolvedSnapshotHosts(hostsBySessionID: map)
             }
         }
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:05:00Z"))
         let hosts = StaticHosts(map: [
             "codex:local-task": .t3(.init(threadId: "same", environmentId: "env-local")),
@@ -638,7 +650,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         )
         store.reminderClock = clock
 
-        let localDone = TestSupport.aggregate(
+        let localDone = SessionMonitorTestSupport.aggregate(
             id: "codex:local-task",
             harness: .codex,
             state: .finished,
@@ -647,7 +659,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             title: "Local",
             updatedAt: "2026-12-30T12:00:00Z"
         )
-        let remoteWorking = TestSupport.aggregate(
+        let remoteWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:remote-task",
             harness: .codex,
             state: .working,
@@ -708,13 +720,13 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             """)
 
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:05:00Z"))
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let router = RecordingJumpRouter()
         let (store, _, _) = makeT3Store(root: root, router: router, clock: clock, nowProvider: { now })
 
         // 1. Direct owner with canonical ID `t3:t3-main` MUST receive its owner-level T3 async question!
-        let mainWorking = TestSupport.aggregate(
+        let mainWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .working,
@@ -734,7 +746,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
                 ('q-sub', 'thread:delegated-task:1', 'node-sub', 'user_input', 'pending', '2026-12-30T12:01:05Z', NULL,
                  '{"responseCapability":{"type":"message"}}');
             """)
-        let subWorking = TestSupport.aggregate(
+        let subWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -749,7 +761,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         // Activating Attention Queue jumps back to parent thread `t3code://threads/env-canon/t3-main`
         let activated = store.activateNextAttentionSession()
         XCTAssertEqual(activated?.id, "t3:t3-main")
-        await TestSupport.waitUntil { !router.snapshotJumpedSessions().isEmpty }
+        await SessionMonitorTestSupport.waitUntil { !router.snapshotJumpedSessions().isEmpty }
         XCTAssertEqual(router.snapshotJumpedSessions().last?.externalLink, "t3code://threads/env-canon/t3-main")
 
         // 3. When parent unloads into temporary proxy, ONLY surviving subagent questions appear (never owner-only questions)
@@ -763,7 +775,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             UPDATE orchestration_v2_projection_runs SET status = 'completed', completed_at = '2026-12-30T12:02:00Z'
             WHERE run_id = 'run-owner';
             """)
-        let mainDone = TestSupport.aggregate(
+        let mainDone = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .finished,
@@ -793,11 +805,11 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         let root = try makeSandbox()
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:05:00Z"))
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-        let otherNewer = TestSupport.aggregate(
+        let otherNewer = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-other",
             harness: .codex,
             state: .working,
@@ -805,7 +817,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             title: "Other",
             updatedAt: "2026-12-30T12:04:00Z"
         )
-        let mainDoneOlder = TestSupport.aggregate(
+        let mainDoneOlder = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .finished,
@@ -814,7 +826,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
             title: "Main",
             updatedAt: "2026-12-30T12:00:00Z"
         )
-        var orphanSub = TestSupport.aggregate(
+        var orphanSub = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -830,7 +842,7 @@ final class CanonicalT3SessionIdentityTests: XCTestCase {
         ))
         // Note: orphanSub folds into `t3:t3-main` (making it working while subagent runs)
         // Use only direct sessions + orphan subagent not in T3 or check with subagent finished:
-        var independentOrphan = TestSupport.aggregate(
+        var independentOrphan = SessionMonitorTestSupport.aggregate(
             id: "codex:orphan-unlinked",
             harness: .codex,
             state: .working,

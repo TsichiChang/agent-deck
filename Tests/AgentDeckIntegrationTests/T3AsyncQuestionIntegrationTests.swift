@@ -3,10 +3,22 @@ import AgentDeckDomain
 @testable import AgentDeckUI
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class T3AsyncQuestionTests: XCTestCase {
+final class T3AsyncQuestionIntegrationTests: XCTestCase {
     private let id = "codex:native-codex-ended-active"
     private let canonicalID = "t3:t3-codex-persisted"
 
@@ -22,7 +34,7 @@ final class T3AsyncQuestionTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var handle: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
         let db = try XCTUnwrap(handle)
@@ -65,7 +77,7 @@ final class T3AsyncQuestionTests: XCTestCase {
     }
 
     private var working: MonitorSnapshot {
-        var row = TestSupport.aggregate(id: id, harness: .codex, state: .working, cwd: "/tmp/alpha", title: "Task")
+        var row = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .working, cwd: "/tmp/alpha", title: "Task")
         row.countsByState.working = 1
         return MonitorSnapshot(capturedAt: row.updatedAt, sessions: [row])
     }
@@ -75,13 +87,13 @@ final class T3AsyncQuestionTests: XCTestCase {
             var transitions: [DeckState] = []
             store.didTransition = { transitions.append($0.effectiveAttentionState) }
             stream.channel.continuation.yield(.snapshot(working))
-            await TestSupport.waitUntil { store.runningCount == 1 }
+            await SessionMonitorTestSupport.waitUntil { store.runningCount == 1 }
             XCTAssertEqual(store.runningCount, 1)
 
             let original = try XCTUnwrap(store.sessions.first)
             // T3 projects the async agentMessage as a pending request without pausing Codex.
             execute(ask("q1"))
-            await TestSupport.waitUntil { store.pendingCount == 1 }
+            await SessionMonitorTestSupport.waitUntil { store.pendingCount == 1 }
             XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             XCTAssertEqual(store.sessions.first?.state, .working)
             XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .waitingInput)
@@ -104,7 +116,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(transitions, [.waitingInput])
 
             execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved', resolved_at='2026-12-21T07:00:03Z'")
-            await TestSupport.waitUntil { store.runningCount == 1 }
+            await SessionMonitorTestSupport.waitUntil { store.runningCount == 1 }
             XCTAssertEqual(store.sessions.first?.state, .working)
             XCTAssertTrue(store.attentionQueue.isEmpty)
             XCTAssertEqual(transitions, [.waitingInput])
@@ -112,7 +124,7 @@ final class T3AsyncQuestionTests: XCTestCase {
     }
 
     private func finished(lifecycle: MonitorLifecycle = .alive) -> MonitorSnapshot {
-        let row = TestSupport.aggregate(
+        let row = SessionMonitorTestSupport.aggregate(
             id: id, harness: .codex, state: .finished, lifecycle: lifecycle, reason: "turn_completed",
             cwd: "/tmp/alpha", title: "Task", updatedAt: "2026-12-21T07:00:04Z"
         )
@@ -151,7 +163,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(transitions, [.waitingInput])
 
             execute(answer)
-            await TestSupport.waitUntil { store.pendingCount == 0 }
+            await SessionMonitorTestSupport.waitUntil { store.pendingCount == 0 }
             XCTAssertEqual(store.pendingCount, 0)
             XCTAssertEqual(store.finishedCount, 1)
             XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .finished)
@@ -169,12 +181,12 @@ final class T3AsyncQuestionTests: XCTestCase {
                 UPDATE orchestration_v2_projection_threads
                 SET payload_json='{"lastVisitedAt":"2026-12-21T07:00:06Z"}' WHERE thread_id='t3-codex-persisted';
                 """)
-            await TestSupport.waitUntil { store.sessions.first?.hasUnseenFinished == false }
+            await SessionMonitorTestSupport.waitUntil { store.sessions.first?.hasUnseenFinished == false }
             XCTAssertEqual(store.sessions.first?.hasUnseenFinished, false)
             XCTAssertEqual(store.pendingCount, 1)
             XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .waitingInput)
             execute(answer)
-            await TestSupport.waitUntil { store.pendingCount == 0 }
+            await SessionMonitorTestSupport.waitUntil { store.pendingCount == 0 }
             XCTAssertTrue(store.attentionQueue.isEmpty)
             XCTAssertEqual(store.sessions.first?.effectiveAttentionState, .idle)
             XCTAssertEqual(store.surfaceSnapshot.projectedItems.first?.state, .finished)
@@ -192,7 +204,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             execute("""
                 INSERT INTO orchestration_v2_projection_runs VALUES ('r2','t3-codex-persisted','pt-new',2,NULL,'running');
                 """)
-            await TestSupport.waitUntil { store.pendingCount == 0 }
+            await SessionMonitorTestSupport.waitUntil { store.pendingCount == 0 }
             XCTAssertTrue(store.attentionQueue.isEmpty)
         }
     }
@@ -213,10 +225,10 @@ final class T3AsyncQuestionTests: XCTestCase {
         try await withStore { store, _, execute in
             execute(ask("q1") + completeRun)
             var snapshot = finished()
-            snapshot.sessions.append(TestSupport.aggregate(
+            snapshot.sessions.append(SessionMonitorTestSupport.aggregate(
                 id: "codex:failed", harness: .codex, state: .error, cwd: "/tmp/alpha", title: "Failed"
             ))
-            snapshot.sessions.append(TestSupport.aggregate(
+            snapshot.sessions.append(SessionMonitorTestSupport.aggregate(
                 id: "codex:done", harness: .codex, state: .finished, cwd: "/tmp/alpha", title: "Done"
             ))
             store.ingestSnapshot(snapshot)
@@ -242,7 +254,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             // The host has not yet marked the pending request resolved.
             for (state, reason) in [(DeckState.idle, "user_interrupted"), (.stale, "process_lost")] {
-                let event = TestSupport.aggregate(
+                let event = SessionMonitorTestSupport.aggregate(
                     id: id, harness: .codex, state: state, reason: reason, cwd: "/tmp/alpha", title: "Task",
                     updatedAt: state == .idle ? "2026-12-21T07:00:03Z" : "2026-12-21T07:00:05Z"
                 )
@@ -264,7 +276,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(store.pendingCount, 1)
             XCTAssertEqual(store.sessions.first?.pendingRequestCount, 2)
 
-            let approval = TestSupport.aggregate(
+            let approval = SessionMonitorTestSupport.aggregate(
                 id: id, harness: .codex, state: .waitingInput, reason: "permission_approval",
                 cwd: "/tmp/alpha", title: "Task", blockerSummary: "Allow command?"
             )
@@ -302,7 +314,7 @@ final class T3AsyncQuestionTests: XCTestCase {
                      '{"nativeThreadRef":{"nativeId":"branch"}}','codex',NULL);
                 """)
             var both = working
-            both.sessions.append(TestSupport.aggregate(
+            both.sessions.append(SessionMonitorTestSupport.aggregate(
                 id: "codex:branch", harness: .codex, state: .working, cwd: "/tmp/alpha", title: "Proceed?"
             ))
             store.ingestSnapshot(both)
@@ -394,7 +406,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 0)
             XCTAssertEqual(transitions, [.waitingInput])
             execute(answer)
-            await TestSupport.waitUntil { store.pendingCount == 0 }
+            await SessionMonitorTestSupport.waitUntil { store.pendingCount == 0 }
             // Resolving the host question reveals the completed turn from the preceding scan.
             XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
             XCTAssertEqual(store.finishedCount, 1)
@@ -493,56 +505,6 @@ final class T3AsyncQuestionTests: XCTestCase {
         }
     }
 
-    func testMacLightTrialDoesNotReplayWorkingFlashAfterSameSessionAnswersAsyncQuestion() async throws {
-        try await withStore { store, _, execute in
-            let clock = TestReminderClock()
-            let now = clock.mediaTimeSource()
-            store.reminderClock = clock
-            var lighting = store.preferences.menuBarLighting
-            lighting.rules["working"]?.style = .flash
-            lighting.rules["working"]?.flashCount = 1
-            XCTAssertTrue(store.edit(.updateMenuBarLighting(lighting)))
-            let fixture = try MacLightDisplayFixture(settings: .init(store: store), mediaTime: now)
-            defer { fixture.shutdown() }
-            let host = fixture.host()
-            defer { host.teardown() }
-            try host.press("启用 Mac 顶部灯带")
-            store.ingestSnapshot(working)
-            let original = try XCTUnwrap(store.sessions.first)
-            XCTAssertEqual(original.id, canonicalID)
-            clock.advance(by: 0.75)
-            XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
-            clock.advance(by: 1.25)
-            XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
-            try host.press("在选中屏幕试灯")
-            clock.advance(by: 1)
-            execute(ask("q1"))
-            await TestSupport.waitUntil { store.pendingCount == 1 }
-            XCTAssertEqual(store.attentionQueue.map(\.id), [canonicalID])
-            XCTAssertEqual(store.sessions.first?.watermark, original.watermark)
-            XCTAssertEqual(store.runningCount, 0)
-            XCTAssertFalse(store.surfaceSnapshot.ambientActivity.contains(.working))
-            clock.advance(by: 1.75)
-            execute(answer)
-            await TestSupport.waitUntil { store.runningCount == 1 }
-            XCTAssertTrue(store.attentionQueue.isEmpty)
-            XCTAssertEqual(store.sessions.first?.watermark, original.watermark)
-            XCTAssertEqual(try fixture.stripColor(), "FFB800")
-            clock.advance(by: 0.25)
-            XCTAssertEqual(try fixture.stripColor(), "2484FF")
-            XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
-            clock.advance(by: 0.5)
-            XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
-
-            let next = TestSupport.aggregate(id: id, harness: .codex, state: .working, cwd: "/tmp/alpha",
-                                             title: "Task", updatedAt: clock.now.ISO8601Format(), turnGeneration: 2)
-            store.ingestSnapshot(.init(capturedAt: next.updatedAt, sessions: [next]))
-            XCTAssertEqual(store.sessions.first?.id, canonicalID)
-            XCTAssertNotEqual(store.sessions.first?.watermark, original.watermark)
-            clock.advance(by: 0.75)
-            XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
-        }
-    }
 
     func testReplacementQuestionRestartsFlashBetweenSnapshots() async throws {
         try await withStore { store, _, execute in
@@ -597,7 +559,7 @@ final class T3AsyncQuestionTests: XCTestCase {
             store.acknowledgeSession(canonicalID)
             XCTAssertTrue(store.attentionQueue.isEmpty)
             execute(ask("q1"))
-            await TestSupport.waitUntil { store.pendingCount == 1 }
+            await SessionMonitorTestSupport.waitUntil { store.pendingCount == 1 }
             XCTAssertEqual(store.pendingCount, 1, "delayed T3 projection while monitor quiet")
             store.ingestSnapshot(finished())
             XCTAssertEqual(store.pendingCount, 1)

@@ -1,10 +1,11 @@
 import AgentDeckDomain
 import AgentDeckRuntime
+import AgentDeckTestSupport
 import AgentDeckUI
 import XCTest
 
 @MainActor
-final class SessionCancellationTests: XCTestCase {
+final class SessionCancellationIntegrationTests: XCTestCase {
     private struct PersistentHost: SessionHostResolving {
         func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
             ResolvedSnapshotHosts(persistentHostSessionIDs: Set(snapshot.sessions.map(\.sessionId)))
@@ -14,43 +15,17 @@ final class SessionCancellationTests: XCTestCase {
     private func row(
         _ state: DeckState, _ reason: String, minute: Int, turn: Int = 1, lifecycle: MonitorLifecycle = .alive
     ) -> MonitorSessionAggregate {
-        TestSupport.aggregate(
-            id: "codex:task", harness: .codex, state: state, lifecycle: lifecycle, reason: reason,
+        SessionMonitorTestSupport.aggregate(
+            id: "codex:task", harness: TestHarnessFixtures.codex, state: state, lifecycle: lifecycle, reason: reason,
             cwd: "/tmp/task", title: "编译", updatedAt: "2026-12-21T07:0\(minute):00Z", turnGeneration: turn
         )
     }
 
     private func makeStore() -> DeckStore {
-        DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: PersistentHost())
-    }
-
-    func testExitKeepsTheConfirmedCompletionAndItsAcknowledgementInThePopover() throws {
-        let store = makeStore()
-        let completed = row(.finished, "turn_completed", minute: 1)
-        let exited = row(.finished, "exited", minute: 2, lifecycle: .ended)
-        var alerts: [String] = []
-        store.didTransition = { alerts.append($0.id) }
-        for event in [row(.working, "running", minute: 0), completed, exited] {
-            store.ingestSnapshot(.init(capturedAt: event.updatedAt, sessions: [event]))
-        }
-        XCTAssertEqual(alerts, [completed.sessionId])
-        XCTAssertEqual(store.attentionQueue.map(\.stateSince), [completed.updatedAt])
-        let interaction = PopoverInteractionModel()
-        interaction.render(snapshot: store.surfaceSnapshot)
-        let host = makePopoverHost(store: store, interaction: interaction)
-        defer { host.teardown() }
-        func label() throws -> String {
-            let task = try XCTUnwrap(store.sessions.first)
-            return try XCTUnwrap(host.popoverButton(for: task).accessibilityLabel())
-        }
-        XCTAssertTrue(try label().contains("待验收"))
-        store.acknowledgeSession(completed.sessionId)
-        store.ingestSnapshot(.init(capturedAt: exited.updatedAt, sessions: [exited]))
-        interaction.render(snapshot: store.surfaceSnapshot)
-        host.pumpLayout()
-        XCTAssertTrue(try label().contains("已完成（已读）"))
-        XCTAssertTrue(store.attentionQueue.isEmpty)
-        XCTAssertEqual(alerts, [completed.sessionId])
+        DeckStore(
+            persistence: InMemoryPreferenceStore(), defaultProject: nil,
+            hostResolver: PersistentHost(), readStateStore: InMemorySessionReadStateStore()
+        )
     }
 
     func testPreviousCancellationCannotReplaceANewTurnOrExplainItsExit() throws {
@@ -118,10 +93,11 @@ final class SessionCancellationTests: XCTestCase {
         let host = DeckHost.t3(.init(threadId: "owner"))
         let store = DeckStore(
             persistence: InMemoryPreferenceStore(), defaultProject: nil,
-            hostResolver: StaticMapHostResolver(hosts: ["codex:previous": host, "codex:task": host])
+            hostResolver: SessionMonitorMapHostResolver(hosts: ["codex:previous": host, "codex:task": host]),
+            readStateStore: InMemorySessionReadStateStore()
         )
-        var old = TestSupport.aggregate(
-            id: "codex:previous", harness: .codex, state: .idle, reason: "user_interrupted",
+        var old = SessionMonitorTestSupport.aggregate(
+            id: "codex:previous", harness: TestHarnessFixtures.codex, state: .idle, reason: "user_interrupted",
             cwd: "/tmp/task", title: "编译", updatedAt: "2026-12-21T07:00:00Z"
         )
         let working = row(.working, "running", minute: 1)

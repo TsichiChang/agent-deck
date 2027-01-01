@@ -3,10 +3,22 @@ import AgentDeckDomain
 @testable import AgentDeckUI
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class SessionReadStateTests: XCTestCase {
+final class SessionReadStateIntegrationTests: XCTestCase {
     private let finishedAt = "2026-12-21T07:00:00.000Z"
 
     private func fixture() throws -> URL {
@@ -17,7 +29,7 @@ final class SessionReadStateTests: XCTestCase {
     }
 
     private func session(_ id: String, _ harness: DeckHarness, state: DeckState = .finished) -> MonitorSessionAggregate {
-        TestSupport.aggregate(
+        SessionMonitorTestSupport.aggregate(
             id: id, harness: harness, state: state, reason: state == .finished ? "turn_completed" : "running",
             cwd: "/tmp/alpha", title: "Private task", updatedAt: finishedAt
         )
@@ -44,7 +56,7 @@ final class SessionReadStateTests: XCTestCase {
     }
 
     private func hostReadStore(
-        in root: URL, withT3: Bool = false, now: Date? = nil, clock reminderClock: TestReminderClock? = nil
+        in root: URL, withT3: Bool = false, now: Date? = nil, clock reminderClock: SessionMonitorReminderClock? = nil
     ) -> DeckStore {
         let t3 = withT3
             ? T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
@@ -77,7 +89,7 @@ final class SessionReadStateTests: XCTestCase {
         let lostAt = "2026-12-21T07:02:00.000Z"
         for reason in ["process_lost", "heartbeat_timeout", "adapter_disconnected"] {
             let lost = MonitorSnapshot(capturedAt: lostAt, sessions: completed.sessions.map {
-                TestSupport.aggregate(id: $0.sessionId, harness: $0.harness, state: .stale, reason: reason,
+                SessionMonitorTestSupport.aggregate(id: $0.sessionId, harness: $0.harness, state: .stale, reason: reason,
                                       cwd: "/tmp/alpha", title: "Renamed", updatedAt: lostAt)
             })
             for snapshot in [lost, lost, completed] {
@@ -105,7 +117,7 @@ final class SessionReadStateTests: XCTestCase {
         }
         ingest(first)
         store.acknowledgeSession(id)
-        let next = TestSupport.aggregate(id: id, harness: .codex, state: .working,
+        let next = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .working,
                                          cwd: "/tmp/alpha", title: "Private task",
                                          updatedAt: "2026-12-21T07:05:00Z", turnGeneration: 0)
         ingest(next)
@@ -116,7 +128,7 @@ final class SessionReadStateTests: XCTestCase {
         ingest(replay)
         XCTAssertEqual(store.runningCount, 1)
         XCTAssertEqual(store.sessions.first { $0.id == id }?.displayState, .working)
-        let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+        let lost = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
                                          cwd: "/tmp/alpha", title: "Private task",
                                          updatedAt: "2026-12-21T07:07:00Z", turnGeneration: 0)
         ingest(lost)
@@ -140,7 +152,7 @@ final class SessionReadStateTests: XCTestCase {
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
         rows[1] = session("codex:waiting", .codex, state: .waitingInput)
         rows[2] = session("codex:idle", .codex, state: .idle)
-        rows[3] = TestSupport.aggregate(id: "codex:ambiguous", harness: .codex, state: .finished,
+        rows[3] = SessionMonitorTestSupport.aggregate(id: "codex:ambiguous", harness: .codex, state: .finished,
                                         reason: "unknown", cwd: "/tmp/alpha", title: "Private task")
         rows[3].instances[0].metadata.completionRead = true
         rows[4] = session("codex:child", .codex)
@@ -152,7 +164,7 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(alerts, [.waitingInput])
         let lostAt = "2026-12-21T07:03:00Z"
         store.ingestSnapshot(.init(capturedAt: lostAt, sessions: rows.map {
-            TestSupport.aggregate(id: $0.sessionId, harness: .codex, state: .stale, reason: "heartbeat_timeout",
+            SessionMonitorTestSupport.aggregate(id: $0.sessionId, harness: .codex, state: .stale, reason: "heartbeat_timeout",
                                   cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt)
         }))
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 5)
@@ -163,7 +175,7 @@ final class SessionReadStateTests: XCTestCase {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil)
         let id = "codex:thread"
         func row(_ root: String, _ state: DeckState, _ reason: String, _ time: String) -> MonitorSessionAggregate {
-            var item = TestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason,
+            var item = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason,
                                              cwd: "/tmp/alpha", title: "Private task", updatedAt: time, turnGeneration: 0)
             item.rootInstanceId = root
             item.instances[0].instanceId = root
@@ -204,7 +216,7 @@ final class SessionReadStateTests: XCTestCase {
         func ingest(_ row: MonitorSessionAggregate) {
             store.ingestSnapshot(.init(capturedAt: row.updatedAt, sessions: [row]))
         }
-        var lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+        var lost = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
                                          cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt)
         ingest(completed)
         store.acknowledgeSession(id)
@@ -236,7 +248,7 @@ final class SessionReadStateTests: XCTestCase {
         store.didTransition = { alerts.append($0.displayState) }
         let id = "codex:failed"
         func row(_ state: DeckState, _ reason: String, _ time: String) -> MonitorSessionAggregate {
-            TestSupport.aggregate(id: id, harness: .codex, state: state,
+            SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: state,
                                   lifecycle: reason == "exited" ? .ended : .alive, reason: reason,
                                   cwd: "/tmp/alpha", title: "部署", updatedAt: time)
         }
@@ -295,7 +307,7 @@ final class SessionReadStateTests: XCTestCase {
         replay.updatedAt = "2026-12-21T07:01:00Z"
         ingest(replay)
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity, original)
-        let lost = TestSupport.aggregate(id: failure.sessionId, harness: .codex, state: .stale, reason: "process_lost",
+        let lost = SessionMonitorTestSupport.aggregate(id: failure.sessionId, harness: .codex, state: .stale, reason: "process_lost",
                                          cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:02:00Z",
                                          turnGeneration: 0)
         ingest(lost)
@@ -332,10 +344,10 @@ final class SessionReadStateTests: XCTestCase {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: RefreshingResolver())
         let id = "codex:failed"
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [session(id, .codex, state: .working)]))
-        let failure = TestSupport.aggregate(id: id, harness: .codex, state: .error, reason: "api_error",
+        let failure = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .error, reason: "api_error",
                                             cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:01:00Z")
         await store.ingestSnapshotAsync(.init(capturedAt: failure.updatedAt, sessions: [failure]))
-        let lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+        let lost = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
                                          cwd: "/tmp/alpha", title: "部署", updatedAt: "2026-12-21T07:02:00Z")
         await store.ingestSnapshotAsync(.init(capturedAt: lost.updatedAt, sessions: [lost]))
         XCTAssertEqual(store.attentionQueue.map(\.id), [id])
@@ -357,7 +369,7 @@ final class SessionReadStateTests: XCTestCase {
         first.instances[0].turnGeneration = 0
         first.updatedAt = "2026-12-21T07:09:00Z"
         for (state, time) in [(DeckState.working, "07:04"), (.waitingInput, "07:05"), (.stale, "07:06")] {
-            let next = TestSupport.aggregate(id: id, harness: .codex, state: state,
+            let next = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: state,
                                              reason: state == .stale ? "process_lost" : "running",
                                              cwd: "/tmp/alpha", title: "部署",
                                              updatedAt: "2026-12-21T\(time):00Z", turnGeneration: 0)
@@ -384,7 +396,7 @@ final class SessionReadStateTests: XCTestCase {
             let id = "codex:task"
             let cancelled = reason == "user_interrupted" || reason == "cancelled"
             let pending = !read && !cancelled
-            var result = TestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason,
+            var result = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: state, reason: reason,
                                                cwd: "/tmp/alpha", title: "Private task", updatedAt: finishedAt,
                                                turnGeneration: 7)
             let first = DeckStore(persistence: preferences, defaultProject: nil)
@@ -400,7 +412,7 @@ final class SessionReadStateTests: XCTestCase {
             XCTAssertFalse(restarted.sessions.contains(where: \.isAlive))
             XCTAssertFalse(restarted.canUseQuickCommandsOnSelection)
             restarted.flushPersistence()
-            var lost = TestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
+            var lost = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
                                              cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt,
                                              turnGeneration: 7)
             // Even a matching non-zero counter, title and session ID are not a turn event.
@@ -447,7 +459,7 @@ final class SessionReadStateTests: XCTestCase {
         fork.instances[0].forkedFrom = "codex:source"
         fork.instances[0].activitySummary = "PRIVATE reply"
         fork.instances[0].metadata.workspaceRoot = "/PRIVATE/project"
-        let failure = TestSupport.aggregate(id: "codex:desktop", harness: .codex, state: .error,
+        let failure = SessionMonitorTestSupport.aggregate(id: "codex:desktop", harness: .codex, state: .error,
                                             reason: "runtime_error", cwd: "/PRIVATE/work", title: "PRIVATE conversation",
                                             updatedAt: finishedAt, blockerSummary: "PRIVATE prompt", errorMessage: "PRIVATE error")
         var rows = [fork, failure]
@@ -490,7 +502,7 @@ final class SessionReadStateTests: XCTestCase {
         let failed = session("claude:failed", .claude, state: .error)
         let read = session("codex:read", .codex, state: .error)
         let accepted = session("codex:accepted", .codex)
-        let cancelled = TestSupport.aggregate(id: "codex:cancelled", harness: .codex, state: .idle,
+        let cancelled = SessionMonitorTestSupport.aggregate(id: "codex:cancelled", harness: .codex, state: .idle,
                                               reason: "user_interrupted", cwd: "/tmp/alpha", title: "Cancelled")
         let rows = [finished, failed, read, accepted, cancelled, session("codex:unknown", .codex, state: .stale)]
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: rows))
@@ -498,7 +510,7 @@ final class SessionReadStateTests: XCTestCase {
         store.acknowledgeSession(read.sessionId)
         let loss = "2026-12-21T07:12:00Z"
         let lost = rows.map {
-            TestSupport.aggregate(id: $0.sessionId, harness: $0.harness, state: .stale,
+            SessionMonitorTestSupport.aggregate(id: $0.sessionId, harness: $0.harness, state: .stale,
                                   reason: "process_lost", cwd: "/tmp/alpha", title: "Renamed", updatedAt: loss)
         }
         store.ingestSnapshot(.init(capturedAt: loss, sessions: lost))
@@ -660,7 +672,7 @@ final class SessionReadStateTests: XCTestCase {
             let previous = session("codex:old", .codex)
             store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [previous, fork]))
             store.flushPersistence()
-            let next = TestSupport.aggregate(id: nextID, harness: .codex, state: .working, cwd: "/tmp/alpha",
+            let next = SessionMonitorTestSupport.aggregate(id: nextID, harness: .codex, state: .working, cwd: "/tmp/alpha",
                                              title: "Private task", updatedAt: "2026-12-21T07:10:00Z", turnGeneration: 0)
             let restarted = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
             restarted.ingestSnapshot(.init(capturedAt: next.updatedAt, sessions: [next]))
@@ -670,7 +682,7 @@ final class SessionReadStateTests: XCTestCase {
             XCTAssertEqual(Set(local.loadRecords().compactMapValues { $0.pendingResult(at: now) }.keys), ["t3:fork"])
             XCTAssertTrue(local.load().isEmpty)
             let reopened = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: Hosts())
-            let lost = TestSupport.aggregate(id: nextID, harness: .codex, state: .stale, reason: "process_lost",
+            let lost = SessionMonitorTestSupport.aggregate(id: nextID, harness: .codex, state: .stale, reason: "process_lost",
                                              cwd: "/tmp/alpha", title: "Private task", updatedAt: "2026-12-21T07:12:00Z",
                                              turnGeneration: 0)
             reopened.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
@@ -715,9 +727,9 @@ final class SessionReadStateTests: XCTestCase {
         let preferences = PreferenceStore(url: try fixture().appendingPathComponent("preferences.json"))
         let local = FileSessionReadStateStore(preferencesURL: preferences.url)
         let done = session("codex:main", .codex)
-        let worker = TestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, reason: "api_error",
+        let worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .error, reason: "api_error",
                                            cwd: "/tmp/alpha", title: "Worker", updatedAt: "2026-12-21T07:01:00Z")
-        let hosts = StaticMapHostResolver(hosts: [
+        let hosts = SessionMonitorMapHostResolver(hosts: [
             done.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
             worker.sessionId: .t3(.init(threadId: "owner", sourceThreadId: "worker", isSubagentSource: true,
                                          environmentId: "local"))
@@ -751,8 +763,8 @@ final class SessionReadStateTests: XCTestCase {
         let now = try XCTUnwrap(DeckSession.parseISO8601(finishedAt))
         let row = session("codex:task", .codex)
         let resolved = DeckHost.t3(.init(threadId: "thread", environmentId: "local"))
-        let known = StaticMapHostResolver(hosts: [row.sessionId: resolved])
-        let unknown = StaticMapHostResolver(hosts: [:])
+        let known = SessionMonitorMapHostResolver(hosts: [row.sessionId: resolved])
+        let unknown = SessionMonitorMapHostResolver(hosts: [:])
         var alerts = [String]()
         for host in [unknown, known, unknown] {
             let store = DeckStore(persistence: preferences, defaultProject: nil, hostResolver: host)
@@ -853,7 +865,7 @@ final class SessionReadStateTests: XCTestCase {
         let path = root.appendingPathComponent("statev2.sqlite").path
         let environment = root.appendingPathComponent("environment-id")
         try "home".write(to: environment, atomically: true, encoding: .utf8)
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         try execute("""
             PRAGMA journal_mode=WAL;
             UPDATE orchestration_v2_projection_threads SET payload_json =
@@ -891,7 +903,7 @@ final class SessionReadStateTests: XCTestCase {
         defer { store.stopMonitoring() }
         // The visit predates process loss. T3 publishes it only after monitoring is gone.
         try visitFork("2026-12-21T07:00:01Z")
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         let read = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-codex-persisted" })
         XCTAssertEqual(read.stateSince, finishedAt)
@@ -906,7 +918,7 @@ final class SessionReadStateTests: XCTestCase {
     func testT3LostCompletionRejectsVisitsForAReplacedRunOrDifferentNativeRoot() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         try execute("""
             CREATE TABLE orchestration_v2_projection_runs (
                 run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT
@@ -946,7 +958,7 @@ final class SessionReadStateTests: XCTestCase {
     func testLostCompletionsIgnoreImpossibleVisitTimesAndUnrelatedProviderRuns() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T07:03:00Z"))
         let ms = Int64(now.timeIntervalSince1970 * 1000)
         let paths = try createCodexDesktopFixture(
@@ -982,7 +994,7 @@ final class SessionReadStateTests: XCTestCase {
     func testConsumedT3AndCodexVisitsCannotAcceptASecondRoundedCompletionAfterRestart() throws {
         let root = try fixture()
         let t3 = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(60)
         let codex = try createCodexDesktopFixture(in: root, originators: [("app", "Codex Desktop")],
                                                   inboxItems: [("i", "app", 1797836400300)])
@@ -1033,7 +1045,7 @@ final class SessionReadStateTests: XCTestCase {
         let path = try t3Fixture(root)
         let t3 = T3HostAdapter(userdataDirectoryPath: root.path, applicationDirectories: [],
                                cliSearchPaths: [], system: NoopT3SystemBackend())
-        let backend = RecordingHostExecutionBackend()
+        let backend = SessionMonitorHostExecutionBackend()
         let store = DeckStore(t3Host: t3, persistence: InMemoryPreferenceStore(), defaultProject: nil,
                               hostResolver: HostResolver(t3Host: t3), hostRouter: HostRouter(backend: backend, t3Host: t3))
         let row = session("codex:native-codex-ended-active", .codex, state: .error)
@@ -1086,7 +1098,7 @@ final class SessionReadStateTests: XCTestCase {
     func testT3PriorRunCannotConsumeNewTurnWhileItsProjectionIsCatchingUp() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         try execute("""
             CREATE TABLE orchestration_v2_projection_runs (
                 run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT
@@ -1125,7 +1137,7 @@ final class SessionReadStateTests: XCTestCase {
     func testT3RootVisitOnlyAcknowledgesMatchingCompletionAndSurvivesRelaunchWithoutT3() async throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -1171,7 +1183,7 @@ final class SessionReadStateTests: XCTestCase {
 
         visit("t3-root-agy", "2026-12-21T15:00:01+08:00")
         // Reading a finished reply in T3 doesn't itself generate an agent-monitor event.
-        await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         XCTAssertEqual(store.surfaceSnapshot.unseenFinishedCount, 1)
         let read = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-root-agy" })
@@ -1239,7 +1251,7 @@ final class SessionReadStateTests: XCTestCase {
         let root = try fixture()
         try "env-test".write(to: root.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -1310,7 +1322,7 @@ final class SessionReadStateTests: XCTestCase {
                 json_set(payload_json, '$.lastVisitedAt', '2026-12-21T07:00:01Z')
             WHERE thread_id='t3-codex-persisted'
             """, nil, nil, nil), SQLITE_OK)
-        await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).finished, 1)
 
@@ -1330,7 +1342,7 @@ final class SessionReadStateTests: XCTestCase {
     func testNestedForkKeepsItsOwnTargetEvenWhenOriginalIsArchived() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -1368,7 +1380,7 @@ final class SessionReadStateTests: XCTestCase {
     func testAlreadyVisitedCompletionDoesNotNotifyOrClearBlockersOrErrors() throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -1418,90 +1430,12 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(notifications, [.waitingInput, .error])
     }
 
-    func testDSHCompletionReadRequiresRootInstanceAndSuppressesFalseTransition() throws {
-        let dsh = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
-        let readStore = InMemorySessionReadStateStore()
-        var engine = SessionStateEngine(readStateStore: readStore)
 
-        let rootWorking = session("dsh:root", dsh, state: .working)
-        let base = engine.ingest(snapshot: MonitorSnapshot(capturedAt: finishedAt, sessions: [rootWorking]))
-        XCTAssertTrue(base.transitionedSessions.isEmpty)
-
-        // Child instance completionRead == true must NOT suppress unread status or transition for root.
-        var childRead = session("dsh:root", dsh, state: .finished)
-        var childInstance = childRead.instances[0]
-        childInstance.instanceId = "dsh:subagent-1"
-        childInstance.metadata.completionRead = true
-        childRead.instances.append(childInstance)
-        let childUpdate = engine.ingest(snapshot: MonitorSnapshot(capturedAt: finishedAt, sessions: [childRead]))
-        XCTAssertEqual(childUpdate.transitionedSessions.map(\.id), ["dsh:root"])
-        XCTAssertEqual(engine.finishedCount, 1)
-        XCTAssertNil(childUpdate.dirtyWatermarks)
-        XCTAssertTrue(readStore.watermarks.isEmpty)
-
-        // Root instance completionRead == true on a new working -> finished transition reconciles in single pass with ZERO notification.
-        engine.ingest(snapshot: MonitorSnapshot(capturedAt: finishedAt, sessions: [rootWorking]))
-        var rootRead = session("dsh:root", dsh, state: .finished)
-        rootRead.instances[0].turnGeneration = 2
-        rootRead.instances[0].metadata.completionRead = true
-        let rootUpdate = engine.ingest(snapshot: MonitorSnapshot(capturedAt: finishedAt, sessions: [rootRead]))
-        XCTAssertTrue(rootUpdate.transitionedSessions.isEmpty)
-        XCTAssertEqual(engine.finishedCount, 0)
-        XCTAssertEqual(rootUpdate.dirtyWatermarks?["dsh:root"]?.turnGeneration, 2)
-        XCTAssertTrue(readStore.watermarks.isEmpty, "Pure SessionStateEngine must hand off dirty watermarks without synchronous writes")
-    }
-
-    func testSessionStateEnginePrunesOldestInactiveWatermarksAndSurfacesSaveError() throws {
-        struct DiskFullError: Error {}
-
-        var initial: [String: SessionStateWatermark] = [:]
-        for idx in 0..<(SessionStateEngine.watermarkRetentionLimit + 4) {
-            let minute = String(format: "%02d", idx % 60)
-            let hour = String(format: "%02d", (idx / 60) % 24)
-            let day = String(format: "%02d", 1 + (idx / 1440))
-            initial["codex:old-\(idx)"] = SessionStateWatermark(
-                state: .finished,
-                stateSince: "2026-12-\(day)T\(hour):\(minute):00.000Z",
-                turnGeneration: 1
-            )
-        }
-        let readStore = InMemorySessionReadStateStore(initial: initial)
-        let writer = SerializedReadStateWriter(store: readStore)
-        var engine = SessionStateEngine(readStateStore: readStore)
-
-        let active = session("codex:active", .codex, state: .finished)
-        engine.ingest(snapshot: MonitorSnapshot(capturedAt: finishedAt, sessions: [active]))
-        let ack = engine.acknowledge(sessionID: active.sessionId)
-        XCTAssertTrue(ack.boardChanged)
-        let prunedWatermarks = try XCTUnwrap(ack.dirtyWatermarks)
-        XCTAssertEqual(prunedWatermarks.count, SessionStateEngine.watermarkRetentionLimit)
-        XCTAssertNotNil(prunedWatermarks[active.sessionId])
-        XCTAssertNil(prunedWatermarks["codex:old-0"], "Oldest inactive watermark must be pruned first")
-        XCTAssertNotNil(prunedWatermarks["codex:old-\(SessionStateEngine.watermarkRetentionLimit + 3)"])
-
-        writer.scheduleSave(prunedWatermarks)
-        writer.flush()
-        XCTAssertNil(writer.takeLatestError())
-        XCTAssertEqual(readStore.watermarks.count, SessionStateEngine.watermarkRetentionLimit)
-        XCTAssertNotNil(readStore.watermarks[active.sessionId])
-
-        // When persistence fails, in-memory acknowledgement still clears unread state while surfacing the error via writer.
-        readStore.setSaveFailure(DiskFullError())
-        let another = session("claude:err", .claude, state: .error)
-        engine.ingest(snapshot: MonitorSnapshot(capturedAt: finishedAt, sessions: [active, another]))
-        let failedSave = engine.acknowledge(sessionID: another.sessionId)
-        XCTAssertTrue(failedSave.boardChanged)
-        writer.scheduleSave(try XCTUnwrap(failedSave.dirtyWatermarks))
-        writer.flush()
-        XCTAssertNotNil(writer.takeLatestError())
-        XCTAssertEqual(engine.errorCount, 0)
-        XCTAssertTrue(engine.attentionQueue.isEmpty)
-    }
 
     func testT3OpenedAtClearsFinishedWhenLastVisitedAtClampsBehindCodexStateSince() async throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -1562,7 +1496,7 @@ final class SessionReadStateTests: XCTestCase {
             SET payload_json = '{"lastVisitedAt":"2026-12-21T07:00:00.500Z","opens":{"openedAt":\(futureClickMs)}}'
             WHERE thread_id = 't3-codex-persisted'
             """, nil, nil, nil), SQLITE_OK)
-        await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 0 }
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 0 }
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertEqual(store.surfaceSnapshot.macroState, .working)
         XCTAssertEqual(StatusBarIconSurface.tone(for: MenuBarStatusSignature(snapshot: store.surfaceSnapshot)), .running)
@@ -1571,7 +1505,7 @@ final class SessionReadStateTests: XCTestCase {
     func testT3FallbackClassifiedFinishedSessionStartsVisitMonitoringAndClearsWhenSQLiteCatchesUp() async throws {
         let root = try fixture()
         let path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         var db: OpaquePointer?
         XCTAssertEqual(sqlite3_open(path, &db), SQLITE_OK)
         defer { sqlite3_close(db) }
@@ -1648,7 +1582,7 @@ final class SessionReadStateTests: XCTestCase {
         );
         """
         XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
-        await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 0 }
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 0 }
         XCTAssertEqual(store.sessions.first?.host.t3ThreadId, "t3-late-codex")
         XCTAssertTrue(store.sessions.first?.hasPersistentHostEntry == true)
     }
@@ -1678,7 +1612,7 @@ final class SessionReadStateTests: XCTestCase {
 
         try execute(#"UPDATE settings SET value='{"version":1,"unreadByIdentity":{"acct":{"local":["original"]}}}'"#,
                     at: paths.globalStateDBPath)
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), [original.sessionId])
         let read = try XCTUnwrap(store.dashboardSurface.items.first { $0.id == branch.sessionId }?.session)
         XCTAssertEqual(DeckSessionSignal(session: read).detailLabel, "已完成")
@@ -1687,7 +1621,7 @@ final class SessionReadStateTests: XCTestCase {
 
         try execute(#"UPDATE settings SET value='{"version":1,"unreadByIdentity":{"acct":{"local":[]}}}'"#,
                     at: paths.globalStateDBPath)
-        await TestSupport.waitUntil { store.attentionQueue.isEmpty }
+        await SessionMonitorTestSupport.waitUntil { store.attentionQueue.isEmpty }
         XCTAssertEqual(store.surfaceSnapshot.unseenFinishedCount, 0)
         XCTAssertNil(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar)
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .idle)
@@ -1735,7 +1669,7 @@ final class SessionReadStateTests: XCTestCase {
     func testCodexCompletionDoesNotConsumeAT3VisitWhenTheSameNativeIDChangesHost() throws {
         let root = try fixture()
         let t3Path = root.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: t3Path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: t3Path)
         try execute("""
             UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-21T06:00:00Z'
             WHERE thread_id='t3-codex-persisted'
@@ -1783,7 +1717,7 @@ final class SessionReadStateTests: XCTestCase {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         try execute("INSERT INTO threads VALUES ('chat','Codex Desktop')", at: paths.stateDBPath)
-        await TestSupport.waitUntil { store.finishedCount == 0 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 0 }
         XCTAssertEqual(store.finishedCount, 0)
         XCTAssertEqual(store.selection?.host.kind, .codexDesktop)
         XCTAssertFalse(try XCTUnwrap(store.selection).isMonitoringAvailable)
@@ -1815,7 +1749,7 @@ final class SessionReadStateTests: XCTestCase {
             UPDATE automation_runs SET read_at=\(ms + 100) WHERE thread_id='auto';
             UPDATE inbox_items SET read_at=\(ms + 200) WHERE thread_id='inbox'
             """, at: paths.desktopDBPath)
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:waiting", "codex:error", running.sessionId])
         XCTAssertEqual(store.pendingCount, 1)
         XCTAssertEqual(store.errorCount, 1)
@@ -1827,7 +1761,7 @@ final class SessionReadStateTests: XCTestCase {
         XCTAssertEqual(store.finishedCount, 2)
         XCTAssertTrue(store.attentionQueue.contains { $0.id == auto.sessionId })
         try execute("UPDATE automation_runs SET read_at=\(ms + 900) WHERE thread_id='auto'", at: paths.desktopDBPath)
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:waiting", "codex:error", running.sessionId])
     }
 
@@ -2020,7 +1954,7 @@ final class SessionReadStateTests: XCTestCase {
             ),
             SQLITE_OK
         )
-        await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:tui-thread"])
 
         // A follow-up turn on `auto-read` AFTER its original `read_at` must NOT be falsely acknowledged by the old `read_at`.
@@ -2117,7 +2051,7 @@ final class SessionReadStateTests: XCTestCase {
         setGlobalReadState("""
         {"version":1,"unreadByIdentity":{"acct-1":{"local:host-1":["chat-race"],"durable:cloud-1":["chat-foreground"]}}}
         """)
-        await TestSupport.waitUntil(timeout: .seconds(3)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) {
             !store.attentionQueue.contains { $0.id == "codex:chat-unread" }
         }
         XCTAssertEqual(Set(store.attentionQueue.map(\.id)), ["codex:chat-race", "codex:chat-foreground"])
@@ -2135,7 +2069,7 @@ final class SessionReadStateTests: XCTestCase {
         setGlobalReadState("""
         {"version":1,"unreadByIdentity":{"acct-1":{"local:host-1":[]}}}
         """)
-        await TestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["codex:chat-foreground"])
         store.ingestSnapshot(snapshot)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).finished, 1)
@@ -2165,10 +2099,10 @@ final class SessionReadStateTests: XCTestCase {
 
 // MARK: - Independent reminders with empty monitor snapshots
 
-extension SessionReadStateTests {
+extension SessionReadStateIntegrationTests {
     func testIndependentT3VisitChecksOriginalForkAndPreciseCompletionWhileMonitorIsEmpty() async throws {
         let root = try fixture()
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let path = try t3Fixture(root)
         let environment = root.appendingPathComponent("environment-id")
         try execute("""
@@ -2204,7 +2138,7 @@ extension SessionReadStateTests {
         try "home".write(to: environment, atomically: true, encoding: .utf8)
         store.startMonitoring()
         defer { store.stopMonitoring() }
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         XCTAssertEqual(store.dashboardSurface.items.map(\.id), ["t3:t3-top-claude"])
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
@@ -2221,14 +2155,14 @@ extension SessionReadStateTests {
     private func t3Fixture(_ root: URL) throws -> String {
         let path = root.appendingPathComponent("statev2.sqlite").path
         try "home".write(to: root.appendingPathComponent("environment-id"), atomically: true, encoding: .utf8)
-        try TestSupport.createT3StateV2Fixture(at: path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: path)
         return path
     }
 
     func testIndependentT3OnlyExplicitOwnerArchiveOrDeletionRemovesUnreadErrors() async throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, withT3: true, clock: clock)
         let error = session("claude:native-claude-top", .claude, state: .error)
         let other = session("codex:native-codex-ended-active", .codex, state: .error)
@@ -2249,13 +2183,13 @@ extension SessionReadStateTests {
             UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-21T07:00:55Z'
               WHERE thread_id='t3-top-claude';
             """, at: path)
-        await TestSupport.waitUntil { store.errorCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.errorCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-codex-persisted"])
         try execute("""
             UPDATE orchestration_v2_projection_threads SET deleted_at='2026-12-21T07:00:58Z'
               WHERE thread_id='t3-codex-persisted';
             """, at: path)
-        await TestSupport.waitUntil { store.sessions.isEmpty }
+        await SessionMonitorTestSupport.waitUntil { store.sessions.isEmpty }
         XCTAssertTrue(store.sessions.isEmpty)
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .idle)
         store.flushPersistence()
@@ -2268,7 +2202,7 @@ extension SessionReadStateTests {
     func testIndependentT3NewRunMustStartOnSameThreadEvenAfterProviderRotation() throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         try execute("""
             CREATE TABLE orchestration_v2_projection_runs (
               run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT,
@@ -2320,7 +2254,7 @@ extension SessionReadStateTests {
 
     func testIndependentCodexObservesOnlyMatchingLocalUnreadTransitionOrExplicitRead() async throws {
         let root = try fixture()
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let paths = try createCodexDesktopFixture(
             in: root, originators: ["branch", "original", "error"].map { ($0, "Codex Desktop") },
             inboxItems: [("i", "original", 1_797_836_399_000), ("e", "error", nil)],
@@ -2344,10 +2278,10 @@ extension SessionReadStateTests {
         defer { store.stopMonitoring() }
         try execute(#"UPDATE settings SET value='{"version":1,"unreadByIdentity":{"one":{"local":[]}}}'"#,
                     at: paths.globalStateDBPath)
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), [error.sessionId, original.sessionId])
         try execute("UPDATE inbox_items SET read_at=1797836401000", at: paths.desktopDBPath)
-        await TestSupport.waitUntil { store.finishedCount == 0 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 0 }
         XCTAssertEqual(store.sessions.map(\.id), [error.sessionId])
         XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .error)
@@ -2363,7 +2297,7 @@ extension SessionReadStateTests {
 
     func testIndependentCodexArchiveNeedsExplicitFlagOnOriginalAppThreadAndSurvivesReplay() async throws {
         let root = try fixture()
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let paths = try createCodexDesktopFixture(
             in: root, originators: [("original", "Codex Desktop"), ("fork", "Codex Desktop")]
         )
@@ -2384,7 +2318,7 @@ extension SessionReadStateTests {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         try execute("UPDATE threads SET originator='Codex Desktop' WHERE id='fork'", at: paths.stateDBPath)
-        await TestSupport.waitUntil { store.errorCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.errorCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), [error.sessionId])
         store.flushPersistence()
         try execute("UPDATE threads SET archived=0", at: paths.stateDBPath)
@@ -2424,11 +2358,11 @@ extension SessionReadStateTests {
     func testCodexLinkImmediatelyReconcilesAnExactCompletionReceiptButNeverReadsAnError() async throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let backend = RecordingHostExecutionBackend()
+        let backend = SessionMonitorHostExecutionBackend()
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
                               hostResolver: HostResolver(codexOriginatorReader: .init(codexHome: root)),
                               hostRouter: HostRouter(backend: backend))
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(120)
         store.reminderClock = clock
         let done = session("codex:original", .codex)
@@ -2455,7 +2389,7 @@ extension SessionReadStateTests {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, withT3: true, clock: clock)
         let rows = [session("codex:original", .codex), session("codex:fork", .codex, state: .error),
                     session("claude:native-claude-top", .claude, state: .error)]
@@ -2468,7 +2402,7 @@ extension SessionReadStateTests {
         defer { store.stopMonitoring() }
         try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'",
                     at: paths.index)
-        await TestSupport.waitUntil { store.finishedCount == 0 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 0 }
         XCTAssertEqual(store.finishedCount, 0)
         XCTAssertEqual(store.errorCount, 2)
         try execute("UPDATE threads SET archived=1 WHERE id='fork'", at: paths.index)
@@ -2476,7 +2410,7 @@ extension SessionReadStateTests {
             UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-21T07:01:55Z'
               WHERE thread_id='t3-top-claude'
             """, at: path)
-        await TestSupport.waitUntil { store.attentionQueue.isEmpty }
+        await SessionMonitorTestSupport.waitUntil { store.attentionQueue.isEmpty }
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertEqual(store.sessions.map(\.state), [.stale, .stale, .stale])
         XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
@@ -2487,7 +2421,7 @@ extension SessionReadStateTests {
     func testIndependentCodexReceiptMustIdentifyThisExactCompletedTurnOnFirstEmptyRestart() throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, clock: clock)
         let original = session("codex:original", .codex)
         let error = session("codex:fork", .codex, state: .error)
@@ -2517,7 +2451,7 @@ extension SessionReadStateTests {
     func testIndependentCodexNewTurnRequiresVerifiedOrderAndStartAndNeverConsumesNextResult() async throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, clock: clock)
         var fork = session("codex:fork", .codex, state: .error)
         fork.instances[0].forkedFrom = "codex:original"
@@ -2538,7 +2472,7 @@ extension SessionReadStateTests {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         try execute("UPDATE thread_turns SET started_at=1797836410 WHERE turn_id='next'", at: paths.history)
-        await TestSupport.waitUntil { store.sessions.isEmpty }
+        await SessionMonitorTestSupport.waitUntil { store.sessions.isEmpty }
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertNil(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar)
         store.flushPersistence()
@@ -2557,7 +2491,7 @@ extension SessionReadStateTests {
     func testIndependentCodexHardDeleteNeedsSameDatabaseAndPreviouslyObservedReceipt() throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, clock: clock)
         let fork = session("codex:fork", .codex, state: .error)
         let original = session("codex:original", .codex)
@@ -2597,7 +2531,7 @@ extension SessionReadStateTests {
 
     func testIndependentUnavailableHostsRecoverWithoutAnotherWriteOrExtendingDeadline() async throws {
         let root = try fixture()
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let path = try t3Fixture(root)
         let paths = try createCodexDesktopFixture(
             in: root, originators: [("desktop", "Codex Desktop"), ("failed", "Codex Desktop")],
@@ -2624,7 +2558,7 @@ extension SessionReadStateTests {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         for file in files { try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file) }
-        await TestSupport.waitUntil { store.finishedCount == 0 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 0 }
         XCTAssertEqual(store.attentionQueue.map(\.id), [failed.sessionId])
         clock.now.addTimeInterval(12 * 3600)
         XCTAssertTrue(store.sessions.isEmpty)
@@ -2633,7 +2567,7 @@ extension SessionReadStateTests {
     func testIndependentT3LatePriorRunVisitCannotConsumeNextCompletionAfterRestart() throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         try execute("""
             CREATE TABLE orchestration_v2_projection_runs (
               run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT);
@@ -2673,7 +2607,7 @@ extension SessionReadStateTests {
     func testIndependentCodexDeletionBetweenCompletionAndFirstEmptyScanUsesLiveReceipt() throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, clock: clock)
         let fork = session("codex:fork", .codex, state: .error)
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [fork]))
@@ -2691,7 +2625,7 @@ extension SessionReadStateTests {
     func testIndependentT3LaggingRunCannotOwnALaterResult() throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         try execute("""
             CREATE TABLE orchestration_v2_projection_runs (
               run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT);
@@ -2721,12 +2655,12 @@ extension SessionReadStateTests {
     }
 }
 
-extension SessionReadStateTests {
+extension SessionReadStateIntegrationTests {
     func testUnboundT3ResultRejectsVisitForALaterRunWhetherListedOrMissing() throws {
         for listed in [false, true] {
             let root = try fixture()
             let path = try t3Fixture(root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             try execute("""
                 CREATE TABLE orchestration_v2_projection_runs (
                   run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT);
@@ -2757,7 +2691,7 @@ extension SessionReadStateTests {
     func testT3ArchiveRetiresUnchangedLiveResultsOnTheFirstRefresh() throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, withT3: true, clock: clock)
         let rows = [session("codex:native-codex-ended-active", .codex),
                     session("claude:native-claude-top", .claude, state: .error)]
@@ -2780,7 +2714,7 @@ extension SessionReadStateTests {
         for acknowledged in [false, true] {
             let root = try fixture()
             let paths = try codexHistoryFixture(root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             let store = hostReadStore(in: root, clock: clock)
             let done = session("codex:original", .codex)
             let error = session("codex:fork", .codex, state: .error)
@@ -2802,7 +2736,7 @@ extension SessionReadStateTests {
                 ('original','next',3,'inProgress',1797836525,NULL),
                 ('fork','next',3,'inProgress',1797836525,NULL);
                 """, at: paths.history)
-            await TestSupport.waitUntil { store.sessions.allSatisfy { $0.displayState == .stale } }
+            await SessionMonitorTestSupport.waitUntil { store.sessions.allSatisfy { $0.displayState == .stale } }
             XCTAssertTrue(store.attentionQueue.isEmpty)
             XCTAssertEqual(store.sessions.map(\.displayState), [.stale, .stale])
             store.ingestSnapshot(stale)
@@ -2813,7 +2747,7 @@ extension SessionReadStateTests {
     func testCodexReceiptIsAppliedOnFirstCompletionWithoutWaitingForAPoll() throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(120)
         try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'", at: paths.index)
         let store = hostReadStore(in: root, clock: clock)
@@ -2831,7 +2765,7 @@ extension SessionReadStateTests {
         for delayed in [false, true] {
             let root = try fixture()
             let paths = try codexHistoryFixture(root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             let receipt = "UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'"
             if !delayed { try execute(receipt, at: paths.index) }
             let store = hostReadStore(in: root, clock: clock)
@@ -2853,7 +2787,7 @@ extension SessionReadStateTests {
     func testCodexReceiptAlsoConsumesTheDesktopVisitBeforeRestart() throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root, inboxRead: 1797836400300)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(60)
         try execute("UPDATE thread_read_receipts SET last_published_turn='current' WHERE thread_id='original'", at: paths.index)
         let first = hostReadStore(in: root, clock: clock)
@@ -2885,7 +2819,7 @@ extension SessionReadStateTests {
     private func verifyLateRunBinding(state: DeckState, handled: Bool) throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         try execute("""
             CREATE TABLE orchestration_v2_projection_runs (
               run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, ordinal INTEGER, completed_at TEXT,
@@ -2928,12 +2862,12 @@ extension SessionReadStateTests {
     private func verifyRecoveredCodexTurn(archived: Bool) async throws {
         let root = try fixture()
         let paths = try codexHistoryFixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(120)
         let store = hostReadStore(in: root, clock: clock)
         var alerts: [String] = []
         store.didTransition = { alerts.append($0.id) }
-        var work = TestSupport.aggregate(id: "codex:original", harness: .codex, state: .working,
+        var work = SessionMonitorTestSupport.aggregate(id: "codex:original", harness: .codex, state: .working,
                                         reason: "unknown", cwd: "/tmp/project", title: "Task",
                                         updatedAt: "2026-12-21T06:58:20.000Z", turnGeneration: 0)
         work.instances[0].lastSeenAt = "2026-12-21T06:58:50.400Z"
@@ -2958,7 +2892,7 @@ extension SessionReadStateTests {
         defer { store.stopMonitoring() }
         clock.now.addTimeInterval(10)
         try execute("INSERT INTO thread_turns VALUES ('original','next',3,'inProgress',1797836525,NULL)", at: paths.history)
-        await TestSupport.waitUntil { store.selection?.displayState == .stale }
+        await SessionMonitorTestSupport.waitUntil { store.selection?.displayState == .stale }
         XCTAssertEqual(store.selection?.displayState, .stale)
         XCTAssertEqual(store.finishedCount, 0)
     }
@@ -2966,7 +2900,7 @@ extension SessionReadStateTests {
     func testT3ErrorKeepsOriginalLinkDuringHostIndexGap() throws {
         let root = try fixture()
         let path = try t3Fixture(root)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = hostReadStore(in: root, withT3: true, clock: clock)
         let failure = session("codex:native-codex-ended-active", .codex, state: .error)
         store.ingestSnapshot(.init(capturedAt: finishedAt, sessions: [failure]))

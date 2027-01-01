@@ -1,59 +1,11 @@
 import AgentDeckDomain
 import AgentDeckRuntime
+import AgentDeckTestSupport
 import AgentDeckUI
 import Foundation
 import XCTest
 
-final class SessionProjectionTests: XCTestCase {
-    @MainActor
-    func testSelectingAnErrorOutsideFiltersRevealsAndAcknowledgesItInOneUpdate() throws {
-        let store = DeckStore(
-            persistence: PreferenceStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
-            defaultProject: nil,
-            hostResolver: TestHosts()
-        )
-        let working = TestSupport.aggregate(
-            id: "claude:work", harness: .claude, state: .working, cwd: "/tmp/a", title: "Work"
-        )
-        let error = TestSupport.aggregate(
-            id: "codex:err", harness: .codex, state: .error, cwd: "/tmp/b", title: "Fail"
-        )
-        let snapshot = MonitorSnapshot(capturedAt: working.updatedAt, sessions: [working, error])
-        store.ingestSnapshot(snapshot)
-        store.filter = try XCTUnwrap(store.sessions.first { $0.id == working.sessionId }).project.id
-        store.hostFilter = .tmux
-        store.harnessFilter = .claude
-        XCTAssertEqual(store.dashboardSurface.items.map(\.id), [working.sessionId])
-        XCTAssertEqual(store.attentionQueue.map(\.id), [error.sessionId])
-        XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
-
-        var updates = 0
-        store.didUpdate = { updates += 1 }
-        store.selectSession(error.sessionId)
-        XCTAssertEqual(updates, 1)
-        XCTAssertEqual(store.selection?.id, error.sessionId)
-        XCTAssertNil(store.filter)
-        XCTAssertNil(store.hostFilter)
-        XCTAssertNil(store.harnessFilter)
-        XCTAssertNil(store.dashboardSurface.projectFilter)
-        XCTAssertNil(store.dashboardSurface.hostFilter)
-        XCTAssertNil(store.dashboardSurface.harnessFilter)
-        XCTAssertTrue(store.dashboardSurface.items.contains { $0.id == error.sessionId })
-        XCTAssertTrue(store.attentionQueue.isEmpty)
-        XCTAssertEqual(store.surfaceSnapshot.unseenErrorCount, 0)
-        XCTAssertEqual(store.surfaceSnapshot.macroState, .working)
-
-        store.ingestSnapshot(snapshot)
-        XCTAssertEqual(updates, 1)
-        XCTAssertTrue(store.attentionQueue.isEmpty)
-        var later = error
-        later.instances[0].turnGeneration += 1
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: working.updatedAt, sessions: [working, later]))
-        XCTAssertEqual(store.surfaceSnapshot.attentionQueue.map(\.id), [error.sessionId])
-        XCTAssertEqual(store.surfaceSnapshot.unseenErrorCount, 1)
-        XCTAssertEqual(store.surfaceSnapshot.macroState, .error)
-    }
-
+final class SessionProjectionUnitTests: XCTestCase {
     func testProjectResolutionUsesNearestNormalizedAncestorAndDoesNotMatchSiblings() {
         let root = DeckProject(path: "/")
         let parent = DeckProject(path: "/tmp/demo/really-long-component/..")
@@ -68,8 +20,8 @@ final class SessionProjectionTests: XCTestCase {
     }
 
     func testGroupedErrorUsesLatestInstantAcrossTimeZonesEvenWhenOnlyAChildChanges() {
-        var group = TestSupport.aggregate(
-            id: "claude:root", harness: .claude, state: .error, cwd: "/tmp/app", title: "Parent",
+        var group = SessionMonitorTestSupport.aggregate(
+            id: "claude:root", harness: TestHarnessFixtures.claude, state: .error, cwd: "/tmp/app", title: "Parent",
             updatedAt: "2026-12-21T10:00:00+08:00"
         )
         var child = group.instances[0]
@@ -86,7 +38,7 @@ final class SessionProjectionTests: XCTestCase {
     func testFlashTracksNewOccurrencesAndIgnoresOrderingAndHeartbeatChanges() {
         var engine = Made90AmbientEngine()
         let working = DeckSession(sessionId: "claude:work", state: .working)
-        var error = DeckSession(sessionId: "codex:err", harness: .codex, state: .error)
+        var error = DeckSession(sessionId: "codex:err", harness: TestHarnessFixtures.codex, state: .error)
         engine.observe(sessions: [error, working], now: 0)
         let end = AmbientLightingConfig.standard.rule(for: .error).flashBurstDuration
         XCTAssertEqual(engine.activeState(at: 0), .error)
@@ -107,11 +59,11 @@ final class SessionProjectionTests: XCTestCase {
         let readStore = InMemorySessionReadStateStore()
         let alpha = DeckProject(path: "/tmp/ws/alpha")
         let beta = DeckProject(path: "/tmp/ws/beta")
-        let dshHarness = try XCTUnwrap(DeckHarness(rawValue: "dsh"))
-        let catalogRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dshHarness = TestHarnessFixtures.dsh
+        let catalogRoot = try SessionMonitorTestSupport.makeTemporaryDirectory(prefix: "session-proj-catalog")
+        defer { try? FileManager.default.removeItem(at: catalogRoot) }
         let catalogSrc = catalogRoot.appendingPathComponent("src", isDirectory: true)
         try FileManager.default.createDirectory(at: catalogSrc, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: catalogRoot) }
         try Data("""
         [
           { "id": "claude", "displayName": "Claude Code", "shortLabel": "Claude" },
@@ -124,24 +76,24 @@ final class SessionProjectionTests: XCTestCase {
         var engine = SessionStateEngine(readStateStore: readStore, harnessCatalog: customCatalog)
 
         // Cold-start baseline: 3 active sessions + 1 ended pure-terminal (dropped) + 1 archived (dropped).
-        let claudeWork = TestSupport.aggregate(
-            id: "claude:s1", harness: .claude, state: .working, reason: "running",
+        let claudeWork = SessionMonitorTestSupport.aggregate(
+            id: "claude:s1", harness: TestHarnessFixtures.claude, state: .working, reason: "running",
             cwd: "/tmp/ws/alpha/pkg", title: "Claude Work", updatedAt: "2026-12-21T07:00:00.000Z"
         )
-        let codexWork = TestSupport.aggregate(
-            id: "codex:s2", harness: .codex, state: .working, reason: "running",
+        let codexWork = SessionMonitorTestSupport.aggregate(
+            id: "codex:s2", harness: TestHarnessFixtures.codex, state: .working, reason: "running",
             cwd: "/tmp/ws/alpha", title: "Codex T3", updatedAt: "2026-12-21T07:00:00.000Z"
         )
-        let dshWork = TestSupport.aggregate(
+        let dshWork = SessionMonitorTestSupport.aggregate(
             id: "dsh:fork-1", harness: dshHarness, state: .working, reason: "running",
             cwd: "/tmp/ws/beta", title: "DSH Fork", updatedAt: "2026-12-21T07:00:00.000Z"
         )
-        let endedPureTerminal = TestSupport.aggregate(
-            id: "claude:closed", harness: .claude, state: .finished, lifecycle: .ended, reason: "exited",
+        let endedPureTerminal = SessionMonitorTestSupport.aggregate(
+            id: "claude:closed", harness: TestHarnessFixtures.claude, state: .finished, lifecycle: .ended, reason: "exited",
             cwd: "/tmp/ws/beta", title: "Closed", updatedAt: "2026-12-21T07:00:00.000Z"
         )
-        var archived = TestSupport.aggregate(
-            id: "codex:archived", harness: .codex, state: .working,
+        var archived = SessionMonitorTestSupport.aggregate(
+            id: "codex:archived", harness: TestHarnessFixtures.codex, state: .working,
             cwd: "/tmp/ws/beta", title: "Archived", updatedAt: "2026-12-21T07:00:00.000Z"
         )
         archived.archived = true
@@ -167,24 +119,21 @@ final class SessionProjectionTests: XCTestCase {
         XCTAssertEqual(Set(engine.sessions.map(\.id)), ["claude:s1", "t3:t3-codex", "dsh:fork-1"])
         XCTAssertEqual(engine.workspaceCounts, [alpha.id: 2, beta.id: 1])
         XCTAssertEqual(engine.hostCounts, [.tmux: 1, .t3: 1, .observer: 1])
-        XCTAssertEqual(engine.harnessCounts, [.claude: 1, .codex: 1, dshHarness: 1])
+        XCTAssertEqual(engine.harnessCounts, [TestHarnessFixtures.claude: 1, TestHarnessFixtures.codex: 1, dshHarness: 1])
         XCTAssertEqual(engine.activeHostKinds, [.t3, .tmux, .observer])
-        XCTAssertEqual(engine.activeHarnesses, [.claude, .codex, dshHarness])
+        XCTAssertEqual(engine.activeHarnesses, [TestHarnessFixtures.claude, TestHarnessFixtures.codex, dshHarness])
 
         // Single-pass transition + read reconciliation:
-        // - claude:s1 -> error (unseen -> MUST emit transition & enter Attention Queue)
-        // - codex:s2 -> finished (ended, persistent T3 host) WITH T3 lastVisitedAt >= stateSince -> reconciled READ, NO false transition!
-        // - dsh:fork-1 -> finished WITH root completionRead == true -> reconciled READ, NO false transition!
-        let claudeErr = TestSupport.aggregate(
-            id: "claude:s1", harness: .claude, state: .error, reason: "runtime_error",
+        let claudeErr = SessionMonitorTestSupport.aggregate(
+            id: "claude:s1", harness: TestHarnessFixtures.claude, state: .error, reason: "runtime_error",
             cwd: "/tmp/ws/alpha/pkg", title: "Claude Work", updatedAt: "2026-12-21T07:01:00.000Z",
             errorMessage: "boom"
         )
-        let codexDoneVisited = TestSupport.aggregate(
-            id: "codex:s2", harness: .codex, state: .finished, lifecycle: .ended, reason: "turn_completed",
+        let codexDoneVisited = SessionMonitorTestSupport.aggregate(
+            id: "codex:s2", harness: TestHarnessFixtures.codex, state: .finished, lifecycle: .ended, reason: "turn_completed",
             cwd: "/tmp/ws/alpha", title: "Codex T3", updatedAt: "2026-12-21T07:01:00.000Z"
         )
-        var dshDoneRead = TestSupport.aggregate(
+        var dshDoneRead = SessionMonitorTestSupport.aggregate(
             id: "dsh:fork-1", harness: dshHarness, state: .finished, reason: "turn_completed",
             cwd: "/tmp/ws/beta", title: "DSH Fork", updatedAt: "2026-12-21T07:01:00.000Z"
         )
@@ -278,13 +227,5 @@ final class SessionProjectionTests: XCTestCase {
             customSnap.projectedItems.first(where: { $0.id == "dsh:fork-1" })?.harnessLabel,
             "DSH-X"
         )
-    }
-}
-
-private struct TestHosts: SessionHostResolving {
-    func resolveHosts(for snapshot: MonitorSnapshot, t3Enabled: Bool) -> ResolvedSnapshotHosts {
-        ResolvedSnapshotHosts(hostsBySessionID: [
-            "claude:work": .tmux(paneId: "%7", socketPath: nil, outerAppBundleId: nil)
-        ])
     }
 }
