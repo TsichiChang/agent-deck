@@ -1,0 +1,577 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "cancel-observation-loss-retention",
+  "title": "Explicit cancel, observation loss, selective retention, and exact 24h TTL cleanup without new snapshots",
+  "description": "Ticket #89 canonical cross-harness scenario: verifies explicit cancellation produces no completion alert, process disappearance without result evidence displays unknown (stale) rather than finished/canceled, confirmed completion and error survive observation loss without duplicate notifications, leaving the live list retains ONLY pending acceptance and unread error while dropping accepted/read-error/canceled/unknown, and exact 24h TTL from original result timestamp remains valid at 24h-1ms and expires at exact 24h+0ms via controllable clock even with zero new snapshots while still-online sessions remain visible.",
+  "harness": "multi",
+  "entryMethod": "protocol",
+  "countsTowardNativeCoverage": false,
+  "host": {
+    "kind": "codexDesktop",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T07:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "codex:online-anchor",
+      "instanceId": "codex:online-anchor",
+      "harness": "codex",
+      "title": "Online Anchor Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "online-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "online-anchor",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "codex:cancel-turn",
+      "instanceId": "codex:cancel-turn",
+      "harness": "codex",
+      "title": "Explicitly Canceled Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "cancel-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "cancel-turn",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "codex:unknown-exit",
+      "instanceId": "codex:unknown-exit",
+      "harness": "codex",
+      "title": "Unknown Exit Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "unknown-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "unknown-exit",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "codex:accepted-done",
+      "instanceId": "codex:accepted-done",
+      "harness": "codex",
+      "title": "Accepted Completion Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "accepted-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "accepted-done",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "claude:read-err",
+      "instanceId": "claude:read-err",
+      "harness": "claude",
+      "title": "Acknowledged Error Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "read-err-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "codex:pending-done",
+      "instanceId": "codex:pending-done",
+      "harness": "codex",
+      "title": "Pending Acceptance Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "pending-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "codexDesktop",
+        "workspacePath": "/Users/dev/agent-deck",
+        "nativeSessionId": "pending-done",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "claude:unread-err",
+      "instanceId": "claude:unread-err",
+      "harness": "claude",
+      "title": "Unread Error Session",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "unread-err-adapter",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-cancel",
+      "sessionId": "codex:cancel-turn",
+      "turnGeneration": 1,
+      "label": "Explicit user interruption (no completion reminder, never retained)",
+      "expectedOutcome": "cancelled"
+    },
+    {
+      "turnId": "turn-unknown",
+      "sessionId": "codex:unknown-exit",
+      "turnGeneration": 1,
+      "label": "Process exits without result evidence (unknown state, never retained)",
+      "expectedOutcome": "unknown"
+    },
+    {
+      "turnId": "turn-accepted",
+      "sessionId": "codex:accepted-done",
+      "turnGeneration": 1,
+      "label": "Completed then accepted while live (never retained after archive)",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "turn-read-err",
+      "sessionId": "claude:read-err",
+      "turnGeneration": 1,
+      "label": "Errored then acknowledged while live (never retained after archive)",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "turn-pending",
+      "sessionId": "codex:pending-done",
+      "turnGeneration": 1,
+      "label": "Completed at T+10s; survives observation loss and expires at exact T+10s+24h",
+      "expectedOutcome": "retained_then_expired_24h"
+    },
+    {
+      "turnId": "turn-unread-err",
+      "sessionId": "claude:unread-err",
+      "turnGeneration": 1,
+      "label": "Errored at T+15s; survives observation loss and expires at exact T+15s+24h",
+      "expectedOutcome": "retained_then_expired_24h"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "init-all-sessions",
+      "turnId": null,
+      "checkLocation": "protocol_reduction",
+      "description": "Initialize all six outcome sessions plus one still-online anchor session",
+      "advanceMs": 0,
+      "protocolEvents": [
+        {
+          "type": "instance.started",
+          "instance_id": "codex:online-anchor",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Online Anchor Session" }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:cancel-turn",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Explicitly Canceled Session" }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:unknown-exit",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Unknown Exit Session" }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:accepted-done",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Accepted Completion Session" }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "claude:read-err",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Acknowledged Error Session" }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "codex:pending-done",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Pending Acceptance Session" }
+          }
+        },
+        {
+          "type": "instance.started",
+          "instance_id": "claude:unread-err",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": { "cwd": "/Users/dev/agent-deck", "workspace_root": "/Users/dev/agent-deck", "title": "Unread Error Session" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 7,
+          "sessionId": "codex:online-anchor",
+          "aggregatedState": "idle",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 7,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "runningCount": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "start-all-outcome-turns",
+      "turnId": "turn-pending",
+      "checkLocation": "protocol_reduction",
+      "description": "Start working turns on the six tracked sessions while anchor stays online idle",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        { "type": "turn.started", "instance_id": "codex:cancel-turn", "payload": { "turn_id": "turn-cancel", "activity_summary": "Running cancelable task" } },
+        { "type": "turn.started", "instance_id": "codex:unknown-exit", "payload": { "turn_id": "turn-unknown", "activity_summary": "Running task before abrupt exit" } },
+        { "type": "turn.started", "instance_id": "codex:accepted-done", "payload": { "turn_id": "turn-accepted", "activity_summary": "Running accepted task" } },
+        { "type": "turn.started", "instance_id": "claude:read-err", "payload": { "turn_id": "turn-read-err", "activity_summary": "Running failing task to read" } },
+        { "type": "turn.started", "instance_id": "codex:pending-done", "payload": { "turn_id": "turn-pending", "activity_summary": "Running pending acceptance task" } },
+        { "type": "turn.started", "instance_id": "claude:unread-err", "payload": { "turn_id": "turn-unread-err", "activity_summary": "Running unread error task" } }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 7,
+          "sessionId": "codex:pending-done",
+          "aggregatedState": "working",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 7,
+          "runningCount": 6,
+          "attentionQueueCount": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "cancel-and-complete-at-t10s",
+      "turnId": "turn-cancel",
+      "checkLocation": "protocol_reduction",
+      "description": "At T+10s: cancel-turn interrupts explicitly (ZERO completion alert); pending-done and accepted-done complete normally",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        { "type": "turn.interrupted", "instance_id": "codex:cancel-turn", "payload": { "turn_id": "turn-cancel" } },
+        { "type": "turn.ended", "instance_id": "codex:accepted-done", "payload": { "turn_id": "turn-accepted", "skip_classifier": true } },
+        { "type": "turn.ended", "instance_id": "codex:pending-done", "payload": { "turn_id": "turn-pending", "skip_classifier": true } }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:cancel-turn",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "user_interrupted",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "codex:cancel-turn",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 2,
+          "errorCount": 0,
+          "attentionQueueCount": 2,
+          "notificationDelta": 2,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "errors-occur-at-t15s",
+      "turnId": "turn-unread-err",
+      "checkLocation": "protocol_reduction",
+      "description": "At T+15s: unread-err and read-err fail with runtime_error (original error timestamp T+15s)",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        { "type": "error.occurred", "instance_id": "claude:read-err", "payload": { "kind": "runtime_error", "error_code": "E_READ", "error_message": "Failure to be acknowledged" } },
+        { "type": "error.occurred", "instance_id": "claude:unread-err", "payload": { "kind": "runtime_error", "error_code": "E_UNREAD", "error_message": "Unread failure retained 24h" } }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:unread-err",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "runtime_error",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:unread-err",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "finishedCount": 2,
+          "errorCount": 2,
+          "attentionQueueCount": 4,
+          "notificationDelta": 2,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "accept-accepted-done",
+      "turnId": "turn-accepted",
+      "checkLocation": "host_action",
+      "description": "User accepts accepted-done while live",
+      "advanceMs": 5000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "codex:accepted-done"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "codex:accepted-done",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "finishedCount": 1,
+          "errorCount": 2,
+          "attentionQueueCount": 3,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "acknowledge-read-err",
+      "turnId": "turn-read-err",
+      "checkLocation": "host_action",
+      "description": "User marks read-err as read while live",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:read-err"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "claude:read-err",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "finishedCount": 1,
+          "errorCount": 1,
+          "attentionQueueCount": 2,
+          "attentionQueueIds": ["claude:unread-err", "codex:pending-done"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "observation-loss-and-process-exits-at-t60s",
+      "turnId": "turn-unknown",
+      "checkLocation": "protocol_reduction",
+      "description": "At T+60s: all six non-anchor processes exit; unknown-exit displays stale (unknown), while pending-done and unread-err keep confirmed results without duplicate alerts",
+      "advanceMs": 39000,
+      "protocolEvents": [
+        { "type": "instance.ended", "instance_id": "codex:unknown-exit", "payload": { "reason": "exited" } },
+        { "type": "instance.ended", "instance_id": "codex:cancel-turn", "payload": { "reason": "exited" } },
+        { "type": "instance.ended", "instance_id": "codex:accepted-done", "payload": { "reason": "exited" } },
+        { "type": "instance.ended", "instance_id": "claude:read-err", "payload": { "reason": "exited" } },
+        { "type": "instance.ended", "instance_id": "codex:pending-done", "payload": { "reason": "exited" } },
+        { "type": "instance.ended", "instance_id": "claude:unread-err", "payload": { "reason": "exited" } }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:unknown-exit",
+          "aggregatedState": "finished",
+          "rootReason": "exited",
+          "lifecycle": "ended",
+          "archived": false
+        },
+        "store": {
+          "sessionId": "codex:unknown-exit",
+          "displayState": "stale",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "finishedCount": 1,
+          "errorCount": 1,
+          "attentionQueueCount": 2,
+          "attentionQueueIds": ["claude:unread-err", "codex:pending-done"],
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "duplicate-snapshot-after-loss",
+      "turnId": "turn-pending",
+      "checkLocation": "host_action",
+      "description": "Duplicate snapshot after observation loss produces zero extra notifications and does not reset TTL",
+      "advanceMs": 5000,
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionId": "codex:pending-done",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "errorCount": 1,
+          "attentionQueueCount": 2,
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "monitor-archives-ended-sessions",
+      "turnId": "turn-pending",
+      "checkLocation": "protocol_reduction",
+      "description": "After 15m ended retention (T+1000s): MonitorCore archives all 6 ended sessions; DeckStore retains ONLY pending-done and unread-err plus online-anchor",
+      "advanceMs": 935000,
+      "protocolEvents": [
+        { "type": "adapter.heartbeat", "adapter_id": "online-adapter", "payload": {} }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:pending-done",
+          "archived": true
+        },
+        "store": {
+          "sessionCount": 3,
+          "sessionId": "codex:pending-done",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "errorCount": 1,
+          "attentionQueueCount": 2,
+          "attentionQueueIds": ["claude:unread-err", "codex:pending-done"],
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    },
+    {
+      "stepId": "ttl-pending-minus-1ms",
+      "turnId": "turn-pending",
+      "checkLocation": "host_action",
+      "description": "At T+10s+24h-1ms (ZERO new monitor snapshots): pending-done is still valid and in Attention Queue",
+      "advanceMs": 85409999,
+      "expect": {
+        "store": {
+          "sessionCount": 3,
+          "sessionId": "codex:pending-done",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "errorCount": 1,
+          "attentionQueueCount": 2,
+          "attentionQueueIds": ["claude:unread-err", "codex:pending-done"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "ttl-pending-exact-24h",
+      "turnId": "turn-pending",
+      "checkLocation": "host_action",
+      "description": "At exact T+10s+24h+0ms (+1ms, ZERO new snapshots): pending-done expires on schedule while unread-err and online-anchor remain",
+      "advanceMs": 1,
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "claude:unread-err",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "finishedCount": 0,
+          "errorCount": 1,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["claude:unread-err"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "ttl-error-minus-1ms",
+      "turnId": "turn-unread-err",
+      "checkLocation": "host_action",
+      "description": "At T+15s+24h-1ms (ZERO new monitor snapshots): unread-err is still valid",
+      "advanceMs": 4999,
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "claude:unread-err",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "finishedCount": 0,
+          "errorCount": 1,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["claude:unread-err"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "ttl-error-exact-24h",
+      "turnId": "turn-unread-err",
+      "checkLocation": "host_action",
+      "description": "At exact T+15s+24h+0ms (+1ms, ZERO new snapshots): unread-err expires on schedule and still-online anchor session remains visible",
+      "advanceMs": 1,
+      "expect": {
+        "protocol": {
+          "sessionId": "codex:online-anchor",
+          "aggregatedState": "idle",
+          "lifecycle": "alive",
+          "archived": false
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "codex:online-anchor",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "attentionQueueCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 4
+        }
+      }
+    }
+  ]
+}

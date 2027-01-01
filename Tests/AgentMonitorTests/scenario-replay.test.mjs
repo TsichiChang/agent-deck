@@ -25,7 +25,11 @@ function discoverScenarioSpecsSync() {
 const discoveredScenarios = discoverScenarioSpecsSync()
 
 for (const { spec } of discoveredScenarios) {
-  if (!Array.isArray(spec.checkLocations) || !spec.checkLocations.includes('protocol_reduction')) {
+  if (
+    spec.countsTowardNativeCoverage === true ||
+    !Array.isArray(spec.checkLocations) ||
+    !spec.checkLocations.includes('protocol_reduction')
+  ) {
     continue
   }
   test(`scenario[${spec.scenarioId}] protocol_reduction: ${spec.title}`, () => {

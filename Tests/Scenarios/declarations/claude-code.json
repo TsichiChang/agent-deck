@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "harness": "claude",
+  "displayName": "Claude Code",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "entries": [
+    {
+      "entryId": "hook",
+      "displayName": "Claude Code Hook",
+      "entryMethod": "hook",
+      "sourceKind": "hook",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/claude.js",
+      "adapterExport": "hook",
+      "countsTowardNativeCoverage": true,
+      "observableStates": {
+        "idle": {
+          "scenarioIds": ["claude-code-hook-native"],
+          "steps": ["hook-session-start-idle", "hook-turn-3-user-interrupted-idle"],
+          "signal": "SessionStart -> instance.started(initialized); Interrupt(source=user) -> turn.interrupted(user_interrupted)"
+        },
+        "working": {
+          "scenarioIds": ["claude-code-hook-native", "claude-code-combined-approvals"],
+          "steps": [
+            "hook-turn-1-working",
+            "hook-turn-1-tool-activity",
+            "combined-hook-starts-turn-1",
+            "combined-resolve-last-approval-clears-waiting"
+          ],
+          "signal": "UserPromptSubmit -> turn.started(running); PreToolUse/PostToolUse -> turn.activity"
+        },
+        "waiting_input": {
+          "scenarioIds": ["claude-code-hook-native", "claude-code-combined-approvals"],
+          "steps": [
+            "hook-turn-1-permission-requested",
+            "combined-first-approval-requested",
+            "combined-two-approvals-pending",
+            "combined-resolve-first-approval-leaves-second"
+          ],
+          "signal": "PermissionRequest / PreToolUse(AskUserQuestion|ExitPlanMode) / Elicitation -> hitl.requested"
+        },
+        "finished": {
+          "scenarioIds": ["claude-code-hook-native", "claude-code-combined-approvals"],
+          "steps": ["hook-turn-1-finished", "combined-hook-turn-1-finished"],
+          "signal": "Stop (without running subagents) -> turn.ended(turn_completed); SessionEnd -> instance.ended"
+        },
+        "error": {
+          "scenarioIds": ["claude-code-hook-native"],
+          "steps": ["hook-turn-2-stop-failure-error"],
+          "signal": "StopFailure -> error.occurred(api_error|quota_exhausted)"
+        },
+        "observation_lost": {
+          "scenarioIds": ["claude-code-hook-native"],
+          "steps": ["hook-turn-4-observation-lost"],
+          "signal": "Silent working Hook-only session exceeding unprotectedTimeoutMs without SessionEnd -> stale(heartbeat_timeout)"
+        }
+      },
+      "keyBoundaries": [
+        {
+          "id": "hook-only-source-provenance-and-isolation",
+          "description": "Hook-only replay attributes session ownership exclusively to hook; disabling Hook input MUST cause Hook verification to fail even when independent_scan discovers the same session.",
+          "scenarioIds": ["claude-code-hook-native", "claude-code-combined-approvals"]
+        },
+        {
+          "id": "concurrent-approvals-independent-resolution",
+          "description": "Two concurrent approvals on one session keep 1 Attention Queue entry; resolving one decrements pending blockers 2 -> 1 while staying waiting_input; resolving the last clears waiting_input.",
+          "scenarioIds": ["claude-code-combined-approvals"]
+        },
+        {
+          "id": "duplicate-and-delayed-turn-events",
+          "description": "Duplicate Stop/StopFailure and delayed prior-turn Stop/StopFailure after a newer turn starts are handled per turn without duplicate reminders or clobbering newer turns.",
+          "scenarioIds": ["claude-code-hook-native"]
+        },
+        {
+          "id": "hook-unobservable-signals-no-guessing",
+          "description": "Declares HOOK_BLIND_SPOTS (process_liveness, transient_retry, background_tasks) and produces zero guessed transitions for unknown hook events, /btw prompts, compact SessionStart, auto-approved PermissionRequest, interrupted PostToolUseFailure, and internal helper agents.",
+          "scenarioIds": ["claude-code-hook-native"]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "id": "process_liveness",
+          "blindSpot": "process_liveness",
+          "reason": "Claude Code command hooks execute per event without an OS process fingerprint; Hook alone cannot verify process liveness or fabricate process metadata.",
+          "noGuessingScenarioId": "claude-code-hook-native",
+          "boundaryTest": "hook-session-start-idle"
+        },
+        {
+          "id": "transient_retry",
+          "blindSpot": "transient_retry",
+          "reason": "Claude Code hooks emit no transient model retry events; adapter must declare transient_retry blind spot and never guess working(retrying).",
+          "noGuessingScenarioId": "claude-code-hook-native",
+          "boundaryTest": "hook-unobservable-signals-no-guessing"
+        },
+        {
+          "id": "background_tasks",
+          "blindSpot": "background_tasks",
+          "reason": "Claude Code hooks do not enumerate arbitrary background shell tasks; adapter must declare background_tasks blind spot and never guess working(waiting_background).",
+          "noGuessingScenarioId": "claude-code-hook-native",
+          "boundaryTest": "hook-unobservable-signals-no-guessing"
+        },
+        {
+          "id": "unknown_or_filtered_hook_events",
+          "blindSpot": null,
+          "reason": "Unknown hook_event_name, /btw prompts, SessionStart(source=compact), auto-approved PermissionRequest (dontAsk/bypassPermissions), PostToolUseFailure(is_interrupt=true), and internal helper agents emit 0 protocol frames without guessing.",
+          "noGuessingScenarioId": "claude-code-hook-native",
+          "boundaryTest": "hook-unobservable-signals-no-guessing"
+        }
+      ],
+      "scenarioIds": [
+        "claude-code-hook-native",
+        "claude-code-combined-approvals"
+      ],
+      "executableCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-claude-code.test.mjs::scenario[claude-code-hook-native] native hook adapter replay",
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-claude-code.test.mjs::scenario[claude-code-combined-approvals] combined hook and independent_scan replay with concurrent approvals",
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-claude-code.test.mjs::scenario[claude-code-combined-approvals] disabling hook input fails hook check even when independent_scan discovers session",
+        "swift:AgentDeckIntegrationTests.ClaudeCodeReplayIntegrationTests/testScenario_claudeCodeHookNative",
+        "swift:AgentDeckIntegrationTests.ClaudeCodeReplayIntegrationTests/testScenario_claudeCodeCombinedApprovals",
+        "swift:AgentDeckIntegrationTests.ClaudeCodeReplayIntegrationTests/testScenario_claudeCodeCombinedApprovals_disablingHookInputFailsEvenWhenScanDiscoversSession"
+      ]
+    },
+    {
+      "entryId": "independent_scan",
+      "displayName": "Claude Code Independent Scan",
+      "entryMethod": "independent_scan",
+      "sourceKind": "poller",
+      "adapterModule": "Vendor/agent-monitor/src/adapters/claude/scan.js",
+      "adapterExport": "scan",
+      "fastScannerModule": "Vendor/agent-monitor/agentdeck-fast-scanners.mjs",
+      "fastScannerExport": "createFastClaudeScanner",
+      "countsTowardNativeCoverage": true,
+      "observableStates": {
+        "idle": {
+          "scenarioIds": ["claude-code-scan-native", "claude-code-combined-approvals"],
+          "steps": [
+            "scan-session-idle",
+            "scan-session-idle-after-working-no-guess-finished",
+            "combined-scan-discovers-session"
+          ],
+          "signal": "claude agents --json --all interactive row status='idle' -> state.snapshot(idle, alive)"
+        },
+        "working": {
+          "scenarioIds": ["claude-code-scan-native", "claude-code-combined-approvals"],
+          "steps": ["scan-session-working", "combined-scan-busy-preserves-turn"],
+          "signal": "claude agents --json --all interactive row status='busy' or background state='working' -> state.snapshot(working, alive)"
+        },
+        "waiting_input": {
+          "scenarioIds": ["claude-code-scan-native", "claude-code-combined-approvals"],
+          "steps": [
+            "scan-session-waiting-permission",
+            "scan-session-waiting-question",
+            "scan-session-waiting-unknown-no-guess",
+            "combined-scan-during-dual-approvals"
+          ],
+          "signal": "row status='waiting' with waitingFor ('permission prompt'|'sandbox request'|'input needed'|unknown) -> state.snapshot(waiting_input)"
+        },
+        "finished": {
+          "scenarioIds": ["claude-code-scan-native"],
+          "steps": ["scan-bg-session-finished"],
+          "signal": "previously witnessed active background row transitioning to state='done' -> state.snapshot(finished, exited, ended)"
+        },
+        "error": {
+          "scenarioIds": ["claude-code-scan-native"],
+          "steps": ["scan-bg-session-failed"],
+          "signal": "previously witnessed active background row transitioning to state='failed' -> state.snapshot(error, unknown, ended)"
+        },
+        "observation_lost": {
+          "scenarioIds": ["claude-code-scan-native"],
+          "steps": ["scan-session-observation-lost"],
+          "signal": "previously bound session absent from subsequent full sync batch -> stale(process_lost)"
+        }
+      },
+      "keyBoundaries": [
+        {
+          "id": "scan-only-source-provenance-and-host-registration",
+          "description": "Scan-only replay sets source_kind=poller, enriches process fingerprint and harness_version from sessions/<pid>.json, ignores unwitnessed historical terminal rows, and reports zero hook frames.",
+          "scenarioIds": ["claude-code-scan-native"]
+        },
+        {
+          "id": "scan-combined-with-hook-session-convergence",
+          "description": "Combined Hook+scan converges onto one session claude:<id>, preserves Hook named blockers during coarse scan polls, and prevents coarse idle scan from clobbering Hook turn_completed.",
+          "scenarioIds": ["claude-code-combined-approvals"]
+        },
+        {
+          "id": "scan-duplicate-and-delayed-snapshots",
+          "description": "Repeated poll snapshots emit no duplicate reminders and delayed older-timestamp scan waiting snapshots cannot overwrite a newer Hook working state.",
+          "scenarioIds": ["claude-code-scan-native", "claude-code-combined-approvals"]
+        },
+        {
+          "id": "scan-unobservable-signals-no-guessing",
+          "description": "Declares SCAN_BLIND_SPOTS (approval_state, subagent_topology, transient_retry, turn_boundary, background_tasks); maps missing/unrecognized waitingFor to reason='unknown' without guessing; never guesses finished when interactive status returns to idle.",
+          "scenarioIds": ["claude-code-scan-native"]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "id": "approval_state",
+          "blindSpot": "approval_state",
+          "reason": "claude agents --json --all reports coarse waiting/waitingFor text with no per-tool blocker IDs; independent scan cannot enumerate multiple concurrent approvals.",
+          "noGuessingScenarioId": "claude-code-scan-native",
+          "boundaryTest": "scan-session-waiting-permission"
+        },
+        {
+          "id": "turn_boundary",
+          "blindSpot": "turn_boundary",
+          "reason": "Interactive rows only expose idle/busy/waiting; when status returns from busy to idle, scan cannot distinguish turn_completed from initialized/interrupted and must stay idle without guessing finished.",
+          "noGuessingScenarioId": "claude-code-scan-native",
+          "boundaryTest": "scan-session-idle-after-working-no-guess-finished"
+        },
+        {
+          "id": "subagent_topology",
+          "blindSpot": "subagent_topology",
+          "reason": "Without matching project transcript and subagent meta files, scan cannot infer subagent topology.",
+          "noGuessingScenarioId": "claude-code-scan-native",
+          "boundaryTest": "scan-session-idle"
+        },
+        {
+          "id": "transient_retry",
+          "blindSpot": "transient_retry",
+          "reason": "CLI status rows do not distinguish model retries from normal busy work.",
+          "noGuessingScenarioId": "claude-code-scan-native",
+          "boundaryTest": "scan-session-working"
+        },
+        {
+          "id": "background_tasks",
+          "blindSpot": "background_tasks",
+          "reason": "CLI status rows do not enumerate arbitrary background shell tasks.",
+          "noGuessingScenarioId": "claude-code-scan-native",
+          "boundaryTest": "scan-session-working"
+        },
+        {
+          "id": "ambiguous_waiting_reason",
+          "blindSpot": null,
+          "reason": "When status='waiting' has no recognized waitingFor string, scan maps reason='unknown' rather than guessing permission_approval or user_question.",
+          "noGuessingScenarioId": "claude-code-scan-native",
+          "boundaryTest": "scan-session-waiting-unknown-no-guess"
+        }
+      ],
+      "scenarioIds": [
+        "claude-code-scan-native",
+        "claude-code-combined-approvals"
+      ],
+      "executableCases": [
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-claude-code.test.mjs::scenario[claude-code-scan-native] native independent_scan adapter replay",
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-claude-code.test.mjs::scenario[claude-code-scan-native] createFastClaudeScanner wraps real bundled claude/scan.js without touching real CLI or personal ~/.claude",
+        "node:agent-monitor:Tests/AgentMonitorTests/replay-claude-code.test.mjs::scenario[claude-code-combined-approvals] combined hook and independent_scan replay with concurrent approvals",
+        "swift:AgentDeckIntegrationTests.ClaudeCodeReplayIntegrationTests/testScenario_claudeCodeScanNative",
+        "swift:AgentDeckIntegrationTests.ClaudeCodeReplayIntegrationTests/testScenario_claudeCodeCombinedApprovals"
+      ]
+    }
+  ]
+}

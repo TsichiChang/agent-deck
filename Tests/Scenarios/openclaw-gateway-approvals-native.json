@@ -1,0 +1,628 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "openclaw-gateway-approvals-native",
+  "title": "OpenClaw Gateway subscription native replay (cron/background exclusion, explicit approvals, selective resolution, reconnect/duplicate dedup)",
+  "description": "Drives the real bundled OpenClaw Gateway WebSocket observer (Vendor/agent-monitor/src/adapters/openclaw-gateway.js) through an isolated loopback FakeGatewayWebSocket and UDS socket into MonitorCore and DeckStore. Verifies cron/heartbeat/channel/background exclusion, explicit approval observation, selective blocker resolution, zero duplicate reminders across duplicate notifications and disconnect/reconnect, and full lifecycle transitions.",
+  "harness": "openclaw",
+  "entryMethod": "gateway",
+  "entryPoint": "gateway_subscription",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "tmux",
+    "workspacePath": "/Users/dev/openclaw-gateway-workspace",
+    "paneId": "%31",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T10:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "openclaw:agent:main:tui-ops",
+      "instanceId": "openclaw:agent:main:tui-ops",
+      "harness": "openclaw",
+      "title": "Gateway TUI Operations",
+      "cwd": "/Users/dev/openclaw-gateway-workspace",
+      "workspaceRoot": "/Users/dev/openclaw-gateway-workspace",
+      "adapterId": "openclaw-gateway:device",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "tmux",
+        "workspacePath": "/Users/dev/openclaw-gateway-workspace",
+        "paneId": "%31",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "run-gw-1",
+      "sessionId": "openclaw:agent:main:tui-ops",
+      "turnGeneration": 1,
+      "label": "Turn 1: explicit multi-approval, duplicate dedup, selective resolution, disconnect/reconnect, completion",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "run-gw-2",
+      "sessionId": "openclaw:agent:main:tui-ops",
+      "turnGeneration": 2,
+      "label": "Turn 2: upstream provider timeout error",
+      "expectedOutcome": "error_unseen"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "gateway-bootstrap-excludes-cron-heartbeat-background",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Gateway connects and bootstraps with an active TUI session plus cron, heartbeat, telegram, and webchat background tasks; only the interactive TUI session enters MonitorSnapshot and DeckStore",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_connect",
+          "presence": [
+            {
+              "mode": "tui",
+              "clientId": "openclaw-tui",
+              "sessionKey": "agent:main:tui-ops",
+              "pid": 43001
+            },
+            {
+              "mode": "backend",
+              "clientId": "cron-scheduler",
+              "sessionKey": "agent:main:cron:nightly-backup"
+            }
+          ],
+          "processes": [
+            {
+              "pid": 43001,
+              "started_at": "2026-12-21T10:00:00.000Z",
+              "argv": ["openclaw", "tui", "--session", "agent:main:tui-ops"]
+            }
+          ],
+          "sessionsList": [
+            {
+              "key": "agent:main:tui-ops",
+              "label": "Gateway TUI Operations",
+              "cwd": "/Users/dev/openclaw-gateway-workspace",
+              "workspaceDir": "/Users/dev/openclaw-gateway-workspace",
+              "modelProvider": "anthropic",
+              "activeModel": "claude-sonnet-4",
+              "status": "idle"
+            },
+            {
+              "key": "agent:main:cron:nightly-backup",
+              "label": "Nightly Backup Cron",
+              "createdVia": "cron",
+              "isBackground": true,
+              "status": "running",
+              "hasActiveRun": true
+            },
+            {
+              "key": "agent:main:heartbeat:healthcheck",
+              "label": "Heartbeat Watchdog",
+              "isHeartbeat": true,
+              "status": "running",
+              "hasActiveRun": true
+            },
+            {
+              "key": "agent:main:telegram:chat-42",
+              "label": "Telegram Channel",
+              "channel": "telegram",
+              "createdVia": "channel",
+              "status": "running",
+              "hasActiveRun": true
+            },
+            {
+              "key": "agent:main:webchat:lobby",
+              "label": "WebChat Lobby",
+              "channel": "webchat",
+              "status": "running",
+              "hasActiveRun": true
+            }
+          ],
+          "pendingApprovals": []
+        },
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.requested",
+          "payload": {
+            "id": "appr-cron-ignored",
+            "request": {
+              "sessionKey": "agent:main:cron:nightly-backup",
+              "runId": "cron-run-1",
+              "toolName": "exec"
+            }
+          },
+          "expectNoFrame": true
+        },
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "agent",
+          "payload": {
+            "sessionKey": "agent:main:heartbeat:healthcheck",
+            "isHeartbeat": true,
+            "runId": "hb-run-1",
+            "stream": "lifecycle",
+            "data": { "phase": "start" }
+          },
+          "expectNoFrame": true
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "pendingBlockerCount": 0,
+          "excludedSessionIds": [
+            "openclaw:agent:main:cron:nightly-backup",
+            "openclaw:agent:main:heartbeat:healthcheck",
+            "openclaw:agent:main:telegram:chat-42",
+            "openclaw:agent:main:webchat:lobby"
+          ],
+          "verifiedEntryPoints": ["gateway_subscription"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-turn-1-working",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Interactive Gateway TUI session starts Turn 1",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "agent",
+          "payload": {
+            "sessionKey": "agent:main:tui-ops",
+            "runId": "run-gw-1",
+            "stream": "lifecycle",
+            "data": { "phase": "start" }
+          },
+          "waitForFrameType": "turn.started"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "inAttentionQueue": false,
+          "runningCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-two-approvals-requested",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Explicit Gateway approval signals (exec + plugin) trigger waiting_input permission_approval with two pending blockers",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.requested",
+          "payload": {
+            "id": "appr-1",
+            "request": {
+              "sessionKey": "agent:main:tui-ops",
+              "runId": "run-gw-1",
+              "toolName": "exec"
+            }
+          },
+          "waitForFrameType": "hitl.requested"
+        },
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "plugin.approval.requested",
+          "payload": {
+            "id": "appr-2",
+            "request": {
+              "sessionKey": "agent:main:tui-ops",
+              "runId": "run-gw-1",
+              "toolName": "write_file"
+            }
+          },
+          "waitForFrameType": "hitl.requested"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 2,
+          "remainingBlockerIds": ["approval:appr-1", "approval:appr-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 2,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1,
+          "runningCount": 0,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "gateway-duplicate-approval-no-double-reminder",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Duplicate exec.approval.requested for appr-1 and duplicate snapshot produce zero duplicate blockers and zero duplicate reminders",
+      "advanceMs": 1000,
+      "duplicateSnapshot": true,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.requested",
+          "payload": {
+            "id": "appr-1",
+            "request": {
+              "sessionKey": "agent:main:tui-ops",
+              "runId": "run-gw-1",
+              "toolName": "exec"
+            }
+          },
+          "expectNoFrame": true
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "waiting_input",
+          "pendingBlockerCount": 2,
+          "remainingBlockerIds": ["approval:appr-1", "approval:appr-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 2,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-resolve-first-approval-keeps-second",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Resolving appr-1 updates only appr-1 and leaves appr-2 pending in waiting_input",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "exec.approval.resolved",
+          "payload": {
+            "id": "appr-1",
+            "decision": "allow-once",
+            "request": {
+              "sessionKey": "agent:main:tui-ops"
+            }
+          },
+          "waitForFrameType": "hitl.resolved"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "remainingBlockerIds": ["approval:appr-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-disconnect-stale",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Gateway WebSocket disconnects and reconnect grace expires, marking session stale (observation lost)",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_disconnect",
+          "dropLivePid": 43001,
+          "advanceAfterDisconnectMs": 6000
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected"
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "stale",
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-reconnect-replays-pending-approval",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Gateway reconnects and replays the still-pending appr-2 blocker; session returns to waiting_input with ZERO duplicate reminders",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_reconnect",
+          "presence": [
+            {
+              "mode": "tui",
+              "clientId": "openclaw-tui",
+              "sessionKey": "agent:main:tui-ops",
+              "pid": 43001
+            }
+          ],
+          "processes": [
+            {
+              "pid": 43001,
+              "started_at": "2026-12-21T10:00:00.000Z",
+              "argv": ["openclaw", "tui", "--session", "agent:main:tui-ops"]
+            }
+          ],
+          "sessionsList": [
+            {
+              "key": "agent:main:tui-ops",
+              "label": "Gateway TUI Operations",
+              "cwd": "/Users/dev/openclaw-gateway-workspace",
+              "workspaceDir": "/Users/dev/openclaw-gateway-workspace",
+              "modelProvider": "anthropic",
+              "activeModel": "claude-sonnet-4",
+              "status": "running",
+              "hasActiveRun": true,
+              "lastRunId": "run-gw-1"
+            }
+          ],
+          "pendingApprovals": [
+            {
+              "id": "appr-2",
+              "request": {
+                "sessionKey": "agent:main:tui-ops",
+                "runId": "run-gw-1",
+                "toolName": "write_file"
+              }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "remainingBlockerIds": ["approval:appr-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-resolve-second-approval-resumes-working",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Resolving remaining appr-2 clears pending blockers and resumes working",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "plugin.approval.resolved",
+          "payload": {
+            "id": "appr-2",
+            "decision": "allow-once",
+            "request": {
+              "sessionKey": "agent:main:tui-ops"
+            }
+          },
+          "waitForFrameType": "hitl.resolved"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "runningCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-turn-1-finished",
+      "turnId": "run-gw-1",
+      "checkLocation": "adapter_translation",
+      "description": "Gateway emits chat final completing Turn 1",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "chat",
+          "payload": {
+            "sessionKey": "agent:main:tui-ops",
+            "runId": "run-gw-1",
+            "state": "final"
+          },
+          "waitForFrameType": "turn.ended"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed"
+        },
+        "store": {
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "gateway-turn-1-acknowledged",
+      "turnId": "run-gw-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 completion",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "openclaw:agent:main:tui-ops"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "gateway-turn-2-error",
+      "turnId": "run-gw-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 starts and fails with an upstream provider timeout error",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "agent",
+          "payload": {
+            "sessionKey": "agent:main:tui-ops",
+            "runId": "run-gw-2",
+            "stream": "lifecycle",
+            "data": { "phase": "start" }
+          },
+          "waitForFrameType": "turn.started"
+        },
+        {
+          "entryPoint": "gateway_subscription",
+          "kind": "gateway_event",
+          "event": "chat",
+          "payload": {
+            "sessionKey": "agent:main:tui-ops",
+            "runId": "run-gw-2",
+            "state": "error",
+            "errorMessage": "upstream provider timeout"
+          },
+          "waitForFrameType": "error.occurred"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "verifiedEntryPoints": ["gateway_subscription"]
+        },
+        "store": {
+          "sessionId": "openclaw:agent:main:tui-ops",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    }
+  ]
+}

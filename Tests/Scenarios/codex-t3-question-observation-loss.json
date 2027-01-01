@@ -1,0 +1,749 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "codex-t3-question-observation-loss",
+  "title": "Signature ADR-0010 Codex + T3 host correlation: auto-retry, exact session/turn question binding, observation loss, pending-acceptance restoration, and cross-turn protection",
+  "description": "Drives real Codex daemon observer, hook, and fast disk scanner alongside real T3 SQLite correlation (T3HostAdapter + HostResolver + DeckStore). Proves Turn 1 completion with an unresolved T3 question survives Codex observation loss as a single waiting_input queue item, restores Turn 1 pending acceptance once answered, exits only on user acceptance, and protects Turn 2 from stale Turn 1 errors, receipts, and duplicate snapshots.",
+  "harness": "codex",
+  "entryMethod": "t3_host_correlation",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "t3",
+    "workspacePath": "/workspace/demo-repo",
+    "threadId": "t3-codex-alpha",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T07:20:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+      "instanceId": "codex:019a0000-3000-7000-8000-000000000003",
+      "harness": "codex",
+      "title": "Codex T3 Alpha",
+      "cwd": "/workspace/demo-repo",
+      "workspaceRoot": "/workspace/demo-repo",
+      "adapterId": "codex-daemon-native",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "t3",
+        "workspacePath": "/workspace/demo-repo",
+        "threadId": "t3-codex-alpha",
+        "supportsJump": true
+      }
+    },
+    {
+      "sessionId": "codex:019a0000-3000-7000-8000-000000000004",
+      "instanceId": "codex:019a0000-3000-7000-8000-000000000004",
+      "harness": "codex",
+      "title": "Codex T3 Beta Fork",
+      "cwd": "/workspace/demo-repo",
+      "workspaceRoot": "/workspace/demo-repo",
+      "adapterId": "codex-daemon-native",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "t3",
+        "workspacePath": "/workspace/demo-repo",
+        "threadId": "t3-codex-beta",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+      "turnGeneration": 1,
+      "label": "Turn 1: auto-retry -> T3 question -> Turn 1 completes -> Codex observation lost -> question answered restores pending -> user accepts",
+      "expectedOutcome": "accepted_after_question_resolved"
+    },
+    {
+      "turnId": "turn-2",
+      "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+      "turnGeneration": 2,
+      "label": "Turn 2: starts & completes -> protected from delayed Turn 1 receipt, stale Turn 1 error, and duplicate snapshots -> accepted",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "beta-turn-1",
+      "sessionId": "codex:019a0000-3000-7000-8000-000000000004",
+      "turnGeneration": 1,
+      "label": "Sibling fork Turn 1: remains isolated from Alpha's T3 question",
+      "expectedOutcome": "isolated_working"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "t3-init-sessions",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Initialize Alpha and sibling Beta Codex threads via real daemon mirror and populate isolated T3 SQLite correlation tables",
+      "advanceMs": 0,
+      "t3Sql": [
+        "INSERT INTO projection_projects VALUES ('proj-demo', 'Demo Repo', '/workspace/demo-repo', '2026-12-21T07:00:00Z', NULL, NULL, '[]');",
+        "INSERT INTO orchestration_v2_projection_threads VALUES ('t3-codex-alpha', 'proj-demo', 'Codex T3 Alpha', 'codex', NULL, 'pt-alpha', '2026-12-21T07:00:00Z', '2026-12-21T07:20:00Z', NULL, NULL, '{}');",
+        "INSERT INTO orchestration_v2_projection_threads VALUES ('t3-codex-beta', 'proj-demo', 'Codex T3 Beta Fork', 'codex', NULL, 'pt-beta', '2026-12-21T07:00:00Z', '2026-12-21T07:20:00Z', NULL, NULL, '{\"lineage\":{\"relationshipToParent\":\"fork\",\"parentThreadId\":\"t3-codex-alpha\"}}');",
+        "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pt-alpha', 't3-codex-alpha', NULL, 'codex', NULL, 'active', 1, 1, '2026-12-21T07:20:00Z', '{\"nativeThreadRef\":{\"driver\":\"codex\",\"nativeId\":\"019a0000-3000-7000-8000-000000000003\",\"strength\":\"strong\"}}', 'codex', NULL);",
+        "INSERT INTO orchestration_v2_projection_provider_threads VALUES ('pt-beta', 't3-codex-beta', NULL, 'codex', NULL, 'active', 1, 1, '2026-12-21T07:20:00Z', '{\"nativeThreadRef\":{\"driver\":\"codex\",\"nativeId\":\"019a0000-3000-7000-8000-000000000004\",\"strength\":\"strong\"}}', 'codex', NULL);",
+        "INSERT INTO orchestration_v2_projection_runs VALUES ('r1', 't3-codex-alpha', 'pt-alpha', 1, NULL, 'running');",
+        "INSERT INTO orchestration_v2_projection_nodes VALUES ('n1', 't3-codex-alpha', 'r1');",
+        "INSERT INTO orchestration_v2_projection_runs VALUES ('rb1', 't3-codex-beta', 'pt-beta', 1, NULL, 'running');",
+        "INSERT INTO orchestration_v2_projection_nodes VALUES ('nb1', 't3-codex-beta', 'rb1');"
+      ],
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "thread/started",
+            "params": {
+              "thread": {
+                "id": "019a0000-3000-7000-8000-000000000003",
+                "cwd": "/workspace/demo-repo",
+                "model": "gpt-5.4",
+                "cliVersion": "0.2.0",
+                "updatedAt": 1797837600,
+                "status": { "type": "idle" }
+              }
+            }
+          }
+        },
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "thread/started",
+            "params": {
+              "thread": {
+                "id": "019a0000-3000-7000-8000-000000000004",
+                "cwd": "/workspace/demo-repo",
+                "model": "gpt-5.4",
+                "cliVersion": "0.2.0",
+                "updatedAt": 1797837600,
+                "status": { "type": "idle" }
+              }
+            }
+          }
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "create_thread",
+          "threadId": "019a0000-3000-7000-8000-000000000003",
+          "threadSource": "cli",
+          "cwd": "/workspace/demo-repo",
+          "updatedAt": "2026-12-21T07:20:00.000Z",
+          "initialRolloutLines": [
+            {
+              "timestamp": "2026-12-21T07:20:00.000Z",
+              "type": "session_meta",
+              "payload": { "id": "019a0000-3000-7000-8000-000000000003" }
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "emittedCount": 2,
+          "emittedTypes": ["instance.started", "instance.started"],
+          "sourceKinds": ["daemon"],
+          "blindSpotsInclude": ["background_tasks", "process_liveness"]
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "idle",
+          "lifecycle": "alive",
+          "blindSpotsInclude": ["process_liveness"]
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "idle",
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-start-and-multi-signal-dedup",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Daemon, hook, and disk_scan all report Alpha Turn 1; sibling Beta starts independently; ZERO duplicate sessions",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "turn/started",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turn": { "id": "turn-1" }
+            }
+          }
+        },
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "turn/started",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000004",
+              "turn": { "id": "beta-turn-1" }
+            }
+          }
+        },
+        {
+          "kind": "codex_hook",
+          "input": {
+            "hook_event_name": "PreToolUse",
+            "thread_id": "019a0000-3000-7000-8000-000000000003",
+            "turn_id": "turn-1",
+            "tool_name": "commandExecution"
+          }
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-3000-7000-8000-000000000003",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:20:02.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "turn_started",
+                "turn_id": "turn-1",
+                "started_at": "2026-12-21T07:20:02.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": ["019a0000-3000-7000-8000-000000000003"]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sourceKinds": ["daemon", "hook", "poller"],
+          "scanScope": "full",
+          "scanSnapshotCount": 1
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "instanceCount": 1,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "working",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "working",
+          "runningCount": 2,
+          "pendingCount": 0,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-auto-retry-no-premature-complete",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Auto-retry (error with willRetry=true) enters retrying then resumes on item/started without prematurely announcing completion or error",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "error",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turnId": "turn-1",
+              "willRetry": true,
+              "error": {
+                "codexErrorInfo": { "serverOverloaded": {} }
+              }
+            }
+          }
+        },
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "item/started",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turnId": "turn-1",
+              "item": { "type": "commandExecution" }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "emittedCount": 3,
+          "emittedTypes": ["retry.started", "retry.ended", "turn.activity"],
+          "sourceKinds": ["daemon"]
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "working",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "working",
+          "runningCount": 2,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "pendingCount": 0,
+          "attentionQueueCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-async-text-no-guess",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Async agentMessage text 'Proceed?' and non-blocking requestUserInput (isBlocking=false) NEVER guess waiting_input without a correlated T3 runtime_request row",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "item/completed",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turnId": "turn-1",
+              "item": {
+                "type": "agentMessage",
+                "delivery": "async",
+                "text": "Proceed?",
+                "questions": []
+              }
+            }
+          }
+        },
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "id": 41,
+            "method": "item/tool/requestUserInput",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turnId": "turn-1",
+              "isBlocking": false
+            }
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "emittedCount": 1,
+          "emittedTypes": ["turn.activity"],
+          "sourceKinds": ["daemon"]
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "working",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "working",
+          "runningCount": 2,
+          "pendingCount": 0,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-question-projected",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "T3 projects pending user_input question q1 on Alpha Turn 1 (r1): binds strictly to t3:t3-codex-alpha while sibling t3:t3-codex-beta stays working",
+      "advanceMs": 1000,
+      "t3Sql": [
+        "INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('q1', 't3-codex-alpha', 'n1', 'user_input', 'pending', '2026-12-21T07:20:06Z', NULL, '{\"responseCapability\":{\"type\":\"message\"}}');"
+      ],
+      "duplicateSnapshot": true,
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "state": "working",
+          "displayState": "waiting_input",
+          "pendingHostQuestionCount": 1,
+          "pendingCount": 1,
+          "runningCount": 1,
+          "finishedCount": 0,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["t3:t3-codex-alpha"],
+          "siblingSessionId": "t3:t3-codex-beta",
+          "siblingDisplayState": "working",
+          "siblingPendingHostQuestionCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-complete-question-still-open",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Codex completes Turn 1 while T3 question q1 remains unresolved: Attention Queue has ONLY 1 waiting_input item (no duplicate finished entry)",
+      "advanceMs": 3000,
+      "t3Sql": [
+        "UPDATE orchestration_v2_projection_runs SET status='completed', completed_at='2026-12-21T07:20:09Z' WHERE run_id='r1';"
+      ],
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "turn/completed",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turn": {
+                "id": "turn-1",
+                "status": "completed",
+                "items": [
+                  {
+                    "type": "agentMessage",
+                    "phase": "final_answer",
+                    "text": "Turn 1 finished; waiting on T3 follow-up."
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "append_rollout",
+          "threadId": "019a0000-3000-7000-8000-000000000003",
+          "lines": [
+            {
+              "timestamp": "2026-12-21T07:20:09.000Z",
+              "type": "event_msg",
+              "payload": {
+                "type": "task_complete",
+                "turn_id": "turn-1",
+                "completed_at": "2026-12-21T07:20:09.000Z"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sourceKinds": ["daemon", "poller"],
+          "scanScope": "full"
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "state": "finished",
+          "displayState": "waiting_input",
+          "hasUnseenFinished": true,
+          "pendingHostQuestionCount": 1,
+          "pendingCount": 1,
+          "finishedCount": 0,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["t3:t3-codex-alpha"]
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-observation-lost-question-still-open",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Signature ADR-0010 step: Codex loses monitoring (daemon disconnect + disk writer gone -> stale/process_lost) while T3 question q1 is unresolved -> queue STILL shows ONLY 1 waiting_input item",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon_disconnect"
+        },
+        {
+          "kind": "codex_disk_fixture",
+          "op": "set_writers",
+          "threadIds": []
+        },
+        {
+          "kind": "codex_disk_scan"
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "scanScope": "full",
+          "scanSnapshotCount": 0
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "process_lost",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "waiting_input",
+          "isStale": true,
+          "hasUnseenFinished": true,
+          "pendingHostQuestionCount": 1,
+          "pendingCount": 1,
+          "finishedCount": 0,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["t3:t3-codex-alpha"],
+          "unknownCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-question-answered-restores-pending",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Answering T3 question q1 restores original Turn 1 pending-acceptance reminder (stateSince preserved) and holds a Turn 1 jump receipt in flight",
+      "advanceMs": 3000,
+      "t3Sql": [
+        "UPDATE orchestration_v2_projection_runtime_requests SET status='resolved', resolved_at='2026-12-21T07:20:14Z' WHERE runtime_request_id='q1';"
+      ],
+      "duplicateSnapshot": true,
+      "hostAction": {
+        "kind": "start_jump",
+        "sessionId": "t3:t3-codex-alpha",
+        "receiptId": "t3-receipt-turn-1",
+        "holdReceipt": true
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 2,
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "finished",
+          "isStale": true,
+          "hasUnseenFinished": true,
+          "pendingHostQuestionCount": 0,
+          "pendingCount": 0,
+          "finishedCount": 1,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["t3:t3-codex-alpha"],
+          "stateSince": "2026-12-21T07:20:09.000Z"
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-1-user-accepts-exits-queue",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Only explicit user acceptance removes Turn 1 from Attention Queue",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "t3:t3-codex-alpha"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "attentionQueueCount": 0,
+          "attentionQueueIds": []
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-2-start",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 begins on Alpha (T3 run r2 + Codex daemon turn/started) while Turn 1 jump receipt is still held",
+      "advanceMs": 3000,
+      "t3Sql": [
+        "UPDATE orchestration_v2_projection_provider_threads SET last_run_ordinal=2 WHERE provider_thread_id='pt-alpha';",
+        "INSERT INTO orchestration_v2_projection_runs VALUES ('r2', 't3-codex-alpha', 'pt-alpha', 2, NULL, 'running');",
+        "INSERT INTO orchestration_v2_projection_nodes VALUES ('n2', 't3-codex-alpha', 'r2');"
+      ],
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "turn/started",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turn": { "id": "turn-2" }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "emittedCount": 1,
+          "emittedTypes": ["turn.started"],
+          "sourceKinds": ["daemon"]
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "working",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "working",
+          "isStale": false,
+          "turnGeneration": 2,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-2-complete",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 completes normally and enters pending acceptance",
+      "advanceMs": 3000,
+      "t3Sql": [
+        "UPDATE orchestration_v2_projection_runs SET status='completed', completed_at='2026-12-21T07:20:21Z' WHERE run_id='r2';"
+      ],
+      "nativeEvents": [
+        {
+          "kind": "codex_daemon",
+          "input": {
+            "method": "turn/completed",
+            "params": {
+              "threadId": "019a0000-3000-7000-8000-000000000003",
+              "turn": {
+                "id": "turn-2",
+                "status": "completed",
+                "items": [
+                  {
+                    "type": "agentMessage",
+                    "phase": "final_answer",
+                    "text": "Turn 2 completed cleanly."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "emittedCount": 1,
+          "emittedTypes": ["turn.ended"],
+          "sourceKinds": ["daemon"]
+        },
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "finishedCount": 1,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["t3:t3-codex-alpha"],
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-2-stale-error-and-receipt-rejected",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "Delayed Turn 1 jump success receipt, stale Turn 1 error, and duplicate snapshot cannot overwrite Turn 2's pending acceptance",
+      "advanceMs": 2000,
+      "protocolEvents": [
+        {
+          "type": "error.occurred",
+          "instance_id": "codex:019a0000-3000-7000-8000-000000000003",
+          "adapter_id": "codex-stale-daemon-error",
+          "source_kind": "daemon",
+          "useSequence": false,
+          "occurredAtOffsetMs": 8000,
+          "payload": {
+            "kind": "runtime_error",
+            "error_message": "Stale Turn 1 daemon error"
+          }
+        }
+      ],
+      "duplicateSnapshot": true,
+      "hostAction": {
+        "kind": "release_receipt",
+        "sessionId": "t3:t3-codex-alpha",
+        "receiptId": "t3-receipt-turn-1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 2,
+          "sessionId": "codex:019a0000-3000-7000-8000-000000000003",
+          "aggregatedState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "errorCount": 0,
+          "finishedCount": 1,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["t3:t3-codex-alpha"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "t3-turn-2-accept",
+      "turnId": "turn-2",
+      "checkLocation": "host_action",
+      "description": "Jumping to and confirming Turn 2 removes Turn 2 from Attention Queue",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "t3:t3-codex-alpha",
+        "receiptId": "t3-receipt-turn-2",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "t3:t3-codex-alpha",
+          "displayState": "finished",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "finishedCount": 0,
+          "attentionQueueCount": 0,
+          "attentionQueueIds": []
+        }
+      }
+    }
+  ]
+}

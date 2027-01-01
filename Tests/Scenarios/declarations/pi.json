@@ -1,0 +1,262 @@
+{
+  "schemaVersion": 1,
+  "harness": "pi",
+  "displayName": "Pi",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "entryPoints": [
+    {
+      "entryMethod": "extension",
+      "displayName": "Pi Extension (agent-monitor.js)",
+      "adapterPath": "Vendor/agent-monitor/src/adapters/pi.js",
+      "observerPath": "Vendor/agent-monitor/src/adapters/pi/observer.js",
+      "countsTowardNativeCoverage": true,
+      "requiresNativeSignal": true,
+      "scenarios": [
+        "pi-extension-retry-success",
+        "pi-extension-retry-failure-and-loss"
+      ],
+      "observableStates": {
+        "idle": {
+          "observable": true,
+          "signals": ["session_start(isIdle=true)", "agent_settled(aborted=true)", "auto_retry_end(finalError='Retry cancelled') + agent_settled"],
+          "scenarios": [
+            {
+              "scenarioId": "pi-extension-retry-success",
+              "stepIds": ["extension-session-start"]
+            },
+            {
+              "scenarioId": "pi-extension-retry-failure-and-loss",
+              "stepIds": ["sessions-extension-start"]
+            }
+          ]
+        },
+        "working": {
+          "observable": true,
+          "signals": ["agent_start", "tool_execution_start", "tool_execution_end", "auto_retry_start", "auto_retry_end"],
+          "scenarios": [
+            {
+              "scenarioId": "pi-extension-retry-success",
+              "stepIds": [
+                "turn-1-agent-start",
+                "turn-1-ui-prompt-closed-unknown-resolution",
+                "turn-1-attempt-1-agent-end-no-premature-reminder",
+                "turn-1-auto-retry-start",
+                "turn-1-attempt-2-reuses-same-turn-and-agent-end-waits-for-settle"
+              ]
+            },
+            {
+              "scenarioId": "pi-extension-retry-failure-and-loss",
+              "stepIds": [
+                "session-a-turn-1-start",
+                "session-a-turn-1-attempt-1-agent-end-no-premature-alert",
+                "session-a-turn-1-auto-retry-start",
+                "session-a-turn-1-attempt-2-exhausted",
+                "session-a-turn-2-intermediate-agent-end-then-retry"
+              ]
+            }
+          ]
+        },
+        "waiting_input": {
+          "observable": true,
+          "signals": ["ui_prompt_start(kind=confirm|select|input|editor)", "ui_prompt_end"],
+          "scenarios": [
+            {
+              "scenarioId": "pi-extension-retry-success",
+              "stepIds": ["turn-1-ui-prompt-waiting-input"]
+            }
+          ]
+        },
+        "finished": {
+          "observable": true,
+          "signals": ["agent_end(stopReason=stop) + agent_settled(aborted=false)"],
+          "scenarios": [
+            {
+              "scenarioId": "pi-extension-retry-success",
+              "stepIds": ["turn-1-agent-settled-success"]
+            },
+            {
+              "scenarioId": "pi-extension-retry-failure-and-loss",
+              "stepIds": ["session-b-turn-1-confirmed-finished"]
+            }
+          ]
+        },
+        "error": {
+          "observable": true,
+          "signals": ["agent_end(stopReason=error) + auto_retry_end(success=false) + agent_settled(aborted=false)", "session_compact_failed"],
+          "scenarios": [
+            {
+              "scenarioId": "pi-extension-retry-failure-and-loss",
+              "stepIds": ["session-a-turn-1-agent-settled-error"]
+            }
+          ]
+        },
+        "stale": {
+          "observable": true,
+          "signals": ["persistent connection eof / adapter.bye + reconnectGraceMs expiry"],
+          "scenarios": [
+            {
+              "scenarioId": "pi-extension-retry-failure-and-loss",
+              "stepIds": [
+                "session-a-turn-2-loss-becomes-stale-never-infers-success",
+                "session-b-loss-retains-confirmed-finished"
+              ]
+            }
+          ]
+        }
+      },
+      "keyBoundaryScenarios": [
+        {
+          "id": "extension_entry_requires_signal",
+          "description": "Extension events identify exact task and turn; a Pi process or bare session appearing without extension signal MUST fail the extension entry check.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::scenario[pi-extension-retry-success] extension entry check FAILS when process or session appears without extension signal"
+          ]
+        },
+        {
+          "id": "agent_end_does_not_prematurely_notify_during_retry",
+          "description": "Receiving agent_end when auto-retry continues MUST NOT prematurely settle the turn or emit a completion/error reminder.",
+          "scenarioIds": [
+            "pi-extension-retry-success",
+            "pi-extension-retry-failure-and-loss"
+          ],
+          "stepIds": [
+            "turn-1-attempt-1-agent-end-no-premature-reminder",
+            "turn-1-attempt-2-reuses-same-turn-and-agent-end-waits-for-settle",
+            "session-a-turn-1-attempt-1-agent-end-no-premature-alert"
+          ]
+        },
+        {
+          "id": "retry_final_success_notifies_once",
+          "description": "Auto-retry attempt 2 reuses the same turn_id without bumping turnGeneration; final agent_settled(aborted=false) produces finished and notifies exactly once.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "stepIds": [
+            "turn-1-attempt-2-reuses-same-turn-and-agent-end-waits-for-settle",
+            "turn-1-agent-settled-success"
+          ]
+        },
+        {
+          "id": "retry_final_failure_reports_error",
+          "description": "Exhausted auto-retry ending with success=false and agent_settled produces error/api_error (not finished) and raises unread error alert.",
+          "scenarioIds": ["pi-extension-retry-failure-and-loss"],
+          "stepIds": [
+            "session-a-turn-1-attempt-2-exhausted",
+            "session-a-turn-1-agent-settled-error"
+          ]
+        },
+        {
+          "id": "retry_cancelled_reports_interrupted",
+          "description": "auto_retry_end with finalError='Retry cancelled' followed by agent_settled(aborted=false) emits turn.interrupted (idle/user_interrupted) with no completion reminder.",
+          "scenarioIds": ["pi-extension-retry-failure-and-loss"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension retry cancellation settles as turn.interrupted (idle/user_interrupted) without completion reminder"
+          ]
+        },
+        {
+          "id": "duplicate_signals_do_not_renotify",
+          "description": "Duplicate agent_settled, agent_end, and snapshot replays emit zero adapter frames and produce zero duplicate notifications.",
+          "scenarioIds": [
+            "pi-extension-retry-success",
+            "pi-extension-retry-failure-and-loss"
+          ],
+          "stepIds": [
+            "turn-1-duplicate-signals-do-not-renotify",
+            "session-a-turn-1-duplicate-settled-no-renotify"
+          ]
+        },
+        {
+          "id": "observation_loss_between_retries_never_infers_success",
+          "description": "Observation loss between retry attempts after an intermediate agent_end transitions to stale (状态未知) and NEVER infers intermediate attempt end as final success.",
+          "scenarioIds": ["pi-extension-retry-failure-and-loss"],
+          "stepIds": [
+            "session-a-turn-2-intermediate-agent-end-then-retry",
+            "session-a-turn-2-disconnect-between-retries",
+            "session-a-turn-2-loss-becomes-stale-never-infers-success"
+          ]
+        },
+        {
+          "id": "observation_loss_after_confirmed_turn_retains_confirmed_state",
+          "description": "Observation loss occurring after a confirmed agent_settled turn preserves the confirmed finished state and pending reminder in DeckStore.",
+          "scenarioIds": ["pi-extension-retry-failure-and-loss"],
+          "stepIds": [
+            "session-b-turn-1-confirmed-finished",
+            "session-b-disconnect-after-confirmed-turn",
+            "session-b-loss-retains-confirmed-finished"
+          ]
+        }
+      ],
+      "unobservableSignals": [
+        {
+          "id": "transient_retry",
+          "blindSpotKey": "transient_retry",
+          "reason": "Plain TUI extension hooks do not subscribe directly to auto_retry_start/auto_retry_end without a host subscription or RPC/JSON daemon.",
+          "noGuessingAssertion": "Adapter declares transient_retry in blind_spots and keeps working/running across agent_end without guessing finished or error until agent_settled arrives.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        },
+        {
+          "id": "approval_state",
+          "blindSpotKey": "approval_state",
+          "reason": "Pi collapses nested TUI dialogs into a single visible prompt without reporting whether the user approved or denied.",
+          "noGuessingAssertion": "ui_prompt_end emits hitl.resolved with resolution='unknown' (never guesses approved/denied); non-dialog prompt kinds and hasUI=false sessions are ignored.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        },
+        {
+          "id": "user_question",
+          "blindSpotKey": "user_question",
+          "reason": "Plain extension cannot observe full host-managed question lists or answer outcomes.",
+          "noGuessingAssertion": "Declares user_question in blind_spots, ignores unknown dialog kinds and headless hasUI=false prompts, and reports resolution='unknown' on ui_prompt_end.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        },
+        {
+          "id": "subagent_topology",
+          "blindSpotKey": "subagent_topology",
+          "reason": "Pi extension does not independently observe parent/child or group session relationships unless explicitly linked by host.",
+          "noGuessingAssertion": "Declares subagent_topology in blind_spots and rejects topology payloads without explicit/heuristic link_confidence.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        },
+        {
+          "id": "background_tasks",
+          "blindSpotKey": "background_tasks",
+          "reason": "Pi extension does not observe arbitrary background tasks unless explicitly reported as finite awaited non-agent tasks.",
+          "noGuessingAssertion": "Declares background_tasks in blind_spots and ignores non-finite, unawaited, or missing-id task entries without guessing.",
+          "scenarioIds": ["pi-extension-retry-success"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        },
+        {
+          "id": "process_liveness",
+          "blindSpotKey": "process_liveness",
+          "reason": "When a process hosts multiple sessions (shared=true) or lacks a verified fingerprint, process exit cannot uniquely identify one session; crash_log matching is daemon-only.",
+          "noGuessingAssertion": "Declares process_liveness in blind_spots for shared/missing process fingerprints and ignores crash_log events in extension mode.",
+          "scenarioIds": ["pi-extension-retry-failure-and-loss"],
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        },
+        {
+          "id": "reload_turn_boundary",
+          "blindSpotKey": "turn_boundary",
+          "reason": "Reloading the extension without a preserved previous snapshot leaves prior turn completion unobservable.",
+          "noGuessingAssertion": "session_start(reason='reload', isIdle=true) without previous snapshot emits confidence='inferred' idle/unknown with turn_boundary in blind_spots and NEVER guesses finished.",
+          "testCases": [
+            "node:agent-monitor:Tests/AgentMonitorTests/replay-pi.test.mjs::pi extension unobservable signals boundary tests verify no-guessing behavior across all declared blind spots"
+          ]
+        }
+      ]
+    }
+  ]
+}

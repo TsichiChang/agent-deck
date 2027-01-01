@@ -14,23 +14,27 @@ export const VALID_CHECK_LOCATIONS = [
 export const VALID_ENTRY_METHODS = [
   'protocol',
   'hook',
+  'independent_scan',
   'disk_scan',
   'status_bar',
   'extension',
   'gateway',
   'plugin',
   't3_sqlite',
+  't3_host_correlation',
   'ui_preset',
 ]
 
 export const NATIVE_ADAPTER_ENTRY_METHODS = new Set([
   'hook',
+  'independent_scan',
   'disk_scan',
   'status_bar',
   'extension',
   'gateway',
   'plugin',
   't3_sqlite',
+  't3_host_correlation',
 ])
 
 const SCENARIO_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
