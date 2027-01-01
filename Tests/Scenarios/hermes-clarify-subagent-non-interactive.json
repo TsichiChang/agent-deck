@@ -292,7 +292,7 @@
           "aggregatedState": "waiting_input",
           "rootState": "working",
           "instanceCount": 2,
-          "pendingBlockerCount": 1,
+          "aggregatedPendingBlockerCount": 1,
           "attentionInstances": ["hermes:hm-beta-worker-1"]
         },
         "store": {
@@ -337,7 +337,7 @@
           "aggregatedState": "working",
           "rootState": "working",
           "instanceCount": 2,
-          "pendingBlockerCount": 0,
+          "aggregatedPendingBlockerCount": 0,
           "attentionInstances": []
         },
         "store": {

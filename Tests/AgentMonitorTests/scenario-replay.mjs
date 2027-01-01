@@ -104,11 +104,12 @@ function evaluateProtocolExpectations({ entryLabel, scenarioId, step, snapshot, 
     check('rootReason', expectProto.rootReason, session.root_reason)
     check('lifecycle', expectProto.lifecycle, root?.lifecycle)
     check('turnGeneration', expectProto.turnGeneration, root?.turn_generation)
-    const totalPendingBlockers = session.instances.reduce(
+    check('pendingBlockerCount', expectProto.pendingBlockerCount, root?.pending_blockers?.length ?? 0)
+    const aggregatedPendingBlockers = session.instances.reduce(
       (sum, inst) => sum + (inst.lifecycle === 'alive' ? (inst.pending_blockers?.length ?? 0) : 0),
       0,
     )
-    check('pendingBlockerCount', expectProto.pendingBlockerCount, totalPendingBlockers)
+    check('aggregatedPendingBlockerCount', expectProto.aggregatedPendingBlockerCount, aggregatedPendingBlockers)
     check('errorMessage', expectProto.errorMessage, root?.error_message ?? null)
     check('errorCode', expectProto.errorCode, root?.error_code ?? null)
     check('archived', expectProto.archived, Boolean(session.archived))
