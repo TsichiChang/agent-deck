@@ -145,7 +145,8 @@ struct SettingsSearchTextField: NSViewRepresentable {
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setContentHuggingPriority(.required, for: .vertical)
         field.setAccessibilityLabel("搜索设置")
-        field.identifier = NSUserInterfaceItemIdentifier("settings.searchField")
+        field.identifier = NSUserInterfaceItemIdentifier(DeckAccessibilityID.settingsSearchField)
+        field.setAccessibilityIdentifier(DeckAccessibilityID.settingsSearchField)
         field.delegate = context.coordinator
         field.onFocusStateChanged = { [weak field, weak coordinator = context.coordinator] in
             DispatchQueue.main.async {

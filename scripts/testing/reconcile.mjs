@@ -131,12 +131,26 @@ function parseAssertionDiff(message, error) {
 }
 
 function extractStructuredFields(text) {
-  const result = { scenario: null, step: null }
+  const result = { scenario: null, step: null, turnId: null, checkLocation: null }
   if (!text) return result
   const scenarioMatch = text.match(/\[scenario:\s*([^\]]+)\]/i)
   if (scenarioMatch) result.scenario = scenarioMatch[1].trim()
   const stepMatch = text.match(/\[step:\s*([^\]]+)\]/i)
   if (stepMatch) result.step = stepMatch[1].trim()
+  const turnMatch = text.match(/\[turn:\s*([^\]]+)\]/i)
+  if (turnMatch) {
+    const rawTurn = turnMatch[1].trim()
+    if (rawTurn && rawTurn.toLowerCase() !== 'none') {
+      result.turnId = rawTurn
+    }
+  }
+  const locMatch = text.match(/\[checkLocation:\s*([^\]]+)\]/i)
+  if (locMatch) {
+    const rawLoc = locMatch[1].trim()
+    if (['protocol_reduction', 'adapter_translation', 'host_action'].includes(rawLoc)) {
+      result.checkLocation = rawLoc
+    }
+  }
   return result
 }
 
@@ -211,6 +225,7 @@ function matchSwiftEventsToCases(suiteCases, events) {
   const issuesByCaseId = new Map()
   const finishesByCaseId = new Map()
   const screenshotsByCaseId = new Map()
+  const visualDiffsByCaseId = new Map()
 
   const resolveCaseId = ev => {
     if (ev.xcuitestIdentifier && byXcuitestId.has(ev.xcuitestIdentifier)) {
@@ -257,12 +272,26 @@ function matchSwiftEventsToCases(suiteCases, events) {
         scope: ev.scope ?? 'test_window_only',
       })
       screenshotsByCaseId.set(caseId, list)
+    } else if (ev.type === 'case_visual_diff' && ev.snapshotName) {
+      const list = visualDiffsByCaseId.get(caseId) ?? []
+      list.push({
+        snapshotName: ev.snapshotName,
+        status: ev.status ?? 'mismatch',
+        baselinePath: ev.baselinePath ?? null,
+        actualPath: ev.actualPath ?? null,
+        diffPath: ev.diffPath ?? null,
+        changedPixels: Number.isFinite(ev.changedPixels) ? ev.changedPixels : 0,
+        totalPixels: Number.isFinite(ev.totalPixels) ? ev.totalPixels : 0,
+        environmentMismatch: ev.environmentMismatch ?? null,
+        reproduceCommand: ev.reproduceCommand ?? null,
+      })
+      visualDiffsByCaseId.set(caseId, list)
     } else if (ev.type === 'case_finish') {
       finishesByCaseId.set(caseId, ev)
     }
   }
 
-  return { startsByCaseId, issuesByCaseId, finishesByCaseId, screenshotsByCaseId }
+  return { startsByCaseId, issuesByCaseId, finishesByCaseId, screenshotsByCaseId, visualDiffsByCaseId }
 }
 
 function buildNodeBaseKey(suiteId, file, suitePath, name) {
@@ -360,7 +389,7 @@ function defaultScenario(testCase) {
   return `${suitePrefix}${testCase.name}`
 }
 
-function attachL4Fields(record, { testCase, suiteExec, screenshotEvents = [], retryAttempts = [] }) {
+function attachL4Fields(record, { testCase, suiteExec, screenshotEvents = [], visualDiffEvents = [], retryAttempts = [] }) {
   if (testCase.xcuitestIdentifier) {
     record.xcuitestIdentifier = testCase.xcuitestIdentifier
   }
@@ -377,6 +406,9 @@ function attachL4Fields(record, { testCase, suiteExec, screenshotEvents = [], re
     record.screenshots = uniqueShots
     record.screenshotPath = uniqueShots[0] ?? null
   }
+  if (Array.isArray(visualDiffEvents) && visualDiffEvents.length > 0) {
+    record.visualDiffs = visualDiffEvents
+  }
   return record
 }
 
@@ -387,6 +419,7 @@ function reconcileSingleCase({
   finishEvent,
   issueEvents,
   screenshotEvents = [],
+  visualDiffEvents = [],
   swiftSkipReasons,
 }) {
   const layer = classifyLayer(testCase)
@@ -454,7 +487,7 @@ function reconcileSingleCase({
           ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
         },
       ],
-    }, { testCase, suiteExec, screenshotEvents })
+    }, { testCase, suiteExec, screenshotEvents, visualDiffEvents })
   }
 
   // Case never started (and no finish event)
@@ -610,7 +643,7 @@ function reconcileSingleCase({
           ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
         },
       ],
-    }, { testCase, suiteExec, screenshotEvents })
+    }, { testCase, suiteExec, screenshotEvents, visualDiffEvents })
   }
 
   // Failed attempt 1: gather issue/error details
@@ -642,6 +675,8 @@ function reconcileSingleCase({
 
   const step = effectiveIssue?.step ?? structured.step ?? fileLoc ?? 'execution'
   const scenario = effectiveIssue?.scenario ?? structured.scenario ?? defaultScenario(testCase)
+  const turnId = effectiveIssue?.turnId ?? structured.turnId ?? null
+  const checkLocation = effectiveIssue?.checkLocation ?? structured.checkLocation ?? null
   const expected = effectiveIssue?.expected ?? diff.expected ?? 'Case passes without failure'
   const actual = effectiveIssue?.actual ?? diff.actual ?? primaryMessage
 
@@ -666,6 +701,8 @@ function reconcileSingleCase({
     expected,
     actual,
     step,
+    ...(turnId ? { turnId } : {}),
+    ...(checkLocation ? { checkLocation } : {}),
     sanitizedLog: attempt1Log,
     ...(suiteExec?.xcresultPath ? { xcresultPath: suiteExec.xcresultPath } : {}),
   }
@@ -710,13 +747,15 @@ function reconcileSingleCase({
     skipReason: null,
     scenario,
     step,
+    ...(turnId ? { turnId } : {}),
+    ...(checkLocation ? { checkLocation } : {}),
     expected,
     actual,
     sanitizedLog: attempt1Log,
     reproduceCommand,
     interruptionEvidence: null,
     attempts,
-  }, { testCase, suiteExec, screenshotEvents, retryAttempts: retries })
+  }, { testCase, suiteExec, screenshotEvents, visualDiffEvents, retryAttempts: retries })
 }
 
 function summarizeCaseCounts(cases) {
@@ -801,7 +840,7 @@ export function reconcileRun({
       : new Map()
 
     const matched = !suiteExec
-      ? { startsByCaseId: new Map(), issuesByCaseId: new Map(), finishesByCaseId: new Map(), screenshotsByCaseId: new Map() }
+      ? { startsByCaseId: new Map(), issuesByCaseId: new Map(), finishesByCaseId: new Map(), screenshotsByCaseId: new Map(), visualDiffsByCaseId: new Map() }
       : (manifestSuite.runner === 'swift' || manifestSuite.runner === 'xcuitest'
           ? matchSwiftEventsToCases(suiteCases, suiteExec.events)
           : matchNodeEventsToCases(manifestSuite.id, suiteCases, suiteExec.events))
@@ -814,6 +853,7 @@ export function reconcileRun({
         finishEvent: matched.finishesByCaseId.get(testCase.id) ?? null,
         issueEvents: matched.issuesByCaseId.get(testCase.id) ?? [],
         screenshotEvents: matched.screenshotsByCaseId?.get(testCase.id) ?? [],
+        visualDiffEvents: matched.visualDiffsByCaseId?.get(testCase.id) ?? [],
         swiftSkipReasons,
       }),
     )
@@ -919,12 +959,21 @@ export function reconcileRun({
   ]
   const uniqueXcresultPaths = [...new Set(collectedXcresultPaths.filter(Boolean))]
 
+  const reportSelection = manifest.selection?.mode === 'affected'
+    ? {
+        ...manifest.selection,
+        mode: 'affected',
+        fullPassProof: false,
+      }
+    : manifest.selection
+
   return {
     schemaVersion: 2,
     generatedAt,
     redacted: false,
     commit: manifest.commit,
-    selection: manifest.selection,
+    selection: reportSelection,
+    ...(manifest.scenarioMetadata ? { scenarioMetadata: manifest.scenarioMetadata } : {}),
     manifestPath: artifacts.manifestPath ?? null,
     artifacts: {
       manifestPath: artifacts.manifestPath ?? null,

@@ -1,0 +1,272 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentdeck.dev/schemas/scenarios/v1/scenario.schema.json",
+  "title": "AgentDeck Replayable Agent State Scenario v1",
+  "description": "Canonical shared scenario format consumed by both Node (Vendor/agent-monitor MonitorCore) and Swift (AgentDeck DeckStore) replay runners.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "scenarioId",
+    "title",
+    "harness",
+    "entryMethod",
+    "countsTowardNativeCoverage",
+    "host",
+    "monitorProtocolVersion",
+    "vendorMonitorCommit",
+    "checkLocations",
+    "baseTime",
+    "initialSessions",
+    "turns",
+    "steps"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "scenarioId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "harness": {
+      "type": "string",
+      "enum": [
+        "claude",
+        "codex",
+        "agy",
+        "pi",
+        "dsh",
+        "dsh-desktop",
+        "openclaw",
+        "hermes",
+        "multi"
+      ]
+    },
+    "entryMethod": {
+      "type": "string",
+      "enum": [
+        "protocol",
+        "hook",
+        "disk_scan",
+        "status_bar",
+        "extension",
+        "gateway",
+        "plugin",
+        "t3_sqlite",
+        "ui_preset"
+      ]
+    },
+    "countsTowardNativeCoverage": {
+      "type": "boolean",
+      "description": "True ONLY when real native adapter translation is exercised. UI presets and protocol-only scenarios MUST set this to false."
+    },
+    "host": {
+      "$ref": "#/$defs/HostSpec"
+    },
+    "monitorProtocolVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "vendorMonitorCommit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$"
+    },
+    "checkLocations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/CheckLocation"
+      }
+    },
+    "baseTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "initialSessions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/InitialSession"
+      }
+    },
+    "turns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TurnDeclaration"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/ScenarioStep"
+      }
+    },
+    "linkedCases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Optional explicit list of manifest case IDs linked to this scenario."
+    }
+  },
+  "$defs": {
+    "CheckLocation": {
+      "type": "string",
+      "enum": [
+        "protocol_reduction",
+        "adapter_translation",
+        "host_action"
+      ]
+    },
+    "HostSpec": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "t3",
+            "codexDesktop",
+            "vscode",
+            "cursor",
+            "zed",
+            "tmux",
+            "kitty",
+            "wezterm",
+            "cmux",
+            "terminalApp",
+            "iterm2",
+            "ghostty",
+            "statusOnly"
+          ]
+        },
+        "workspacePath": { "type": "string" },
+        "nativeSessionId": { "type": "string" },
+        "threadId": { "type": "string" },
+        "environmentId": { "type": "string" },
+        "paneId": { "type": "string" },
+        "supportsJump": { "type": "boolean" }
+      }
+    },
+    "InitialSession": {
+      "type": "object",
+      "required": ["sessionId", "instanceId", "harness"],
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1 },
+        "instanceId": { "type": "string", "minLength": 1 },
+        "harness": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" },
+        "cwd": { "type": "string" },
+        "workspaceRoot": { "type": "string" },
+        "adapterId": { "type": "string" },
+        "sourceKind": {
+          "type": "string",
+          "enum": ["daemon", "extension", "acp", "hook", "file_watcher", "poller"]
+        },
+        "host": { "$ref": "#/$defs/HostSpec" }
+      }
+    },
+    "TurnDeclaration": {
+      "type": "object",
+      "required": ["turnId", "sessionId", "turnGeneration"],
+      "properties": {
+        "turnId": { "type": "string", "minLength": 1 },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "turnGeneration": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string" },
+        "expectedOutcome": { "type": "string" }
+      }
+    },
+    "ProtocolEventInput": {
+      "type": "object",
+      "required": ["type", "payload"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "instance_id": { "type": "string" },
+        "adapter_id": { "type": "string" },
+        "harness": { "type": "string" },
+        "source_kind": {
+          "type": "string",
+          "enum": ["daemon", "extension", "acp", "hook", "file_watcher", "poller"]
+        },
+        "connection_id": { "type": "string" },
+        "occurred_at": { "type": "string" },
+        "occurredAtOffsetMs": { "type": "integer" },
+        "useSequence": { "type": "boolean" },
+        "payload": { "type": "object" }
+      }
+    },
+    "HostActionInput": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "start_jump",
+            "release_receipt",
+            "jump_and_confirm",
+            "acknowledge",
+            "acknowledge_displayed",
+            "stale_host_read_receipt",
+            "host_read_receipt",
+            "tick_clock"
+          ]
+        },
+        "sessionId": { "type": "string" },
+        "receiptId": { "type": "string" },
+        "holdReceipt": { "type": "boolean" },
+        "outcome": {
+          "type": "string",
+          "enum": ["opened_session", "unconfirmed", "activated_app", "failed"]
+        },
+        "capturedSessionRef": { "type": "string" },
+        "readAtOffsetMsFromBase": { "type": "integer" },
+        "readTurnId": { "type": "string" },
+        "errorMessage": { "type": "string" }
+      }
+    },
+    "ScenarioStep": {
+      "type": "object",
+      "required": ["stepId", "checkLocation", "description"],
+      "properties": {
+        "stepId": { "type": "string", "minLength": 1 },
+        "turnId": { "type": ["string", "null"] },
+        "checkLocation": { "$ref": "#/$defs/CheckLocation" },
+        "description": { "type": "string", "minLength": 1 },
+        "advanceMs": { "type": "integer", "minimum": 0 },
+        "protocolEvents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ProtocolEventInput" }
+        },
+        "duplicateSnapshot": { "type": "boolean" },
+        "captureSessionRef": {
+          "type": "object",
+          "required": ["ref", "sessionId"],
+          "properties": {
+            "ref": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 }
+          }
+        },
+        "hostAction": { "$ref": "#/$defs/HostActionInput" },
+        "expect": {
+          "type": "object",
+          "properties": {
+            "protocol": { "type": "object" },
+            "store": { "type": "object" }
+          }
+        }
+      }
+    }
+  }
+}
