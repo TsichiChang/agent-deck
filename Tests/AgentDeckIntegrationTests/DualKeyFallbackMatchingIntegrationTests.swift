@@ -2,10 +2,22 @@ import AgentDeckDomain
 @testable import AgentDeckRuntime
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class DualKeyFallbackMatchingTests: XCTestCase {
+final class DualKeyFallbackMatchingIntegrationTests: XCTestCase {
     private final class RecordingJumpRouter: HostRouting, @unchecked Sendable {
         private let lock = NSLock()
         private var jumpedSessions: [DeckSession] = []
@@ -130,7 +142,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
     private func makeT3Store(
         root: URL,
         router: any HostRouting = RecordingJumpRouter(),
-        clock: TestReminderClock? = nil,
+        clock: SessionMonitorReminderClock? = nil,
         nowProvider: @escaping @Sendable () -> Date = Date.init
     ) -> (store: DeckStore, prefsStore: PreferenceStore, prefsURL: URL) {
         let prefsURL = root.appendingPathComponent("preferences.json")
@@ -214,7 +226,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         let (store, _, _) = makeT3Store(root: root, router: router)
 
         // 1. Normal direct parent state
-        let parentWorking = TestSupport.aggregate(
+        let parentWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .working,
@@ -244,7 +256,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         XCTAssertNil(store.surfaceSnapshot.keyIndicators[.numpad7])
 
         // 2. Multi-instance merge (rotated old direct + current direct + active subagent waiting_input)
-        let oldRotatedEnded = TestSupport.aggregate(
+        let oldRotatedEnded = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-old",
             harness: .codex,
             state: .finished,
@@ -254,7 +266,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             title: "Main Old",
             updatedAt: "2026-12-30T11:50:00Z"
         )
-        let sub2Waiting = TestSupport.aggregate(
+        let sub2Waiting = SessionMonitorTestSupport.aggregate(
             id: "agy:agy-sub-2",
             harness: .agy,
             state: .waitingInput,
@@ -286,7 +298,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         }
 
         // 3. Parent-unloaded temporary proxy (only subagents present in snapshot; parent absent!)
-        let sub1Working = TestSupport.aggregate(
+        let sub1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -336,39 +348,6 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: prefsURL), originalDiskBytes)
     }
 
-    func testPinnedSessionAnchorPrefersExactSessionIDOverFallbackMatch() throws {
-        let exact = DeckSession(
-            sessionId: "shared-id",
-            nativeSessionId: "exact-native",
-            harness: .codex,
-            state: .working,
-            updatedAt: "2026-12-30T12:00:00Z"
-        )
-        let fallbackOnly = DeckSession(
-            sessionId: "codex:shared-id",
-            nativeSessionId: "shared-id",
-            harness: .codex,
-            state: .waitingInput,
-            updatedAt: "2026-12-30T12:01:00Z"
-        )
-        let anchor = DeckAnchor(
-            label: "Pinned",
-            target: .session(sessionId: "shared-id", titleHint: nil),
-            indicatorKey: .numpad1
-        )
-        let coordinator = AnchorCoordinator()
-        XCTAssertEqual(coordinator.matchingSessions(for: anchor, in: [fallbackOnly, exact]).map(\.id), ["shared-id"])
-        XCTAssertEqual(coordinator.primarySession(for: anchor, in: [fallbackOnly, exact])?.id, "shared-id")
-        let metadata = coordinator.surfaceMetadata(
-            anchors: [anchor],
-            attentionIndicatorKey: nil,
-            sessions: [fallbackOnly, exact],
-            attentionQueue: [fallbackOnly]
-        )
-        XCTAssertEqual(metadata.indicators[.numpad1], .state(.working))
-        XCTAssertEqual(metadata.labelsBySessionID["shared-id"], ["Pinned"])
-        XCTAssertNil(metadata.labelsBySessionID["codex:shared-id"])
-    }
 
     // MARK: - Slice 2: Dual-key Favorites (sorting, Display Surfaces, toggle cleanup)
 
@@ -385,7 +364,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
 
         let (store, _, _) = makeT3Store(root: root)
 
-        let otherNewer = TestSupport.aggregate(
+        let otherNewer = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-other",
             harness: .codex,
             state: .working,
@@ -393,7 +372,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             title: "Other",
             updatedAt: "2026-12-30T12:05:00Z"
         )
-        let forkWorking = TestSupport.aggregate(
+        let forkWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-fork",
             harness: .codex,
             state: .working,
@@ -401,7 +380,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             title: "Fork",
             updatedAt: "2026-12-30T12:04:00Z"
         )
-        let mainOlder = TestSupport.aggregate(
+        let mainOlder = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .working,
@@ -427,7 +406,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: prefsURL), originalDiskBytes, "Reading legacy favorites must not rewrite preferences.json")
 
         // 2. Multi-instance merge (with waiting_input so it enters projectedAttentionItems)
-        let sub2Waiting = TestSupport.aggregate(
+        let sub2Waiting = SessionMonitorTestSupport.aggregate(
             id: "agy:agy-sub-2",
             harness: .agy,
             state: .waitingInput,
@@ -445,7 +424,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         XCTAssertTrue(store.surfaceSnapshot.projectedAttentionItems.first(where: { $0.id == "t3:t3-main" })?.isFavorite == true)
 
         // 3. Parent-unloaded temporary proxy (only sub-1 working, older than otherNewer)
-        let sub1Working = TestSupport.aggregate(
+        let sub1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -520,7 +499,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let originalBytes = Data(canonicalJSON.utf8)
             try originalBytes.write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:05:00Z"))
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: {
                 DeckSession.parseISO8601("2026-12-30T12:05:00Z")!
@@ -528,7 +507,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             var transitions: [DeckSession] = []
             store.didTransition = { transitions.append($0) }
 
-            let mainDone = TestSupport.aggregate(
+            let mainDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -559,7 +538,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: readStateURL), originalBytes)
 
             // Fork at the exact same completion timestamp must NOT inherit main thread's watermark
-            let forkDone = TestSupport.aggregate(
+            let forkDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-fork",
                 harness: .codex,
                 state: .finished,
@@ -591,13 +570,13 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let originalBytes = Data(bareLegacyJSON.utf8)
             try originalBytes.write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:05:00Z"))
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: {
                 DeckSession.parseISO8601("2026-12-30T12:05:00Z")!
             })
 
-            let mainDone = TestSupport.aggregate(
+            let mainDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -616,7 +595,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
 
     func testReadDelegatedErrorAndParentAcceptanceSurviveDirectToTemporaryProxyRoundTrip() throws {
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
-        let mainDone = TestSupport.aggregate(
+        let mainDone = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-new",
             harness: .codex,
             state: .finished,
@@ -625,7 +604,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             title: "Main",
             updatedAt: "2026-12-30T12:00:00Z"
         )
-        let sub2Error = TestSupport.aggregate(
+        let sub2Error = SessionMonitorTestSupport.aggregate(
             id: "agy:agy-sub-2",
             harness: .agy,
             state: .error,
@@ -640,7 +619,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         do {
             let root = try makeSandbox()
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             var errorAlerts: [String] = []
@@ -669,7 +648,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         do {
             let root = try makeSandbox()
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
@@ -750,7 +729,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try canonicalUnreadResultJSON().write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: []))
@@ -789,11 +768,11 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try canonicalUnreadResultJSON().write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-            let mainDone = TestSupport.aggregate(
+            let mainDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -827,7 +806,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try canonicalUnreadResultJSON().write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:15:00Z"))
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -840,7 +819,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
             XCTAssertEqual(store.finishedCount, 1)
 
-            let newTurnWorking = TestSupport.aggregate(
+            let newTurnWorking = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .working,
@@ -866,11 +845,11 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try canonicalUnreadResultJSON().write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-            let sub1Working = TestSupport.aggregate(
+            let sub1Working = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-sub-1",
                 harness: .codex,
                 state: .working,
@@ -883,7 +862,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             XCTAssertEqual(store.runningCount, 1)
             XCTAssertEqual(store.finishedCount, 0)
 
-            let sub1Finished = TestSupport.aggregate(
+            let sub1Finished = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-sub-1",
                 harness: .codex,
                 state: .finished,
@@ -905,7 +884,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try canonicalUnreadResultJSON(recordKey: "t3:wrong-thread").write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -949,7 +928,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             """
             try Data(dualJSON.utf8).write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -974,13 +953,13 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try canonicalUnreadResultJSON().write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             var notified: [String] = []
             store.didTransition = { notified.append($0.stateSince) }
 
-            let working = TestSupport.aggregate(
+            let working = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .working,
@@ -988,7 +967,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 title: "Main",
                 updatedAt: "2026-12-30T11:59:00Z"
             )
-            let done = TestSupport.aggregate(
+            let done = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -1006,13 +985,13 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
         do {
             let root = try makeSandbox()
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             var notified: [String] = []
             store.didTransition = { if $0.displayState == .finished { notified.append($0.stateSince) } }
 
-            let working1 = TestSupport.aggregate(
+            let working1 = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .working,
@@ -1021,7 +1000,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 updatedAt: "2026-12-30T11:59:00Z",
                 turnGeneration: 1
             )
-            let done1 = TestSupport.aggregate(
+            let done1 = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -1031,7 +1010,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 updatedAt: "2026-12-30T12:00:00Z",
                 turnGeneration: 1
             )
-            let sub1Working = TestSupport.aggregate(
+            let sub1Working = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-sub-1",
                 harness: .codex,
                 state: .working,
@@ -1039,7 +1018,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 title: "Sub 1",
                 updatedAt: "2026-12-30T12:02:00Z"
             )
-            let working2 = TestSupport.aggregate(
+            let working2 = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .working,
@@ -1048,7 +1027,7 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
                 updatedAt: "2026-12-30T12:04:00Z",
                 turnGeneration: 2
             )
-            let done2 = TestSupport.aggregate(
+            let done2 = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,
@@ -1098,10 +1077,10 @@ final class DualKeyFallbackMatchingTests: XCTestCase {
             """
             try Data(localEnvAckJSON.utf8).write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
-            let remoteDone = TestSupport.aggregate(
+            let remoteDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:cx-main-new",
                 harness: .codex,
                 state: .finished,

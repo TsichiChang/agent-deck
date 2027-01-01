@@ -4,206 +4,23 @@
 import AppKit
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
-final class OpenClawGatewayTuiSeamsTests: XCTestCase {
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
+final class OpenClawGatewayIntegrationTests: XCTestCase {
     // MARK: - Seam 3A: Opt-In Identity Lifecycle, Pairing Required Guidance in Settings & Onboarding, Zero Token Leakage
 
-    @MainActor
-    func testOpenClawGatewayOptInPairingGuidanceSurfacesInSettingsAndOnboardingWithoutTokenLeakage() async throws {
-        let secretToken = "TOP_SECRET_OPENCLAW_GATEWAY_TOKEN_888"
-        let requestID = "req-deck-approve-88"
-
-        let sandbox = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ad-t28-seam3a-\(UUID().uuidString)", isDirectory: true)
-        let fakeHome = sandbox.appendingPathComponent("home", isDirectory: true)
-        let fakeBin = sandbox.appendingPathComponent("bin", isDirectory: true)
-        let syncedDir = sandbox.appendingPathComponent("synced-monitor", isDirectory: true)
-        try FileManager.default.createDirectory(at: fakeHome.appendingPathComponent(".openclaw"), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: fakeBin, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let openclawCLI = fakeBin.appendingPathComponent("openclaw")
-        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: openclawCLI)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: openclawCLI.path)
-
-        let openclawConfigURL = fakeHome.appendingPathComponent(".openclaw/openclaw.json")
-        let observerURL = fakeHome.appendingPathComponent(".agent-monitor/openclaw/gateway-observer.json")
-        let statusURL = fakeHome.appendingPathComponent(".agent-monitor/openclaw/gateway-status.json")
-        let originalJSON5 = """
-        {
-          gateway: {
-            mode: 'local',
-            port: 18789,
-            auth: {
-              mode: 'token',
-              token: '\(secretToken)',
-            },
-          },
-        }
-        """ + "\n"
-        try Data(originalJSON5.utf8).write(to: openclawConfigURL)
-
-        let realNode = try XCTUnwrap(NodeRuntimeResolver.resolve())
-        let setupService = AgentMonitorSetupService(
-            configuration: .init(
-                runtimeSync: AgentMonitorRuntimeSync(destinationDirectory: syncedDir),
-                homeDir: fakeHome.path,
-                isolateEnvironment: true,
-                pathEnvOverride: fakeBin.path,
-                nodeOverride: realNode,
-                probeLoginShellPath: false
-            )
-        )
-
-        let store = DeckStore(
-            monitor: NoopAgentMonitorStream(),
-            t3Host: .noop(),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
-            defaultProject: nil,
-            hostResolver: HostResolver(t3Host: .unavailable()),
-            hostRouter: NoopHostRouter(),
-            readStateStore: InMemorySessionReadStateStore()
-        )
-        let controller = HarnessOnboardingController(service: setupService)
-        let coordinator = OnboardingCoordinator(store: store, harnesses: controller)
-        await coordinator.prepare { .bundledDefault }
-
-        // 1. Before setup: gateway-observer.json does not exist
-        XCTAssertFalse(FileManager.default.fileExists(atPath: observerURL.path))
-
-        // 2. Preview & confirm OpenClaw setup -> creates gateway-observer.json (0600) with Ed25519 identity and zero token
-        await controller.previewSetup(for: [.openclaw])
-        let confirmation = try XCTUnwrap(controller.activePreviewConfirmation)
-        XCTAssertTrue(confirmation.canConfirm)
-        XCTAssertEqual(confirmation.plan.files.count, 2)
-        XCTAssertTrue(confirmation.plan.files.allSatisfy { $0.content == nil })
-        let applied = await controller.confirmActivePreview()
-        XCTAssertTrue(applied)
-        XCTAssertNil(controller.errorMessage)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: observerURL.path))
-
-        let observerRaw = try String(contentsOf: observerURL, encoding: .utf8)
-        XCTAssertFalse(observerRaw.contains(secretToken), "gateway-observer.json must never persist gateway.auth.token")
-        let observerAttrs = try FileManager.default.attributesOfItem(atPath: observerURL.path)
-        XCTAssertEqual((observerAttrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
-
-        // 3. Simulate Gateway WS recording non-secret pairing_required status -> refresh surfaces guidance everywhere
-        let statusJSON = """
-        {
-          "schemaVersion": 1,
-          "status": "pairing_required",
-          "requestId": "\(requestID)",
-          "updatedAt": "2026-12-29T12:15:00.000Z"
-        }
-        """
-        try Data(statusJSON.utf8).write(to: statusURL)
-        await controller.refresh()
-
-        let inspectedOC = try XCTUnwrap(controller.report?.harnesses.first { $0.harness == .openclaw })
-        XCTAssertEqual(inspectedOC.status, .installed)
-        XCTAssertTrue(inspectedOC.needsPairing)
-        XCTAssertTrue(
-            inspectedOC.manualGuidance.contains { $0.contains("openclaw devices approve \(requestID)") },
-            "OpenClaw inspect must surface pairing approval command: \(inspectedOC.manualGuidance)"
-        )
-        XCTAssertFalse(inspectedOC.manualGuidance.joined(separator: "\n").contains(secretToken))
-
-        // Verify shared HarnessOnboardingProjection carries manualGuidance cleanly
-        let projection = store.onboardingSlice.projection
-        XCTAssertTrue(projection.hasManualGuidance)
-        XCTAssertTrue(projection.needsOnboardingAttention)
-        let ocLiveStatus = try XCTUnwrap(projection.status(for: .openclaw))
-        XCTAssertTrue(ocLiveStatus.hasManualGuidance)
-        XCTAssertTrue(ocLiveStatus.manualGuidance.contains { $0.contains("openclaw devices approve \(requestID)") })
-        XCTAssertFalse(ocLiveStatus.manualGuidance.joined(separator: "\n").contains(secretToken))
-
-        // Verify pure presentation models surface openclaw devices approve in empty state, dashboard prompt & row
-        let installedOnlyReport = HarnessEnvironmentReport(
-            repo: try XCTUnwrap(controller.report?.repo),
-            nodePath: realNode.executablePath,
-            harnesses: [inspectedOC]
-        )
-        let pairingOnlyProjection = HarnessOnboardingProjection.build(
-            report: installedOnlyReport,
-            pendingRestartHarnesses: [],
-            sessions: [],
-            isMonitorConnected: true,
-            harnessCatalog: .bundledDefault
-        )
-        let emptyPresentation = ColdStartEmptyStatePresentation.make(from: pairingOnlyProjection)
-        XCTAssertTrue(
-            emptyPresentation.subtitle.contains("openclaw devices approve \(requestID)"),
-            "Empty state presentation must surface pairing command: \(emptyPresentation.subtitle)"
-        )
-        XCTAssertFalse(emptyPresentation.subtitle.contains(secretToken))
-
-        let promptPresentation = try XCTUnwrap(DashboardOnboardingPromptPresentation.make(from: pairingOnlyProjection))
-        XCTAssertEqual(promptPresentation.actionTarget, .harnesses)
-        XCTAssertTrue(
-            promptPresentation.subtitle.contains("openclaw devices approve \(requestID)"),
-            "Dashboard prompt must surface pairing command: \(promptPresentation.subtitle)"
-        )
-        XCTAssertFalse(promptPresentation.subtitle.contains(secretToken))
-
-        let rowPresentation = HarnessRowPresentation.make(
-            inspection: inspectedOC,
-            liveStatus: ocLiveStatus,
-            catalog: .bundledDefault
-        )
-        XCTAssertTrue(rowPresentation.manualGuidance.contains { $0.contains("openclaw devices approve \(requestID)") })
-
-        // Verify SettingsHarnessesPane offscreen view renders openclaw devices approve guidance with zero secret leakage
-        let nav = SettingsNavigationState()
-        let settingsHost = OffscreenViewHost(
-            rootView: SettingsHarnessesPane(
-                store: store,
-                navigation: nav,
-                harnessOnboarding: controller
-            ),
-            size: NSSize(width: 720, height: 820)
-        )
-        defer { settingsHost.teardown() }
-        settingsHost.pumpLayout()
-        XCTAssertFalse(
-            settingsHost.findAccessibilityElements(labelContains: "openclaw devices approve \(requestID)").isEmpty,
-            "SettingsHarnessesPane must render pairing approval guidance"
-        )
-        XCTAssertTrue(
-            settingsHost.findAccessibilityElements(labelContains: secretToken).isEmpty,
-            "SettingsHarnessesPane must never leak gateway token"
-        )
-
-        // Verify OnboardingWelcomeView keeps step .harnesses visible and renders openclaw devices approve guidance
-        coordinator.showStep(.harnesses)
-        let welcomeHost = OffscreenViewHost(
-            rootView: OnboardingWelcomeView(coordinator: coordinator),
-            size: DeckWindowLayout.minimumContentSize
-        )
-        defer { welcomeHost.teardown() }
-        welcomeHost.pumpLayout()
-        XCTAssertEqual(coordinator.welcomeStep, .harnesses)
-        XCTAssertFalse(
-            welcomeHost.findAccessibilityElements(labelContains: "openclaw devices approve \(requestID)").isEmpty,
-            "OnboardingWelcomeView must render pairing approval guidance"
-        )
-        XCTAssertTrue(
-            welcomeHost.findAccessibilityElements(labelContains: secretToken).isEmpty,
-            "OnboardingWelcomeView must never leak gateway token"
-        )
-
-        // 4. Uninstall symmetrically removes gateway-observer.json, gateway-status.json, empty openclaw dir, and clears guidance
-        await controller.previewUninstall(for: [.openclaw])
-        let removed = await controller.confirmActivePreview()
-        XCTAssertTrue(removed)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: observerURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: statusURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fakeHome.appendingPathComponent(".agent-monitor/openclaw").path))
-        XCTAssertEqual(try String(contentsOf: openclawConfigURL, encoding: .utf8), originalJSON5)
-        let postUninstallOC = try XCTUnwrap(controller.report?.harnesses.first { $0.harness == .openclaw })
-        XCTAssertEqual(postUninstallOC.status, .notInstalled)
-        XCTAssertTrue(postUninstallOC.manualGuidance.isEmpty)
-    }
 
     // MARK: - Seam 3B: Deterministic Multi-Host Jump, Authoritative Approval Attention Queue & Ambiguous Multi-TUI Degradation
 
@@ -545,7 +362,7 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
         """
         try Data(statusJSON.utf8).write(to: statusURL, options: .atomic)
 
-        await TestSupport.waitUntil(timeout: .seconds(5)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(5)) {
             let oc = controller.report?.harnesses.first { $0.harness == .openclaw }
             return oc?.manualGuidance.contains { $0.contains("openclaw devices approve \(requestID)") } == true
         }
@@ -556,7 +373,7 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
 
         // Daemon clears gateway-status.json after user runs `openclaw devices approve` -> watcher auto-clears guidance live!
         try FileManager.default.removeItem(at: statusURL)
-        await TestSupport.waitUntil(timeout: .seconds(5)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(5)) {
             let oc = controller.report?.harnesses.first { $0.harness == .openclaw }
             return oc?.manualGuidance.isEmpty == true
         }
@@ -621,7 +438,7 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
             )
         ]))
 
-        await TestSupport.waitUntil(timeout: .seconds(3)) {
+        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(3)) {
             !store.onboardingSlice.projection.hasManualGuidance
         }
         XCTAssertEqual(controller.report?.harnesses.first { $0.harness == .openclaw }?.manualGuidance, [])
@@ -697,7 +514,7 @@ final class OpenClawGatewayTuiSeamsTests: XCTestCase {
 
     private static func createCollidingT3StateDB(in dir: URL) throws {
         let dbPath = dir.appendingPathComponent("statev2.sqlite").path
-        try TestSupport.createT3StateV2Fixture(at: dbPath)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: dbPath)
         try Data("env-test-openclaw-guard\n".utf8).write(to: dir.appendingPathComponent("environment-id"))
 
         var db: OpaquePointer?

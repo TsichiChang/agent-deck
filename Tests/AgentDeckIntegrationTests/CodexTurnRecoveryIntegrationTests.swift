@@ -2,17 +2,29 @@ import AgentDeckDomain
 @testable import AgentDeckRuntime
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class CodexTurnRecoveryTests: XCTestCase {
+final class CodexTurnRecoveryIntegrationTests: XCTestCase {
     private let start = "2026-12-21T07:00:00.000Z"
     private let finish = "2026-12-21T07:00:20.000Z"
     private let loss = "2026-12-21T07:00:30.000Z"
 
     // Same fields as the bundled Codex disk scanner after MonitorCore reduction.
     private func working(_ thread: String = "original") -> MonitorSessionAggregate {
-        var row = TestSupport.aggregate(id: "codex:" + thread, harness: .codex, state: .working,
+        var row = SessionMonitorTestSupport.aggregate(id: "codex:" + thread, harness: .codex, state: .working,
                                         reason: "unknown", cwd: "/tmp/project", title: "Task",
                                         updatedAt: start, turnGeneration: 0)
         row.instances[0].lastSeenAt = "2026-12-21T07:00:10.400Z"
@@ -66,7 +78,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         await store.ingestSnapshotAsync(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
         XCTAssertEqual(store.runningCount, 1)
         await store.ingestSnapshotAsync(.init(capturedAt: loss, sessions: [lost(row)]))
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
 
         let result = try XCTUnwrap(store.sessions.first)
         XCTAssertEqual(result.state, .stale)
@@ -111,7 +123,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
                   startedAt: 1797836400, completedAt: 1797836400 + 86400)
         }
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(30)
         store.reminderClock = clock
         var alerts = [DeckState]()
@@ -122,7 +134,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(store.selection?.displayState, .stale)
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertTrue(alerts.isEmpty)
-        let real = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+        let real = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
                                          cwd: "/tmp/project", title: "Task", updatedAt: finish, turnGeneration: 0)
         store.ingestSnapshot(.init(capturedAt: loss, sessions: [real]))
         XCTAssertEqual(store.attentionQueue.map(\.stateSince), [finish])
@@ -145,7 +157,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         let disconnected = MonitorSnapshot(capturedAt: loss, sessions: rows.map(lost))
         store.ingestSnapshot(.init(capturedAt: rows[0].instances[0].lastSeenAt, sessions: rows))
         for _ in 0..<3 { await store.ingestSnapshotAsync(disconnected) }
-        await TestSupport.waitUntil { reader.queriedThreads.count == ids.count }
+        await SessionMonitorTestSupport.waitUntil { reader.queriedThreads.count == ids.count }
         XCTAssertEqual(reader.queriedThreads.sorted(), ids.sorted())
         XCTAssertTrue(store.sessions.allSatisfy { $0.displayState == .stale })
         XCTAssertEqual(store.attentionQueue.map(\.id), [])
@@ -191,12 +203,12 @@ final class CodexTurnRecoveryTests: XCTestCase {
         degraded.instances[0].blindSpots.append("turn_boundary")
         var instant = working("scan-time")
         instant.instances[0].lastSeenAt = start
-        var complete = TestSupport.aggregate(id: "codex:done", harness: .codex, state: .finished,
+        var complete = SessionMonitorTestSupport.aggregate(id: "codex:done", harness: .codex, state: .finished,
                                              cwd: "/tmp/project", title: "Done", updatedAt: finish)
         complete.instances[0].metadata.completionRead = true
         var child = working("child")
         child.instances[0].parentInstanceId = "codex:original"
-        let claude = TestSupport.aggregate(id: "claude:other", harness: .claude, state: .working,
+        let claude = SessionMonitorTestSupport.aggregate(id: "claude:other", harness: .claude, state: .working,
                                            cwd: "/tmp/project", title: "Other")
         let rows = [working(), generic, retry, degraded, instant, complete, child, claude]
         let live = MonitorSnapshot(capturedAt: finish, sessions: rows)
@@ -218,7 +230,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
             .init(threadID: thread, turnID: "turn", status: "failed", startedAt: 1797836400, completedAt: 1797836420)
         }
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         store.reminderClock = clock
         let row = working()
         store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
@@ -234,7 +246,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
             .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
         }
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(30)
         store.reminderClock = clock
         let row = working()
@@ -271,7 +283,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
             let missing = MonitorSnapshot(capturedAt: loss, sessions: [lost(row)])
             store.ingestSnapshot(.init(capturedAt: row.instances[0].lastSeenAt, sessions: [row]))
             let query = Task { await store.ingestSnapshotAsync(missing) }
-            await TestSupport.waitUntil { reader.queriedThreads == ["original"] }
+            await SessionMonitorTestSupport.waitUntil { reader.queriedThreads == ["original"] }
             XCTAssertEqual(reader.queriedThreads, ["original"], change)
             store.ingestSnapshot(missing)
             switch change {
@@ -282,7 +294,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
                 store.ingestSnapshot(.init(capturedAt: next.instances[0].stateSince, sessions: [next]))
                 if change == "newTurn" { store.ingestSnapshot(.init(capturedAt: loss, sessions: [])) }
             case "confirmed", "acknowledged":
-                let done = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+                let done = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
                                                  cwd: "/tmp/project", title: "Task", updatedAt: loss, turnGeneration: 0)
                 store.ingestSnapshot(.init(capturedAt: loss, sessions: [done]))
                 if change == "acknowledged" {
@@ -315,17 +327,17 @@ final class CodexTurnRecoveryTests: XCTestCase {
         let reader = Reader(hosts: .init(hostsBySessionID: [row.sessionId: .t3(.init(threadId: "visible"))])) { thread in
             .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
         }
-        let router = RecordingSilentHostRouter()
+        let router = SessionMonitorSilentHostRouter()
         let store = DeckStore(monitor: stream, t3Host: .noop(availability: .available()),
                               persistence: InMemoryPreferenceStore(), defaultProject: nil,
                               hostResolver: reader, hostRouter: router)
         store.startMonitoring()
         defer { store.stopMonitoring() }
         stream.channel.continuation.yield(.snapshot(.init(capturedAt: finish, sessions: [row])))
-        await TestSupport.waitUntil { store.canUseQuickCommandsOnSelection }
+        await SessionMonitorTestSupport.waitUntil { store.canUseQuickCommandsOnSelection }
         XCTAssertTrue(store.canUseQuickCommandsOnSelection)
         stream.channel.continuation.yield(.disconnected(reason: "offline"))
-        await TestSupport.waitUntil { store.finishedCount == 1 }
+        await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(reader.queriedThreads, ["original"])
         XCTAssertEqual(store.attentionQueue.first?.stateSince, finish)
         XCTAssertEqual(store.selection?.state, .working)
@@ -387,7 +399,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         let saved = InMemorySessionReadStateStore(initial: ["codex:read": prior])
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
                               hostResolver: reader, readStateStore: saved)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(30)
         store.reminderClock = clock
         let rows = ["first", "second", "read"].map(working)
@@ -412,7 +424,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
             .init(threadID: thread, turnID: "turn", status: "completed", startedAt: 1797836400, completedAt: 1797836420)
         }
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: reader)
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now.addTimeInterval(30)
         store.reminderClock = clock
         let live = ["exit", "replaced", "cancelled", "wrongGeneration", "differentFork"].map { id in
@@ -421,7 +433,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
             return row
         }
         let ended = live.map { row in
-            var end = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished, lifecycle: .ended,
+            var end = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished, lifecycle: .ended,
                                             reason: row.nativeSessionID == "cancelled" ? "cancelled" : "exited",
                                             cwd: "/tmp/project", title: "Task", updatedAt: loss,
                                             turnGeneration: row.nativeSessionID == "wrongGeneration" ? 1 : 0)
@@ -486,7 +498,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         original.acknowledgeSession("t3:fork")
         original.flushPersistence()
 
-        let failure = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .error, reason: "runtime_error",
+        let failure = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .error, reason: "runtime_error",
                                             cwd: "/tmp/project", title: "Task", updatedAt: finish, turnGeneration: 0)
         for (host, expected) in [
             (branch, 0),
@@ -540,7 +552,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         XCTAssertEqual(Set(local.loadRecords().keys), [row.sessionId])
         XCTAssertNil(local.loadRecords()[row.sessionId]?.pendingResult(at: now))
         let restarted = DeckStore(persistence: preferences, defaultProject: nil)
-        let earlier = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+        let earlier = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
                                             cwd: "/tmp/project", title: "Task", updatedAt: "2026-12-21T06:59:00Z")
         restarted.ingestSnapshot(.init(capturedAt: loss, sessions: [earlier]))
         XCTAssertTrue(restarted.attentionQueue.isEmpty)
@@ -558,9 +570,9 @@ final class CodexTurnRecoveryTests: XCTestCase {
         store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
         let empty = MonitorSnapshot(capturedAt: loss, sessions: [])
         let query = Task { await store.ingestSnapshotAsync(empty) }
-        await TestSupport.waitUntil { reader.queriedThreads == ["original"] }
+        await SessionMonitorTestSupport.waitUntil { reader.queriedThreads == ["original"] }
         XCTAssertEqual(reader.queriedThreads, ["original"])
-        let cancelled = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+        let cancelled = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
                                                lifecycle: .ended, reason: "cancelled", cwd: "/tmp/project",
                                                title: "Task", updatedAt: loss, turnGeneration: 0)
         store.ingestSnapshot(.init(capturedAt: loss, sessions: [cancelled]))
@@ -607,7 +619,7 @@ final class CodexTurnRecoveryTests: XCTestCase {
         let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil,
                               hostResolver: reader, readStateStore: reads)
         store.ingestSnapshot(.init(capturedAt: finish, sessions: [row]))
-        var exit = TestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
+        var exit = SessionMonitorTestSupport.aggregate(id: row.sessionId, harness: .codex, state: .finished,
                                          lifecycle: .ended, reason: "exited", cwd: "/tmp/project",
                                          title: "Task", updatedAt: loss, turnGeneration: 0)
         exit.instances[0].metadata.completionRead = true
@@ -620,10 +632,10 @@ final class CodexTurnRecoveryTests: XCTestCase {
     }
 }
 
-extension CodexTurnRecoveryTests {
+extension CodexTurnRecoveryIntegrationTests {
     func testRecoveredIndependentCompletionKeepsWatchingCodexWhenFirstEmptyScanHadNoResult() async throws {
         let home = try codexHome()
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         let store = DeckStore(t3Host: .unavailable(), persistence: InMemoryPreferenceStore(),
                               defaultProject: nil, hostResolver: HostResolver(codexOriginatorReader: .init(codexHome: home)))
         store.reminderClock = clock
@@ -640,7 +652,7 @@ extension CodexTurnRecoveryTests {
               thread_id TEXT PRIMARY KEY, first_unread_turn TEXT, revision TEXT NOT NULL, last_published_turn TEXT);
             INSERT INTO thread_read_receipts VALUES ('original',NULL,'r','turn-7');
             """, at: home.appendingPathComponent("state_5.sqlite"))
-        await TestSupport.waitUntil { store.sessions.isEmpty }
+        await SessionMonitorTestSupport.waitUntil { store.sessions.isEmpty }
         XCTAssertTrue(store.sessions.isEmpty)
     }
 }
