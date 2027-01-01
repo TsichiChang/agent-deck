@@ -287,9 +287,12 @@ package struct ScenarioStoreExpectation: Codable, Equatable, Sendable {
     package var notificationDelta: Int?
     package var jumpCountTotal: Int?
     package var sessionCount: Int?
+    package var instanceCount: Int?
+    package var blindSpots: [String]?
 }
 
 package struct ScenarioStepExpectation: Codable, Equatable, Sendable {
+    package var `protocol`: JSONValue?
     package var store: ScenarioStoreExpectation?
 }
 
@@ -304,6 +307,7 @@ package struct ScenarioStepSpec: Codable, Equatable, Sendable {
     package var hostAction: ScenarioHostActionSpec?
     package var expect: ScenarioStepExpectation?
     package var protocolEvents: [JSONValue]?
+    package var nativeEvents: [JSONValue]?
 }
 
 package struct ScenarioSpec: Codable, Equatable, Sendable {
@@ -313,6 +317,7 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var description: String?
     package var harness: String
     package var entryMethod: String
+    package var entryPointId: String?
     package var countsTowardNativeCoverage: Bool
     package var host: ScenarioHostSpec
     package var monitorProtocolVersion: String
@@ -322,6 +327,13 @@ package struct ScenarioSpec: Codable, Equatable, Sendable {
     package var initialSessions: [ScenarioInitialSession]
     package var turns: [ScenarioTurnDeclaration]
     package var steps: [ScenarioStepSpec]
+
+    package var formattedEntryPoint: String {
+        if let entryPointId, !entryPointId.isEmpty {
+            return "\(harness):\(entryPointId)"
+        }
+        return "\(harness):\(entryMethod)"
+    }
 }
 
 /// Lossless JSON container so Swift can round-trip mutated `ScenarioSpec` (including `protocolEvents`)
@@ -379,6 +391,7 @@ private struct NodeMonitorReplayStep: Decodable, Sendable {
     let checkLocation: String
     let timestampMs: Int64
     let timestampIso: String
+    let totalAdvanceMs: Int?
     let hadProtocolEvents: Bool
     let snapshot: MonitorSnapshot
 }
@@ -393,6 +406,7 @@ private struct NodeMonitorReplayPayload: Decodable, Sendable {
 // MARK: - Replay Diagnostics & Report
 
 package struct ScenarioReplayFailure: Equatable, Sendable {
+    package let entryPoint: String?
     package let scenarioID: String
     package let stepID: String
     package let turnID: String?
@@ -401,9 +415,30 @@ package struct ScenarioReplayFailure: Equatable, Sendable {
     package let expected: String
     package let actual: String
 
+    package init(
+        entryPoint: String? = nil,
+        scenarioID: String,
+        stepID: String,
+        turnID: String?,
+        checkLocation: String,
+        field: String,
+        expected: String,
+        actual: String
+    ) {
+        self.entryPoint = entryPoint
+        self.scenarioID = scenarioID
+        self.stepID = stepID
+        self.turnID = turnID
+        self.checkLocation = checkLocation
+        self.field = field
+        self.expected = expected
+        self.actual = actual
+    }
+
     package var formattedMessage: String {
         let turnLabel = turnID ?? "none"
-        return "[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
+        let entryPart = entryPoint.map { "[entry: \($0)] " } ?? ""
+        return "\(entryPart)[scenario: \(scenarioID)] [step: \(stepID)] [turn: \(turnLabel)] [checkLocation: \(checkLocation)] store.\(field) mismatch: expected \(expected), actual \(actual)"
     }
 }
 
@@ -581,8 +616,9 @@ package enum ScenarioReplayEngine {
                 throw ScenarioReplayError.missingSnapshotForStep(step.stepId)
             }
 
-            if let advanceMs = step.advanceMs, advanceMs > 0 {
-                clock.advance(byMilliseconds: advanceMs)
+            let effectiveAdvanceMs = monitorStep.totalAdvanceMs ?? step.advanceMs ?? 0
+            if effectiveAdvanceMs > 0 {
+                clock.advance(byMilliseconds: effectiveAdvanceMs)
             }
 
             let notificationsBefore = notificationCountTotal
@@ -619,6 +655,7 @@ package enum ScenarioReplayEngine {
                 verifiedCheckLocations.insert(step.checkLocation)
                 let stepFailures = evaluateStoreExpectation(
                     storeExpect,
+                    entryPoint: scenario.formattedEntryPoint,
                     scenarioID: scenario.scenarioId,
                     step: step,
                     store: store,
@@ -771,6 +808,7 @@ package enum ScenarioReplayEngine {
     @MainActor
     private static func evaluateStoreExpectation(
         _ expect: ScenarioStoreExpectation,
+        entryPoint: String?,
         scenarioID: String,
         step: ScenarioStepSpec,
         store: DeckStore,
@@ -786,6 +824,7 @@ package enum ScenarioReplayEngine {
             if expected != actual {
                 failures.append(
                     ScenarioReplayFailure(
+                        entryPoint: entryPoint,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -813,6 +852,7 @@ package enum ScenarioReplayEngine {
             guard let session = store.sessions.first(where: { $0.id == sessionID }) else {
                 failures.append(
                     ScenarioReplayFailure(
+                        entryPoint: entryPoint,
                         scenarioID: scenarioID,
                         stepID: step.stepId,
                         turnID: step.turnId,
@@ -828,12 +868,19 @@ package enum ScenarioReplayEngine {
             check("displayState", expected: expect.displayState, actual: session.displayState.rawValue)
             check("state", expected: expect.state, actual: session.state.rawValue)
             let rootID = session.rootInstanceId ?? session.id
-            let rootTurnGen = (session.instances.first { $0.instanceId == rootID } ?? session.instances.first)?.turnGeneration ?? 0
+            let rootInstance = session.instances.first { $0.instanceId == rootID } ?? session.instances.first
+            let rootTurnGen = rootInstance?.turnGeneration ?? 0
             check("turnGeneration", expected: expect.turnGeneration, actual: rootTurnGen)
             check("hasUnseenFinished", expected: expect.hasUnseenFinished, actual: session.hasUnseenFinished)
             check("hasUnseenError", expected: expect.hasUnseenError, actual: session.hasUnseenError)
             check("inAttentionQueue", expected: expect.inAttentionQueue, actual: store.attentionQueue.contains { $0.id == sessionID })
             check("pendingBlockerCount", expected: expect.pendingBlockerCount, actual: session.pendingBlockers.count)
+            check("instanceCount", expected: expect.instanceCount, actual: session.instances.count)
+            if let expectedBlindSpots = expect.blindSpots {
+                let actualBlindSpots = Array(Set(rootInstance?.blindSpots ?? [])).sorted()
+                let sortedExpected = Array(Set(expectedBlindSpots)).sorted()
+                check("blindSpots", expected: sortedExpected, actual: actualBlindSpots)
+            }
         }
 
         return failures

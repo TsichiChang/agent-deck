@@ -6,10 +6,20 @@ import { MonitorCore } from '../../Vendor/agent-monitor/src/core.js'
 import { validReadModel } from '../../Vendor/agent-monitor/src/schema.js'
 import { encodeFrame } from '../../Vendor/agent-monitor/src/wire.js'
 import { validateScenario } from '../../scripts/testing/scenario-registry.mjs'
+import { translateHermesNativeScenario } from './hermes-adapter-bridge.mjs'
 
-function formatDiagnosticPrefix({ scenarioId, stepId, turnId, checkLocation }) {
+function formatEntryLabel(scenario) {
+  if (!scenario) return null
+  if (scenario.entryPointId) {
+    return `${scenario.harness}:${scenario.entryPointId}`
+  }
+  return `${scenario.harness}:${scenario.entryMethod}`
+}
+
+function formatDiagnosticPrefix({ entryLabel, scenarioId, stepId, turnId, checkLocation }) {
   const turnLabel = turnId ?? 'none'
-  return `[scenario: ${scenarioId}] [step: ${stepId}] [turn: ${turnLabel}] [checkLocation: ${checkLocation}]`
+  const entryPart = entryLabel ? `[entry: ${entryLabel}] ` : ''
+  return `${entryPart}[scenario: ${scenarioId}] [step: ${stepId}] [turn: ${turnLabel}] [checkLocation: ${checkLocation}]`
 }
 
 function defaultSessionMeta(scenario, instanceId) {
@@ -24,13 +34,14 @@ function defaultSessionMeta(scenario, instanceId) {
   )
 }
 
-function evaluateProtocolExpectations({ scenarioId, step, snapshot }) {
+function evaluateProtocolExpectations({ entryLabel, scenarioId, step, snapshot, stepNativeFrameCount, stepProbes }) {
   const expectProto = step.expect?.protocol
   if (!expectProto) return []
 
   const failures = []
   const checkLocation = step.checkLocation === 'adapter_translation' ? 'adapter_translation' : 'protocol_reduction'
   const prefix = formatDiagnosticPrefix({
+    entryLabel,
     scenarioId,
     stepId: step.stepId,
     turnId: step.turnId ?? null,
@@ -39,8 +50,12 @@ function evaluateProtocolExpectations({ scenarioId, step, snapshot }) {
 
   function check(field, expected, actual) {
     if (expected === undefined) return
-    if (expected !== actual) {
+    const equal = typeof expected === 'object' && expected !== null
+      ? JSON.stringify(expected) === JSON.stringify(actual)
+      : expected === actual
+    if (!equal) {
       failures.push({
+        entry: entryLabel ?? null,
         scenarioId,
         stepId: step.stepId,
         turnId: step.turnId ?? null,
@@ -57,10 +72,20 @@ function evaluateProtocolExpectations({ scenarioId, step, snapshot }) {
     check('sessionCount', expectProto.sessionCount, snapshot.sessions.length)
   }
 
+  if (expectProto.nativeFrameCount !== undefined) {
+    check('nativeFrameCount', expectProto.nativeFrameCount, stepNativeFrameCount ?? 0)
+  }
+
+  if (expectProto.nonInteractiveProbesAllRejected === true) {
+    const leaked = (stepProbes ?? []).filter(p => p.hooksRegistered > 0 || p.framesEmitted > 0)
+    check('nonInteractiveProbesAllRejected', [], leaked)
+  }
+
   if (expectProto.sessionId !== undefined) {
     const session = snapshot.sessions.find(s => s.session_id === expectProto.sessionId)
     if (!session) {
       failures.push({
+        entry: entryLabel ?? null,
         scenarioId,
         stepId: step.stepId,
         turnId: step.turnId ?? null,
@@ -79,10 +104,21 @@ function evaluateProtocolExpectations({ scenarioId, step, snapshot }) {
     check('rootReason', expectProto.rootReason, session.root_reason)
     check('lifecycle', expectProto.lifecycle, root?.lifecycle)
     check('turnGeneration', expectProto.turnGeneration, root?.turn_generation)
-    check('pendingBlockerCount', expectProto.pendingBlockerCount, root?.pending_blockers?.length ?? 0)
+    const totalPendingBlockers = session.instances.reduce(
+      (sum, inst) => sum + (inst.lifecycle === 'alive' ? (inst.pending_blockers?.length ?? 0) : 0),
+      0,
+    )
+    check('pendingBlockerCount', expectProto.pendingBlockerCount, totalPendingBlockers)
     check('errorMessage', expectProto.errorMessage, root?.error_message ?? null)
     check('errorCode', expectProto.errorCode, root?.error_code ?? null)
     check('archived', expectProto.archived, Boolean(session.archived))
+    check('instanceCount', expectProto.instanceCount, session.instances.length)
+    check('attentionInstances', expectProto.attentionInstances, session.attention_instances)
+    if (Array.isArray(expectProto.blindSpots)) {
+      const actualBlindSpots = [...new Set(root?.blind_spots ?? [])].sort()
+      const expectedBlindSpots = [...new Set(expectProto.blindSpots)].sort()
+      check('blindSpots', expectedBlindSpots, actualBlindSpots)
+    }
   }
 
   return failures
@@ -92,6 +128,17 @@ export function replayScenarioInMonitor(scenario, options = {}) {
   const validationErrors = validateScenario(scenario)
   if (validationErrors.length > 0) {
     throw new Error(`Invalid scenario ${scenario?.scenarioId ?? 'unknown'}: ${validationErrors.join('; ')}`)
+  }
+
+  const entryLabel = formatEntryLabel(scenario)
+  const hasNativeEvents = scenario.steps.some(
+    s => Array.isArray(s.nativeEvents) && s.nativeEvents.length > 0,
+  )
+  let nativeTranslation = null
+  let nativeStepsById = null
+  if (hasNativeEvents && scenario.harness === 'hermes' && scenario.entryMethod === 'plugin') {
+    nativeTranslation = translateHermesNativeScenario(scenario)
+    nativeStepsById = new Map(nativeTranslation.steps.map(s => [s.stepId, s]))
   }
 
   const baseMs = Date.parse(scenario.baseTime)
@@ -106,9 +153,59 @@ export function replayScenarioInMonitor(scenario, options = {}) {
   const failures = []
 
   for (const step of scenario.steps) {
+    const revisionBefore = core.revision
+    const virtualBefore = virtualNow
     if (typeof step.advanceMs === 'number' && step.advanceMs > 0) {
       virtualNow += step.advanceMs
       core.tick()
+    }
+
+    let stepNativeFrameCount = 0
+    let stepHadEof = false
+    const nativeStep = nativeStepsById?.get(step.stepId)
+    if (nativeStep && Array.isArray(nativeStep.events)) {
+      for (let idx = 0; idx < nativeStep.events.length; idx += 1) {
+        const nativeEv = nativeStep.events[idx]
+        if (nativeEv.kind === 'advance') {
+          if (typeof nativeEv.advanceMs === 'number' && nativeEv.advanceMs > 0) {
+            virtualNow += nativeEv.advanceMs
+            core.tick()
+          }
+          continue
+        }
+        if (nativeEv.kind === 'eof') {
+          core.eof(nativeEv.connectionId)
+          stepHadEof = true
+          continue
+        }
+        if (nativeEv.kind === 'frame') {
+          stepNativeFrameCount += 1
+          const beforeDiag = { ...core.diagnostics }
+          core.ingest(nativeEv.frame, nativeEv.connectionId)
+          for (const [diagKey, count] of Object.entries(core.diagnostics)) {
+            if (count > (beforeDiag[diagKey] ?? 0) && diagKey !== 'cycle_rejected') {
+              const prefix = formatDiagnosticPrefix({
+                entryLabel,
+                scenarioId: scenario.scenarioId,
+                stepId: step.stepId,
+                turnId: step.turnId ?? null,
+                checkLocation: 'adapter_translation',
+              })
+              failures.push({
+                entry: entryLabel,
+                scenarioId: scenario.scenarioId,
+                stepId: step.stepId,
+                turnId: step.turnId ?? null,
+                checkLocation: 'adapter_translation',
+                field: 'diagnostics',
+                expected: 'no protocol parse/validation diagnostic error',
+                actual: diagKey,
+                message: `${prefix} MonitorCore rejected native adapter frame[${idx}] (${nativeEv.frame?.type}) with diagnostic=${diagKey}`,
+              })
+            }
+          }
+        }
+      }
     }
 
     const events = Array.isArray(step.protocolEvents) ? step.protocolEvents : []
@@ -151,12 +248,14 @@ export function replayScenarioInMonitor(scenario, options = {}) {
       const encoded = encodeFrame(frameInput)
       if (!encoded) {
         const prefix = formatDiagnosticPrefix({
+          entryLabel,
           scenarioId: scenario.scenarioId,
           stepId: step.stepId,
           turnId: step.turnId ?? null,
           checkLocation: 'protocol_reduction',
         })
         failures.push({
+          entry: entryLabel,
           scenarioId: scenario.scenarioId,
           stepId: step.stepId,
           turnId: step.turnId ?? null,
@@ -174,12 +273,14 @@ export function replayScenarioInMonitor(scenario, options = {}) {
       for (const [diagKey, count] of Object.entries(core.diagnostics)) {
         if (count > (beforeDiag[diagKey] ?? 0) && diagKey !== 'cycle_rejected') {
           const prefix = formatDiagnosticPrefix({
+            entryLabel,
             scenarioId: scenario.scenarioId,
             stepId: step.stepId,
             turnId: step.turnId ?? null,
             checkLocation: 'protocol_reduction',
           })
           failures.push({
+            entry: entryLabel,
             scenarioId: scenario.scenarioId,
             stepId: step.stepId,
             turnId: step.turnId ?? null,
@@ -196,12 +297,14 @@ export function replayScenarioInMonitor(scenario, options = {}) {
     const snapshot = core.snapshot()
     if (!validReadModel(snapshot)) {
       const prefix = formatDiagnosticPrefix({
+        entryLabel,
         scenarioId: scenario.scenarioId,
         stepId: step.stepId,
         turnId: step.turnId ?? null,
         checkLocation: 'protocol_reduction',
       })
       failures.push({
+        entry: entryLabel,
         scenarioId: scenario.scenarioId,
         stepId: step.stepId,
         turnId: step.turnId ?? null,
@@ -213,11 +316,20 @@ export function replayScenarioInMonitor(scenario, options = {}) {
       })
     }
     const stepFailures = evaluateProtocolExpectations({
+      entryLabel,
       scenarioId: scenario.scenarioId,
       step,
       snapshot,
+      stepNativeFrameCount,
+      stepProbes: nativeTranslation?.nonInteractiveProbes,
     })
     failures.push(...stepFailures)
+
+    const hadProtocolEvents =
+      events.length > 0 ||
+      stepNativeFrameCount > 0 ||
+      stepHadEof ||
+      core.revision !== revisionBefore
 
     stepResults.push({
       stepId: step.stepId,
@@ -225,15 +337,27 @@ export function replayScenarioInMonitor(scenario, options = {}) {
       checkLocation: step.checkLocation,
       timestampMs: virtualNow,
       timestampIso: new Date(virtualNow).toISOString(),
-      hadProtocolEvents: events.length > 0,
+      totalAdvanceMs: virtualNow - virtualBefore,
+      hadProtocolEvents,
       snapshot,
     })
   }
 
   return {
     scenarioId: scenario.scenarioId,
+    entryPoint: entryLabel,
     monitorProtocolVersion: scenario.monitorProtocolVersion,
     vendorMonitorCommit: scenario.vendorMonitorCommit,
+    ...(nativeTranslation
+      ? {
+          nativeAdapterEvidence: {
+            adapterModule: nativeTranslation.adapterModule,
+            framesEmitted: nativeTranslation.framesEmitted,
+            reconnectCount: nativeTranslation.reconnectCount,
+            nonInteractiveProbes: nativeTranslation.nonInteractiveProbes,
+          },
+        }
+      : {}),
     diagnostics: { ...core.diagnostics },
     steps: stepResults,
     failures,

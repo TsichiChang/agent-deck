@@ -64,6 +64,11 @@
         "ui_preset"
       ]
     },
+    "entryPointId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Independent harness entry point identifier matching Tests/Scenarios/declarations/<harness>.json (e.g. interactive_terminal_plugin)."
+    },
     "countsTowardNativeCoverage": {
       "type": "boolean",
       "description": "True ONLY when real native adapter translation is exercised. UI presets and protocol-only scenarios MUST set this to false."
@@ -248,6 +253,11 @@
         "protocolEvents": {
           "type": "array",
           "items": { "$ref": "#/$defs/ProtocolEventInput" }
+        },
+        "nativeEvents": {
+          "type": "array",
+          "items": { "type": "object" },
+          "description": "Sanitized native harness events translated by the real bundled adapter."
         },
         "duplicateSnapshot": { "type": "boolean" },
         "captureSessionRef": {
