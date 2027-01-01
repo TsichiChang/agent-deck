@@ -1,0 +1,2900 @@
+{
+  "schemaVersion": 1,
+  "batchId": "batch-83-dashboard-popover-host",
+  "ticket": 83,
+  "title": "[P2 · 07] Migrate Dashboard, Popover, Quick Switcher, and Host Operation tests",
+  "status": "verified",
+  "sharedFixture": "Tests/AgentDeckTestSupport/DashboardHostTestSupport.swift",
+  "summary": {
+    "legacyFilesRemoved": 15,
+    "legacyCasesMigrated": 148,
+    "newCasesTotal": 152,
+    "newCasesByLayer": {
+      "L1": 26,
+      "L2": 67,
+      "L3": 59
+    },
+    "duplicateConsolidationsApplied": 3,
+    "unexpectedSkips": 0
+  },
+  "entries": [
+    {
+      "scenarioId": "baselinetests-testCoreSessionBoardPreferencesCommandsAndT3Adapter",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.BaselineTests/testCoreSessionBoardPreferencesCommandsAndT3Adapter",
+      "legacySource": "Tests/AgentDeckTests/BaselineTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testSessionBoardOrderingFilteringAndStaleDeduplication",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "SessionStateEngine ordering, prioritization, project filter reset, and stale deduplication rules"
+          ]
+        },
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testCommandGateValidationSingleUseAndRemovalInvalidation",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "CommandGate status-only/disabled-host rejection, single-use confirmation token, and removed-session invalidation"
+          ]
+        },
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testMade90AmbientAnimationRulesHexDateAndTimeFormatting",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "MADE90 ambient animation/crossfade/burst rules, hex & ISO-8601 parsing, AmbientLiveState deduplication, and DeckTimeFormatter"
+          ]
+        },
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testPreferencesPersistenceProfilesLegacyMigrationAndT3CLISubprocess",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "PreferenceStore persistence/profiles/corrupt-file protection/legacy migration and T3HostAdapter CLI argv/stdin & cancellation SIGKILL"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testAttentionSeparatesJumpAndInspectEvenWhenFiltered",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testAttentionSeparatesJumpAndInspectEvenWhenFiltered",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testAttentionSeparatesJumpAndInspectEvenWhenFiltered",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testAttentionSeparatesJumpAndInspectEvenWhenFiltered in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testCardSubtitleDeduplicatesHarnessNameCaseInsensitivelyAndInspectorAlwaysShowsSourceMetadata",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testCardSubtitleDeduplicatesHarnessNameCaseInsensitivelyAndInspectorAlwaysShowsSourceMetadata",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testCardSubtitleDeduplicatesHarnessNameCaseInsensitivelyAndInspectorAlwaysShowsSourceMetadata",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testCardSubtitleDeduplicatesHarnessNameCaseInsensitivelyAndInspectorAlwaysShowsSourceMetadata in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testDashboardAndQuickSwitcherDistinguishCancellationFromUnknownAfterLosingMonitoring",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testDashboardAndQuickSwitcherDistinguishCancellationFromUnknownAfterLosingMonitoring",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardAndQuickSwitcherDistinguishCancellationFromUnknownAfterLosingMonitoring",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testDashboardAndQuickSwitcherDistinguishCancellationFromUnknownAfterLosingMonitoring in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testDashboardHarnessFilterPillsStaySingleLineWithZeroWordWrapAt1040pxAnd900px",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testDashboardHarnessFilterPillsStaySingleLineWithZeroWordWrapAt1040pxAnd900px",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardHarnessFilterPillsStaySingleLineWithZeroWordWrapAt1040pxAnd900px",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testDashboardHarnessFilterPillsStaySingleLineWithZeroWordWrapAt1040pxAnd900px in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testDashboardRetryOpensOriginalSessionAfterSelectionChanges",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testDashboardRetryOpensOriginalSessionAfterSelectionChanges",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDashboardRetryOpensOriginalSessionAfterSelectionChanges",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testDashboardRetryOpensOriginalSessionAfterSelectionChanges in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testFailedJumpKeepsReminderUntilRetrySucceedsForThatEvent in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testInspectorAcceptsOnlyTheCompletionShownOnItsButton",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testInspectorAcceptsOnlyTheCompletionShownOnItsButton",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testInspectorAcceptsOnlyTheCompletionShownOnItsButton",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testInspectorAcceptsOnlyTheCompletionShownOnItsButton in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testPopoverKeepsHarnessLabelsVisibleAndTitlesAlignedAt376pt",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testPopoverKeepsHarnessLabelsVisibleAndTitlesAlignedAt376pt",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testPopoverKeepsHarnessLabelsVisibleAndTitlesAlignedAt376pt",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testPopoverKeepsHarnessLabelsVisibleAndTitlesAlignedAt376pt in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testPopoverQuietRowPrioritizesReadableTitleWidthAt376px",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testPopoverQuietRowPrioritizesReadableTitleWidthAt376px",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testPopoverQuietRowPrioritizesReadableTitleWidthAt376px",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testPopoverQuietRowPrioritizesReadableTitleWidthAt376px in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testPopoverWorkspaceMenuLeadsWhenStatusFiltersAreHidden",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testPopoverWorkspaceMenuLeadsWhenStatusFiltersAreHidden",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testPopoverWorkspaceMenuLeadsWhenStatusFiltersAreHidden",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testPopoverWorkspaceMenuLeadsWhenStatusFiltersAreHidden in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardconsistencyandlayouttests-testSingleClickPreviewsWithoutAcknowledgingWhileDoubleClickJumpsAndInspectorExplicitlyAcknowledges",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testSingleClickPreviewsWithoutAcknowledgingWhileDoubleClickJumpsAndInspectorExplicitlyAcknowledges",
+      "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testSingleClickPreviewsWithoutAcknowledgingWhileDoubleClickJumpsAndInspectorExplicitlyAcknowledges",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testSingleClickPreviewsWithoutAcknowledgingWhileDoubleClickJumpsAndInspectorExplicitlyAcknowledges in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testInspectorFooterPinsSolidlyToBottomAcrossDefaultCompactAndMinimumWindowSizes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testInspectorFooterPinsSolidlyToBottomAcrossDefaultCompactAndMinimumWindowSizes",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testInspectorFooterPinsSolidlyToBottomAcrossDefaultCompactAndMinimumWindowSizes",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testInspectorFooterPinsSolidlyToBottomAcrossDefaultCompactAndMinimumWindowSizes in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testSessionCardBottomStripShowsCustomColorsEvenForIdleUnknownAndBrightStates",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testSessionCardBottomStripShowsCustomColorsEvenForIdleUnknownAndBrightStates",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testSessionCardBottomStripShowsCustomColorsEvenForIdleUnknownAndBrightStates",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testSessionCardBottomStripShowsCustomColorsEvenForIdleUnknownAndBrightStates in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "dashboardrhythmandcommandstests-testWindowDefaultSizeAndInspectorPrimaryActionHierarchy",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testWindowDefaultSizeAndInspectorPrimaryActionHierarchy",
+      "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testWindowDefaultSizeAndInspectorPrimaryActionHierarchy",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testWindowDefaultSizeAndInspectorPrimaryActionHierarchy in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testDeliberateLightBarReleaseIsDistinctFromMissingHardware",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testDeliberateLightBarReleaseIsDistinctFromMissingHardware",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testDeliberateLightBarReleaseIsDistinctFromMissingHardware",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testDeliberateLightBarReleaseIsDistinctFromMissingHardware in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testDuplicateSummaryDoesNotHideAnotherPendingRequest",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testDuplicateSummaryDoesNotHideAnotherPendingRequest",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testDuplicateSummaryDoesNotHideAnotherPendingRequest",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testDuplicateSummaryDoesNotHideAnotherPendingRequest in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testListShowsWorkspaceOnlyOnceAndSourceOnlyWhenItDistinguishesSessions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testListShowsWorkspaceOnlyOnceAndSourceOnlyWhenItDistinguishesSessions",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testListShowsWorkspaceOnlyOnceAndSourceOnlyWhenItDistinguishesSessions",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testListShowsWorkspaceOnlyOnceAndSourceOnlyWhenItDistinguishesSessions in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testMatchedT3TitleTakesPrecedenceWithoutChangingSessionIdentity",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testMatchedT3TitleTakesPrecedenceWithoutChangingSessionIdentity",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testMatchedT3TitleTakesPrecedenceWithoutChangingSessionIdentity",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testMatchedT3TitleTakesPrecedenceWithoutChangingSessionIdentity in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testPresetNamesIgnoreKeyBacklightWithoutIgnoringLightBarEdits",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testPresetNamesIgnoreKeyBacklightWithoutIgnoringLightBarEdits",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testPresetNamesIgnoreKeyBacklightWithoutIgnoringLightBarEdits",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testPresetNamesIgnoreKeyBacklightWithoutIgnoringLightBarEdits in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testSettingsSearchSupportsNewNamesAndPreviousTerms",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testSettingsSearchSupportsNewNamesAndPreviousTerms",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testSettingsSearchSupportsNewNamesAndPreviousTerms",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testSettingsSearchSupportsNewNamesAndPreviousTerms in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testStatusBarTooltipDistinguishesWaitingReplyFromZeroAttentionCopy",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testStatusBarTooltipDistinguishesWaitingReplyFromZeroAttentionCopy",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testStatusBarTooltipDistinguishesWaitingReplyFromZeroAttentionCopy",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testStatusBarTooltipDistinguishesWaitingReplyFromZeroAttentionCopy in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testUnknownStatusIsNotReportedAsIdle",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testUnknownStatusIsNotReportedAsIdle",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testUnknownStatusIsNotReportedAsIdle",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testUnknownStatusIsNotReportedAsIdle in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "displaycopytests-testUntitledSessionsAvoidRepeatingAgentAndMissingWorkspace",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.DisplayCopyTests/testUntitledSessionsAvoidRepeatingAgentAndMissingWorkspace",
+      "legacySource": "Tests/AgentDeckTests/DisplayCopyTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DisplayCopyUnitTests/testUntitledSessionsAvoidRepeatingAgentAndMissingWorkspace",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DisplayCopyUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of DisplayCopyTests.testUntitledSessionsAvoidRepeatingAgentAndMissingWorkspace in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hermesendtoendtests-testHermesFilterAttentionQueueAndAllSevenJumpablePlusThreeReadOnlyHosts",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HermesEndToEndTests/testHermesFilterAttentionQueueAndAllSevenJumpablePlusThreeReadOnlyHosts",
+      "legacySource": "Tests/AgentDeckTests/HermesEndToEndTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHermesFilterAttentionQueueAndAllSevenJumpablePlusThreeReadOnlyHosts",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HermesEndToEndTests.testHermesFilterAttentionQueueAndAllSevenJumpablePlusThreeReadOnlyHosts in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hermesendtoendtests-testHermesPreviewInstallLivePythonHeartbeatClearsRestartReminderAndSymmetricUninstall",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HermesEndToEndTests/testHermesPreviewInstallLivePythonHeartbeatClearsRestartReminderAndSymmetricUninstall",
+      "legacySource": "Tests/AgentDeckTests/HermesEndToEndTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHermesPreviewInstallLivePythonHeartbeatClearsRestartReminderAndSymmetricUninstall",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HermesEndToEndTests.testHermesPreviewInstallLivePythonHeartbeatClearsRestartReminderAndSymmetricUninstall in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testAnAcknowledgedErrorCannotMoveToAnotherHostOrForkDuringLossAndRecovery",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testAnAcknowledgedErrorCannotMoveToAnotherHostOrForkDuringLossAndRecovery",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testAnAcknowledgedErrorCannotMoveToAnotherHostOrForkDuringLossAndRecovery",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testAnAcknowledgedErrorCannotMoveToAnotherHostOrForkDuringLossAndRecovery in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testBackgroundPaneSelectionKeepsErrorsRetryableUntilActivationSucceeds",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testBackgroundPaneSelectionKeepsErrorsRetryableUntilActivationSucceeds",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testBackgroundPaneSelectionKeepsErrorsRetryableUntilActivationSucceeds",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testBackgroundPaneSelectionKeepsErrorsRetryableUntilActivationSucceeds in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testClaimedSuccessCannotIdentifyAMissingPaneWorkspaceOrDifferentNativeSession",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testClaimedSuccessCannotIdentifyAMissingPaneWorkspaceOrDifferentNativeSession",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testClaimedSuccessCannotIdentifyAMissingPaneWorkspaceOrDifferentNativeSession",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testClaimedSuccessCannotIdentifyAMissingPaneWorkspaceOrDifferentNativeSession in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testCodexCannotOpenTheSourceThreadOrDraftAsTheRequestedFork",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testCodexCannotOpenTheSourceThreadOrDraftAsTheRequestedFork",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testCodexCannotOpenTheSourceThreadOrDraftAsTheRequestedFork",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testCodexCannotOpenTheSourceThreadOrDraftAsTheRequestedFork in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testCodexDeepLinkUsesTheNativeForkAndAcceptsItsCompletion",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testCodexDeepLinkUsesTheNativeForkAndAcceptsItsCompletion",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testCodexDeepLinkUsesTheNativeForkAndAcceptsItsCompletion",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testCodexDeepLinkUsesTheNativeForkAndAcceptsItsCompletion in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testCodexDraftFallbackDoesNotReadTheExistingError",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testCodexDraftFallbackDoesNotReadTheExistingError",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testCodexDraftFallbackDoesNotReadTheExistingError",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testCodexDraftFallbackDoesNotReadTheExistingError in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testDetachedTmuxCannotReadAnErrorWithoutAClientDisplayingThePane in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testFailedFocusOnlyReportsActivationIfTheApplicationOpened",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testFailedFocusOnlyReportsActivationIfTheApplicationOpened",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testFailedFocusOnlyReportsActivationIfTheApplicationOpened",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testFailedFocusOnlyReportsActivationIfTheApplicationOpened in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testLateSuccessCannotConsumeAReplacementInstanceForkTurnOrResult",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testLateSuccessCannotConsumeAReplacementInstanceForkTurnOrResult",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testLateSuccessCannotConsumeAReplacementInstanceForkTurnOrResult",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testLateSuccessCannotConsumeAReplacementInstanceForkTurnOrResult in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testLateT3SuccessRequiresTheSameEnvironmentThreadAndForkButAllowsARename",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testLateT3SuccessRequiresTheSameEnvironmentThreadAndForkButAllowsARename",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testLateT3SuccessRequiresTheSameEnvironmentThreadAndForkButAllowsARename",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testLateT3SuccessRequiresTheSameEnvironmentThreadAndForkButAllowsARename in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testManualAcceptanceChecksHostAndForkEvenWhenTheNativeResultIsUnchanged",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testManualAcceptanceChecksHostAndForkEvenWhenTheNativeResultIsUnchanged",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testManualAcceptanceChecksHostAndForkEvenWhenTheNativeResultIsUnchanged",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testManualAcceptanceChecksHostAndForkEvenWhenTheNativeResultIsUnchanged in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testOnlySuccessfulPaneFocusOpensATerminalSession",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testOnlySuccessfulPaneFocusOpensATerminalSession",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testOnlySuccessfulPaneFocusOpensATerminalSession",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testOnlySuccessfulPaneFocusOpensATerminalSession in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [
+        {
+          "legacyLines": "178,180-185",
+          "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+          "removedAssertion": "kitty focus-window exitCode=1 fallback (.jumped(_, _, .application) + userMessage) branch inside testOnlySuccessfulPaneFocusOpensATerminalSession",
+          "coveredByCaseIds": [
+            "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testFailedFocusOnlyReportsActivationIfTheApplicationOpened"
+          ],
+          "rationale": "Kitty focus-window failure with both activationSucceeds=false (didJump==false) and activationSucceeds=true (.application fallback + non-nil userMessage) is exhaustively covered in testFailedFocusOnlyReportsActivationIfTheApplicationOpened; normal pane focus for all 3 terminals (cmux, kitty, wezterm) and cmux workspace-only fallback remain in testOnlySuccessfulPaneFocusOpensATerminalSession."
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testOpeningAForkDoesNotReadANewChildErrorFoldedIntoTheSameReminder",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testOpeningAForkDoesNotReadANewChildErrorFoldedIntoTheSameReminder",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testOpeningAForkDoesNotReadANewChildErrorFoldedIntoTheSameReminder",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testOpeningAForkDoesNotReadANewChildErrorFoldedIntoTheSameReminder in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testOpeningAnErrorAcrossMonitoringChangesReadsOnlyThatResult",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testOpeningAnErrorAcrossMonitoringChangesReadsOnlyThatResult",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testOpeningAnErrorAcrossMonitoringChangesReadsOnlyThatResult",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testOpeningAnErrorAcrossMonitoringChangesReadsOnlyThatResult in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testRouterDistinguishesApplicationActivationFromOpeningAWorkspace",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testRouterDistinguishesApplicationActivationFromOpeningAWorkspace",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testRouterDistinguishesApplicationActivationFromOpeningAWorkspace",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testRouterDistinguishesApplicationActivationFromOpeningAWorkspace in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testSuccessfulURLDeliveryAloneKeepsBothKindsOfResultRetryable",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testSuccessfulURLDeliveryAloneKeepsBothKindsOfResultRetryable",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testSuccessfulURLDeliveryAloneKeepsBothKindsOfResultRetryable",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testSuccessfulURLDeliveryAloneKeepsBothKindsOfResultRetryable in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testT3ForkIdentifierCannotBeTruncatedToItsParentByURLParsing",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testT3ForkIdentifierCannotBeTruncatedToItsParentByURLParsing",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testT3ForkIdentifierCannotBeTruncatedToItsParentByURLParsing",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testT3ForkIdentifierCannotBeTruncatedToItsParentByURLParsing in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testT3OpensTheForkAndOnlyReadsItsError",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testT3OpensTheForkAndOnlyReadsItsError",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testT3OpensTheForkAndOnlyReadsItsError",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testT3OpensTheForkAndOnlyReadsItsError in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testT3WorkspaceFallbackKeepsCompletionInQueueAndLights",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testT3WorkspaceFallbackKeepsCompletionInQueueAndLights",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testT3WorkspaceFallbackKeepsCompletionInQueueAndLights",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testT3WorkspaceFallbackKeepsCompletionInQueueAndLights in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "hostjumpresulttests-testUnconfirmedAndFailedJumpsKeepBothHostRemindersRetryableUntilExactSuccess",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.HostJumpResultTests/testUnconfirmedAndFailedJumpsKeepBothHostRemindersRetryableUntilExactSuccess",
+      "legacySource": "Tests/AgentDeckTests/HostJumpResultTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostJumpResultIntegrationTests/testUnconfirmedAndFailedJumpsKeepBothHostRemindersRetryableUntilExactSuccess",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostJumpResultIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of HostJumpResultTests.testUnconfirmedAndFailedJumpsKeepBothHostRemindersRetryableUntilExactSuccess in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testAllPrimarySwiftUIViewsHostAndPumpLayoutAcrossStateTransitions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testAllPrimarySwiftUIViewsHostAndPumpLayoutAcrossStateTransitions",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testAllPrimarySwiftUIViewsHostAndPumpLayoutAcrossStateTransitions",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testAllPrimarySwiftUIViewsHostAndPumpLayoutAcrossStateTransitions in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testBackgroundCommandWriteFailureOffersRetryWithLatestValues",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testBackgroundCommandWriteFailureOffersRetryWithLatestValues",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testBackgroundCommandWriteFailureOffersRetryWithLatestValues",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testBackgroundCommandWriteFailureOffersRetryWithLatestValues in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testCancelledShortcutPanelCannotConfirmANewerDashboardCommand",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testCancelledShortcutPanelCannotConfirmANewerDashboardCommand",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testCancelledShortcutPanelCannotConfirmANewerDashboardCommand",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testCancelledShortcutPanelCannotConfirmANewerDashboardCommand in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3 in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testDraftEditorsCoalescingExternalProtectionAndPersistenceRoundTripWithLegacyMade90Key",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testDraftEditorsCoalescingExternalProtectionAndPersistenceRoundTripWithLegacyMade90Key",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testDraftEditorsCoalescingExternalProtectionAndPersistenceRoundTripWithLegacyMade90Key",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testDraftEditorsCoalescingExternalProtectionAndPersistenceRoundTripWithLegacyMade90Key in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testEveryDeckStoreMutationFiresExactSlicesAndSurfaces",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testEveryDeckStoreMutationFiresExactSlicesAndSurfaces",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testEveryDeckStoreMutationFiresExactSlicesAndSurfaces",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testEveryDeckStoreMutationFiresExactSlicesAndSurfaces in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testF14ConfirmsCurrentC2AfterProfileResetAndRestart",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testF14ConfirmsCurrentC2AfterProfileResetAndRestart",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testF14ConfirmsCurrentC2AfterProfileResetAndRestart",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testF14ConfirmsCurrentC2AfterProfileResetAndRestart in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedDashboardViewPositiveControlReactsToLiveSessionIngest",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedDashboardViewPositiveControlReactsToLiveSessionIngest",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedDashboardViewPositiveControlReactsToLiveSessionIngest",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedDashboardViewPositiveControlReactsToLiveSessionIngest in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedHardwareLightingSubtitleReactsToKeyboardLightStatusTransition",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedHardwareLightingSubtitleReactsToKeyboardLightStatusTransition",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedHardwareLightingSubtitleReactsToKeyboardLightStatusTransition",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedHardwareLightingSubtitleReactsToKeyboardLightStatusTransition in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedLightingViewReactsToLiveKeyMatrixBoundCount",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedLightingViewReactsToLiveKeyMatrixBoundCount",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedLightingViewReactsToLiveKeyMatrixBoundCount",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedLightingViewReactsToLiveKeyMatrixBoundCount in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedMacMenuBarLightStudioReactsToLiveSessionState",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedMacMenuBarLightStudioReactsToLiveSessionState",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedMacMenuBarLightStudioReactsToLiveSessionState",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedMacMenuBarLightStudioReactsToLiveSessionState in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedQuickSwitcherViewUpdatesEmptyTitleAfterFirstEmptySnapshot",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedQuickSwitcherViewUpdatesEmptyTitleAfterFirstEmptySnapshot",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedQuickSwitcherViewUpdatesEmptyTitleAfterFirstEmptySnapshot",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedQuickSwitcherViewUpdatesEmptyTitleAfterFirstEmptySnapshot in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedSettingsGeneralPaneReactsToLiveMenuBarIconCount",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedSettingsGeneralPaneReactsToLiveMenuBarIconCount",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedSettingsGeneralPaneReactsToLiveMenuBarIconCount",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedSettingsGeneralPaneReactsToLiveMenuBarIconCount in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testHostedSettingsWorkspacesPaneReactsToLiveSessionDerivedProjects",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testHostedSettingsWorkspacesPaneReactsToLiveSessionDerivedProjects",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testHostedSettingsWorkspacesPaneReactsToLiveSessionDerivedProjects",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testHostedSettingsWorkspacesPaneReactsToLiveSessionDerivedProjects in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testLiveNodeMonitorAsyncHostResolutionReadStateFlushAndZeroOrphans",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testLiveNodeMonitorAsyncHostResolutionReadStateFlushAndZeroOrphans",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testLiveNodeMonitorAsyncHostResolutionReadStateFlushAndZeroOrphans",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testLiveNodeMonitorAsyncHostResolutionReadStateFlushAndZeroOrphans in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testMainWindowDashboardFiltersSelectionReadStateFavoritesAnchorsAndAttentionQueue",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testMainWindowDashboardFiltersSelectionReadStateFavoritesAnchorsAndAttentionQueue",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testMainWindowDashboardFiltersSelectionReadStateFavoritesAnchorsAndAttentionQueue",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testMainWindowDashboardFiltersSelectionReadStateFavoritesAnchorsAndAttentionQueue in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testMenuBarLightDisabledRuleFallthroughAndStyleToggles",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testMenuBarLightDisabledRuleFallthroughAndStyleToggles",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testMenuBarLightDisabledRuleFallthroughAndStyleToggles",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testMenuBarLightDisabledRuleFallthroughAndStyleToggles in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testMenuBarPopoverPinningKeyboardNavAndStaleProjectFilter",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testMenuBarPopoverPinningKeyboardNavAndStaleProjectFilter",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testMenuBarPopoverPinningKeyboardNavAndStaleProjectFilter",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testMenuBarPopoverPinningKeyboardNavAndStaleProjectFilter in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testQuickCommandPrepareAndConfirmationPanelFullLifecycle",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testQuickCommandPrepareAndConfirmationPanelFullLifecycle",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testQuickCommandPrepareAndConfirmationPanelFullLifecycle",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testQuickCommandPrepareAndConfirmationPanelFullLifecycle in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testQuickSwitcherEndToEndSearchNavJumpReopenAndEscDismiss",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testQuickSwitcherEndToEndSearchNavJumpReopenAndEscDismiss",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testQuickSwitcherEndToEndSearchNavJumpReopenAndEscDismiss",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testQuickSwitcherEndToEndSearchNavJumpReopenAndEscDismiss in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testQuickSwitcherModelUpdatesMatchingAnchorsEvenWhenAnchorLabelIsUnchanged",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testQuickSwitcherModelUpdatesMatchingAnchorsEvenWhenAnchorLabelIsUnchanged",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testQuickSwitcherModelUpdatesMatchingAnchorsEvenWhenAnchorLabelIsUnchanged",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testQuickSwitcherModelUpdatesMatchingAnchorsEvenWhenAnchorLabelIsUnchanged in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testRapidT3AvailabilityRefreshCancellationMustNotDropHostReResolutionOrCallbacks",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testRapidT3AvailabilityRefreshCancellationMustNotDropHostReResolutionOrCallbacks",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testRapidT3AvailabilityRefreshCancellationMustNotDropHostReResolutionOrCallbacks",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testRapidT3AvailabilityRefreshCancellationMustNotDropHostReResolutionOrCallbacks in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testRejectedResetAndStaleRetryCannotReplaceNewCommands",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testRejectedResetAndStaleRetryCannotReplaceNewCommands",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testRejectedResetAndStaleRetryCannotReplaceNewCommands",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testRejectedResetAndStaleRetryCannotReplaceNewCommands in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testSessionColorEditsUseTheCurrentSyncModeAndPreserveTheIndependentPalette",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testSessionColorEditsUseTheCurrentSyncModeAndPreserveTheIndependentPalette",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testSessionColorEditsUseTheCurrentSyncModeAndPreserveTheIndependentPalette",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testSessionColorEditsUseTheCurrentSyncModeAndPreserveTheIndependentPalette in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testSettingsNavigationHotkeysPermissionsAndHarnessCatalogRuntimeSync",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testSettingsNavigationHotkeysPermissionsAndHarnessCatalogRuntimeSync",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testSettingsNavigationHotkeysPermissionsAndHarnessCatalogRuntimeSync",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testSettingsNavigationHotkeysPermissionsAndHarnessCatalogRuntimeSync in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [
+        {
+          "legacyLines": "3075-3078",
+          "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+          "removedAssertion": "Duplicate SettingsSearchIndex.search(\"t3\", includeT3: true/false) watch-all-t3 assertions inside interactive navigation/hotkey/permissions test",
+          "coveredByCaseIds": [
+            "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSettingsSearchAndHighlightingStayAccurateWithAndWithoutT3"
+          ],
+          "rationale": "Consolidated into the Settings search test owned by #84 per docs/test-suite-review.md. SettingsPane shortcut numbers, SettingsNavigationState navigation, custom HarnessCatalog search, SettingsWindowController lifecycle, HotkeyCenter 3-layer conflicts, DeckPermissionsMonitor coalescing, and AgentMonitorRuntime catalog sync remain fully verified here."
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "interactivefunctionaltests-testSettingsWindowRefreshesLoginManagerOnAppBecomeActiveWhenVisibleWithoutDuplicatingPermissions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testSettingsWindowRefreshesLoginManagerOnAppBecomeActiveWhenVisibleWithoutDuplicatingPermissions",
+      "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testSettingsWindowRefreshesLoginManagerOnAppBecomeActiveWhenVisibleWithoutDuplicatingPermissions",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of InteractiveFunctionalTests.testSettingsWindowRefreshesLoginManagerOnAppBecomeActiveWhenVisibleWithoutDuplicatingPermissions in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "openclawlocaltuiseamstests-testOpenClawLocalTuiSessionsFilterAttentionQueueAndRouteAcrossSevenJumpableHostsAndThreeReadOnlyTerminals",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OpenClawLocalTuiSeamsTests/testOpenClawLocalTuiSessionsFilterAttentionQueueAndRouteAcrossSevenJumpableHostsAndThreeReadOnlyTerminals",
+      "legacySource": "Tests/AgentDeckTests/OpenClawLocalTuiSeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testOpenClawLocalTuiSessionsFilterAttentionQueueAndRouteAcrossSevenJumpableHostsAndThreeReadOnlyTerminals",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of OpenClawLocalTuiSeamsTests.testOpenClawLocalTuiSessionsFilterAttentionQueueAndRouteAcrossSevenJumpableHostsAndThreeReadOnlyTerminals in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "openclawlocaltuiseamstests-testOpenClawOnboardingPreviewConfirmUninstallPreservesJson5AndDoesNotBlockBatchOnCorruptConfig",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.OpenClawLocalTuiSeamsTests/testOpenClawOnboardingPreviewConfirmUninstallPreservesJson5AndDoesNotBlockBatchOnCorruptConfig",
+      "legacySource": "Tests/AgentDeckTests/OpenClawLocalTuiSeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testOpenClawOnboardingPreviewConfirmUninstallPreservesJson5AndDoesNotBlockBatchOnCorruptConfig",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "OpenClaw setup preview/confirm/uninstall JSON5 comment & secret preservation, 0600 permissions, and non-blocking corrupt-config batch"
+          ]
+        },
+        {
+          "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testOpenClawPreviewSheetDistinguishesBlockingInvalidConfigFromMixedBatch",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
+          "verifies": [
+            "Offscreen HarnessSetupPreviewSheet distinguishes blocking single-harness invalid_config from non-blocking mixed batch"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testActivitySummaryKeepsTwoLinesWhileErrorDetailsRemainVisible",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testActivitySummaryKeepsTwoLinesWhileErrorDetailsRemainVisible",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testActivitySummaryKeepsTwoLinesWhileErrorDetailsRemainVisible",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testActivitySummaryKeepsTwoLinesWhileErrorDetailsRemainVisible in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testBareExitShowsAndAnnouncesUnknownInsteadOfACompletionMark",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testBareExitShowsAndAnnouncesUnknownInsteadOfACompletionMark",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testBareExitShowsAndAnnouncesUnknownInsteadOfACompletionMark",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testBareExitShowsAndAnnouncesUnknownInsteadOfACompletionMark in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testCancellationAndInterruptionShowAndAnnounceCancellationInsteadOfACompletionMark",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testCancellationAndInterruptionShowAndAnnounceCancellationInsteadOfACompletionMark",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testCancellationAndInterruptionShowAndAnnounceCancellationInsteadOfACompletionMark",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testCancellationAndInterruptionShowAndAnnounceCancellationInsteadOfACompletionMark in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testCompletionAndFocusKeepTheSameHeightAndSessionDetails",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testCompletionAndFocusKeepTheSameHeightAndSessionDetails",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testCompletionAndFocusKeepTheSameHeightAndSessionDetails",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testCompletionAndFocusKeepTheSameHeightAndSessionDetails in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testMissingMetadataOmitsSeparatorsWithoutCollapsingSecondLine",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testMissingMetadataOmitsSeparatorsWithoutCollapsingSecondLine",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testMissingMetadataOmitsSeparatorsWithoutCollapsingSecondLine",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testMissingMetadataOmitsSeparatorsWithoutCollapsingSecondLine in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [
+        {
+          "legacyLines": "89-93",
+          "reviewReference": "docs/test-suite-review.md#合并四组重复检查",
+          "removedAssertion": "Self-height comparison reference.accessibilityFrame().height == reference.accessibilityFrame().height for baseline timeOnly row",
+          "coveredByCaseIds": [
+            "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testMissingMetadataOmitsSeparatorsWithoutCollapsingSecondLine"
+          ],
+          "rationale": "Comparing the timeOnly baseline row's height against itself is tautological. Absence of separator '·' is still asserted on all 3 rows (timeOnly, workspaceOnly, neither), and both workspaceOnly and neither heights are still compared against reference (timeOnly). All post-action row height measurements in testCompletionAndFocusKeepTheSameHeightAndSessionDetails are preserved."
+        }
+      ],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testRowSpacingIsUniformWithinAndBetweenAttentionAndWorkingGroups",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testRowSpacingIsUniformWithinAndBetweenAttentionAndWorkingGroups",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testRowSpacingIsUniformWithinAndBetweenAttentionAndWorkingGroups",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testRowSpacingIsUniformWithinAndBetweenAttentionAndWorkingGroups in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testShortAndLongRowsKeepTheWorkingRowHeightAt376pt",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testShortAndLongRowsKeepTheWorkingRowHeightAt376pt",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testShortAndLongRowsKeepTheWorkingRowHeightAt376pt",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testShortAndLongRowsKeepTheWorkingRowHeightAt376pt in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "popoversessionrowlayouttests-testWorkingStatusAndRelativeTimeRemainVisibleBesideLongText",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.PopoverSessionRowLayoutTests/testWorkingStatusAndRelativeTimeRemainVisibleBesideLongText",
+      "legacySource": "Tests/AgentDeckTests/PopoverSessionRowLayoutTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.PopoverSessionRowLayoutComponentTests/testWorkingStatusAndRelativeTimeRemainVisibleBesideLongText",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/PopoverSessionRowLayoutComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of PopoverSessionRowLayoutTests.testWorkingStatusAndRelativeTimeRemainVisibleBesideLongText in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testFailedFirstBindingRevertsGlobalHotkeysToOffAcrossLayer1Layer2AndLayer3CarbonFailure",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testFailedFirstBindingRevertsGlobalHotkeysToOffAcrossLayer1Layer2AndLayer3CarbonFailure",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testFailedFirstBindingRevertsGlobalHotkeysToOffAcrossLayer1Layer2AndLayer3CarbonFailure",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testFailedFirstBindingRevertsGlobalHotkeysToOffAcrossLayer1Layer2AndLayer3CarbonFailure in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testMenuBarPopoverHotkeysTileRoutesToWorkspacesSettingsWhenZeroBindingsAndTogglesWhenBound",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testMenuBarPopoverHotkeysTileRoutesToWorkspacesSettingsWhenZeroBindingsAndTogglesWhenBound",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testMenuBarPopoverHotkeysTileRoutesToWorkspacesSettingsWhenZeroBindingsAndTogglesWhenBound",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testMenuBarPopoverHotkeysTileRoutesToWorkspacesSettingsWhenZeroBindingsAndTogglesWhenBound in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testQuickSwitcherAdaptiveHeightStaysCompactForOneToThreeSessionsAndCapsAt428",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testQuickSwitcherAdaptiveHeightStaysCompactForOneToThreeSessionsAndCapsAt428",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testQuickSwitcherAdaptiveHeightStaysCompactForOneToThreeSessionsAndCapsAt428",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testQuickSwitcherAdaptiveHeightStaysCompactForOneToThreeSessionsAndCapsAt428 in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testQuickSwitcherFallsBackToReadOnlyOnlyWhenAllVisibleSessionsAreReadOnlyAndResetsOnQueryClear",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testQuickSwitcherFallsBackToReadOnlyOnlyWhenAllVisibleSessionsAreReadOnlyAndResetsOnQueryClear",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testQuickSwitcherFallsBackToReadOnlyOnlyWhenAllVisibleSessionsAreReadOnlyAndResetsOnQueryClear",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testQuickSwitcherFallsBackToReadOnlyOnlyWhenAllVisibleSessionsAreReadOnlyAndResetsOnQueryClear in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testQuickSwitcherLightModeIdleStatusDotClearsWCAG3To1AndRendersOffscreenAtAdaptiveHeight",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testQuickSwitcherLightModeIdleStatusDotClearsWCAG3To1AndRendersOffscreenAtAdaptiveHeight",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testQuickSwitcherLightModeIdleStatusDotClearsWCAG3To1AndRendersOffscreenAtAdaptiveHeight",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testQuickSwitcherLightModeIdleStatusDotClearsWCAG3To1AndRendersOffscreenAtAdaptiveHeight in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testQuickSwitcherMixedReadOnlyAndJumpableDefaultsFocusToMostUrgentJumpableAndJumpsOnSubmit",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testQuickSwitcherMixedReadOnlyAndJumpableDefaultsFocusToMostUrgentJumpableAndJumpsOnSubmit",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testQuickSwitcherMixedReadOnlyAndJumpableDefaultsFocusToMostUrgentJumpableAndJumpsOnSubmit",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testQuickSwitcherMixedReadOnlyAndJumpableDefaultsFocusToMostUrgentJumpableAndJumpsOnSubmit in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testRecordingFirstShortcutOnAnchorOrGlobalTargetAutoEnablesGlobalHotkeysWithExplicitFeedback",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testRecordingFirstShortcutOnAnchorOrGlobalTargetAutoEnablesGlobalHotkeysWithExplicitFeedback",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testRecordingFirstShortcutOnAnchorOrGlobalTargetAutoEnablesGlobalHotkeysWithExplicitFeedback",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testRecordingFirstShortcutOnAnchorOrGlobalTargetAutoEnablesGlobalHotkeysWithExplicitFeedback in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "quickswitcherandhotkeyuxtests-testZeroBindingCopyNeverClaimsExistingBindingsRetainedAndPausedWithBindingsShowsClearStatusCue",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testZeroBindingCopyNeverClaimsExistingBindingsRetainedAndPausedWithBindingsShowsClearStatusCue",
+      "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testZeroBindingCopyNeverClaimsExistingBindingsRetainedAndPausedWithBindingsShowsClearStatusCue",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testZeroBindingCopyNeverClaimsExistingBindingsRetainedAndPausedWithBindingsShowsClearStatusCue in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testCodexSQLiteOriginatorReaderLocalSubstitutableWALCacheAndDisabledMode",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testCodexSQLiteOriginatorReaderLocalSubstitutableWALCacheAndDisabledMode",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testCodexSQLiteOriginatorReaderLocalSubstitutableWALCacheAndDisabledMode",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testCodexSQLiteOriginatorReaderLocalSubstitutableWALCacheAndDisabledMode in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3 in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testHostDescriptorSingleSourceOfTruthAcrossModelsResolverAndRouter",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testHostDescriptorSingleSourceOfTruthAcrossModelsResolverAndRouter",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHostDescriptorSingleSourceOfTruthAcrossModelsResolverAndRouter",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testHostDescriptorSingleSourceOfTruthAcrossModelsResolverAndRouter in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testHostResolverDistinguishesCodexHostsResolvesTerminalAndEditorMatrixScrubsSecretsAndCachesByPidStartedAt",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testHostResolverDistinguishesCodexHostsResolvesTerminalAndEditorMatrixScrubsSecretsAndCachesByPidStartedAt",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHostResolverDistinguishesCodexHostsResolvesTerminalAndEditorMatrixScrubsSecretsAndCachesByPidStartedAt",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testHostResolverDistinguishesCodexHostsResolvesTerminalAndEditorMatrixScrubsSecretsAndCachesByPidStartedAt in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testHostRouterDispatchesPublicCLIsAndOfficialDeepLinksWithZeroAppleScriptAndOpensNewWorkspaceSessions",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testHostRouterDispatchesPublicCLIsAndOfficialDeepLinksWithZeroAppleScriptAndOpensNewWorkspaceSessions",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHostRouterDispatchesPublicCLIsAndOfficialDeepLinksWithZeroAppleScriptAndOpensNewWorkspaceSessions",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testHostRouterDispatchesPublicCLIsAndOfficialDeepLinksWithZeroAppleScriptAndOpensNewWorkspaceSessions in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testSharedExecutableLocatorAndDarwinProcessAncestry",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testSharedExecutableLocatorAndDarwinProcessAncestry",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.HostCapabilitiesAndUtilitiesUnitTests/testSharedExecutableLocatorAndDarwinProcessAncestry",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/HostCapabilitiesAndUtilitiesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testSharedExecutableLocatorAndDarwinProcessAncestry in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testSharedT3HostAdapterServesIdentityCatalogAndProjectsFromSingleWALCachedSnapshot",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testSharedT3HostAdapterServesIdentityCatalogAndProjectsFromSingleWALCachedSnapshot",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testSharedT3HostAdapterServesIdentityCatalogAndProjectsFromSingleWALCachedSnapshot",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testSharedT3HostAdapterServesIdentityCatalogAndProjectsFromSingleWALCachedSnapshot in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testT3AvailabilityAutoDetectionManualSettingsToggleCoDisplayAndHostFiltering",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testT3AvailabilityAutoDetectionManualSettingsToggleCoDisplayAndHostFiltering",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testT3AvailabilityAutoDetectionManualSettingsToggleCoDisplayAndHostFiltering",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testT3AvailabilityAutoDetectionManualSettingsToggleCoDisplayAndHostFiltering in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket5seamstests-testT3ReadOnlySQLiteJoinCorrelatesHarnessesResolvesSubagentLineageDropsArchivedAndNeverOverridesCanonicalSixStates",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testT3ReadOnlySQLiteJoinCorrelatesHarnessesResolvesSubagentLineageDropsArchivedAndNeverOverridesCanonicalSixStates",
+      "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testT3ReadOnlySQLiteJoinCorrelatesHarnessesResolvesSubagentLineageDropsArchivedAndNeverOverridesCanonicalSixStates",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket5SeamsTests.testT3ReadOnlySQLiteJoinCorrelatesHarnessesResolvesSubagentLineageDropsArchivedAndNeverOverridesCanonicalSixStates in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testAttentionQueueHotkeySilentlyJumpsAndCyclesAcrossMultiplePendingSessionsWithoutOpeningDashboard",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testAttentionQueueHotkeySilentlyJumpsAndCyclesAcrossMultiplePendingSessionsWithoutOpeningDashboard",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testAttentionQueueHotkeySilentlyJumpsAndCyclesAcrossMultiplePendingSessionsWithoutOpeningDashboard",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testAttentionQueueHotkeySilentlyJumpsAndCyclesAcrossMultiplePendingSessionsWithoutOpeningDashboard in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testFreeRecordedHotkeysDefaultEmptySupportBareF13ToF20ValidateThreeLayerConflictsAndMigrateLegacyPreferences",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testFreeRecordedHotkeysDefaultEmptySupportBareF13ToF20ValidateThreeLayerConflictsAndMigrateLegacyPreferences",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testFreeRecordedHotkeysDefaultEmptySupportBareF13ToF20ValidateThreeLayerConflictsAndMigrateLegacyPreferences",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testFreeRecordedHotkeysDefaultEmptySupportBareF13ToF20ValidateThreeLayerConflictsAndMigrateLegacyPreferences in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testHotkeyCenterRecordingLifecycleSuspendsRestoresSwitchesTargetsAndEvaluatesSyntheticKeyEvents",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testHotkeyCenterRecordingLifecycleSuspendsRestoresSwitchesTargetsAndEvaluatesSyntheticKeyEvents",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testHotkeyCenterRecordingLifecycleSuspendsRestoresSwitchesTargetsAndEvaluatesSyntheticKeyEvents",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testHotkeyCenterRecordingLifecycleSuspendsRestoresSwitchesTargetsAndEvaluatesSyntheticKeyEvents in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testLostCompletionHotkeyKeepsReminderUntilRetryOpensTheOriginalSession",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testLostCompletionHotkeyKeepsReminderUntilRetryOpensTheOriginalSession",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testLostCompletionHotkeyKeepsReminderUntilRetryOpensTheOriginalSession",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testLostCompletionHotkeyKeepsReminderUntilRetryOpensTheOriginalSession in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testMade90KeyMatrixAutoSyncsAttentionQueueAndAnchorPhysicalKeysIncludingHiveF13Overrides",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testMade90KeyMatrixAutoSyncsAttentionQueueAndAnchorPhysicalKeysIncludingHiveF13Overrides",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testMade90KeyMatrixAutoSyncsAttentionQueueAndAnchorPhysicalKeysIncludingHiveF13Overrides",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testMade90KeyMatrixAutoSyncsAttentionQueueAndAnchorPhysicalKeysIncludingHiveF13Overrides in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testQuickSwitcherSummonsViaHotkeySearchesAcrossSessionFieldsFiltersUnboundNavigatesAndSilentlyJumps",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testQuickSwitcherSummonsViaHotkeySearchesAcrossSessionFieldsFiltersUnboundNavigatesAndSilentlyJumps",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testQuickSwitcherSummonsViaHotkeySearchesAcrossSessionFieldsFiltersUnboundNavigatesAndSilentlyJumps",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testQuickSwitcherSummonsViaHotkeySearchesAcrossSessionFieldsFiltersUnboundNavigatesAndSilentlyJumps in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testSettingsAnchorDraftAndPermissionsOrderingHelpers",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testSettingsAnchorDraftAndPermissionsOrderingHelpers",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testSettingsAnchorDraftAndPermissionsOrderingHelpers",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testSettingsAnchorDraftAndPermissionsOrderingHelpers in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "ticket6seamstests-testVariableAnchorsMatchWorkspacesAndPinnedSessionsJumpByUrgencyAndOpenEmptyWorkspaceWithoutConfirmation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testVariableAnchorsMatchWorkspacesAndPinnedSessionsJumpByUrgencyAndOpenEmptyWorkspaceWithoutConfirmation",
+      "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testVariableAnchorsMatchWorkspacesAndPinnedSessionsJumpByUrgencyAndOpenEmptyWorkspaceWithoutConfirmation",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Ticket6SeamsTests.testVariableAnchorsMatchWorkspacesAndPinnedSessionsJumpByUrgencyAndOpenEmptyWorkspaceWithoutConfirmation in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave2uipanelstests-testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation",
+      "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave2UIPanelsTests.testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave2uipanelstests-testDashboardViewAndPopoverConsumePrecomputedAnchorsFavoritesAndSurfaceReads",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testDashboardViewAndPopoverConsumePrecomputedAnchorsFavoritesAndSurfaceReads",
+      "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testDashboardViewAndPopoverConsumePrecomputedAnchorsFavoritesAndSurfaceReads",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave2UIPanelsTests.testDashboardViewAndPopoverConsumePrecomputedAnchorsFavoritesAndSurfaceReads in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave2uipanelstests-testDismissMonitorTokenLifecycleAndDeinitCleanup",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testDismissMonitorTokenLifecycleAndDeinitCleanup",
+      "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testDismissMonitorTokenLifecycleAndDeinitCleanup",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave2UIPanelsTests.testDismissMonitorTokenLifecycleAndDeinitCleanup in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave2uipanelstests-testFloatingPanelHostNonActivatingInvariantsAndVisibilityTracking",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testFloatingPanelHostNonActivatingInvariantsAndVisibilityTracking",
+      "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testFloatingPanelHostNonActivatingInvariantsAndVisibilityTracking",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave2UIPanelsTests.testFloatingPanelHostNonActivatingInvariantsAndVisibilityTracking in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave2uipanelstests-testPermissionsMonitorUnifiedEvaluationAndRefreshCoalescing",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testPermissionsMonitorUnifiedEvaluationAndRefreshCoalescing",
+      "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testPermissionsMonitorUnifiedEvaluationAndRefreshCoalescing",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave2UIPanelsTests.testPermissionsMonitorUnifiedEvaluationAndRefreshCoalescing in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave2uipanelstests-testQuickSwitcherModelHasNoRetainCycleAndSurvivesStoreScopeExit",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testQuickSwitcherModelHasNoRetainCycleAndSurvivesStoreScopeExit",
+      "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testQuickSwitcherModelHasNoRetainCycleAndSurvivesStoreScopeExit",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave2UIPanelsTests.testQuickSwitcherModelHasNoRetainCycleAndSurvivesStoreScopeExit in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testAnchorCoordinatorUrgencyMatchingActivationPlansAndSurfaceMetadata",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testAnchorCoordinatorUrgencyMatchingActivationPlansAndSurfaceMetadata",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DomainCoreNavigationAndRulesUnitTests/testAnchorCoordinatorUrgencyMatchingActivationPlansAndSurfaceMetadata",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DomainCoreNavigationAndRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testAnchorCoordinatorUrgencyMatchingActivationPlansAndSurfaceMetadata in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testAttentionQueueNavigatorOrderingRoutingCyclingAndDynamicPreemption",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testAttentionQueueNavigatorOrderingRoutingCyclingAndDynamicPreemption",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DomainCoreNavigationAndRulesUnitTests/testAttentionQueueNavigatorOrderingRoutingCyclingAndDynamicPreemption",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DomainCoreNavigationAndRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testAttentionQueueNavigatorOrderingRoutingCyclingAndDynamicPreemption in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testDeckColorParsingHexRoundTripCodableAndMade90Bridge",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testDeckColorParsingHexRoundTripCodableAndMade90Bridge",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DomainCoreNavigationAndRulesUnitTests/testDeckColorParsingHexRoundTripCodableAndMade90Bridge",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DomainCoreNavigationAndRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testDeckColorParsingHexRoundTripCodableAndMade90Bridge in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testDeckNotificationServiceForcesPermissionRefreshAndDropsStaleAuthCallbacks",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testDeckNotificationServiceForcesPermissionRefreshAndDropsStaleAuthCallbacks",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testDeckNotificationServiceForcesPermissionRefreshAndDropsStaleAuthCallbacks",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testDeckNotificationServiceForcesPermissionRefreshAndDropsStaleAuthCallbacks in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testHarnessCatalogResolvesStandaloneWithoutAgentMonitorRuntime",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testHarnessCatalogResolvesStandaloneWithoutAgentMonitorRuntime",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DomainCoreNavigationAndRulesUnitTests/testHarnessCatalogResolvesStandaloneWithoutAgentMonitorRuntime",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DomainCoreNavigationAndRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testHarnessCatalogResolvesStandaloneWithoutAgentMonitorRuntime in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testPathNormalizerStandardizesTildeDotSegmentsAndContainment",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testPathNormalizerStandardizesTildeDotSegmentsAndContainment",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DomainCoreNavigationAndRulesUnitTests/testPathNormalizerStandardizesTildeDotSegmentsAndContainment",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DomainCoreNavigationAndRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testPathNormalizerStandardizesTildeDotSegmentsAndContainment in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3domaincoretests-testRFC3339DateParserParsesOffsetsFractionalSecondsLeapYearsAndOrdering",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testRFC3339DateParserParsesOffsetsFractionalSecondsLeapYearsAndOrdering",
+      "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DomainCoreNavigationAndRulesUnitTests/testRFC3339DateParserParsesOffsetsFractionalSecondsLeapYearsAndOrdering",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DomainCoreNavigationAndRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3DomainCoreTests.testRFC3339DateParserParsesOffsetsFractionalSecondsLeapYearsAndOrdering in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3uiviewstests-testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear",
+      "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear",
+          "layer": "L3",
+          "target": "AgentDeckComponentTests",
+          "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3UIViewsTests.testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear in L3 (AgentDeckComponentTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3uiviewstests-testDeckAppearanceStorageKeyAndCycleConsistency",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testDeckAppearanceStorageKeyAndCycleConsistency",
+      "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testDeckAppearanceStorageKeyAndCycleConsistency",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3UIViewsTests.testDeckAppearanceStorageKeyAndCycleConsistency in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3uiviewstests-testMade90LightbarRowGeometryMappingAndRGBAPixels",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testMade90LightbarRowGeometryMappingAndRGBAPixels",
+      "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testMade90LightbarRowGeometryMappingAndRGBAPixels",
+          "layer": "L1",
+          "target": "AgentDeckUnitTests",
+          "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3UIViewsTests.testMade90LightbarRowGeometryMappingAndRGBAPixels in L1 (AgentDeckUnitTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3uiviewstests-testPreferencesSliceReflectsManualT3Overrides",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testPreferencesSliceReflectsManualT3Overrides",
+      "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testPreferencesSliceReflectsManualT3Overrides",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3UIViewsTests.testPreferencesSliceReflectsManualT3Overrides in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    },
+    {
+      "scenarioId": "wave3uiviewstests-testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks",
+      "status": "migrated",
+      "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks",
+      "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
+      "newCases": [
+        {
+          "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks",
+          "layer": "L2",
+          "target": "AgentDeckIntegrationTests",
+          "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
+          "verifies": [
+            "Preserves full regression coverage of Wave3UIViewsTests.testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks in L2 (AgentDeckIntegrationTests)"
+          ]
+        }
+      ],
+      "removedRedundantAssertions": [],
+      "unexpectedSkips": 0
+    }
+  ]
+}

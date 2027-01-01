@@ -7,6 +7,67 @@ import Foundation
 /// Supports isolated temporary preferences, preset sessions, mock host routing/actions, and mock device recording
 /// without leaking any test-only entrypoints into the formal `AgentDeck` release binary.
 struct TestAppLaunchConfig: Codable, Sendable {
+    struct MockHostSpec: Codable, Sendable {
+        /// Supported values: "codexDesktop", "t3", "cursor", "vscode", "wezterm", "statusOnly"
+        var kind: String
+        var workspacePath: String?
+        var nativeSessionId: String?
+        var threadId: String?
+        var environmentId: String?
+        var paneId: String?
+        var supportsJump: Bool?
+
+        init(
+            kind: String,
+            workspacePath: String? = nil,
+            nativeSessionId: String? = nil,
+            threadId: String? = nil,
+            environmentId: String? = nil,
+            paneId: String? = nil,
+            supportsJump: Bool? = nil
+        ) {
+            self.kind = kind
+            self.workspacePath = workspacePath
+            self.nativeSessionId = nativeSessionId
+            self.threadId = threadId
+            self.environmentId = environmentId
+            self.paneId = paneId
+            self.supportsJump = supportsJump
+        }
+
+        func toDeckHost(fallbackSessionID: String, fallbackWorkspacePath: String?) -> DeckHost {
+            let workspace = workspacePath ?? fallbackWorkspacePath
+            if supportsJump == false {
+                return .statusOnly(kind: .terminalApp, terminalName: kind, bundleId: nil)
+            }
+            switch kind {
+            case "t3":
+                let resolvedThread = threadId ?? nativeSessionId ?? fallbackSessionID
+                return .t3(
+                    T3ThreadIdentity(
+                        threadId: resolvedThread,
+                        projectId: nil,
+                        workspaceRoot: workspace,
+                        environmentId: environmentId
+                    )
+                )
+            case "codexDesktop":
+                return .codexDesktop(
+                    nativeSessionId: nativeSessionId ?? fallbackSessionID,
+                    workspacePath: workspace
+                )
+            case "cursor":
+                return .cursor(workspacePath: workspace)
+            case "vscode":
+                return .vscode(workspacePath: workspace)
+            case "wezterm":
+                return .wezterm(paneId: paneId ?? "1", unixSocket: nil)
+            default:
+                return .statusOnly(kind: .terminalApp, terminalName: kind, bundleId: nil)
+            }
+        }
+    }
+
     struct MockHostJumpRule: Codable, Sendable {
         var sessionID: String?
         var hostKind: String?
@@ -14,19 +75,25 @@ struct TestAppLaunchConfig: Codable, Sendable {
         var outcome: String
         var message: String?
         var detail: String?
+        var emitSnapshotBeforeReturn: MonitorSnapshot?
+        var delayMilliseconds: Int?
 
         init(
             sessionID: String? = nil,
             hostKind: String? = nil,
             outcome: String = "jumped_session",
             message: String? = nil,
-            detail: String? = nil
+            detail: String? = nil,
+            emitSnapshotBeforeReturn: MonitorSnapshot? = nil,
+            delayMilliseconds: Int? = nil
         ) {
             self.sessionID = sessionID
             self.hostKind = hostKind
             self.outcome = outcome
             self.message = message
             self.detail = detail
+            self.emitSnapshotBeforeReturn = emitSnapshotBeforeReturn
+            self.delayMilliseconds = delayMilliseconds
         }
     }
 
@@ -59,6 +126,8 @@ struct TestAppLaunchConfig: Codable, Sendable {
         var prompt: String?
         var outcome: String?
         var detail: String?
+        var turnGeneration: Int?
+        var stateSince: String?
     }
 
     var runID: String
@@ -66,6 +135,7 @@ struct TestAppLaunchConfig: Codable, Sendable {
     var recordedRequestsPath: String
     var defaultProjectPath: String?
     var presetSnapshot: MonitorSnapshot?
+    var presetHosts: [String: MockHostSpec]?
     var t3Available: Bool
     var made90Detected: Bool
     var detectedHarnesses: [HarnessInspection]
@@ -79,6 +149,7 @@ struct TestAppLaunchConfig: Codable, Sendable {
         recordedRequestsPath: String,
         defaultProjectPath: String? = nil,
         presetSnapshot: MonitorSnapshot? = nil,
+        presetHosts: [String: MockHostSpec]? = nil,
         t3Available: Bool = false,
         made90Detected: Bool = false,
         detectedHarnesses: [HarnessInspection] = [],
@@ -91,6 +162,7 @@ struct TestAppLaunchConfig: Codable, Sendable {
         self.recordedRequestsPath = recordedRequestsPath
         self.defaultProjectPath = defaultProjectPath
         self.presetSnapshot = presetSnapshot
+        self.presetHosts = presetHosts
         self.t3Available = t3Available
         self.made90Detected = made90Detected
         self.detectedHarnesses = detectedHarnesses
@@ -133,7 +205,9 @@ final class TestRequestRecorder: @unchecked Sendable {
         workspacePath: String? = nil,
         prompt: String? = nil,
         outcome: String? = nil,
-        detail: String? = nil
+        detail: String? = nil,
+        turnGeneration: Int? = nil,
+        stateSince: String? = nil
     ) {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -145,7 +219,9 @@ final class TestRequestRecorder: @unchecked Sendable {
             workspacePath: workspacePath,
             prompt: prompt,
             outcome: outcome,
-            detail: detail
+            detail: detail,
+            turnGeneration: turnGeneration,
+            stateSince: stateSince
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
