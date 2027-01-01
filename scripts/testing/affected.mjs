@@ -6,13 +6,12 @@ import { fileURLToPath } from 'node:url'
 const DEFAULT_BASE_CANDIDATES = ['origin/main', 'main']
 const BUILTIN_AFFECTED_MAP_PATH = fileURLToPath(new URL('../../docs/testing/affected-map.json', import.meta.url))
 export const DEFAULT_AFFECTED_MAP_REL_PATH = 'docs/testing/affected-map.json'
-const FULL_DAILY_LAYERS = ['L1', 'L2', 'L3', 'legacy', 'node']
+const FULL_DAILY_LAYERS = ['L1', 'L2', 'L3', 'node']
 const LAYER_ORDER = new Map([
   ['L1', 0],
   ['L2', 1],
   ['L3', 2],
-  ['legacy', 3],
-  ['node', 4],
+  ['node', 3],
 ])
 
 function compareStrings(a, b) {
