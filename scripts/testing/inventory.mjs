@@ -423,6 +423,7 @@ function caseMatchesFilter(testCase, regex) {
   if (regex.test(testCase.id)) return true
   if (regex.test(testCase.name)) return true
   if (regex.test(testCase.container)) return true
+  if (testCase.file && regex.test(testCase.file)) return true
   if (testCase.swiftIdentifier && regex.test(testCase.swiftIdentifier)) return true
   if (testCase.xcuitestIdentifier && regex.test(testCase.xcuitestIdentifier)) return true
   return false
@@ -499,6 +500,7 @@ export async function buildManifest({
   allLayers = false,
   scenario = null,
   filter = null,
+  affectedPlan = null,
   skipBuild = false,
   enableCodeCoverage = false,
   commit,
@@ -511,7 +513,10 @@ export async function buildManifest({
   const explicitSuiteSelectors = Array.isArray(suiteSelectors) ? [...suiteSelectors] : []
   const resolvedCommit = commit ?? resolveCommitSha(cwd, exec)
   const normalizedLayers = []
-  for (const rawLayer of layerSelectors ?? []) {
+  const effectiveLayerInputs = affectedPlan
+    ? (affectedPlan.layers ?? []).filter(l => l !== 'L4')
+    : (layerSelectors ?? [])
+  for (const rawLayer of effectiveLayerInputs) {
     const canonical = normalizeLayer(rawLayer)
     if (!canonical) {
       return makeManifestError({
@@ -532,11 +537,20 @@ export async function buildManifest({
   }
 
   // Derive effective suite selectors:
+  // - Affected mode: use affectedPlan suites (NEVER auto-includes L4!)
   // - Default (no suites, no layers, no allLayers): ['all'] (daily SwiftPM + Node; NEVER L4!)
   // - Explicit layers only (e.g. --layer L4 or --layer L1): map layers to their suites without adding unrelated suites.
   // - --all-layers: daily suites (or explicit suites) PLUS L4.
   let normalizedSelectors
-  if (explicitSuiteSelectors.length > 0) {
+  if (affectedPlan) {
+    const rawAffectedSuites = affectedPlan.fallback
+      ? (affectedPlan.suites?.length > 0 ? affectedPlan.suites : ['all'])
+      : (affectedPlan.suites ?? [])
+    normalizedSelectors = rawAffectedSuites.filter(s => s !== 'xcuitest' && !s.startsWith('xcuitest:'))
+    if (normalizedSelectors.length === 0) {
+      normalizedSelectors = ['all']
+    }
+  } else if (explicitSuiteSelectors.length > 0) {
     normalizedSelectors = [...explicitSuiteSelectors]
   } else if (normalizedLayers.length > 0 && !allLayers) {
     normalizedSelectors = []
@@ -544,7 +558,7 @@ export async function buildManifest({
     normalizedSelectors = ['all']
   }
 
-  if (explicitSuiteSelectors.length === 0 && normalizedLayers.length > 0 && !allLayers) {
+  if (!affectedPlan && explicitSuiteSelectors.length === 0 && normalizedLayers.length > 0 && !allLayers) {
     for (const layer of normalizedLayers) {
       if (layer === 'L4') {
         if (!normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
@@ -565,20 +579,41 @@ export async function buildManifest({
         }
       }
     }
-  } else if (normalizedLayers.includes('L4') && !normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
+  } else if (!affectedPlan && normalizedLayers.includes('L4') && !normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
     normalizedSelectors.push(DEFAULT_L4_SUITE_ID)
   }
 
-  if (allLayers && !normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
+  if (!affectedPlan && allLayers && !normalizedSelectors.includes(DEFAULT_L4_SUITE_ID)) {
     normalizedSelectors.push(DEFAULT_L4_SUITE_ID)
   }
+
+  const affectedSelectionFields = affectedPlan
+    ? {
+        mode: 'affected',
+        scope: affectedPlan.fallback ? 'fallback_full_daily' : 'partial',
+        isPartial: !affectedPlan.fallback,
+        fullPassProof: false,
+        fallback: Boolean(affectedPlan.fallback),
+        fallbackReason: affectedPlan.fallbackReason ?? null,
+        baseRef: affectedPlan.baseRef ?? null,
+        mergeBase: affectedPlan.mergeBase ?? null,
+        changedFiles: affectedPlan.changedFiles ?? [],
+        matchedRules: affectedPlan.matchedRules ?? [],
+        unmappedFiles: affectedPlan.unmappedFiles ?? [],
+        filters: affectedPlan.filters ?? [],
+        scenarios: affectedPlan.scenarios ?? [],
+        rationale: affectedPlan.rationale ?? null,
+        recommendedL4: affectedPlan.recommendedL4 ?? [],
+      }
+    : {}
 
   const selection = {
     suites: normalizedSelectors,
     filter: filter ?? null,
     ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
-    ...(allLayers ? { allLayers: true } : {}),
+    ...(allLayers && !affectedPlan ? { allLayers: true } : {}),
     ...(scenario ? { scenario } : {}),
+    ...affectedSelectionFields,
   }
 
   let filterRegex = null
@@ -600,7 +635,7 @@ export async function buildManifest({
   const includeAll = selectorSet.has('all')
   const wantAllSwift = includeAll || selectorSet.has('swift')
   const wantAllNode = includeAll || selectorSet.has('node')
-  const wantL4 = selectorSet.has('xcuitest') || selectorSet.has(DEFAULT_L4_SUITE_ID)
+  const wantL4 = !affectedPlan && (selectorSet.has('xcuitest') || selectorSet.has(DEFAULT_L4_SUITE_ID))
   const explicitSwiftSelectors = normalizedSelectors.filter(s => s.startsWith('swift:'))
   const explicitNodeSelectors = normalizedSelectors.filter(s => s.startsWith('node:'))
 
@@ -611,7 +646,8 @@ export async function buildManifest({
     if (selector === 'all' || selector === 'swift' || selector === 'node' || selector === 'xcuitest' || selector === DEFAULT_L4_SUITE_ID) continue
     if (selector.startsWith('swift:')) continue
     if (selector.startsWith('node:')) {
-      if (!nodeSuiteMap.has(selector)) {
+      const isOptional = Boolean(affectedPlan?.suiteFilters?.[selector]?.optional)
+      if (!nodeSuiteMap.has(selector) && !isOptional) {
         return makeManifestError({
           commit: resolvedCommit,
           selection,
@@ -643,7 +679,9 @@ export async function buildManifest({
       discoveredCases.push(...swiftResult.cases.filter(c => matchedSuiteIds.has(c.suite)))
     } else {
       const available = new Set(swiftResult.suites.map(s => s.id))
-      const unknownSwift = explicitSwiftSelectors.filter(sel => !available.has(sel))
+      const unknownSwift = explicitSwiftSelectors.filter(
+        sel => !available.has(sel) && !affectedPlan?.suiteFilters?.[sel]?.optional,
+      )
       if (unknownSwift.length > 0) {
         return makeManifestError({
           commit: resolvedCommit,
@@ -651,7 +689,7 @@ export async function buildManifest({
           reason: `Unknown suite selector: ${unknownSwift.join(', ')}`,
         })
       }
-      const wanted = new Set(explicitSwiftSelectors)
+      const wanted = new Set(explicitSwiftSelectors.filter(sel => available.has(sel)))
       const matchedSuites = swiftResult.suites.filter(
         s => wanted.has(s.id) && (!layerSet || layerSet.has(classifyLayer(s))),
       )
@@ -664,7 +702,10 @@ export async function buildManifest({
   const selectedNodeDefs = needNodeByLayer
     ? (wantAllNode
         ? [...nodeSuites].sort((a, b) => compareStrings(a.id, b.id))
-        : [...new Set(explicitNodeSelectors)].sort(compareStrings).map(id => nodeSuiteMap.get(id)))
+        : [...new Set(explicitNodeSelectors)]
+            .filter(id => nodeSuiteMap.has(id))
+            .sort(compareStrings)
+            .map(id => nodeSuiteMap.get(id)))
     : []
 
   for (const def of selectedNodeDefs) {
@@ -709,6 +750,107 @@ export async function buildManifest({
   }
 
   let selectedCases = [...discoveredCases]
+
+  // Apply per-suite affected filters when in non-fallback affected mode
+  const hasAffectedSuiteFilters = Boolean(
+    affectedPlan && !affectedPlan.fallback && affectedPlan.suiteFilters,
+  )
+  if (hasAffectedSuiteFilters) {
+    const affectedScenarioCaseIds = new Set()
+    for (const scId of affectedPlan.scenarios ?? []) {
+      try {
+        const ids = await resolveScenarioCaseIds(cwd, scId)
+        if (ids) {
+          for (const id of ids) affectedScenarioCaseIds.add(id)
+        }
+      } catch {
+        // Ignore unreadable ledger for optional scenario augmentation
+      }
+    }
+
+    const filteredByAffected = []
+    const casesBySuite = new Map()
+    for (const c of selectedCases) {
+      const list = casesBySuite.get(c.suite) ?? []
+      list.push(c)
+      casesBySuite.set(c.suite, list)
+    }
+
+    for (const suite of discoveredSuites) {
+      const suiteCases = casesBySuite.get(suite.id) ?? []
+      const sf = affectedPlan.suiteFilters[suite.id]
+      if (!sf || sf.fullSuite) {
+        filteredByAffected.push(...suiteCases)
+        continue
+      }
+      const regexes = []
+      for (const pattern of sf.regexes ?? []) {
+        try {
+          regexes.push(new RegExp(pattern))
+        } catch (error) {
+          return makeManifestError({
+            commit: resolvedCommit,
+            selection,
+            reason: `Invalid affected filter regex ${JSON.stringify(pattern)} for ${suite.id}: ${error.message}`,
+          })
+        }
+      }
+      const matched = suiteCases.filter(c => {
+        if (affectedScenarioCaseIds.has(c.id)) return true
+        if ((affectedPlan.scenarios ?? []).some(sc => caseMatchesScenarioFallback(c, sc))) return true
+        return regexes.some(rx => caseMatchesFilter(c, rx))
+      })
+      if (matched.length > 0) {
+        filteredByAffected.push(...matched)
+      } else if (sf.fallbackToFullSuite) {
+        filteredByAffected.push(...suiteCases)
+      }
+    }
+
+    // Zero-match conservative safety net: never silently emit 0 cases in affected mode!
+    if (filteredByAffected.length === 0 && discoveredCases.length > 0 && !filterRegex && !scenario) {
+      const zeroMatchReason = 'Affected suite filters matched 0 discovered test cases; conservatively falling back to complete L1-L3 + Node suites.'
+      const fallbackPlan = {
+        ...affectedPlan,
+        scope: 'fallback_full_daily',
+        fallback: true,
+        isPartial: false,
+        fullPassProof: false,
+        fallbackReason: affectedPlan.fallbackReason
+          ? `${affectedPlan.fallbackReason} | ${zeroMatchReason}`
+          : zeroMatchReason,
+        layers: ['L1', 'L2', 'L3', 'legacy', 'node'],
+        suites: ['all'],
+        suiteFilters: null,
+        filters: [],
+        scenarios: [],
+        rationale: {
+          summary: 'Conservative fallback to full L1-L3 + Node suites (affected filters matched 0 cases).',
+          reasons: [...(affectedPlan.rationale?.reasons ?? []), zeroMatchReason],
+        },
+      }
+      return buildManifest({
+        cwd,
+        suites: suiteSelectors,
+        layers: layerSelectors,
+        allLayers: false,
+        scenario,
+        filter,
+        affectedPlan: fallbackPlan,
+        skipBuild,
+        enableCodeCoverage,
+        commit: resolvedCommit,
+        nodeSuites,
+        l4Config,
+        swiftBin,
+        nodeBin,
+        exec,
+      })
+    }
+
+    selectedCases = filteredByAffected
+  }
+
   if (scenario) {
     selectedCases = scenarioCaseIds
       ? selectedCases.filter(c => scenarioCaseIds.has(c.id))
@@ -729,7 +871,7 @@ export async function buildManifest({
     selectedBySuite.set(c.suite, (selectedBySuite.get(c.suite) ?? 0) + 1)
   }
 
-  const hasNarrowingFilter = Boolean(filterRegex || scenario)
+  const hasNarrowingFilter = Boolean(filterRegex || scenario || hasAffectedSuiteFilters)
   const finalizedSuites = discoveredSuites.map(s => {
     if (s.status !== 'ok') {
       return { ...s, selectedCount: 0 }
@@ -738,7 +880,9 @@ export async function buildManifest({
     if (hasNarrowingFilter && selCount === 0 && s.discoveredCount > 0) {
       const desc = scenario && filter
         ? `Scenario ${JSON.stringify(scenario)} + filter ${JSON.stringify(filter)}`
-        : (scenario ? `Scenario ${JSON.stringify(scenario)}` : `Filter ${JSON.stringify(filter)}`)
+        : (scenario
+            ? `Scenario ${JSON.stringify(scenario)}`
+            : (filter ? `Filter ${JSON.stringify(filter)}` : 'Affected suite filter'))
       return {
         ...s,
         status: 'filtered_out',
