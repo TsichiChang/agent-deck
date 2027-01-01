@@ -5,6 +5,12 @@ import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { renderHtmlReport } from './html-report.mjs'
 import { DEFAULT_NODE_SUITES, buildManifest } from './inventory.mjs'
+import {
+  DEFAULT_L4_ARTIFACTS_DIR,
+  DEFAULT_L4_DERIVED_DATA_DIR,
+  DEFAULT_L4_XCRESULT_DIR,
+  runL4Suite,
+} from './l4-runner.mjs'
 import { isRetryableUITimeout, reconcileRun } from './reconcile.mjs'
 import { sanitizeReport } from './sanitize.mjs'
 
@@ -357,30 +363,41 @@ async function runNodeSuite({
 
 export async function runUnifiedTests({
   cwd = process.cwd(),
-  suites = ['all'],
+  suites = [],
+  layers = [],
+  allLayers = false,
   filter = null,
   skipBuild = false,
   commit,
   nodeSuites = DEFAULT_NODE_SUITES,
+  l4Config = null,
   swiftBin = 'swift',
   nodeBin = process.execPath,
+  xcodebuildBin = 'xcodebuild',
   manifestOut = DEFAULT_MANIFEST_OUT,
   runOut = DEFAULT_RUN_OUT,
   htmlOut = DEFAULT_HTML_OUT,
+  xcresultDir = DEFAULT_L4_XCRESULT_DIR,
+  l4ArtifactsDir = DEFAULT_L4_ARTIFACTS_DIR,
+  derivedDataDir = DEFAULT_L4_DERIVED_DATA_DIR,
+  l4Env = {},
   maxUiRetries = 1,
   quiet = false,
 } = {}) {
-  const normalizedSuites = suites.length > 0 ? suites : ['all']
   const manifest = await buildManifest({
     cwd,
-    suites: normalizedSuites,
+    suites,
+    layers,
+    allLayers,
     filter,
     skipBuild,
     commit,
     nodeSuites,
+    l4Config,
     swiftBin,
     nodeBin,
   })
+  const normalizedSuites = manifest.selection?.suites ?? (suites.length > 0 ? suites : ['all'])
 
   const manifestAbs = manifestOut ? resolve(cwd, manifestOut) : null
   const runAbs = runOut ? resolve(cwd, runOut) : null
@@ -399,12 +416,13 @@ export async function runUnifiedTests({
 
   const runnableSwiftSuites = manifest.suites.filter(s => s.runner === 'swift' && s.status === 'ok' && s.selectedCount > 0)
   const runnableNodeSuites = manifest.suites.filter(s => s.runner === 'node' && s.status === 'ok' && s.selectedCount > 0)
+  const runnableL4Suites = manifest.suites.filter(s => s.runner === 'xcuitest' && s.status === 'ok' && s.selectedCount > 0)
 
   const suiteExecutions = []
   const eventsDir = await mkdtemp(join(tmpdir(), 'agentdeck-test-events-'))
 
   try {
-    // Independent suite continuation: ALWAYS run all runnable Swift and Node suites even if one fails!
+    // Independent suite continuation: ALWAYS run all runnable Swift, Node, and L4 suites even if one fails!
     for (let i = 0; i < runnableSwiftSuites.length; i += 1) {
       const execResult = await runSwiftSuite({
         suite: runnableSwiftSuites[i],
@@ -432,6 +450,25 @@ export async function runUnifiedTests({
         maxUiRetries,
         eventsDir,
         suiteIndex: i,
+      })
+      suiteExecutions.push(execResult)
+    }
+
+    for (let i = 0; i < runnableL4Suites.length; i += 1) {
+      const execResult = await runL4Suite({
+        suite: runnableL4Suites[i],
+        manifest,
+        cwd,
+        filter,
+        xcodebuildBin,
+        quiet,
+        maxUiRetries,
+        xcresultDir,
+        l4ArtifactsDir,
+        derivedDataDir,
+        eventsDir,
+        suiteIndex: i,
+        envOverrides: l4Env,
       })
       suiteExecutions.push(execResult)
     }

@@ -4,6 +4,8 @@
 /Packages/swift-melgeek-made90
 /dist/
 *.xcuserstate
+xcuserdata/
+UITests/AgentDeckUITests.xcodeproj/project.xcworkspace/
 *.log
 *.local.json
 .env

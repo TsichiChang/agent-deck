@@ -4,11 +4,16 @@ import { dirname, resolve } from 'node:path'
 import {
   DEFAULT_NODE_SUITES,
   EXIT_CODES,
+  VALID_LAYERS,
   buildManifest,
   diffManifests,
   exitCodeForManifestStatus,
   recordCrossCommitChange,
 } from './inventory.mjs'
+import {
+  DEFAULT_L4_ARTIFACTS_DIR,
+  DEFAULT_L4_XCRESULT_DIR,
+} from './l4-runner.mjs'
 import {
   DEFAULT_HTML_OUT,
   DEFAULT_MANIFEST_OUT,
@@ -30,12 +35,17 @@ Modes:
   --diff-baseline             Compare ${DEFAULT_BASELINE_PATH} against live manifest
 
 Selection & Discovery Options:
-  --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>
+  --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>, xcuitest:AgentDeckUITests
+  --layer <layer>             Repeatable: L1, L2, L3, L4, node, legacy (daily default excludes L4)
+  --all-layers                Run daily suites PLUS explicit L4 isolated desktop UI tests
   --filter <regex>            Filter test cases by regular expression
   --skip-build                Skip 'swift build --build-tests' during Swift discovery/execution
   --cwd <dir>                 Override working directory (default: repo root)
   --node-suite <id>=<dir>     Override/define Node suite(s) for isolated discovery/testing
   --swift-bin <path>          Override swift executable path
+  --xcodebuild-bin <path>     Override xcodebuild executable path for L4
+  --xcresult-dir <dir>        Directory for retained L4 .xcresult bundles (default: ${DEFAULT_L4_XCRESULT_DIR})
+  --l4-artifacts-dir <dir>    Directory for sanitized L4 test-window screenshots (default: ${DEFAULT_L4_ARTIFACTS_DIR})
   --max-ui-retries <n>        Max diagnostic retries for UI wait timeouts only (default: 1; assertion failures never retry)
   --quiet                     Suppress streaming child suite output
 
@@ -65,12 +75,16 @@ function parseArgs(argv) {
     mode: 'run',
     json: false,
     suites: [],
+    layers: [],
+    allLayers: false,
     filter: null,
     skipBuild: false,
     cwd: process.cwd(),
     manifestOut: null,
     runOut: null,
     htmlOut: null,
+    xcresultDir: null,
+    l4ArtifactsDir: null,
     out: null,
     diffBase: null,
     diffHead: null,
@@ -79,6 +93,7 @@ function parseArgs(argv) {
     note: null,
     nodeSuites: null,
     swiftBin: 'swift',
+    xcodebuildBin: 'xcodebuild',
     maxUiRetries: 1,
     quiet: false,
     help: false,
@@ -105,6 +120,26 @@ function parseArgs(argv) {
         break
       case '--suite':
         opts.suites.push(requireValue(argv, ++i, '--suite'))
+        break
+      case '--layer': {
+        const layer = requireValue(argv, ++i, '--layer')
+        if (!VALID_LAYERS.includes(layer)) {
+          throw new Error(`Invalid --layer value ${JSON.stringify(layer)}; expected one of: ${VALID_LAYERS.join(', ')}`)
+        }
+        opts.layers.push(layer)
+        break
+      }
+      case '--all-layers':
+        opts.allLayers = true
+        break
+      case '--xcodebuild-bin':
+        opts.xcodebuildBin = requireValue(argv, ++i, '--xcodebuild-bin')
+        break
+      case '--xcresult-dir':
+        opts.xcresultDir = requireValue(argv, ++i, '--xcresult-dir')
+        break
+      case '--l4-artifacts-dir':
+        opts.l4ArtifactsDir = requireValue(argv, ++i, '--l4-artifacts-dir')
         break
       case '--filter':
         opts.filter = requireValue(argv, ++i, '--filter')
@@ -245,6 +280,9 @@ function formatRunSummaryText(report) {
   if (report.artifacts?.htmlReportPath) {
     lines.push(`HTML report: ${report.artifacts.htmlReportPath}`)
   }
+  if (Array.isArray(report.artifacts?.xcresultPaths) && report.artifacts.xcresultPaths.length > 0) {
+    lines.push(`Xcode result bundle(s): ${report.artifacts.xcresultPaths.join(', ')}`)
+  }
   return lines.join('\n') + '\n'
 }
 
@@ -314,7 +352,9 @@ async function handleDiff(opts) {
 async function handleList(opts) {
   const manifest = await buildManifest({
     cwd: opts.cwd,
-    suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    suites: opts.suites,
+    layers: opts.layers,
+    allLayers: opts.allLayers,
     filter: opts.filter,
     skipBuild: opts.skipBuild,
     swiftBin: opts.swiftBin,
@@ -339,14 +379,19 @@ async function handleList(opts) {
 async function handleRun(opts) {
   const result = await runUnifiedTests({
     cwd: opts.cwd,
-    suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    suites: opts.suites,
+    layers: opts.layers,
+    allLayers: opts.allLayers,
     filter: opts.filter,
     skipBuild: opts.skipBuild,
     nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
     swiftBin: opts.swiftBin,
+    xcodebuildBin: opts.xcodebuildBin,
     manifestOut: opts.manifestOut ?? DEFAULT_MANIFEST_OUT,
     runOut: opts.runOut ?? DEFAULT_RUN_OUT,
     htmlOut: opts.htmlOut ?? DEFAULT_HTML_OUT,
+    xcresultDir: opts.xcresultDir ?? DEFAULT_L4_XCRESULT_DIR,
+    l4ArtifactsDir: opts.l4ArtifactsDir ?? DEFAULT_L4_ARTIFACTS_DIR,
     maxUiRetries: opts.maxUiRetries,
     quiet: opts.quiet || opts.json,
   })

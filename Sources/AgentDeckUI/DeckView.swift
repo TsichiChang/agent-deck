@@ -203,6 +203,7 @@ package struct DeckView: View {
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("搜索会话")
             .accessibilityLabel("搜索会话")
+            .accessibilityIdentifier(DeckAccessibilityID.dashboardQuickSwitcherButton)
 
             // Appearance quick cycle
             Button {
@@ -213,6 +214,7 @@ package struct DeckView: View {
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("外观：\(appearance.title)（点击切换）")
             .accessibilityLabel("切换外观，当前为\(appearance.title)")
+            .accessibilityIdentifier(DeckAccessibilityID.dashboardAppearanceButton)
 
             // Refresh trigger
             Button {
@@ -227,6 +229,7 @@ package struct DeckView: View {
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help("刷新会话和工作区（⌘R）")
             .accessibilityLabel("刷新会话和工作区")
+            .accessibilityIdentifier(DeckAccessibilityID.dashboardRefreshButton)
 
             // Dedicated Settings Window button (⌘,) — opens regular/last-visited pane (never hijacked to Permissions)
             Button {
@@ -246,6 +249,7 @@ package struct DeckView: View {
             .buttonStyle(TactilePadStyle(scale: 0.94))
             .help(missingPermissionCount > 0 ? "打开设置（有 \(missingPermissionCount) 项权限待处理 · ⌘,）" : "设置（⌘,）")
             .accessibilityLabel(missingPermissionCount > 0 ? "打开设置，有 \(missingPermissionCount) 项权限待处理" : "打开设置")
+            .accessibilityIdentifier(DeckAccessibilityID.dashboardSettingsButton)
         }
     }
 
