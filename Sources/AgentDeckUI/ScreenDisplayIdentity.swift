@@ -48,22 +48,24 @@ struct ScreenIdentityConflicts {
     private var hardwareIDs = Set<String>()
     private var uuids = Set<String>()
     private var hardwareByUUID: [String: String] = [:]
+    private var lastUUIDByHardware: [String: String] = [:]
     private var excludedHardwareByUUID: [String: String] = [:]
 
     mutating func remember(_ identity: ScreenLightDisplayTarget.DeviceIdentity) {
         if identity.hardwareConflict, let id = identity.hardwareID { hardwareIDs.insert(id) }
+        if let previous = identity.previousUUIDConflicts { uuids.formUnion(previous) }
         guard let uuid = identity.uuid else { return }
         if identity.uuidConflict { uuids.insert(uuid) }
         if let excluded = identity.excludedHardwareID { excludedHardwareByUUID[uuid] = excluded }
         if let id = identity.hardwareID {
             if let prior = hardwareByUUID[uuid], prior != id { uuids.insert(uuid) }
             hardwareByUUID[uuid] = id
+            if !identity.hardwareConflict { lastUUIDByHardware[id] = uuid }
         }
     }
 
     mutating func observe(_ displays: inout [ConnectedDisplayInfo]) {
         for display in displays { remember(display.identity) }
-        let online = Set(displays.compactMap(\.identity.hardwareID))
         for index in displays.indices {
             let identity = displays[index].identity
             if let id = identity.hardwareID, hardwareIDs.contains(id) {
@@ -71,9 +73,10 @@ struct ScreenIdentityConflicts {
             }
             guard let uuid = identity.uuid else { continue }
             if uuids.contains(uuid) { displays[index].identity.uuidConflict = true }
-            // A serial-less screen at a port whose previous owner is now
-            // online elsewhere cannot inherit that owner's serial later.
-            if identity.hardwareID == nil, let previous = hardwareByUUID[uuid], online.contains(previous) {
+            // The previous owner may already be offline when the user chooses
+            // the new screen at this port. Do not let it inherit that serial.
+            if identity.hardwareID == nil, let previous = hardwareByUUID[uuid],
+               let last = lastUUIDByHardware[previous], last != uuid {
                 excludedHardwareByUUID[uuid] = previous
             }
             displays[index].identity.excludedHardwareID = excludedHardwareByUUID[uuid]

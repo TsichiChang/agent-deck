@@ -221,6 +221,88 @@ extension SettingsConsolidationAndFocusTests {
         }
     }
 
+    func testMacLightRetainsUUIDConflictWhenRestartingOnAnotherPort() throws {
+        let url = try temporaryPreferencesURL()
+        var c = Desk.c
+        c.uuid = Desk.b.uuid
+        var moved = Desk.b
+        moved.uuid = UUID()
+        do {
+            let fixture = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+            defer { fixture.shutdown() }
+            fixture.connect([Desk.b, Desk.a])
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press("启用 Mac 顶部灯带")
+            try host.press("仅此屏幕")
+            fixture.connect([Desk.a, moved, c])
+            fixture.settings.store.flushPersistence()
+        }
+        let restarted = try MacLightDisplayFixture(persistence: PreferenceStore(url: url))
+        defer { restarted.shutdown() }
+        restarted.connect([Desk.a, Desk.b])
+        restarted.startWork()
+        XCTAssertEqual(restarted.visibleFrames, [Desk.leftBar])
+        c.serial = 0
+        restarted.connect([Desk.a, c])
+        XCTAssertEqual(restarted.visibleFrames, [MacLightDisplayFixture.builtInBar])
+    }
+
+    func testMacLightExcludesFormerPortOwnerWhenChoosingReplacementWhileOwnerIsOffline() throws {
+        var moved = Desk.b
+        moved.uuid = UUID()
+        var c = Desk.c
+        c.uuid = Desk.b.uuid
+        c.serial = 0
+        for addFirst in [false, true] {
+            let fixture = try MacLightDisplayFixture()
+            defer { fixture.shutdown() }
+            fixture.connect([Desk.b, Desk.a])
+            fixture.startWork()
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press("启用 Mac 顶部灯带")
+            try host.press("仅此屏幕")
+            fixture.connect([Desk.a, moved])
+            fixture.connect([c, Desk.a])
+            host.pumpLayout()
+            if addFirst {
+                try host.press("在「工位屏」展示顶部灯带")
+                fixture.connect([c, Desk.a, moved])
+                host.pumpLayout()
+                XCTAssertEqual(fixture.visibleFrames, [Desk.leftBar, Desk.rightBar])
+            }
+            try host.press("所有屏幕")
+            try host.press("仅此屏幕")
+            XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+            fixture.connect([Desk.a, Desk.b])
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            fixture.connect([Desk.a, moved, c])
+            XCTAssertEqual(fixture.visibleFrames, [Desk.rightBar])
+        }
+    }
+
+    func testMacLightUsesSavedPortOwnerWhenSelectingReplacementAfterRestart() throws {
+        let uuid = try XCTUnwrap(Desk.b.uuid?.uuidString)
+        let original = ScreenLightDisplayTarget(mode: .specific, displayIDs: [uuid])
+        var moved = Desk.b
+        moved.uuid = UUID()
+        var c = Desk.c
+        c.uuid = Desk.b.uuid
+        c.serial = 0
+        func environment(_ screen: Device) -> ScreenEnvironment {
+            .init(displays: ScreenDisplayIdentity.connectedDisplays(online: [Desk.a, screen], primary: 1))
+        }
+        let learned = ScreenLightLayout(environment: environment(Desk.b), selection: original).selection
+        let saved = ScreenLightLayout(environment: environment(moved), selection: learned).selection
+        let restored = try JSONDecoder().decode(ScreenLightDisplayTarget.self, from: JSONEncoder().encode(saved))
+        let replacement = try XCTUnwrap(restored.only(environment(c).displays[1]))
+        let layout = ScreenLightLayout(environment: environment(Desk.b), selection: replacement)
+        XCTAssertTrue(layout.isUsingPrimaryFallback)
+        XCTAssertEqual(layout.frames, [MacLightDisplayFixture.builtInBar])
+        XCTAssertEqual(ScreenLightLayout(environment: environment(c), selection: layout.selection).frames, [Desk.rightBar])
+    }
+
     func testMacLightTracksMirrorMembersButDrawsOnlyOnceOnTheSourceUntilExtendedAgain() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }

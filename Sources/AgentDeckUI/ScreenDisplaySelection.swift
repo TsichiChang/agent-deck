@@ -13,6 +13,7 @@ private extension ScreenLightDisplayTarget.DeviceIdentity {
         }
         if let uuid, let device = displays.first(where: { $0.identity.uuid == uuid })?.identity {
             uuidConflict = uuidConflict || device.uuidConflict
+            if hardwareID == nil, let excluded = device.excludedHardwareID { excludedHardwareID = excluded }
             if let serial = device.hardwareID {
                 if let hardwareID {
                     // A different serial invalidates this UUID as a fallback, even if
@@ -32,8 +33,11 @@ private extension ScreenLightDisplayTarget.DeviceIdentity {
         guard !hardwareConflict else { return }
         if let current = device.uuid {
             if uuid != current {
+                if uuidConflict, let uuid {
+                    previousUUIDConflicts = (previousUUIDConflicts ?? []).union([uuid])
+                }
                 uuid = current
-                uuidConflict = device.uuidConflict
+                uuidConflict = device.uuidConflict || previousUUIDConflicts?.contains(current) == true
                 excludedHardwareID = device.excludedHardwareID
             } else if let excluded = device.excludedHardwareID {
                 excludedHardwareID = excluded
@@ -122,7 +126,12 @@ extension ScreenLightDisplayTarget {
             if !isChecked(display), let id = availableID(for: display) {
                 next.displayIDs.append(id)
                 next.displayNames[id] = display.displayLabel
-                if display.identity != DeviceIdentity(uuid: id) { next.identities[id] = display.identity }
+                var identity = display.identity
+                if identity.hardwareID == nil, let uuid = identity.uuid, id != uuid {
+                    // The old key can outlive the in-memory port history across a restart.
+                    identity.excludedHardwareID = identities[uuid]?.hardwareID ?? identity.excludedHardwareID
+                }
+                if identity != DeviceIdentity(uuid: id) { next.identities[id] = identity }
             }
         } else {
             next.displayIDs.removeAll { matches($0, display: display) }
