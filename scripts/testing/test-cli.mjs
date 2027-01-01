@@ -17,6 +17,7 @@ import {
 import {
   DEFAULT_HTML_OUT,
   DEFAULT_MANIFEST_OUT,
+  DEFAULT_NODE_COVERAGE_OUT,
   DEFAULT_RUN_OUT,
   runUnifiedTests,
 } from './runner.mjs'
@@ -54,6 +55,9 @@ Output & Tracking Options:
   --manifest-out <path>       Write pre-run manifest JSON (default on run: ${DEFAULT_MANIFEST_OUT})
   --run-out <path>            Write post-run summary JSON (default on run: ${DEFAULT_RUN_OUT})
   --html-out <path>           Write post-run HTML report (default on run: ${DEFAULT_HTML_OUT})
+  --coverage [scope]          Collect line coverage: all (default if omitted), node, swift, or none
+  --coverage-base <ref>       Git base ref for new/modified business lines comparison (target 85%)
+  --node-coverage-out <path>  Write standalone Node coverage JSON (default when enabled: ${DEFAULT_NODE_COVERAGE_OUT})
   --out <path>                Write diff JSON to <path>
   --renames <map.json>        Optional JSON map of { "oldId": "newId" } for --diff
   --record-changelog <path>   Update cross-commit changelog JSON with the diff
@@ -85,6 +89,9 @@ function parseArgs(argv) {
     htmlOut: null,
     xcresultDir: null,
     l4ArtifactsDir: null,
+    coverage: 'none',
+    coverageBase: null,
+    nodeCoverageOut: null,
     out: null,
     diffBase: null,
     diffHead: null,
@@ -155,6 +162,26 @@ function parseArgs(argv) {
         break
       case '--html-out':
         opts.htmlOut = requireValue(argv, ++i, '--html-out')
+        break
+      case '--coverage': {
+        const next = argv[i + 1]
+        if (next && !next.startsWith('-')) {
+          const val = next.trim().toLowerCase()
+          if (!['all', 'node', 'swift', 'none'].includes(val)) {
+            throw new Error(`Invalid --coverage value ${JSON.stringify(next)}; expected all, node, swift, or none`)
+          }
+          opts.coverage = val
+          i += 1
+        } else {
+          opts.coverage = 'all'
+        }
+        break
+      }
+      case '--coverage-base':
+        opts.coverageBase = requireValue(argv, ++i, '--coverage-base')
+        break
+      case '--node-coverage-out':
+        opts.nodeCoverageOut = requireValue(argv, ++i, '--node-coverage-out')
         break
       case '--out':
         opts.out = requireValue(argv, ++i, '--out')
@@ -274,6 +301,27 @@ function formatRunSummaryText(report) {
       (suite.reason ? ` — ${suite.reason}` : ''),
     )
   }
+  if (report.coverage?.node) {
+    const nc = report.coverage.node
+    const biz = nc.summary.business
+    const pctText = biz.lineCoveragePct === null ? 'uncollected' : `${biz.lineCoveragePct}%`
+    lines.push(
+      `Node coverage [${nc.status}]: ${biz.coveredLines}/${biz.executableLines} business lines (${pctText}, target ${biz.targetPct}%, gap ${biz.gapToTargetPct}%)`,
+    )
+    if (biz.uncollectedCount > 0) {
+      lines.push(`  Uncollected Node modules: ${biz.uncollectedModules.join(', ')}`)
+    }
+    const nl = nc.newBusinessLines
+    if (nl.status === 'not_applicable') {
+      lines.push(`  New Node business lines (${nl.baseRef ?? 'none'}): not_applicable`)
+    } else if (nl.status === 'unavailable') {
+      lines.push(`  New Node business lines (${nl.baseRef ?? 'none'}): unavailable — ${nl.reason ?? ''}`)
+    } else {
+      lines.push(
+        `  New Node business lines (${nl.baseRef}): ${nl.coveredLines}/${nl.executableLines} (${nl.lineCoveragePct}%, target ${nl.targetPct}%, gap ${nl.gapToTargetPct}%)`,
+      )
+    }
+  }
   if (report.artifacts?.jsonReportPath) {
     lines.push(`JSON report: ${report.artifacts.jsonReportPath}`)
   }
@@ -282,6 +330,9 @@ function formatRunSummaryText(report) {
   }
   if (Array.isArray(report.artifacts?.xcresultPaths) && report.artifacts.xcresultPaths.length > 0) {
     lines.push(`Xcode result bundle(s): ${report.artifacts.xcresultPaths.join(', ')}`)
+  }
+  if (report.artifacts?.nodeCoveragePath) {
+    lines.push(`Node coverage JSON: ${report.artifacts.nodeCoveragePath}`)
   }
   return lines.join('\n') + '\n'
 }
@@ -392,6 +443,9 @@ async function handleRun(opts) {
     htmlOut: opts.htmlOut ?? DEFAULT_HTML_OUT,
     xcresultDir: opts.xcresultDir ?? DEFAULT_L4_XCRESULT_DIR,
     l4ArtifactsDir: opts.l4ArtifactsDir ?? DEFAULT_L4_ARTIFACTS_DIR,
+    coverage: opts.coverage,
+    coverageBase: opts.coverageBase,
+    nodeCoverageOut: opts.nodeCoverageOut,
     maxUiRetries: opts.maxUiRetries,
     quiet: opts.quiet || opts.json,
   })

@@ -123,6 +123,28 @@ MADE90 硬件协议与研究文档见：
 
 # 仅本地试构建、签名校验、打包 .zip 与 SHA256SUMS.txt（不提交、不推送、不发布）
 ./scripts/release.sh v0.2.1 --dry-run
+
+# 隔离验收待发布签名 ZIP（校验来源/SHA-256、签名、版本、资源、内置 Node 一致性、零测试入口及独立 --profile 启停）
+node scripts/testing/verify-release-package.mjs \
+  --zip dist/release/v0.2.1/AgentDeck-v0.2.1-macos-arm64.zip \
+  --sha256-file dist/release/v0.2.1/SHA256SUMS.txt \
+  --commit "$(git rev-parse HEAD)" \
+  --source local-dry-run \
+  --expected-version 0.2.1 \
+  --expected-build 233 \
+  --report-out .build/test-results/release-verify.json
+
+# 本机真实验收流程（零成本隔离自检；真实模型调用必须显式传入 --allow-real-models 与预算上限）
+node scripts/testing/run-real-acceptance.mjs \
+  --zip dist/release/v0.2.1/AgentDeck-v0.2.1-macos-arm64.zip \
+  --sha256-file dist/release/v0.2.1/SHA256SUMS.txt \
+  --commit "$(git rev-parse HEAD)" \
+  --source local-dry-run \
+  --expected-version 0.2.1 \
+  --expected-build 233 \
+  --safe-self-check \
+  --report-out .build/test-results/real-acceptance.json \
+  --html-out .build/test-results/real-acceptance.html
 ```
 
 也可在 GitHub Actions 手动触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（`workflow_dispatch`，仅允许从 `main` 触发，构建校验通过后自动更新 `Info.plist` 并 push 回 `main`，再创建 Release）。
