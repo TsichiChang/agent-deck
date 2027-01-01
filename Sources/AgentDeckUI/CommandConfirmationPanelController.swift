@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 public final class CommandConfirmationPanelController: NSObject {
     private let store: DeckStore
+    private let userDefaults: UserDefaults
     private let panelHost: FloatingPanelHost<NSHostingController<AnyView>>
     nonisolated(unsafe) private var intentCancellable: AnyCancellable?
     private var activeIntent: ActionIntent?
@@ -31,16 +32,18 @@ public final class CommandConfirmationPanelController: NSObject {
         panelHost.dismissMonitors.isActive
     }
 
-    public convenience init(store: DeckStore) {
-        self.init(store: store, monitorBackend: LiveDismissMonitorBackend.shared)
+    public convenience init(store: DeckStore, userDefaults: UserDefaults = .standard) {
+        self.init(store: store, userDefaults: userDefaults, monitorBackend: LiveDismissMonitorBackend.shared)
     }
 
     init(
         store: DeckStore,
+        userDefaults: UserDefaults = .standard,
         monitorBackend: any DismissMonitorBackend,
         currentProcessIdentifier: @escaping @Sendable () -> pid_t = { ProcessInfo.processInfo.processIdentifier }
     ) {
         self.store = store
+        self.userDefaults = userDefaults
         self.panelHost = FloatingPanelHost(
             configuration: .spotlightUtility,
             monitorBackend: monitorBackend,
@@ -74,7 +77,7 @@ public final class CommandConfirmationPanelController: NSObject {
             }
         )
 
-        panelHost.contentViewController?.rootView = AnyView(sheet)
+        panelHost.contentViewController?.rootView = AnyView(sheet.defaultAppStorage(userDefaults))
         panelHost.contentViewController?.view.layoutSubtreeIfNeeded()
         let fitting = panelHost.contentViewController?.view.fittingSize ?? NSSize(width: 500, height: 360)
         let size = NSSize(width: max(500, fitting.width), height: max(300, fitting.height))

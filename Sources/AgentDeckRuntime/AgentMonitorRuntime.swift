@@ -677,6 +677,7 @@ public final class AgentMonitorRuntime: @unchecked Sendable {
         public var maxRestartBackoff: Duration
         public var enableT3AcpScan: Bool
         public var maxBufferedSnapshots: Int
+        public var onChildProcessChanged: (@Sendable (Int32?, String?) -> Void)?
 
         public init(
             socketPath: String? = nil,
@@ -685,7 +686,8 @@ public final class AgentMonitorRuntime: @unchecked Sendable {
             initialRestartBackoff: Duration = .milliseconds(500),
             maxRestartBackoff: Duration = .seconds(5),
             enableT3AcpScan: Bool = true,
-            maxBufferedSnapshots: Int = MonitorOptions.defaultMaxBufferedSnapshots
+            maxBufferedSnapshots: Int = MonitorOptions.defaultMaxBufferedSnapshots,
+            onChildProcessChanged: (@Sendable (Int32?, String?) -> Void)? = nil
         ) {
             self.socketPath = socketPath
             self.watchedHarnesses = watchedHarnesses
@@ -694,6 +696,7 @@ public final class AgentMonitorRuntime: @unchecked Sendable {
             self.maxRestartBackoff = maxRestartBackoff
             self.enableT3AcpScan = enableT3AcpScan
             self.maxBufferedSnapshots = max(1, maxBufferedSnapshots)
+            self.onChildProcessChanged = onChildProcessChanged
         }
     }
 
@@ -1097,13 +1100,14 @@ private final class MonitorSubscription: @unchecked Sendable {
             let reason: String
             do {
                 // Stop cannot observe a Process before run() has succeeded.
-                let launched = try lock.withLock {
-                    guard !stopped else { return false }
+                let launchedPID: Int32? = try lock.withLock {
+                    guard !stopped else { return nil }
                     try daemon.start()
                     child = daemon
-                    return true
+                    return daemon.pid
                 }
-                guard launched else { return }
+                guard let launchedPID else { return }
+                options.onChildProcessChanged?(launchedPID, prepared.node.executablePath)
                 let result = await daemon.waitForExit()
                 let daemonDiag = daemon.diagnostics
                 lock.withLock {
@@ -1112,6 +1116,7 @@ private final class MonitorSubscription: @unchecked Sendable {
                     completedDiagnostics.droppedSessionDecodeCount += daemonDiag.droppedSessionDecodeCount
                     completedDiagnostics.oversizedFrameCount += daemonDiag.oversizedFrameCount
                 }
+                options.onChildProcessChanged?(nil, nil)
                 if result.emittedSnapshot { backoff = options.initialRestartBackoff }
                 reason = result.reason
             } catch {
