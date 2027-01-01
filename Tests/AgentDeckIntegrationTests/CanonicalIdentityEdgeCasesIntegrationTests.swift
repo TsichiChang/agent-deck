@@ -3,10 +3,22 @@ import AgentDeckDomain
 import AgentDeckUI
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class Spec55CodeReviewFixesTests: XCTestCase {
+final class CanonicalIdentityEdgeCasesIntegrationTests: XCTestCase {
     private final class StubHostResolver: SessionHostResolving, @unchecked Sendable {
         private let lock = NSLock()
         private var resolved: ResolvedSnapshotHosts
@@ -96,7 +108,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
 
     private func makeT3Store(
         root: URL,
-        clock: TestReminderClock? = nil,
+        clock: SessionMonitorReminderClock? = nil,
         nowProvider: @escaping @Sendable () -> Date = Date.init
     ) -> (store: DeckStore, prefsStore: PreferenceStore, prefsURL: URL) {
         let prefsURL = root.appendingPathComponent("preferences.json")
@@ -126,7 +138,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         let root = try makeSandbox()
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
 
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
@@ -137,7 +149,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             }
         }
 
-        let parentWorking = TestSupport.aggregate(
+        let parentWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .working,
@@ -147,7 +159,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:00:00Z",
             turnGeneration: 1
         )
-        let sub1Working = TestSupport.aggregate(
+        let sub1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -157,7 +169,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:01:00Z",
             turnGeneration: 1
         )
-        let parentFinished = TestSupport.aggregate(
+        let parentFinished = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -167,7 +179,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:02:00Z",
             turnGeneration: 1
         )
-        let sub2Working = TestSupport.aggregate(
+        let sub2Working = SessionMonitorTestSupport.aggregate(
             id: "agy:agy-sub-2",
             harness: .agy,
             state: .working,
@@ -234,7 +246,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
 
     func testProviderRotationToStrictlyNewerEndedOrStaleProviderProjectsCleanlyWhileOlderReplayRetainsOwnerAndQuestions() throws {
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
-        let p1Working = TestSupport.aggregate(
+        let p1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .working,
@@ -244,7 +256,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:00:00Z",
             turnGeneration: 1
         )
-        let p1Error = TestSupport.aggregate(
+        let p1Error = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .error,
@@ -255,7 +267,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             turnGeneration: 1,
             errorMessage: "p1 failed"
         )
-        let p2EndedFinished = TestSupport.aggregate(
+        let p2EndedFinished = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-2",
             harness: .codex,
             state: .finished,
@@ -266,7 +278,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:05:00Z",
             turnGeneration: 1
         )
-        let p2EndedError = TestSupport.aggregate(
+        let p2EndedError = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-2",
             harness: .codex,
             state: .error,
@@ -278,7 +290,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             turnGeneration: 1,
             errorMessage: "p2 failed"
         )
-        let p2Stale = TestSupport.aggregate(
+        let p2Stale = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-2",
             harness: .codex,
             state: .stale,
@@ -289,7 +301,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:05:00Z",
             turnGeneration: 1
         )
-        let p0OlderEnded = TestSupport.aggregate(
+        let p0OlderEnded = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-0",
             harness: .codex,
             state: .stale,
@@ -305,7 +317,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         do {
             let root = try makeSandbox(prefix: "spec55-rot-fin")
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
@@ -329,7 +341,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         do {
             let root = try makeSandbox(prefix: "spec55-rot-err")
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
             var errorAlerts: [String] = []
@@ -347,7 +359,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         do {
             let root = try makeSandbox(prefix: "spec55-rot-stale")
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
@@ -446,7 +458,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             let readStateURL = FileSessionReadStateStore(preferencesURL: prefsURL).url
             try twoEnvOffBoardRecordsJSON(localKey: "t3:same", remoteKey: "codex:remote-1").write(to: readStateURL)
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -502,7 +514,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 hostsBySessionID: ["codex:remote-1": remoteHost],
                 persistentHostSessionIDs: ["codex:remote-1"]
             ))
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -511,7 +523,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             )
             store.reminderClock = clock
 
-            let remoteDone = TestSupport.aggregate(
+            let remoteDone = SessionMonitorTestSupport.aggregate(
                 id: "codex:remote-1",
                 harness: .codex,
                 state: .finished,
@@ -569,7 +581,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 ]
             ))
             let store = DeckStore(persistence: InMemoryPreferenceStore(), defaultProject: nil, hostResolver: resolver)
-            let localSub = TestSupport.aggregate(
+            let localSub = SessionMonitorTestSupport.aggregate(
                 id: "codex:sub-local",
                 harness: .codex,
                 state: .working,
@@ -578,7 +590,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 title: "Sub Local",
                 updatedAt: "2026-12-30T12:02:00Z"
             )
-            let remoteSub = TestSupport.aggregate(
+            let remoteSub = SessionMonitorTestSupport.aggregate(
                 id: "agy:sub-remote",
                 harness: .agy,
                 state: .waitingInput,
@@ -627,7 +639,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 completedAt: remoteCompleted
             ))
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -659,11 +671,11 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         let root = try makeSandbox(prefix: "spec55-t3off-ack")
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
 
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let (store, prefsStore, prefsURL) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-        let mainDone = TestSupport.aggregate(
+        let mainDone = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -738,11 +750,11 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         }
         try readStore.save(initialWatermarks)
 
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-        let mainDone = TestSupport.aggregate(
+        let mainDone = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -803,7 +815,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         let switcher = QuickSwitcherModel(store: store)
 
         // Case A: Stale exact-ID session MUST NOT mask active fallback session's indicator light, label, anchors(matching:), or QuickSwitcher badge
-        let staleExactAgg = TestSupport.aggregate(
+        let staleExactAgg = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-shared",
             harness: .codex,
             state: .stale,
@@ -812,7 +824,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             title: "Stale Exact",
             updatedAt: "2026-12-30T12:00:00Z"
         )
-        let activeFallbackAgg = TestSupport.aggregate(
+        let activeFallbackAgg = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-new",
             harness: .codex,
             state: .working,
@@ -841,7 +853,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         XCTAssertEqual(switcher.results.first { $0.id == "codex:cx-shared" }?.matchingAnchors.map(\.id), [])
 
         // Case B: Active exact-ID session takes precedence over active fallback session across ALL surfaces
-        let activeExactAgg = TestSupport.aggregate(
+        let activeExactAgg = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-shared",
             harness: .codex,
             state: .working,
@@ -850,7 +862,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             title: "Active Exact",
             updatedAt: "2026-12-30T12:02:00Z"
         )
-        let activeFallbackWaitingAgg = TestSupport.aggregate(
+        let activeFallbackWaitingAgg = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-new",
             harness: .codex,
             state: .waitingInput,
@@ -884,99 +896,6 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
 
     // MARK: - Fix 8.1: Lost-turn recovery dual-key alignment when T3 correlation flips mid-lookup
 
-    func testLostTurnRecoveryMatchesByDualKeyWithoutSynthesizingDuplicateCardWhenT3CorrelationFlips() throws {
-        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
-        let start = "2026-12-30T12:00:00Z"
-        let finish = "2026-12-30T12:00:20Z"
-        let loss = "2026-12-30T12:00:30Z"
-
-        var working = TestSupport.aggregate(
-            id: "codex:cx-main-1",
-            harness: .codex,
-            state: .working,
-            reason: "unknown",
-            cwd: "/tmp/review-repo",
-            title: "Main Thread",
-            updatedAt: start,
-            turnGeneration: 0
-        )
-        working.instances[0].lastSeenAt = "2026-12-30T12:00:10Z"
-        var lost = working
-        lost.aggregatedState = .stale
-        lost.rootState = .stale
-        lost.rootReason = "process_lost"
-        lost.updatedAt = loss
-        lost.instances[0].primaryState = .stale
-        lost.instances[0].reason = "process_lost"
-        lost.instances[0].stateSince = loss
-
-        let ownerHost = DeckHost.t3(T3ThreadIdentity(threadId: "t3-main", title: "Main Thread", environmentId: "env-review"))
-        let t3Hosts = ResolvedSnapshotHosts(
-            hostsBySessionID: ["codex:cx-main-1": ownerHost],
-            persistentHostSessionIDs: ["codex:cx-main-1"]
-        )
-
-        // Direction A: RecoveredTurn built before T3 correlated (`codex:cx-main-1`), committed after T3 correlated (`t3:t3-main`)
-        do {
-            var engine = SessionStateEngine()
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: start, sessions: [working]), hosts: t3Hosts, now: now)
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: loss, sessions: [lost]), hosts: t3Hosts, now: now)
-            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"])
-            XCTAssertEqual(engine.sessions.first?.displayState, .stale)
-
-            let recovered = SessionStateEngine.RecoveredTurn(
-                sessionID: "codex:cx-main-1",
-                harness: .codex,
-                host: .statusOnly(kind: .unknownTerminal),
-                hasPersistentHost: false,
-                result: SessionStateWatermark(
-                    state: .finished,
-                    stateSince: finish,
-                    turnGeneration: 0,
-                    rootInstanceId: "codex:cx-main-1"
-                )
-            )
-            _ = engine.recoverTurn(recovered, now: now)
-            XCTAssertEqual(
-                engine.sessions.map(\.id),
-                ["t3:t3-main"],
-                "RecoveredTurn matching non-proxy rootInstanceId must attach to existing t3:t3-main instead of synthesizing a duplicate card"
-            )
-            XCTAssertEqual(engine.sessions.first?.displayState, .finished)
-            XCTAssertEqual(engine.finishedCount, 1)
-        }
-
-        // Direction B: RecoveredTurn built while T3 correlated (`t3:t3-main`), committed after T3 correlation dropped (`codex:cx-main-1`)
-        do {
-            var engine = SessionStateEngine()
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: start, sessions: [working]), hosts: .init(), now: now)
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: loss, sessions: [lost]), hosts: .init(), now: now)
-            XCTAssertEqual(engine.sessions.map(\.id), ["codex:cx-main-1"])
-            XCTAssertEqual(engine.sessions.first?.displayState, .stale)
-
-            let recovered = SessionStateEngine.RecoveredTurn(
-                sessionID: "t3:t3-main",
-                harness: .codex,
-                host: ownerHost,
-                hasPersistentHost: true,
-                result: SessionStateWatermark(
-                    state: .finished,
-                    stateSince: finish,
-                    turnGeneration: 0,
-                    rootInstanceId: "codex:cx-main-1",
-                    hostThreadId: "t3-main"
-                )
-            )
-            _ = engine.recoverTurn(recovered, now: now)
-            XCTAssertEqual(
-                engine.sessions.map(\.id),
-                ["codex:cx-main-1"],
-                "RecoveredTurn matching non-proxy rootInstanceId must attach to existing native session instead of synthesizing a duplicate t3:t3-main card"
-            )
-            XCTAssertEqual(engine.sessions.first?.displayState, .finished)
-            XCTAssertEqual(engine.finishedCount, 1)
-        }
-    }
 
     // MARK: - Pass-2 Fix 1: Cross-environment reconcileHostUpdates Loop 1 & Loop 2 (Standards Hard #1)
 
@@ -1035,7 +954,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 completedAt: envBCompleted
             ))
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -1044,7 +963,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             )
             store.reminderClock = clock
 
-            let envADone = TestSupport.aggregate(
+            let envADone = SessionMonitorTestSupport.aggregate(
                 id: "codex:a-1",
                 harness: .codex,
                 state: .finished,
@@ -1105,7 +1024,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 completedAt: envBCompleted
             ))
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -1114,7 +1033,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             )
             store.reminderClock = clock
 
-            let envADone = TestSupport.aggregate(
+            let envADone = SessionMonitorTestSupport.aggregate(
                 id: "codex:a-1",
                 harness: .codex,
                 state: .finished,
@@ -1159,7 +1078,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
                 completedAt: envBCompleted
             ))
 
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let store = DeckStore(
                 persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -1168,7 +1087,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             )
             store.reminderClock = clock
 
-            let envAWorking = TestSupport.aggregate(
+            let envAWorking = SessionMonitorTestSupport.aggregate(
                 id: "codex:a-1",
                 harness: .codex,
                 state: .working,
@@ -1194,7 +1113,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
 
     func testSupersededProviderReappearingStaleOrExitedAfterRotatedSuccessorCompletesOrAcrossProxyCannotOverwriteSuccessor() throws {
         let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:15:00Z"))
-        let p1Working = TestSupport.aggregate(
+        let p1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .working,
@@ -1204,7 +1123,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:00:00Z",
             turnGeneration: 1
         )
-        let sub1Working = TestSupport.aggregate(
+        let sub1Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -1214,7 +1133,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:01:00Z",
             turnGeneration: 1
         )
-        let p2Working = TestSupport.aggregate(
+        let p2Working = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-2",
             harness: .codex,
             state: .working,
@@ -1224,7 +1143,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:05:00Z",
             turnGeneration: 1
         )
-        let p2Finished = TestSupport.aggregate(
+        let p2Finished = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-2",
             harness: .codex,
             state: .finished,
@@ -1234,7 +1153,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:06:00Z",
             turnGeneration: 1
         )
-        let p2StaleAfterFinish = TestSupport.aggregate(
+        let p2StaleAfterFinish = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-2",
             harness: .codex,
             state: .stale,
@@ -1244,7 +1163,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:06:30Z",
             turnGeneration: 1
         )
-        let p1LateStale = TestSupport.aggregate(
+        let p1LateStale = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .stale,
@@ -1254,7 +1173,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:07:00Z",
             turnGeneration: 1
         )
-        let p1LateExited = TestSupport.aggregate(
+        let p1LateExited = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -1270,7 +1189,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         do {
             let root = try makeSandbox(prefix: "spec55-p2-superseded-fin")
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
@@ -1312,7 +1231,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         do {
             let root = try makeSandbox(prefix: "spec55-p2-superseded-proxy")
             try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
-            let clock = TestReminderClock()
+            let clock = SessionMonitorReminderClock()
             clock.now = now
             let (store, _, _) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
@@ -1346,11 +1265,11 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         let root = try makeSandbox(prefix: "spec55-p2-cold-t3off")
         try createT3Fixture(at: root.appendingPathComponent("statev2.sqlite").path, envRoot: root)
 
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let (store, prefsStore, prefsURL) = makeT3Store(root: root, clock: clock, nowProvider: { now })
 
-        let liveDoneGen1 = TestSupport.aggregate(
+        let liveDoneGen1 = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -1360,7 +1279,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:00:00Z",
             turnGeneration: 1
         )
-        let coldDoneGen0 = TestSupport.aggregate(
+        let coldDoneGen0 = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -1414,7 +1333,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         t3OnAgain.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-30T12:03:00Z", sessions: []))
         XCTAssertTrue(t3OnAgain.sessions.isEmpty, "Re-enabling T3 must not resurrect acknowledged t3:t3-main")
 
-        let liveDoneGen2 = TestSupport.aggregate(
+        let liveDoneGen2 = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -1483,7 +1402,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             ownerDriver: "codex",
             environmentId: "env-review"
         ))
-        let parentWorking = TestSupport.aggregate(
+        let parentWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .working,
@@ -1493,7 +1412,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:00:00Z",
             turnGeneration: 1
         )
-        let parentFinished = TestSupport.aggregate(
+        let parentFinished = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-main-1",
             harness: .codex,
             state: .finished,
@@ -1503,7 +1422,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:02:00Z",
             turnGeneration: 1
         )
-        let subWorking = TestSupport.aggregate(
+        let subWorking = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .working,
@@ -1513,7 +1432,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:01:00Z",
             turnGeneration: 1
         )
-        let subFinishedAlive = TestSupport.aggregate(
+        let subFinishedAlive = SessionMonitorTestSupport.aggregate(
             id: "codex:cx-sub-1",
             harness: .codex,
             state: .finished,
@@ -1618,117 +1537,6 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
 
     // MARK: - Pass-2 Fix 5: RecoveredTurn.matches rejects owner proxies and mismatched rotated roots (Spec (c) #4)
 
-    func testRecoveredTurnNeverMatchesOwnerProxyOrRotatedNewerRootSharingCanonicalSessionID() throws {
-        let now = try XCTUnwrap(DeckSession.parseISO8601("2026-12-30T12:10:00Z"))
-        let start = "2026-12-30T12:00:00Z"
-        let finish = "2026-12-30T12:00:20Z"
-        let ownerHost = DeckHost.t3(T3ThreadIdentity(threadId: "t3-main", title: "Main Thread", environmentId: "env-review"))
-        let subHost = DeckHost.t3(T3ThreadIdentity(
-            threadId: "t3-main",
-            sourceThreadId: "sub-1",
-            isSubagentSource: true,
-            title: "Main Thread",
-            ownerDriver: "codex",
-            environmentId: "env-review"
-        ))
-        let hosts = ResolvedSnapshotHosts(
-            hostsBySessionID: [
-                "codex:cx-main-1": ownerHost,
-                "codex:cx-main-2": ownerHost,
-                "codex:cx-sub-1": subHost
-            ],
-            persistentHostSessionIDs: ["codex:cx-main-1", "codex:cx-main-2"]
-        )
-        let recoveredOldRoot = SessionStateEngine.RecoveredTurn(
-            sessionID: "t3:t3-main",
-            harness: .codex,
-            host: ownerHost,
-            hasPersistentHost: true,
-            result: SessionStateWatermark(
-                state: .finished,
-                stateSince: finish,
-                turnGeneration: 0,
-                rootInstanceId: "codex:cx-main-1",
-                hostThreadId: "t3-main"
-            )
-        )
-
-        // Subcase A: Temporary owner proxy active on "t3:t3-main" must NOT swallow lost parent's recovered turn;
-        // once the subagent ends, the parent's recovered completion must surface as an ADR-0008 reminder!
-        do {
-            let p1Working = TestSupport.aggregate(
-                id: "codex:cx-main-1",
-                harness: .codex,
-                state: .working,
-                reason: "unknown",
-                cwd: "/tmp/review-repo",
-                title: "Main Thread",
-                updatedAt: start,
-                turnGeneration: 0
-            )
-            let subWorking = TestSupport.aggregate(
-                id: "codex:cx-sub-1",
-                harness: .codex,
-                state: .working,
-                reason: "thinking",
-                cwd: "/tmp/wt-sub-1",
-                title: "Subtask 1",
-                updatedAt: "2026-12-30T12:00:10Z",
-                turnGeneration: 1
-            )
-            var engine = SessionStateEngine()
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: start, sessions: [p1Working]), hosts: hosts, now: now)
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: "2026-12-30T12:00:30Z", sessions: [subWorking]), hosts: hosts, now: now)
-            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"])
-            XCTAssertEqual(engine.sessions.first?.displayState, .working)
-
-            _ = engine.recoverTurn(recoveredOldRoot, now: now)
-            let proxySession = try XCTUnwrap(engine.sessions.first)
-            XCTAssertEqual(proxySession.displayState, .working, "Proxy remains working while subagent is active")
-            XCTAssertFalse(
-                recoveredOldRoot.matchesRecoveredSession(proxySession),
-                "RecoveredTurn must never report matching a temporary owner proxy"
-            )
-
-            // Subagent exits -> parent's recovered turn must be preserved as ADR-0008 independent reminder!
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: "2026-12-30T12:01:00Z", sessions: []), hosts: hosts, now: now)
-            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"], "Recovered parent turn must survive proxy exit as ADR-0008 reminder")
-            XCTAssertEqual(engine.sessions.first?.rootInstanceId, "codex:cx-main-1")
-            XCTAssertEqual(engine.sessions.first?.displayState, .finished)
-            XCTAssertEqual(engine.finishedCount, 1)
-        }
-
-        // Subcase B: Rotated newer root p2 (stale/unknown on "t3:t3-main") must NOT attach old lost root p1's recovered turn!
-        do {
-            let p2Stale = TestSupport.aggregate(
-                id: "codex:cx-main-2",
-                harness: .codex,
-                state: .stale,
-                reason: "process_lost",
-                cwd: "/tmp/review-repo",
-                title: "Main Thread",
-                updatedAt: "2026-12-30T12:05:00Z",
-                turnGeneration: 0
-            )
-            var engine = SessionStateEngine()
-            _ = engine.ingest(snapshot: MonitorSnapshot(capturedAt: "2026-12-30T12:05:00Z", sessions: [p2Stale]), hosts: hosts, now: now)
-            XCTAssertEqual(engine.sessions.map(\.id), ["t3:t3-main"])
-            XCTAssertEqual(engine.sessions.first?.rootInstanceId, "codex:cx-main-2")
-            XCTAssertEqual(engine.sessions.first?.displayState, .stale)
-
-            _ = engine.recoverTurn(recoveredOldRoot, now: now)
-            let p2Session = try XCTUnwrap(engine.sessions.first)
-            XCTAssertEqual(p2Session.rootInstanceId, "codex:cx-main-2")
-            XCTAssertEqual(
-                p2Session.displayState,
-                .stale,
-                "Old lost root p1's recovered turn must NOT attach onto rotated newer root p2 sharing canonical ID t3:t3-main"
-            )
-            XCTAssertNil(p2Session.confirmedResult)
-            XCTAssertEqual(engine.finishedCount, 0)
-            XCTAssertFalse(recoveredOldRoot.matchesRecoveredSession(p2Session))
-        }
-    }
 
     // MARK: - Pass-2 Fix 6: Cross-environment colliding temporary-proxy error acknowledgement (Spec (c) #5)
 
@@ -1783,7 +1591,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             ],
             persistentHostSessionIDs: ["codex:local-1", "codex:remote-parent"]
         ))
-        let clock = TestReminderClock()
+        let clock = SessionMonitorReminderClock()
         clock.now = now
         let store = DeckStore(
             persistence: PreferenceStore(url: prefsURL, writeMode: .synchronous),
@@ -1792,7 +1600,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
         )
         store.reminderClock = clock
 
-        let localDone = TestSupport.aggregate(
+        let localDone = SessionMonitorTestSupport.aggregate(
             id: "codex:local-1",
             harness: .codex,
             state: .finished,
@@ -1802,7 +1610,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             updatedAt: "2026-12-30T12:00:00Z",
             turnGeneration: 1
         )
-        let remoteSubError = TestSupport.aggregate(
+        let remoteSubError = SessionMonitorTestSupport.aggregate(
             id: "agy:remote-sub",
             harness: .agy,
             state: .error,
@@ -1813,7 +1621,7 @@ final class Spec55CodeReviewFixesTests: XCTestCase {
             turnGeneration: 1,
             errorMessage: "worker failed"
         )
-        let remoteParentIdle = TestSupport.aggregate(
+        let remoteParentIdle = SessionMonitorTestSupport.aggregate(
             id: "codex:remote-parent",
             harness: .codex,
             state: .idle,

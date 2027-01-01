@@ -2,10 +2,22 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import AgentDeckUI
 import Foundation
+import AgentDeckTestSupport
 import XCTest
 
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
 @MainActor
-final class MonitorLifecycleTests: XCTestCase {
+final class MonitorLifecycleIntegrationTests: XCTestCase {
     private func makeService(script: String, executable: String = "/bin/sh") throws -> SupervisedAgentMonitorService {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let source = root.appendingPathComponent("source")

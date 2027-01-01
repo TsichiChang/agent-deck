@@ -3,9 +3,21 @@
 @testable import AgentDeckUI
 import Foundation
 import SQLite3
+import AgentDeckTestSupport
 import XCTest
 
-final class OpenClawHermesHostBaselineTests: XCTestCase {
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+    static let pi = TestHarnessFixtures.pi
+    static let dsh = TestHarnessFixtures.dsh
+    static let dshDesktop = TestHarnessFixtures.dshDesktop
+    static let openclaw = TestHarnessFixtures.openclaw
+    static let hermes = TestHarnessFixtures.hermes
+}
+
+final class OpenClawHermesHostBaselineIntegrationTests: XCTestCase {
     // MARK: - Slice 1: Runtime Catalog Metadata, DeckStore Projection & Restart Reminder
 
     @MainActor
@@ -670,7 +682,7 @@ final class OpenClawHermesHostBaselineTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
         try Data("env-t25\n".utf8).write(to: userdataDir.appendingPathComponent("environment-id"))
-        try TestSupport.createT3StateV2Fixture(at: userdataDir.appendingPathComponent("statev2.sqlite").path)
+        try SessionMonitorTestSupport.createT3StateV2Fixture(at: userdataDir.appendingPathComponent("statev2.sqlite").path)
 
         let codexDBPath = sandbox.appendingPathComponent("state_5.sqlite").path
         try Self.createCodexState5Fixture(at: codexDBPath)
