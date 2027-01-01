@@ -3,7 +3,6 @@ import { spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createConnection } from 'node:net'
 import { PassThrough } from 'node:stream'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
@@ -12,6 +11,11 @@ import { fileURLToPath } from 'node:url'
 import { HARNESSES, SCAN_HARNESSES, serve } from '../../Vendor/agent-monitor/src/host.js'
 import { sendOnce } from '../../Vendor/agent-monitor/src/transport.js'
 import { apply as observeDSH } from '../../Vendor/agent-monitor/src/adapters/dsh.js'
+import {
+  createTempDir,
+  registerChildCleanup,
+  startInProcessServer,
+} from './fixtures/monitor-harness.mjs'
 
 // This test process writes only to the private sockets created below.
 delete process.env.AGENT_MONITOR_DISABLED
@@ -32,11 +36,7 @@ async function startMonitor(t, mode, claudeScript) {
     env: { HOME: home, PATH: home + ':/bin:/usr/bin', AGENT_MONITOR_SOCKET: mode === 'serve' ? path : undefined },
   })
   const exit = once(child, 'close')
-  t.after(async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-    await exit
-    await rm(home, { recursive: true, force: true })
-  })
+  registerChildCleanup(t, child, exit, home)
   let errors = ''
   child.stderr.on('data', chunk => { errors += chunk })
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
@@ -148,21 +148,9 @@ for (const mode of ['serve', 'daemon']) {
 
 test('serve displays a confirmed session before sync_end or a timer tick', { timeout: 3000 }, async t => {
   t.mock.timers.enable({ apis: ['setInterval'] })
-  const home = await mkdtemp('/tmp/agent-slow-scan-')
-  const path = home + '/ingest.sock'
-  const parentInput = new PassThrough()
-  const output = new PassThrough()
-  const lines = createInterface({ input: output })[Symbol.asyncIterator]()
-  const serving = serve({ path, parentInput, output })
-  t.after(async () => {
-    parentInput.end()
-    await serving
-    output.end()
-    await rm(home, { recursive: true, force: true })
-  })
-  assert.deepEqual(JSON.parse((await lines.next()).value).sessions, [])
-  const socket = createConnection(path)
-  t.after(() => socket.destroy())
+  const server = await startInProcessServer(t, { prefix: '/tmp/agent-slow-scan-' })
+  assert.deepEqual((await server.nextSnapshot()).sessions, [])
+  const socket = server.connect()
   const batch = { sync_id: 'slow', reason: 'bootstrap', scope: 'full' }
   const frames = [
     { type: 'adapter.sync_start', payload: batch },
@@ -174,7 +162,7 @@ test('serve displays a confirmed session before sync_end or a timer tick', { tim
       ...source, ...frame, protocol_version: '1.0', event_id: frame.type, occurred_at: new Date().toISOString(),
     }) + '\n')
   }
-  const { sessions } = JSON.parse((await lines.next()).value)
+  const { sessions } = await server.nextSnapshot()
   assert.equal(sessions[0].root_instance_id, 'claude:first')
 })
 
@@ -192,9 +180,6 @@ echo '${rows('waiting')}'
 })
 
 test('a blocked consumer receives only the latest snapshot on drain', { timeout: 5000 }, async t => {
-  const home = await mkdtemp('/tmp/agent-deck-output-')
-  const path = home + '/ingest.sock'
-  const parentInput = new PassThrough()
   const output = new EventEmitter()
   const seen = []
   const ready = Promise.withResolvers()
@@ -203,14 +188,9 @@ test('a blocked consumer receives only the latest snapshot on drain', { timeout:
     ready.resolve()
     return false
   }
-  const serving = serve({ path, parentInput, output })
-  t.after(async () => {
-    parentInput.end()
-    await serving
-    await rm(home, { recursive: true, force: true })
-  })
-  await Promise.race([ready.promise, serving])
-  const socket = createConnection(path)
+  const server = await startInProcessServer(t, { prefix: '/tmp/agent-deck-output-', output })
+  await Promise.race([ready.promise, server.serving])
+  const socket = server.connect()
   const closed = once(socket, 'close')
   const lines = ['turn.started', 'turn.ended'].map(type => JSON.stringify({
     ...source, protocol_version: '1.0', event_id: type, type, instance_id: 'claude:1',
@@ -222,10 +202,9 @@ test('a blocked consumer receives only the latest snapshot on drain', { timeout:
   output.emit('drain')
   assert.equal(seen.length, 2)
   assert.equal(seen[1][0].aggregated_state, 'finished')
-  parentInput.end()
-  await serving
+  await server.stop()
   assert.equal(output.listenerCount('drain'), 0)
-  assert(!existsSync(path))
+  assert(!existsSync(server.path))
 })
 
 test('parent EOF cancels an in-flight CLI scan', { timeout: 5000 }, async t => {
@@ -277,7 +256,7 @@ test('CLI scan groups its snapshots and watch still reports initial failures', {
 })
 
 test('an already closed parent cannot leave an orphaned listener', { timeout: 3000 }, async t => {
-  const home = await mkdtemp('/tmp/agent-deck-closed-')
+  const home = await createTempDir(t, '/tmp/agent-deck-closed-')
   const path = home + '/ingest.sock'
   const parentInput = new PassThrough()
   parentInput.resume()
@@ -289,7 +268,6 @@ test('an already closed parent cannot leave an orphaned listener', { timeout: 30
   t.after(async () => {
     parentInput.emit('close')
     await serving
-    await rm(home, { recursive: true, force: true })
   })
   const stopped = await Promise.race([serving.then(() => true), delay(500, false, { ref: false })])
   assert.equal(stopped, true)
@@ -314,11 +292,7 @@ test('daemon accepts --no-t3-acp and AGENTDECK_T3_ACP_SCAN=0 to disable T3 ACP s
     const exit = once(child, 'close')
     let stderr = ''
     child.stderr.on('data', chunk => { stderr += chunk })
-    t.after(async () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-      await exit
-      await rm(home, { recursive: true, force: true })
-    })
+    registerChildCleanup(t, child, exit, home)
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
     const first = await lines.next()
     assert(!first.done, 'Daemon exited early: ' + stderr)
@@ -329,8 +303,7 @@ test('daemon accepts --no-t3-acp and AGENTDECK_T3_ACP_SCAN=0 to disable T3 ACP s
 })
 
 test('setup-rpc redacts DSH profile secrets across inspect, plan and apply', { timeout: 5000 }, async t => {
-  const home = await mkdtemp('/tmp/agent-deck-rpc-')
-  t.after(() => rm(home, { recursive: true, force: true }))
+  const home = await createTempDir(t, '/tmp/agent-deck-rpc-')
   const dshDir = home + '/.dsh/profiles/web'
   const { mkdir } = await import('node:fs/promises')
   await mkdir(dshDir, { recursive: true })
