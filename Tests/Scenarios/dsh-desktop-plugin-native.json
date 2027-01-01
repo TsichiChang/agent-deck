@@ -1,0 +1,593 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "dsh-desktop-plugin-native",
+  "title": "DSH Desktop plugin native event replay across all observable states, boundaries, and no-guessing signals",
+  "description": "Drives the real bundled Vendor/agent-monitor/src/adapters/dsh.js plugin in profile='desktop' with zero Web input. Verifies dsh-desktop: session prefix, idle, historical marker ignoring, working, waiting_input (user_question + duplicate dedup), gateway error preservation, finished, stale turn ignoring, read confirmation, unknown error, unobservable signal no-guessing, and observation_lost on unexpected disconnect.",
+  "harness": "dsh-desktop",
+  "entryMethod": "plugin",
+  "entryPoint": "dsh_desktop_plugin",
+  "dshProfiles": ["desktop"],
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "statusOnly",
+    "workspacePath": "/workspace/dsh-demo",
+    "supportsJump": false
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T10:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "dsh-desktop:sess-desktop-01",
+      "instanceId": "dsh-desktop:sess-desktop-01",
+      "harness": "dsh-desktop",
+      "title": "DSH Desktop Native Session",
+      "cwd": "/workspace/dsh-demo",
+      "workspaceRoot": "/workspace/dsh-demo",
+      "adapterId": "dsh-desktop-plugin",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "statusOnly",
+        "workspacePath": "/workspace/dsh-demo",
+        "supportsJump": false
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "desktop-turn-1",
+      "sessionId": "dsh-desktop:sess-desktop-01",
+      "turnGeneration": 1,
+      "label": "Turn 1: working -> user_question (duplicate + gateway error) -> working -> finished -> stale turn ignored -> read confirmed",
+      "expectedOutcome": "read_confirmed"
+    },
+    {
+      "turnId": "desktop-turn-2",
+      "sessionId": "dsh-desktop:sess-desktop-01",
+      "turnGeneration": 2,
+      "label": "Turn 2: working -> turn/end unknown reason -> error",
+      "expectedOutcome": "error"
+    },
+    {
+      "turnId": "desktop-turn-3",
+      "sessionId": "dsh-desktop:sess-desktop-01",
+      "turnGeneration": 3,
+      "label": "Turn 3: working -> disconnect observation_lost -> reconnect -> disposed",
+      "expectedOutcome": "disposed"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "desktop-agent-created-idle",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Desktop plugin receives agent/created (status=idle) and emits dsh-desktop:sess-desktop-01; zero Web session created",
+      "advanceMs": 0,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "agent_created",
+          "sessionId": "sess-desktop-01",
+          "status": "idle",
+          "firstLiveSeq": 2,
+          "header": {
+            "cwd": "/workspace/dsh-demo"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "absentSessionIds": ["dsh:sess-desktop-01"],
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "harness": "dsh-desktop",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "blindSpots": ["background_tasks", "transient_retry", "process_liveness"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "harness": "dsh-desktop",
+          "displayState": "idle",
+          "hostKind": "observer",
+          "supportsJump": false,
+          "supportsHostActions": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "desktop-historical-markers-ignored",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "No-guessing boundary: turn/end with reason.kind='forked' or 'interrupted' closes historical turns only and does NOT guess finished or produce reminders",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "sess-desktop-01",
+          "seq": 2,
+          "turn": 1,
+          "reasonKind": "forked"
+        },
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "sess-desktop-01",
+          "seq": 3,
+          "turn": 1,
+          "reasonKind": "interrupted"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "idle",
+          "rootState": "idle"
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "desktop-turn-1-start",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Live turn/start transitions Desktop session to working",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_start",
+          "sessionId": "sess-desktop-01",
+          "seq": 4,
+          "turn": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "working",
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "desktop-unknown-events-no-guessing",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "No-guessing boundary: unknown session/gateway events (background/retry/custom) do NOT fabricate waiting_input or error",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "session_event_raw",
+          "sessionId": "sess-desktop-01",
+          "seq": 5,
+          "eventType": "background/job_started",
+          "data": { "job": "index" }
+        },
+        {
+          "profile": "desktop",
+          "kind": "gateway_pending",
+          "events": [
+            { "agentId": "sess-desktop-01", "event": "unknown/custom-prompt" }
+          ],
+          "expectedFrames": 0
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "desktop-question-requested",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Duplicate user-questions/request entries deduplicate to a single user_question blocker in waiting_input",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "gateway_pending",
+          "events": [
+            { "agentId": "sess-desktop-01", "event": "user-questions/request" },
+            { "agentId": "sess-desktop-01", "event": "user-questions/request" }
+          ],
+          "expectedFrames": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "user_question",
+          "pendingBlockerCount": 1,
+          "pendingBlockerKinds": ["user_question"]
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "pendingCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "notificationCountTotal": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "desktop-gateway-error-preserves-question",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "No-guessing boundary: temporary typertGateway exception preserves active user_question blocker",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "gateway_error",
+          "message": "Simulated desktop host IPC hiccup"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "user_question",
+          "pendingBlockerCount": 1,
+          "pendingBlockerKinds": ["user_question"]
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "notificationCountTotal": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "desktop-question-answered-resumes-working",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Answering question clears user-questions/request and resumes working",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "gateway_pending",
+          "events": [],
+          "expectedFrames": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "runningCount": 1,
+          "pendingCount": 0,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "desktop-turn-1-completed",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 1 completes normally -> finished with unread reminder and 1 notification",
+      "advanceMs": 3000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "sess-desktop-01",
+          "seq": 6,
+          "turn": 1,
+          "reasonKind": "completed"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "lifecycle": "alive",
+          "completionRead": false
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "finishedCount": 1,
+          "inAttentionQueue": true,
+          "notificationCountTotal": 2,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "desktop-stale-turn-ignored",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "No-guessing boundary: out-of-order stale turn/end (turn < row.turn) and duplicate settlement for already-settled turn are ignored without overwriting finished or re-notifying",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "sess-desktop-01",
+          "seq": 7,
+          "turn": 0,
+          "reasonKind": "error",
+          "expectNoFrame": true
+        },
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "sess-desktop-01",
+          "seq": 8,
+          "turn": 1,
+          "reasonKind": "completed",
+          "expectNoFrame": true
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "finished",
+          "rootReason": "turn_completed",
+          "stateSinceMatchesStep": "desktop-turn-1-completed"
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "notificationCountTotal": 2,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "desktop-turn-1-read-confirmed",
+      "turnId": "desktop-turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "sessionStatus.follow confirms Desktop turn 1 read -> completion_read=true, preserves state_since, clears reminder",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "session_read_status",
+          "frameType": "changed",
+          "state": {
+            "sessionId": "sess-desktop-01",
+            "completedTurn": 1,
+            "readTurn": 1
+          },
+          "expectedFrames": 1
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "finished",
+          "completionRead": true,
+          "stateSinceMatchesStep": "desktop-turn-1-completed"
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "finishedCount": 0,
+          "inAttentionQueue": false,
+          "notificationCountTotal": 2,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "desktop-turn-2-start",
+      "turnId": "desktop-turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 starts running on Desktop",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_start",
+          "sessionId": "sess-desktop-01",
+          "seq": 9,
+          "turn": 2
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working",
+          "turnGeneration": 2
+        }
+      }
+    },
+    {
+      "stepId": "desktop-turn-2-unknown-error",
+      "turnId": "desktop-turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "turn/end with unrecognized reason.kind ('timeout') maps to error (unknown) and raises unread error alert",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_end",
+          "sessionId": "sess-desktop-01",
+          "seq": 10,
+          "turn": 2,
+          "reasonKind": "timeout"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "unknown"
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "errorCount": 1,
+          "inAttentionQueue": true,
+          "notificationCountTotal": 3,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "desktop-turn-3-start",
+      "turnId": "desktop-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 3 starts running before unexpected disconnect",
+      "advanceMs": 2000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "turn_start",
+          "sessionId": "sess-desktop-01",
+          "seq": 11,
+          "turn": 3
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working",
+          "turnGeneration": 3
+        }
+      }
+    },
+    {
+      "stepId": "desktop-disconnect-observation-lost",
+      "turnId": "desktop-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Unexpected Desktop plugin disconnect starts reconnect grace window",
+      "advanceMs": 0,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "disconnect_plugin"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working"
+        }
+      }
+    },
+    {
+      "stepId": "desktop-disconnect-grace-elapsed",
+      "turnId": "desktop-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "No-guessing boundary: advancing past 5000ms reconnect grace marks Desktop session stale (adapter_disconnected / observation_lost) instead of guessing finished or idle",
+      "advanceMs": 6000,
+      "tickAfterEvents": true,
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected"
+        },
+        "store": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "displayState": "stale",
+          "hasUnseenFinished": false
+        }
+      }
+    },
+    {
+      "stepId": "desktop-reconnect-sync",
+      "turnId": "desktop-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "Desktop plugin reconnects and restores active working snapshot",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "reconnect_plugin"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "aggregatedState": "working",
+          "lifecycle": "alive"
+        }
+      }
+    },
+    {
+      "stepId": "desktop-agent-disposed",
+      "turnId": "desktop-turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "agent/disposed cleanly ends Desktop session instance with lifecycle='ended' and reason='exited'",
+      "advanceMs": 1000,
+      "dshEvents": [
+        {
+          "profile": "desktop",
+          "kind": "agent_disposed",
+          "sessionId": "sess-desktop-01"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "dsh-desktop:sess-desktop-01",
+          "lifecycle": "ended",
+          "rootReason": "exited"
+        }
+      }
+    }
+  ]
+}
