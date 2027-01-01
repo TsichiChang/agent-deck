@@ -513,7 +513,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     package func shutdown() {
         hideFirstCloseHint()
         closePanel()
-        lightBar.update(nil)
+        lightBar.stop()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 

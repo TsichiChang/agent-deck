@@ -317,6 +317,25 @@ final class TestReminderClock: ReminderClock {
         }
     }
 
+    private(set) var elapsed = Duration.zero
+    private var timers: [UUID: (Duration, @MainActor @Sendable () -> Void)] = [:]
+
+    // Advancing time moves both clocks. Setting now directly simulates wall-clock adjustments.
+    func advance(by seconds: TimeInterval) {
+        elapsed += .seconds(seconds)
+        now.addTimeInterval(seconds)
+        for (id, timer) in timers where timer.0 <= elapsed {
+            timers.removeValue(forKey: id)
+            timer.1()
+        }
+    }
+
+    func schedule(after duration: Duration, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let id = UUID()
+        timers[id] = (elapsed + duration, action)
+        return AnyCancellable { [weak self] in self?.timers[id] = nil }
+    }
+
     func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
         let id = UUID()
         alarms[id] = (date, action)

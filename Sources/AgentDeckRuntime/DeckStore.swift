@@ -6,6 +6,7 @@ import Foundation
 protocol ReminderClock {
     var now: Date { get }
     func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
+    func schedule(after duration: Duration, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
 }
 
 private struct SystemReminderClock: ReminderClock {
@@ -17,6 +18,16 @@ private struct SystemReminderClock: ReminderClock {
         timer.setEventHandler { MainActor.assumeIsolated { action() } }
         timer.resume()
         return AnyCancellable { timer.cancel() }
+    }
+
+    func schedule(after duration: Duration, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
+        let deadline = ContinuousClock.now.advanced(by: duration)
+        let task = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            action()
+        }
+        return AnyCancellable { task.cancel() }
     }
 }
 
@@ -751,8 +762,7 @@ public final class DeckStore: ObservableObject {
     public var harnessCounts: [DeckHarness: Int] { boardState.harnessCounts }
     public var selection: DeckSession? { boardState.selection }
     public func previewMenuBarLight(_ state: AmbientStateKey, duration: Duration = .seconds(3)) {
-        let deadline = reminderClock.now.addingTimeInterval(duration / .seconds(1))
-        menuBarPreviewTimer = reminderClock.schedule(at: deadline) { [weak self] in
+        menuBarPreviewTimer = reminderClock.schedule(after: duration) { [weak self] in
             guard let self else { return }
             self.menuBarPreviewTimer = nil
             self.screenLightTrial = nil

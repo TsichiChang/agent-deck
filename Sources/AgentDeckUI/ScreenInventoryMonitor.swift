@@ -80,7 +80,9 @@ package final class ScreenInventoryMonitor: ObservableObject {
     private let readEnvironment: @MainActor () -> ScreenEnvironment
     private let readPresentation: @MainActor () -> (pid_t?, Bool)
     private let readWindows: @MainActor () -> [NSDictionary]?
-    private var confirmedFullScreenWindows: ScreenEnvironment.FullScreenWindows = [:]
+    private var conflicts = ScreenIdentityConflicts()
+    private var fullScreenHistory = ScreenFullScreenHistory()
+    private var sampleRetry: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
     private weak var store: DeckStore?
 
@@ -99,7 +101,9 @@ package final class ScreenInventoryMonitor: ObservableObject {
         self.readPresentation = readPresentation
         self.readWindows = readWindows
         self.readEnvironment = readEnvironment
-        let environment = ScreenEnvironment.sample(readEnvironment)
+        var environment = ScreenEnvironment.sample(readEnvironment)
+        conflicts.observe(&environment.displays)
+        fullScreenHistory.observe(in: &environment, hide: false, presentation: readPresentation(), readWindows: readWindows)
         self.environment = environment
         layout = ScreenLightLayout(environment: environment, selection: .primary)
         observe(NSApplication.didChangeScreenParametersNotification, in: .default)
@@ -110,13 +114,20 @@ package final class ScreenInventoryMonitor: ObservableObject {
         // Space changes can precede the end of a transition. Recheck once after
         // the burst, when the frontmost app and window bounds have settled.
         let workspace = NSWorkspace.shared.notificationCenter
-        workspace.publisher(for: NSWorkspace.didActivateApplicationNotification)
-            .merge(with: workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
+        let presentationChanges = workspace.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .map { _ in () }
             .merge(with: NSApplication.shared.publisher(for: \.currentSystemPresentationOptions, options: [.new]).map { _ in () })
+        presentationChanges.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, readPresentation().1 else { return }
+                refresh()
+            }
+            .store(in: &cancellables)
+        presentationChanges
+            .merge(with: workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification).map { _ in () })
             .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
-                guard let self, hideInFullScreen else { return }
+                guard let self, hideInFullScreen || fullScreenHistory.needsObservation(readPresentation()) else { return }
                 refresh()
             }
             .store(in: &cancellables)
@@ -129,18 +140,22 @@ package final class ScreenInventoryMonitor: ObservableObject {
             .store(in: &cancellables)
     }
 
-    private func currentEnvironment() -> ScreenEnvironment {
+    private func currentEnvironment(allowRetry: Bool = true) -> ScreenEnvironment {
+        sampleRetry?.cancel()
+        sampleRetry = nil
         var next = ScreenEnvironment.sample(readEnvironment)
-        if hideInFullScreen, !next.reduceTransparency, !next.displays.isEmpty {
-            let (pid, fullScreen) = readPresentation()
-            next.updateFullScreenWindows(readWindows() ?? [], frontmostPID: pid, fullScreen: fullScreen,
-                                         previous: confirmedFullScreenWindows)
-            confirmedFullScreenWindows = next.fullScreenWindows
-        } else if !confirmedFullScreenWindows.isEmpty {
-            // Sampling is paused. Keep evidence for connected desktops, but never
-            // hide a strip until the visible windows have been checked again.
-            let desktops = Set(next.displays.map(\.desktopID))
-            confirmedFullScreenWindows = confirmedFullScreenWindows.filter { desktops.contains($0.key) }
+        conflicts.observe(&next.displays)
+        let complete = fullScreenHistory.observe(
+            in: &next, hide: hideInFullScreen, presentation: readPresentation(), readWindows: readWindows
+        )
+        // A display change can temporarily make Quartz metadata unavailable.
+        // Retry once, even when no further Space or application notification arrives.
+        if !complete, allowRetry {
+            sampleRetry = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+                self?.refresh(allowRetry: false)
+            }
         }
         return next
     }
@@ -148,6 +163,8 @@ package final class ScreenInventoryMonitor: ObservableObject {
     func trackSelection(in store: DeckStore) {
         self.store = store
         let target = store.preferences.menuBarLightDisplayTarget
+        for record in target.identities.values { conflicts.remember(record) }
+        conflicts.observe(&environment.displays)
         let updated = target.observing(displays)
         if updated != target { store.edit(.menuBarLightDisplayTarget(updated)) }
     }
@@ -172,7 +189,11 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     func refresh() {
-        let next = currentEnvironment()
+        refresh(allowRetry: true)
+    }
+
+    private func refresh(allowRetry: Bool) {
+        let next = currentEnvironment(allowRetry: allowRetry)
         if next != environment {
             environment = next
             layout = ScreenLightLayout(environment: next, selection: layout.selection, height: layout.height)
@@ -186,7 +207,7 @@ package final class ScreenInventoryMonitor: ObservableObject {
     }
 
     func apply(_ settings: ScreenLightSettings, trialActive: Bool, trialChanged: Bool) -> Bool {
-        // With the master off, only a real trial needs the window information.
+        // Only active output is hidden. Foreground evidence survives a switch to Settings.
         let hideInFullScreen = settings.hideInFullScreen && (settings.enabled || trialActive)
         let selection = settings.target
         let height = settings.height
@@ -209,14 +230,14 @@ package final class ScreenInventoryMonitor: ObservableObject {
 
     func status(for display: ConnectedDisplayInfo, isLightEnabled: Bool) -> ScreenLightDisplayRowStatus {
         let target = layout.targets.first { $0.id == display.desktopID }
-        let status = ScreenLightDisplayRowStatus.resolve(
+        return ScreenLightDisplayRowStatus.resolve(
             isLightEnabled: isLightEnabled || playback.source == .trial,
             isTargeted: target != nil,
             reduceTransparency: environment.reduceTransparency,
             hiddenInFullScreen: target?.hiddenInFullScreen == true,
-            isVisible: target?.frame.map(playback.visibleFrames.contains) ?? false
+            isVisible: target?.frame.map(playback.visibleFrames.contains) ?? false,
+            hasDrawableFrame: target?.frame != nil,
+            isPlaying: playback.source != .idle
         )
-        if status == .standby, target?.frame == nil || playback.source != .idle { return .unavailable }
-        return status
     }
 }

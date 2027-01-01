@@ -1,54 +1,75 @@
 import AgentDeckDomain
 
+private extension ScreenLightDisplayTarget.DeviceIdentity {
+    /// Old preferences used the UUID or serial as the dictionary key. Once a
+    /// record has its own identity, the key is only a storage location.
+    mutating func observe(key: String, displays: [ConnectedDisplayInfo], claimedHardware: Set<String>) {
+        if hardwareID == nil, uuid == nil {
+            if let hardware = displays.first(where: { $0.matchesHardware(key) }) {
+                hardwareID = hardware.identity.hardwareID
+            } else if displays.contains(where: { $0.identity.uuid == key }) {
+                uuid = key
+            }
+        }
+        if let uuid, let device = displays.first(where: { $0.identity.uuid == uuid })?.identity {
+            uuidConflict = uuidConflict || device.uuidConflict
+            if let serial = device.hardwareID {
+                if let hardwareID {
+                    // A different serial invalidates this UUID as a fallback, even if
+                    // that screen subsequently stops reporting hardware information.
+                    if serial != hardwareID { uuidConflict = true }
+                } else if !uuidConflict, device.hardwareConflict || !claimedHardware.contains(serial) {
+                    hardwareID = serial
+                }
+            }
+        }
+        guard let hardwareID,
+              let device = displays.first(where: { $0.identity.hardwareID == hardwareID })?.identity else { return }
+        hardwareConflict = hardwareConflict || device.hardwareConflict
+        // Only an unambiguous serial can confirm a port change. A different
+        // screen presenting our old UUID must not also match this record.
+        guard !hardwareConflict else { return }
+        if let current = device.uuid, !device.uuidConflict, uuid != current {
+            uuid = current
+            uuidConflict = false
+        } else if let uuid, displays.contains(where: {
+            $0.identity.uuid == uuid && $0.identity.hardwareID != hardwareID
+        }) {
+            uuidConflict = true
+        }
+    }
+
+    func matches(_ online: Self) -> Bool {
+        let sameUUID = uuid != nil && uuid == online.uuid && !uuidConflict && !online.uuidConflict
+        if hardwareConflict || online.hardwareConflict {
+            return sameUUID && hardwareID != nil && hardwareID == online.hardwareID
+        }
+        if let current = online.hardwareID { return hardwareID == current }
+        return sameUUID
+    }
+}
+
 extension ScreenLightDisplayTarget {
-    /// Remember a collision even if only one participant remains after a disconnect or restart.
     func observing(_ displays: [ConnectedDisplayInfo]) -> Self {
         var next = self
+        // An old port UUID can now belong to a second saved display. Never
+        // teach it the first display's serial when that display returns alone.
+        let claimedHardware = Set(identities.values.compactMap(\.hardwareID))
         for id in displayIDs {
             var record = identities[id] ?? DeviceIdentity()
-            if record.hardwareID == nil {
-                if let hardware = displays.first(where: { $0.matchesHardware(id) }) {
-                    record.hardwareID = hardware.hardwareID
-                } else if let byUUID = displays.first(where: { $0.uuid == id }) {
-                    record.uuid = id
-                    record.uuidConflict = record.uuidConflict || byUUID.uuidConflict
-                    // A duplicate UUID is never evidence for learning a serial, even
-                    // once one of the two devices disappears.
-                    if !record.uuidConflict { record.hardwareID = byUUID.hardwareID }
-                }
+            record.observe(key: id, displays: displays, claimedHardware: claimedHardware)
+            // A UUID-only record already stored under that UUID needs no migration.
+            if record != DeviceIdentity(), record != DeviceIdentity(uuid: id) {
+                next.identities[id] = record
             }
-            if let hardware = record.hardwareID,
-               let device = displays.first(where: { $0.hardwareID == hardware }) {
-                record.hardwareConflict = record.hardwareConflict || device.hardwareConflict ||
-                    identities.values.contains { $0.hardwareID == hardware && $0.hardwareConflict }
-                // A trustworthy serial follows port changes. Once that serial has
-                // collided we can only use a UUID confirmed *before* the conflict.
-                if !record.hardwareConflict, !device.uuidConflict, let uuid = device.uuid, record.uuid != uuid {
-                    record.uuid = uuid
-                    record.uuidConflict = false
-                }
-            }
-            if let uuid = record.uuid, displays.contains(where: { $0.uuid == uuid && $0.uuidConflict }) {
-                record.uuidConflict = true
-            }
-            if record != DeviceIdentity() { next.identities[id] = record }
         }
         return next
     }
 
     func matches(_ id: String, display: ConnectedDisplayInfo) -> Bool {
         guard display.canSelect else { return false }
-        let record = identities[id]
-        if record?.hardwareConflict == true {
-            guard let uuid = record?.uuid, record?.uuidConflict == false, !display.uuidConflict else { return false }
-            return display.uuid == uuid && display.hardwareID == record?.hardwareID
-        }
-        if let hardwareID = record?.hardwareID {
-            return !display.hardwareConflict && display.hardwareID == hardwareID
-        }
-        if record?.uuidConflict == true { return false }
-        return display.id == id || (!display.uuidConflict && display.uuid == id)
-            || (!display.hardwareConflict && display.matchesHardware(id))
+        if let record = identities[id] { return record.matches(display.identity) }
+        return display.identity.selectionID == id
     }
 
     func isChecked(_ display: ConnectedDisplayInfo) -> Bool {
@@ -66,26 +87,24 @@ extension ScreenLightDisplayTarget {
     }
 
     func only(_ display: ConnectedDisplayInfo) -> Self? {
-        // Resolve the choice before dropping offline records. A reused serial must
-        // keep its conflict flag and use the chosen display's own UUID as its key.
-        guard let id = displayIDs.first(where: { matches($0, display: display) }) ?? availableID(for: display)
-        else { return nil }
-        var next = self
-        next.mode = .specific
-        next.displayIDs = [id]
-        next.displayNames = [id: display.displayLabel]
-        return next.observing([display]).normalized()
+        let next = setting(display, selected: true)
+        guard let id = next.displayIDs.first(where: { next.matches($0, display: display) }) else { return nil }
+        var single = next
+        single.displayIDs = [id]
+        single.displayNames = [id: display.displayLabel]
+        return single.normalized()
     }
 
     func availableID(for display: ConnectedDisplayInfo) -> String? {
-        guard display.canSelect else { return nil }
-        if let hardware = display.hardwareID,
-           identities.values.contains(where: { $0.hardwareID == hardware && $0.hardwareConflict }) {
-            guard let uuid = display.uuid, !display.uuidConflict, !displayIDs.contains(uuid),
-                  !identities.values.contains(where: { $0.uuid == uuid && $0.uuidConflict }) else { return nil }
-            return uuid
-        }
-        return displayIDs.contains(display.id) ? nil : display.id
+        guard let key = display.identity.selectionID else { return nil }
+        guard displayIDs.contains(key) else { return key }
+        // The original screen moved ports and its confirmed UUID changed. A
+        // new screen can now use the old UUID without overwriting that choice.
+        guard let previous = identities[key], previous.hardwareID != nil,
+              let uuid = display.identity.uuid, uuid == key, previous.uuid != uuid else { return nil }
+        var index = 1
+        while displayIDs.contains("uuid-\(uuid)-\(index)") { index += 1 }
+        return "uuid-\(uuid)-\(index)"
     }
 
     func setting(_ display: ConnectedDisplayInfo, selected: Bool) -> Self {
@@ -95,6 +114,7 @@ extension ScreenLightDisplayTarget {
             if !isChecked(display), let id = availableID(for: display) {
                 next.displayIDs.append(id)
                 next.displayNames[id] = display.displayLabel
+                if display.identity != DeviceIdentity(uuid: id) { next.identities[id] = display.identity }
             }
         } else {
             next.displayIDs.removeAll { matches($0, display: display) }

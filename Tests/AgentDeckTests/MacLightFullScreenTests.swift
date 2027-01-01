@@ -24,6 +24,94 @@ extension MacLightDisplayFixture {
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
+    func testMacLightHidesBackgroundPresentationWhenSwitchOrTrialStartsOnOtherScreen() throws {
+        for trial in [false, true] {
+            var preferences = DeckPreferences(projects: [])
+            preferences.menuBarLightDisplayTarget = .all
+            preferences.menuBarLightEnabled = !trial
+            preferences.menuBarLightHideInFullScreen = trial
+            let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
+            defer { fixture.shutdown() }
+            fixture.startWork()
+            let screens = fixture.screens
+            screens.environment.displays.append(MacLightDisplayFixture.external)
+            screens.windows = [MacLightDisplayFixture.windowB]
+            fixture.inventory.refresh()
+            let a = MacLightDisplayFixture.builtInBar
+            let both = [a, MacLightDisplayFixture.externalBar]
+            XCTAssertEqual(fixture.visibleFrames, trial ? [] : both)
+
+            // Clicking Settings on A changes the frontmost process, but B is still presenting.
+            screens.frontmostPID = 43
+            screens.fullScreen = false
+            fixture.inventory.refresh()
+            let host = fixture.host()
+            defer { host.teardown() }
+            try host.press(trial ? "在选中屏幕试灯" : "全屏时隐藏灯带")
+            XCTAssertEqual(fixture.visibleFrames, [a])
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：全屏已隐藏"))
+            screens.windows = []
+            fixture.inventory.refresh()
+            XCTAssertEqual(fixture.visibleFrames, both)
+        }
+    }
+
+    func testMacLightRevalidatesBackgroundPresentationAfterIncompleteSample() throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        preferences.menuBarLightHideInFullScreen = true
+        preferences.menuBarLightDisplayTarget = .all
+        let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
+        defer { fixture.shutdown() }
+        fixture.startWork()
+        let screens = fixture.screens
+        let a = MacLightDisplayFixture.builtInBar
+        let both = [a, MacLightDisplayFixture.externalBar]
+        screens.environment.displays.append(MacLightDisplayFixture.external)
+        screens.windows = [MacLightDisplayFixture.windowB]
+        fixture.inventory.refresh()
+        screens.frontmostPID = 43
+        screens.fullScreen = false
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+
+        screens.windows = nil
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        screens.windows = [MacLightDisplayFixture.windowB]
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        screens.environment.displays.removeFirst()
+        fixture.inventory.refresh()
+        screens.environment.displays.insert(MacLightDisplayFixture.builtIn, at: 0)
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, [a])
+        screens.windows = []
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, both)
+        screens.windows = [MacLightDisplayFixture.windowB]
+        fixture.inventory.refresh()
+        XCTAssertEqual(fixture.visibleFrames, both, "确认消失的窗口不能再沿用先前的全屏状态")
+    }
+
+    func testMacLightRetriesMissingWindowListWithoutAnotherSpaceChange() async throws {
+        var preferences = DeckPreferences(projects: [])
+        preferences.menuBarLightEnabled = true
+        preferences.menuBarLightHideInFullScreen = true
+        let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
+        defer { fixture.shutdown() }
+        fixture.startWork()
+        fixture.screens.windows = [MacLightDisplayFixture.windowA]
+        fixture.inventory.refresh()
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        fixture.screens.windows = nil
+        fixture.inventory.refresh()
+        XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        fixture.screens.windows = []
+        await TestSupport.waitUntil { !fixture.visibleFrames.isEmpty }
+        XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+    }
+
     func testMacLightFullScreenNeedsPresentationAndWindowEvidenceOnTheSameScreen() throws {
         let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
@@ -105,7 +193,7 @@ extension SettingsConsolidationAndFocusTests {
         try host.press("全屏时隐藏灯带")
         XCTAssertEqual(fixture.visibleFrames, [a])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：全屏已隐藏"))
-        clock.now.addTimeInterval(3)
+        clock.advance(by: 3)
         XCTAssertEqual(fixture.visibleFrames, [a])
 
         try host.press("全屏时隐藏灯带")
@@ -167,13 +255,13 @@ extension SettingsConsolidationAndFocusTests {
         fixture.screens.windows = [MacLightDisplayFixture.windowB]
         try host.press("在选中屏幕试灯")
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         try host.press("全屏时隐藏灯带")
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         try host.press("全屏时隐藏灯带")
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         XCTAssertTrue(fixture.visibleFrames.isEmpty)
     }
 
@@ -257,7 +345,7 @@ extension SettingsConsolidationAndFocusTests {
         let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
         defer { fixture.shutdown() }
         let left = ConnectedDisplayInfo(
-            id: "B", displayID: 2, name: "外接屏幕",
+            identity: .init(uuid: "B"), displayID: 2, name: "外接屏幕",
             frame: NSRect(x: -15800, y: -14300, width: 800, height: 600),
             isPrimary: false, isBuiltIn: false, positionLabel: nil
         )
@@ -290,7 +378,7 @@ extension SettingsConsolidationAndFocusTests {
             MacLightDisplayFixture.window(CGRect(x: -800, y: -600, width: 1700, height: 1300))
         ], [leftBar, primaryBar])
         check([primary], [leftBar])
-        check(nil, [leftBar, primaryBar])
+        check(nil, [leftBar]) // A failed read keeps the last confirmed window until revalidation.
     }
 
     func testMacLightFullScreenSwitchImmediatelyHidesOnlyTheCoveredScreen() throws {

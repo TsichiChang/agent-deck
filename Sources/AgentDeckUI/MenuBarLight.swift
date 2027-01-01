@@ -73,18 +73,11 @@ final class MenuBarLightController: NSObject {
               replay: replay, flashStartedAt: start, at: mediaTime)
     }
 
-    func update(
-        _ next: MenuBarLight?,
-        displayTarget: ScreenLightDisplayTarget = .primary,
-        height: Int = ScreenLightHeight.standard,
-        hideInFullScreen: Bool = false,
-        trial: MenuBarLight? = nil,
-        replay: Bool = false,
-        at mediaTime: CFTimeInterval = CACurrentMediaTime()
-    ) {
-        let settings = ScreenLightSettings(enabled: next != nil, height: height,
-                                           hideInFullScreen: hideInFullScreen, target: displayTarget)
-        apply(next, settings: settings, trial: trial, replay: replay, flashStartedAt: nil, at: mediaTime)
+    func stop() {
+        session = nil
+        trial = nil
+        occurrences = .init()
+        removePanels()
     }
 
     private func apply(

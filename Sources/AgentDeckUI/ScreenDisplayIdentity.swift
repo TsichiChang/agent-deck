@@ -5,7 +5,7 @@ import CoreGraphics
 import IOKit.graphics
 
 struct ConnectedDisplayInfo: Equatable, Sendable {
-    let id: String
+    var identity: ScreenLightDisplayTarget.DeviceIdentity
     let displayID: UInt32
     let name: String
     let frame: NSRect
@@ -13,16 +13,12 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
     let isBuiltIn: Bool
     let positionLabel: String?
     var safeAreaTop: CGFloat = 0
-    var canSelect = true
-    var hardwareID: String?
-    var uuid: String?
-    var hardwareConflict = false
-    var uuidConflict = false
+    var canSelect: Bool { identity.selectionID != nil }
     var mirrorSource: CGDirectDisplayID?
     var desktopID: CGDirectDisplayID { mirrorSource ?? displayID }
 
     func matchesHardware(_ savedID: String) -> Bool {
-        guard let hardwareID else { return false }
+        guard let hardwareID = identity.hardwareID else { return false }
         return ScreenLightDisplayTarget.matchesHardware(savedID, hardwareID: hardwareID)
     }
 
@@ -36,6 +32,38 @@ struct ConnectedDisplayInfo: Equatable, Sendable {
             return "\(name)（\(positionLabel)）"
         }
         return name
+    }
+}
+
+extension ScreenLightDisplayTarget.DeviceIdentity {
+    var selectionID: String? {
+        if !hardwareConflict, let hardwareID { return hardwareID }
+        return uuidConflict ? nil : uuid
+    }
+}
+
+/// A collision observed while following the primary or all screens still matters
+/// when the user later chooses a device. Only selected identities go to disk.
+struct ScreenIdentityConflicts {
+    private var hardwareIDs = Set<String>()
+    private var uuids = Set<String>()
+
+    mutating func remember(_ identity: ScreenLightDisplayTarget.DeviceIdentity) {
+        if identity.hardwareConflict, let id = identity.hardwareID { hardwareIDs.insert(id) }
+        if identity.uuidConflict, let uuid = identity.uuid { uuids.insert(uuid) }
+    }
+
+    mutating func observe(_ displays: inout [ConnectedDisplayInfo]) {
+        for index in displays.indices {
+            let identity = displays[index].identity
+            remember(identity)
+            if let id = identity.hardwareID, hardwareIDs.contains(id) {
+                displays[index].identity.hardwareConflict = true
+            }
+            if let uuid = identity.uuid, uuids.contains(uuid) {
+                displays[index].identity.uuidConflict = true
+            }
+        }
     }
 }
 
@@ -112,7 +140,6 @@ enum ScreenDisplayIdentity {
             let hardwareID = byHardware[device.hardwareID]?.count == 1 ? device.hardwareID : nil
             let uuid = device.uuid != nilUUID ? device.uuid?.uuidString : nil
             let uuidConflict = uuid != nil && byUUID[device.uuid]?.count != 1
-            let selectionID = hardwareID ?? (uuidConflict ? nil : uuid)
             let members = groups[device.desktopID] ?? []
             let desktop = members.first { $0.displayID == device.desktopID && !$0.frame.isEmpty }
                 ?? members.first { !$0.frame.isEmpty } ?? device
@@ -124,7 +151,9 @@ enum ScreenDisplayIdentity {
                 label = "镜像组 \(group + 1)，\(role)"
             }
             return ConnectedDisplayInfo(
-                id: selectionID ?? "online-\(device.displayID)",
+                identity: .init(hardwareID: device.hardwareID, uuid: uuid,
+                                hardwareConflict: device.hardwareID != nil && hardwareID == nil,
+                                uuidConflict: uuidConflict),
                 displayID: device.displayID,
                 name: device.name.isEmpty ? name : device.name,
                 frame: desktop.frame,
@@ -132,9 +161,6 @@ enum ScreenDisplayIdentity {
                 isBuiltIn: device.isBuiltIn,
                 positionLabel: label,
                 safeAreaTop: desktop.safeAreaTop,
-                canSelect: selectionID != nil,
-                hardwareID: device.hardwareID, uuid: uuid,
-                hardwareConflict: device.hardwareID != nil && hardwareID == nil, uuidConflict: uuidConflict,
                 mirrorSource: device.mirrorSource
             )
         }

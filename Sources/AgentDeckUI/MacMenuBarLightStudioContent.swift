@@ -400,7 +400,7 @@ struct MacMenuBarLightStudioContent: View {
             HStack(spacing: 8) {
                 displayStatusBadge(rowStatus, display: display)
 
-                if !display.canSelect {
+                if display.identity.hardwareID == nil && display.identity.uuid == nil {
                     Text("无法识别设备")
                         .font(.system(size: DeckTypography.minimumMetadataSize))
                         .foregroundStyle(DeckPalette.signalAmber)
@@ -416,7 +416,7 @@ struct MacMenuBarLightStudioContent: View {
                 } else {
                     let blocked = !displayTarget.isChecked(display) && displayTarget.availableID(for: display) == nil
                     if blocked {
-                        Text("标识重复，请先移除旧记录")
+                        Text("设备标识重复，无法确认")
                             .font(.system(size: DeckTypography.minimumMetadataSize))
                             .foregroundStyle(DeckPalette.signalAmber)
                     }

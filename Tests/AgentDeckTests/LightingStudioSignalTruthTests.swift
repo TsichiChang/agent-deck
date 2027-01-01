@@ -215,6 +215,16 @@ final class LightingStudioSignalTruthTests: XCTestCase {
         XCTAssertFalse(standby.isActiveGreen)
     }
 
+    func testScreenLightRowsDistinguishUnavailableFramesFromIdleAndHiddenScreens() {
+        typealias Status = ScreenLightDisplayRowStatus
+        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, hasDrawableFrame: false), .unavailable)
+        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, isPlaying: true), .unavailable)
+        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, hiddenInFullScreen: true,
+                                      hasDrawableFrame: false, isPlaying: true), .fullScreenHidden)
+        XCTAssertEqual(Status.resolve(isLightEnabled: true, isTargeted: true, reduceTransparency: true,
+                                      hasDrawableFrame: false, isPlaying: true), .systemHidden)
+    }
+
     func testScreenLightRowsDistinguishUnselectedScreensFromIdleTargets() {
         let unselected = ScreenLightDisplayRowStatus.resolve(isLightEnabled: true, isTargeted: false)
         XCTAssertEqual(unselected, .unselected)

@@ -45,17 +45,38 @@ struct ScreenFullScreenWindow {
     }
 }
 
-extension ScreenEnvironment {
-    mutating func updateFullScreenWindows(
-        _ metadata: [NSDictionary], frontmostPID: pid_t?, fullScreen: Bool, previous: FullScreenWindows
-    ) {
-        fullScreenWindows = [:]
-        guard let primary, !primary.frame.isEmpty else { return }
+/// Remember only confirmed window IDs. The presentation flag is meaningful while
+/// the application is frontmost, which can be before the user opens Settings.
+struct ScreenFullScreenHistory {
+    private var confirmed: ScreenEnvironment.FullScreenWindows = [:]
+
+    func needsObservation(_ presentation: (pid_t?, Bool)) -> Bool {
+        let (pid, fullScreen) = presentation
+        return fullScreen || confirmed.values.contains { ids in ids.contains { $0.owner == pid } }
+    }
+
+    @MainActor
+    @discardableResult
+    mutating func observe(
+        in environment: inout ScreenEnvironment, hide: Bool, presentation: (pid_t?, Bool),
+        readWindows: () -> [NSDictionary]?
+    ) -> Bool {
+        let desktops = Set(environment.displays.map(\.desktopID))
+        confirmed = confirmed.filter { desktops.contains($0.key) }
+        guard !environment.reduceTransparency, !desktops.isEmpty,
+              hide || needsObservation(presentation) else { return true }
+        guard let primary = environment.primary, !primary.frame.isEmpty, let metadata = readWindows() else {
+            // Missing data is not evidence that the window closed.
+            if hide { environment.fullScreenWindows = confirmed }
+            return false
+        }
+
+        let (frontmostPID, fullScreen) = presentation
         // Quartz lists windows front to back. The system presentation option belongs
         // only to the active application, not to every screen or all its windows.
         let windows = metadata.compactMap(ScreenFullScreenWindow.init)
         let front = windows.first { $0.id.owner == frontmostPID }
-        for display in displays where !display.frame.isEmpty {
+        for display in environment.displays where !display.frame.isEmpty {
             let frame = display.frame
             let screen = CGRect(x: frame.minX - primary.frame.minX, y: primary.frame.maxY - frame.maxY,
                                 width: frame.width, height: frame.height)
@@ -65,13 +86,18 @@ extension ScreenEnvironment {
                 areas.append(screen.divided(atDistance: display.safeAreaTop, from: .minYEdge).remainder)
             }
             guard let ids = areas.lazy.compactMap({ ScreenFullScreenWindow.covering($0, in: windows) }).first
-            else { continue }
+            else {
+                confirmed[desktop] = nil
+                continue
+            }
             if let front, ids.contains(front.id) {
-                if fullScreen { fullScreenWindows[desktop] = ids }
-            } else if previous[desktop] == ids {
-                // Switching focus to another screen does not end this full-screen Space.
-                fullScreenWindows[desktop] = ids
+                confirmed[desktop] = fullScreen ? ids : nil
+            } else if confirmed[desktop] != ids {
+                // Focus may move to another display, but a replacement window must not inherit the state.
+                confirmed[desktop] = nil
             }
         }
+        if hide { environment.fullScreenWindows = confirmed }
+        return true
     }
 }

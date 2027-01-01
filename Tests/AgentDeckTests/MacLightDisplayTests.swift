@@ -9,12 +9,12 @@ import XCTest
 @MainActor
 struct MacLightDisplayFixture {
     static let builtIn = ConnectedDisplayInfo(
-        id: "A", displayID: 1, name: "内置屏幕",
+        identity: .init(uuid: "A"), displayID: 1, name: "内置屏幕",
         frame: NSRect(x: -15000, y: -15000, width: 900, height: 700),
         isPrimary: true, isBuiltIn: true, positionLabel: nil
     )
     static let external = ConnectedDisplayInfo(
-        id: "B", displayID: 2, name: "外接屏幕",
+        identity: .init(uuid: "B"), displayID: 2, name: "外接屏幕",
         frame: NSRect(x: -14100, y: -15000, width: 1200, height: 800),
         isPrimary: false, isBuiltIn: false, positionLabel: nil
     )
@@ -87,7 +87,7 @@ struct MacLightDisplayFixture {
 
     func shutdown() {
         subscription.cancel()
-        controller.update(nil)
+        controller.stop()
     }
 }
 
@@ -316,7 +316,7 @@ extension SettingsConsolidationAndFocusTests {
         defer { fixture.shutdown() }
         fixture.startWork()
         let resized = ConnectedDisplayInfo(
-            id: "A", displayID: 1, name: "内置屏幕",
+            identity: .init(uuid: "A"), displayID: 1, name: "内置屏幕",
             frame: NSRect(x: -13200, y: -14200, width: 1100, height: 900),
             isPrimary: true, isBuiltIn: true, positionLabel: nil
         )

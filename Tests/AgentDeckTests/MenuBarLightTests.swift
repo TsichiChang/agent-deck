@@ -203,7 +203,7 @@ final class MenuBarLightTests: XCTestCase {
     private func frames(screens: [NSRect], target: ScreenLightDisplayTarget = .all) -> [NSRect] {
         let displays = screens.enumerated().map { index, frame in
             ConnectedDisplayInfo(
-                id: "screen-\(index)", displayID: UInt32(index + 1), name: "显示器 \(index + 1)",
+                identity: .init(uuid: "screen-\(index)"), displayID: UInt32(index + 1), name: "显示器 \(index + 1)",
                 frame: frame, isPrimary: index == 0, isBuiltIn: false, positionLabel: nil
             )
         }

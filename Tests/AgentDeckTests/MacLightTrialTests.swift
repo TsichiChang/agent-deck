@@ -7,6 +7,23 @@ import XCTest
 
 @MainActor
 extension SettingsConsolidationAndFocusTests {
+    func testMacLightTrialEndsAfterElapsedSecondsDespiteWallClockAdjustments() throws {
+        let fixture = try MacLightDisplayFixture()
+        defer { fixture.shutdown() }
+        let clock = TestReminderClock()
+        let store = fixture.settings.store
+        store.reminderClock = clock
+        for jump in [3600.0, -3600.0] {
+            store.previewMenuBarLight(.working)
+            clock.advance(by: 1)
+            clock.now.addTimeInterval(jump)
+            clock.advance(by: 1.99)
+            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar])
+            clock.advance(by: 0.01)
+            XCTAssertTrue(fixture.visibleFrames.isEmpty)
+        }
+    }
+
     func testMacLightTrialContinuesThroughRegisteredMenuSurfaceWithIconAndSettingsHidden() throws {
         var preferences = DeckPreferences.initial(project: nil)
         preferences.menuBarIconEnabled = false
@@ -33,12 +50,12 @@ extension SettingsConsolidationAndFocusTests {
             XCTAssertEqual(try fixture.stripColor(), "2484FF")
             try host.press("所有屏幕")
         }
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         fixture.screens.environment.displays = [MacLightDisplayFixture.builtIn, MacLightDisplayFixture.external]
         fixture.inventory.refresh()
         fixture.receiveQuestion(at: clock.now)
         XCTAssertEqual(try fixture.stripColor(at: MacLightDisplayFixture.externalBar), "2484FF")
-        clock.now.addTimeInterval(2)
+        clock.advance(by: 2)
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
         XCTAssertEqual(try fixture.stripColor(at: MacLightDisplayFixture.externalBar), "FFB800")
         XCTAssertFalse(menu.isStatusItemVisible)
@@ -63,18 +80,18 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try fixture.stripColor(), "FF1E28")
         try host.press("在选中屏幕试灯")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         try host.press("启用「异常」灯效")
         try host.press("启用「工作中」灯效")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
-        clock.now.addTimeInterval(2)
+        clock.advance(by: 2)
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
         try host.press("在选中屏幕试灯")
         let trial = try fixture.stripColor()
         XCTAssertNotEqual(trial, "FFB800")
         try host.press("启用 Mac 顶部灯带")
         XCTAssertEqual(try fixture.stripColor(), trial)
-        clock.now.addTimeInterval(3)
+        clock.advance(by: 3)
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [])
         XCTAssertEqual(store.attentionQueue.count, 2)
@@ -107,7 +124,7 @@ extension SettingsConsolidationAndFocusTests {
         host.pumpLayout()
         try host.press("在选中屏幕试灯")
         XCTAssertEqual(fixture.visibleFrames, [barB])
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         fixture.screens.environment.displays = [a]
         fixture.inventory.refresh()
         host.pumpLayout()
@@ -115,24 +132,24 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(try fixture.opacity(at: now()), 0.68, accuracy: 0.001)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，主屏幕临时接替"))
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，屏幕状态：未连接"))
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         fixture.receiveQuestion(at: clock.now)
         XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
-        clock.now.addTimeInterval(0.99)
+        clock.advance(by: 0.99)
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
-        clock.now.addTimeInterval(0.01)
+        clock.advance(by: 0.01)
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
         XCTAssertEqual(store.preferences.menuBarLightDisplayTarget.displayIDs, ["B"])
 
         // Start another trial on the fallback. Reconnecting B must not restart it.
         try host.press("在选中屏幕试灯")
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
-        clock.now.addTimeInterval(2)
+        clock.advance(by: 2)
         fixture.screens.environment.displays = [a, b]
         fixture.inventory.refresh()
         XCTAssertEqual(fixture.visibleFrames, [barB])
         XCTAssertEqual(try fixture.opacity(at: now(), frame: barB), 0.36, accuracy: 0.001)
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         XCTAssertEqual(try fixture.stripColor(at: barB), "FFB800")
     }
 
@@ -148,12 +165,12 @@ extension SettingsConsolidationAndFocusTests {
         let host = fixture.host()
         defer { host.teardown() }
         try host.press("在选中屏幕试灯")
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         XCTAssertEqual(try fixture.opacity(at: now()), 0.68, accuracy: 0.001)
         fixture.screens.environment.reduceMotion = true
         fixture.inventory.refresh()
         XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
-        clock.now.addTimeInterval(0.5)
+        clock.advance(by: 0.5)
         XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
         fixture.screens.environment.reduceTransparency = true
         fixture.inventory.refresh()
@@ -161,12 +178,12 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：系统已隐藏"))
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "暂时无法试灯").isEmpty)
-        clock.now.addTimeInterval(0.5)
+        clock.advance(by: 0.5)
         fixture.screens.environment.reduceMotion = false
         fixture.screens.environment.reduceTransparency = false
         fixture.inventory.refresh()
         XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         XCTAssertEqual(fixture.visibleFrames, [])
     }
 
@@ -184,20 +201,20 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(fixture.visibleFrames, [])
         try host.press("在选中屏幕试灯")
         let color = try fixture.stripColor()
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         fixture.receiveQuestion(at: clock.now)
         XCTAssertEqual(store.pendingCount, 1)
         try host.press("预览「待验收」灯效")
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "当前预览：待验收").isEmpty)
         XCTAssertEqual(try fixture.stripColor(), color)
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         store.ingestSnapshot(MonitorSnapshot(capturedAt: clock.now.ISO8601Format(), sessions: []))
         host.pumpLayout()
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertEqual(try fixture.stripColor(), color)
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：展示中"))
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "屏幕试灯中").isEmpty)
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：待机"))
@@ -220,22 +237,22 @@ extension SettingsConsolidationAndFocusTests {
         let question = TestSupport.aggregate(id: "claude:ask", harness: .claude, state: .waitingInput,
                                              cwd: "/tmp", title: "Ask", updatedAt: clock.now.ISO8601Format())
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: [question]))
-        clock.now.addTimeInterval(2)
+        clock.advance(by: 2)
         try host.press("在选中屏幕试灯")
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         let error = TestSupport.aggregate(id: "claude:error", harness: .claude, state: .error,
                                           cwd: "/tmp", title: "Error", updatedAt: clock.now.ISO8601Format())
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: [question, error]))
         XCTAssertEqual(store.errorCount, 1)
-        clock.now.addTimeInterval(1.75)
+        clock.advance(by: 1.75)
         store.acknowledgeSession(error.sessionId)
         XCTAssertEqual(store.errorCount, 0)
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
-        clock.now.addTimeInterval(0.75)
+        clock.advance(by: 0.75)
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
         XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001)
         fixture.receiveQuestion(at: clock.now)
-        clock.now.addTimeInterval(0.75)
+        clock.advance(by: 0.75)
         XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
     }
 
@@ -255,16 +272,16 @@ extension SettingsConsolidationAndFocusTests {
         let host = OffscreenViewHost(rootView: OnboardingWelcomeView(coordinator: flow))
         defer { host.teardown() }
         fixture.receiveQuestion(at: clock.now)
-        clock.now.addTimeInterval(0.75)
+        clock.advance(by: 0.75)
         XCTAssertEqual(try fixture.opacity(at: now()), 0.36, accuracy: 0.001)
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         let button = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "试灯", role: .button))
         XCTAssertTrue(button.accessibilityPerformPress())
         host.pumpLayout()
         XCTAssertEqual(try fixture.stripColor(), "2484FF")
-        clock.now.addTimeInterval(3)
+        clock.advance(by: 3)
         XCTAssertEqual(try fixture.stripColor(), "FFB800")
-        clock.now.addTimeInterval(0.75)
+        clock.advance(by: 0.75)
         XCTAssertEqual(try fixture.opacity(at: now()), 1, accuracy: 0.001, "试灯前已结束的闪烁不能重播")
     }
 
@@ -298,7 +315,7 @@ extension SettingsConsolidationAndFocusTests {
         try host.press("在选中屏幕试灯")
         let trial = try fixture.stripColor()
         XCTAssertNotEqual(trial, "00FF00")
-        clock.now.addTimeInterval(1)
+        clock.advance(by: 1)
         let errors = running.map {
             TestSupport.aggregate(id: $0.sessionId, harness: .claude, state: .error, cwd: "/tmp", title: $0.sessionId,
                                   updatedAt: clock.now.ISO8601Format(), errorMessage: "Failed")
@@ -310,9 +327,9 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertEqual(store.attentionQueue.map(\.displayState), [.waitingInput, .error, .error])
         XCTAssertEqual(notifications.sorted(), ["claude:first", "claude:second"])
         XCTAssertEqual(try fixture.stripColor(), trial)
-        clock.now.addTimeInterval(1.99)
+        clock.advance(by: 1.99)
         XCTAssertEqual(try fixture.stripColor(), trial)
-        clock.now.addTimeInterval(0.01)
+        clock.advance(by: 0.01)
         XCTAssertEqual(try fixture.stripColor(), "FF0000")
         XCTAssertEqual(notifications.sorted(), ["claude:first", "claude:second"])
     }
@@ -330,9 +347,9 @@ extension SettingsConsolidationAndFocusTests {
         let before = store.preferences
         XCTAssertFalse(before.menuBarLightEnabled)
         try host.press("在选中屏幕试灯")
-        clock.now.addTimeInterval(2.99)
+        clock.advance(by: 2.99)
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.builtInBar, MacLightDisplayFixture.externalBar])
-        clock.now.addTimeInterval(0.01)
+        clock.advance(by: 0.01)
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "内置屏幕，屏幕状态：未开启"))
@@ -344,9 +361,8 @@ extension SettingsConsolidationAndFocusTests {
 extension TestReminderClock {
     // Sample animations ahead of real time, advancing the store timer and Core Animation together.
     func mediaTimeSource() -> () -> CFTimeInterval {
-        let origin = now
         let start = CACurrentMediaTime() + 60
-        return { start + self.now.timeIntervalSince(origin) }
+        return { start + self.elapsed / .seconds(1) }
     }
 }
 

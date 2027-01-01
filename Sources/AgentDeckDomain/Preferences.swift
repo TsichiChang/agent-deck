@@ -204,7 +204,13 @@ public struct ScreenLightDisplayTarget: Codable, Equatable, Sendable {
         package var hardwareConflict = false
         package var uuidConflict = false
 
-        package init() {}
+        package init(hardwareID: String? = nil, uuid: String? = nil,
+                     hardwareConflict: Bool = false, uuidConflict: Bool = false) {
+            self.hardwareID = hardwareID
+            self.uuid = uuid
+            self.hardwareConflict = hardwareConflict
+            self.uuidConflict = uuidConflict
+        }
     }
     package var identities: [String: DeviceIdentity] = [:]
 

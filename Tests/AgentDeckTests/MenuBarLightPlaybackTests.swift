@@ -9,7 +9,7 @@ final class MenuBarLightPlaybackTests: XCTestCase {
     private var a: ConnectedDisplayInfo { MacLightDisplayFixture.builtIn }
     private var b: ConnectedDisplayInfo { MacLightDisplayFixture.external }
     private let c = ConnectedDisplayInfo(
-        id: "C", displayID: 3, name: "另一块外接屏幕",
+        identity: .init(uuid: "C"), displayID: 3, name: "另一块外接屏幕",
         frame: NSRect(x: -12900, y: -15000, width: 1728, height: 1117),
         isPrimary: false, isBuiltIn: false, positionLabel: nil
     )
@@ -26,12 +26,20 @@ final class MenuBarLightPlaybackTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        controller.update(nil)
+        controller.stop()
     }
 
     private func connect(_ displays: ConnectedDisplayInfo...) {
         screens.environment.displays = displays
         controller.screenInventory.refresh()
+    }
+
+    private func showWork(_ config: AmbientLightingConfig, on target: ScreenLightDisplayTarget = .all) {
+        let snapshot = DeckSurfaceSnapshot(
+            sessions: [], attentionQueue: [], workingCount: 1, menuBarLightEnabled: true,
+            menuBarLightDisplayTarget: target, menuBarLighting: config
+        )
+        controller.update(MenuBarStatusSignature(snapshot: snapshot), at: now)
     }
 
     private func checkBands(
@@ -50,18 +58,17 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         config.brightness = 1
         config.rules["working"]?.periodSeconds = 4
         connect(a, b)
-        let light = try XCTUnwrap(MenuBarLight(state: .working, lighting: config))
-        controller.update(light, displayTarget: .all, at: now)
+        showWork(config)
         now += 2
         connect(a, b, c)
         try checkBands(a, b, c) { band in
             XCTAssertEqual(band.opacity, 0.36, accuracy: 0.001)
         }
         now += 1
-        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: [a.id, c.id])
-        controller.update(light, displayTarget: pair, at: now)
+        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["A", "C"])
+        showWork(config, on: pair)
         try checkBands(a, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
-        controller.update(light, displayTarget: .all, at: now)
+        showWork(config)
         try checkBands(a, b, c) { XCTAssertEqual($0.opacity, 0.68, accuracy: 0.001) }
         now += 3
         connect(a, c)
@@ -73,8 +80,7 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         config.brightness = 1
         config.rules["working"]?.periodSeconds = 4
         connect(a, b)
-        let light = try XCTUnwrap(MenuBarLight(state: .working, lighting: config))
-        controller.update(light, displayTarget: .all, at: now)
+        showWork(config)
         now += 1
         screens.environment.reduceMotion = true
         controller.screenInventory.refresh()
@@ -93,10 +99,10 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         config.rules["working"]?.style = .flowRight
         config.rules["working"]?.periodSeconds = 4
         connect(a, b)
-        controller.update(try XCTUnwrap(MenuBarLight(state: .working, lighting: config)), displayTarget: .all, at: now)
+        showWork(config)
         now += 1.5
         let moved = ConnectedDisplayInfo(
-            id: b.id, displayID: b.displayID, name: b.name,
+            identity: b.identity, displayID: b.displayID, name: b.name,
             frame: NSRect(x: -15400, y: -14200, width: 2560, height: 1440),
             isPrimary: false, isBuiltIn: false, positionLabel: nil
         )
@@ -127,11 +133,9 @@ final class MenuBarLightPlaybackTests: XCTestCase {
             let session = DeckSession(sessionId: question, state: .waitingInput)
             let status = MenuBarStatusSignature(snapshot: DeckSurfaceSnapshot(
                 sessions: [session], attentionQueue: [session], waitingInputCount: 1, unseenErrorCount: errors,
-                menuBarLightEnabled: true, menuBarLighting: config
+                menuBarLightEnabled: true, menuBarLightDisplayTarget: .all, menuBarLighting: config
             ))
-            controller.update(
-                status.lightBar, displayTarget: .all, replay: status.shouldReplayWaitingFlash(after: previous), at: now
-            )
+            controller.update(status, replay: status.shouldReplayWaitingFlash(after: previous), at: now)
             previous = status
         }
 
@@ -205,9 +209,15 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         flash.style = .flash
         flash.flashCount = 2
         config.setRule(flash, for: .waitingInput)
-        let light = try XCTUnwrap(MenuBarLight(state: .waitingInput, lighting: config))
+        func show(hideInFullScreen: Bool) {
+            let snapshot = DeckSurfaceSnapshot(
+                sessions: [], attentionQueue: [], waitingInputCount: 1, menuBarLightEnabled: true,
+                menuBarLightHideInFullScreen: hideInFullScreen, menuBarLightDisplayTarget: .all, menuBarLighting: config
+            )
+            controller.update(MenuBarStatusSignature(snapshot: snapshot), at: now)
+        }
         connect(a, b)
-        controller.update(light, displayTarget: .all, hideInFullScreen: true, at: now)
+        show(hideInFullScreen: true)
         now += 0.75
         screens.windows = [MacLightDisplayFixture.windowB]
         controller.screenInventory.refresh()
@@ -226,7 +236,7 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         screens.windows = [MacLightDisplayFixture.windowB]
         controller.screenInventory.refresh()
         try checkBands(a)
-        controller.update(light, displayTarget: .all, hideInFullScreen: false, at: now)
+        show(hideInFullScreen: false)
         now += 0.75
         try checkBands(a, b) { XCTAssertEqual($0.opacity, 1, accuracy: 0.001) }
     }
@@ -241,9 +251,9 @@ final class MenuBarLightPlaybackTests: XCTestCase {
         func show() {
             let status = MenuBarStatusSignature(snapshot: DeckSurfaceSnapshot(
                 sessions: [], attentionQueue: [], unseenErrorCount: 1, workingCount: 1,
-                menuBarLightEnabled: true, menuBarLighting: config
+                menuBarLightEnabled: true, menuBarLightDisplayTarget: .all, menuBarLighting: config
             ))
-            controller.update(status.lightBar, displayTarget: .all, at: now)
+            controller.update(status, at: now)
         }
         func tint(_ band: CAGradientLayer) throws -> NSColor {
             let color = try XCTUnwrap((band.colors as? [CGColor])?.first)

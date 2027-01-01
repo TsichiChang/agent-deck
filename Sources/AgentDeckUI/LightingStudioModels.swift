@@ -36,13 +36,17 @@ public enum ScreenLightDisplayRowStatus: Equatable, Sendable {
         isTargeted: Bool,
         reduceTransparency: Bool = false,
         hiddenInFullScreen: Bool = false,
-        isVisible: Bool = false
+        isVisible: Bool = false,
+        hasDrawableFrame: Bool = true,
+        isPlaying: Bool = false
     ) -> ScreenLightDisplayRowStatus {
         guard isLightEnabled else { return .disabled }
         guard isTargeted else { return .unselected }
         if reduceTransparency { return .systemHidden }
         if hiddenInFullScreen { return .fullScreenHidden }
-        return isVisible ? .active : .standby
+        guard hasDrawableFrame else { return .unavailable }
+        if isVisible { return .active }
+        return isPlaying ? .unavailable : .standby
     }
 }
 
