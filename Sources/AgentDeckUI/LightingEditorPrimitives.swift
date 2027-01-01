@@ -473,6 +473,7 @@ struct LightingSliderRow: View {
     var readoutWeight: Font.Weight = .semibold
     var readoutColor: Color = DeckPalette.textPrimary
     var spacing: CGFloat = 10
+    var readoutAccessibilityIdentifier: String? = nil
     let onCommit: () -> Void
 
     var body: some View {
@@ -485,10 +486,18 @@ struct LightingSliderRow: View {
                 if !editing { onCommit() }
             }
             .accessibilityLabel(title)
-            Text(readout)
-                .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
-                .foregroundStyle(readoutColor)
-                .frame(width: readoutWidth, alignment: .trailing)
+            if let readoutAccessibilityIdentifier {
+                Text(readout)
+                    .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
+                    .foregroundStyle(readoutColor)
+                    .frame(width: readoutWidth, alignment: .trailing)
+                    .accessibilityIdentifier(readoutAccessibilityIdentifier)
+            } else {
+                Text(readout)
+                    .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
+                    .foregroundStyle(readoutColor)
+                    .frame(width: readoutWidth, alignment: .trailing)
+            }
         }
     }
 }

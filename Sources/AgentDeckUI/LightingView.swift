@@ -87,25 +87,21 @@ struct Made90LightingEditor: View {
                 localActive: preferences.ambientEnabled,
                 onDemo: { triggerPreview(.transitionDemo()) },
                 onReset: {
+                    localPreview.clearPreview()
                     lightingDraft.discard()
                     store.edit(.resetLighting)
                     lightingDraft.reset(to: preferencesSlice.preferences.lighting)
                 }
             )
 
-            SurfaceDrivenAmbientLightBar(
+            Made90PreviewBarStage(
                 surface: store.dashboardSurface,
                 live: store.ambientLive,
-                canMirrorHardware: canPreviewOnKeyboard,
-                lightingOverride: lighting,
                 localPreview: localPreview,
-                height: 36,
-                showFallbackLabel: true,
-                showBezel: false,
-                ambientGlow: true
+                canMirrorHardware: canPreviewOnKeyboard,
+                lighting: lighting,
+                localActive: preferences.ambientEnabled
             )
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("MADE90 顶部光幕预览")
         }
         .padding(14)
         .background(
@@ -139,20 +135,23 @@ struct Made90LightingEditor: View {
                 title: "默认",
                 subtitle: "工作时蓝光往返，异常时红灯闪烁",
                 dots: ["FF1E28", "FFB800", "2484FF", "30D158", "F5F8FF"],
-                preset: .standard
+                preset: .standard,
+                accessibilityIdentifier: DeckAccessibilityID.lightingMade90PresetStandard
             )
             scenarioPresetCard(
                 title: "静谧专注",
                 subtitle: lighting.keyMatrixEnabled ? "亮度 80%，空闲时灯带熄灭" : "亮度 80%，空闲时恢复原厂灯效",
                 dots: ["FF1E28", "FFB800", "2484FF", "30D158"],
                 preset: .focus,
-                nativeIdle: true
+                nativeIdle: true,
+                accessibilityIdentifier: DeckAccessibilityID.lightingMade90PresetFocus
             )
             scenarioPresetCard(
                 title: "极简纯色",
                 subtitle: "平时常亮，异常时闪烁 3 次",
                 dots: ["FF1E28", "FFB800", "2484FF", "30D158", "F5F8FF"],
-                preset: .minimal
+                preset: .minimal,
+                accessibilityIdentifier: DeckAccessibilityID.lightingMade90PresetMinimal
             )
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -163,7 +162,8 @@ struct Made90LightingEditor: View {
         subtitle: String,
         dots: [String],
         preset: AmbientLightingConfig,
-        nativeIdle: Bool = false
+        nativeIdle: Bool = false,
+        accessibilityIdentifier: String
     ) -> some View {
         let isActive = preferences.ambientEnabled && lighting.matchesPreset(preset)
         return SelectableOptionCard(
@@ -209,6 +209,11 @@ struct Made90LightingEditor: View {
                 }
             }
         }
+        .accessibilityLabel(title)
+        .accessibilityHint(subtitle)
+        .accessibilityValue(isActive ? "已选中" : "未选中")
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 
     private func applyPreset(_ preset: AmbientLightingConfig) {
@@ -265,6 +270,7 @@ struct Made90LightingEditor: View {
                     step: 0.05,
                     readout: "\(Int((lighting.brightness * 100).rounded()))%",
                     titleFontSize: 12,
+                    readoutAccessibilityIdentifier: DeckAccessibilityID.lightingMade90BrightnessReadout,
                     onCommit: { flushLightingDraft() }
                 )
             }
@@ -451,5 +457,48 @@ struct Made90StudioHeaderStatusBadge: View {
         .padding(.vertical, 4)
         .background(DeckPalette.surfaceRecessed, in: Capsule())
         .overlay(Capsule().strokeBorder(DeckPalette.border, lineWidth: 0.75))
+    }
+}
+
+private struct Made90PreviewBarStage: View {
+    @ObservedObject var surface: DashboardSurfaceModel
+    @ObservedObject var live: AmbientLiveState
+    @ObservedObject var localPreview: LocalAmbientPreviewModel
+    let canMirrorHardware: Bool
+    let lighting: AmbientLightingConfig
+    let localActive: Bool
+
+    private var accessibilityValueText: String {
+        let expiredFallback = localPreview.resolvedExpiredFlashState(
+            for: surface.snapshot.ambientActivity,
+            config: lighting
+        )
+        return AmbientPreviewHeaderPresentation.previewBarAccessibilityValue(
+            ambientEnabled: localActive || localPreview.isPreviewActive,
+            snapshot: surface.snapshot,
+            lighting: lighting,
+            previewState: localPreview.activePreviewState,
+            hardwareActiveState: canMirrorHardware ? live.activeState : nil,
+            expiredFlashOverrideState: expiredFallback
+        )
+    }
+
+    var body: some View {
+        SurfaceDrivenAmbientLightBar(
+            surface: surface,
+            live: live,
+            canMirrorHardware: canMirrorHardware,
+            lightingOverride: lighting,
+            localPreview: localPreview,
+            height: 36,
+            showFallbackLabel: true,
+            showBezel: false,
+            ambientGlow: true
+        )
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel("MADE90 顶部光幕预览")
+        .accessibilityValue(accessibilityValueText)
+        .accessibilityIdentifier(DeckAccessibilityID.lightingMade90PreviewBar)
     }
 }

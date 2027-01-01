@@ -71,6 +71,12 @@ function renderCaseDetailCard(c) {
   const screenshotsHtml = screenshotList.length > 0
     ? `<div class="kv"><strong>Test Window Screenshots:</strong> ${screenshotList.map(p => `<code>${escapeHtml(p)}</code>`).join(' · ')}</div>`
     : ''
+  const turnHtml = c.turnId
+    ? `<div class="kv"><strong>Turn:</strong> <code>${escapeHtml(c.turnId)}</code></div>`
+    : ''
+  const checkLocationHtml = c.checkLocation
+    ? `<div class="kv"><strong>Check Location:</strong> <code>${escapeHtml(c.checkLocation)}</code></div>`
+    : ''
   return `<article class="case-card" data-case-id="${escapeHtml(c.id)}" data-case-status="${escapeHtml(c.status)}">
   <header class="case-card-header">
     <div>${renderStatusBadge(c.status)} <code>${escapeHtml(c.id)}</code></div>
@@ -78,6 +84,8 @@ function renderCaseDetailCard(c) {
   </header>
   <div class="kv"><strong>Scenario:</strong> ${escapeHtml(c.scenario)}</div>
   <div class="kv"><strong>Step:</strong> ${escapeHtml(c.step)}</div>
+  ${turnHtml}
+  ${checkLocationHtml}
   <div class="kv"><strong>Expected:</strong> ${escapeHtml(c.expected ?? '—')}</div>
   <div class="kv"><strong>Actual:</strong> ${escapeHtml(c.actual ?? '—')}</div>
   ${skipHtml}
@@ -233,6 +241,62 @@ function renderNodeCoverageSection(nodeCov) {
   </section>`
 }
 
+function renderAffectedSelectionSection(selection) {
+  if (!selection || selection.mode !== 'affected') return ''
+  const isPartial = Boolean(selection.isPartial)
+  const isFallback = Boolean(selection.fallback)
+  const bannerTitle = isFallback
+    ? 'Affected Mode — Conservative Fallback (Complete L1–L3 + Node, NOT a Full-Suite Pass Proof)'
+    : 'Affected Mode — Partial Scope Run (NOT a Full-Suite Pass Proof)'
+  const changedRows = (selection.changedFiles ?? []).map(f => {
+    const pathText = f.oldPath ? `${f.oldPath} -> ${f.path}` : f.path
+    return `<tr>
+  <td><code>${escapeHtml(pathText)}</code></td>
+  <td>${escapeHtml((f.statuses ?? []).join(', '))}</td>
+  <td>${escapeHtml((f.sources ?? []).join(', '))}</td>
+</tr>`
+  }).join('\n')
+
+  const matchedRuleItems = (selection.matchedRules ?? []).map(
+    r => `<li><code>${escapeHtml(r.id)}</code>: ${escapeHtml(r.description)} (<code>${escapeHtml((r.files ?? []).join(', '))}</code>)</li>`,
+  ).join('\n')
+
+  const reasonItems = (selection.rationale?.reasons ?? []).map(
+    reason => `<li>${escapeHtml(reason)}</li>`,
+  ).join('\n')
+
+  const l4Rows = (selection.recommendedL4 ?? []).map(wf => `<tr>
+  <td><strong>${escapeHtml(wf.priority ?? 'P1')}</strong></td>
+  <td><code>${escapeHtml(wf.id)}</code></td>
+  <td>${escapeHtml(wf.title ?? '')}</td>
+  <td><code class="repro">${escapeHtml(wf.command ?? '')}</code></td>
+  <td>Not auto-launched</td>
+</tr>`).join('\n')
+
+  return `
+  <section id="affected-selection" class="affected-banner" data-selection-mode="affected" data-is-partial="${escapeHtml(String(isPartial))}" data-full-pass-proof="false">
+    <h2>${escapeHtml(bannerTitle)}</h2>
+    <p>
+      <strong>Scope:</strong> <code>${escapeHtml(selection.scope ?? (isPartial ? 'partial' : 'fallback_full_daily'))}</code> ·
+      <strong>isPartial:</strong> <code>${escapeHtml(String(isPartial))}</code> ·
+      <strong>fullPassProof:</strong> <code>false</code> ·
+      <strong>Base:</strong> <code>${escapeHtml(selection.baseRef ?? 'unavailable')}</code>${selection.mergeBase ? ` (<code>${escapeHtml(String(selection.mergeBase).slice(0, 12))}</code>)` : ''}
+    </p>
+    ${selection.fallbackReason ? `<p><strong>Fallback Reason:</strong> ${escapeHtml(selection.fallbackReason)}</p>` : ''}
+    ${selection.rationale?.summary ? `<p><strong>Rationale:</strong> ${escapeHtml(selection.rationale.summary)}</p>` : ''}
+    ${reasonItems ? `<ul>${reasonItems}</ul>` : ''}
+    ${matchedRuleItems ? `<h3>Matched Rules</h3><ul>${matchedRuleItems}</ul>` : ''}
+    <h3>Changed Files (${escapeHtml((selection.changedFiles ?? []).length)})</h3>
+    ${changedRows
+      ? `<table><thead><tr><th>Path</th><th>Status</th><th>Source</th></tr></thead><tbody>${changedRows}</tbody></table>`
+      : '<p class="muted">No changed files detected.</p>'}
+    <h3>Recommended Explicit L4 Desktop Workflows (Not Auto-Launched)</h3>
+    ${l4Rows
+      ? `<table><thead><tr><th>Priority</th><th>Workflow</th><th>Description</th><th>Explicit Command</th><th>Execution</th></tr></thead><tbody>${l4Rows}</tbody></table>`
+      : '<p class="muted">No L4 workflows recommended for this change set (L4 is never auto-launched in affected mode).</p>'}
+  </section>`
+}
+
 export function renderHtmlReport(report) {
   const summary = report.summary ?? {
     total: 0,
@@ -283,9 +347,26 @@ export function renderHtmlReport(report) {
   const swiftCoverageSection = report.coverage?.swift
     ? renderSwiftCoverageHtmlSection(report.coverage.swift)
     : ''
+  const affectedSection = renderAffectedSelectionSection(report.selection)
+  const selectionMode = report.selection?.mode ?? 'full'
+  const isPartial = Boolean(report.selection?.isPartial)
+  const fullPassProof = report.selection?.mode === 'affected'
+    ? false
+    : (report.selection?.fullPassProof !== false && !isPartial)
   const xcresultPaths = Array.isArray(report.artifacts?.xcresultPaths) ? report.artifacts.xcresultPaths : []
   const xcresultSummaryHtml = xcresultPaths.length > 0
     ? `<p class="muted">Xcode Result Bundles: ${xcresultPaths.map(p => `<code>${escapeHtml(p)}</code>`).join(' · ')}</p>`
+    : ''
+  const scenarioMeta = report.scenarioMetadata
+  const scenarioMetaHtml = scenarioMeta
+    ? `<p class="muted" data-scenario-id="${escapeHtml(scenarioMeta.scenarioId)}">
+    Scenario: <code>${escapeHtml(scenarioMeta.scenarioId)}</code> ·
+    Harness: <code>${escapeHtml(scenarioMeta.harness)}</code> ·
+    Entry: <code>${escapeHtml(scenarioMeta.entryMethod)}</code> ·
+    Native Adapter Coverage: <strong>${escapeHtml(scenarioMeta.countsTowardNativeCoverage ? 'yes' : 'no')}</strong> ·
+    Check Locations: ${(scenarioMeta.checkLocations ?? []).map(loc => `<code>${escapeHtml(loc)}</code>`).join(', ')} ·
+    Monitor Protocol: <code>v${escapeHtml(scenarioMeta.monitorProtocolVersion)}</code>
+  </p>`
     : ''
 
   return `<!DOCTYPE html>
@@ -302,6 +383,8 @@ export function renderHtmlReport(report) {
   .stat-label { font-size: 12px; color: #6b7280; text-transform: uppercase; }
   .stat-value { font-size: 24px; font-weight: 700; margin-top: 4px; }
   .badge { display: inline-block; color: #fff; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .affected-banner { background: #fffbeb; border: 2px solid #d97706; border-radius: 8px; padding: 16px; margin: 16px 0; }
+  .affected-banner h2 { margin-top: 0; color: #92400e; }
   table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e7eb; margin: 12px 0; font-size: 13px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
   th { background: #f3f4f6; font-weight: 600; }
@@ -317,6 +400,9 @@ export function renderHtmlReport(report) {
 <body
   data-overall-status="${escapeHtml(report.overallStatus)}"
   data-exit-code="${escapeHtml(report.exitCode)}"
+  data-selection-mode="${escapeHtml(selectionMode)}"
+  data-is-partial="${escapeHtml(String(isPartial))}"
+  data-full-pass-proof="${escapeHtml(String(fullPassProof))}"
   data-total="${escapeHtml(summary.total)}"
   data-passed="${escapeHtml(summary.passed)}"
   data-failed="${escapeHtml(summary.failed)}"
@@ -330,11 +416,13 @@ export function renderHtmlReport(report) {
   <h1>AgentDeck Test Report ${renderStatusBadge(report.overallStatus)}</h1>
   <p class="muted">
     Commit: <code>${escapeHtml(report.commit)}</code> ·
-    Selection: <code>suites=[${escapeHtml((report.selection?.suites ?? []).join(', '))}] filter=${escapeHtml(report.selection?.filter ?? 'none')}</code> ·
+    Selection: <code>mode=${escapeHtml(selectionMode)} suites=[${escapeHtml((report.selection?.suites ?? []).join(', '))}] filter=${escapeHtml(report.selection?.filter ?? 'none')}</code> ·
     Redacted: <strong>${escapeHtml(String(Boolean(report.redacted)))}</strong> ·
     Generated: ${escapeHtml(report.generatedAt ?? '')}
   </p>
   ${xcresultSummaryHtml}
+  ${scenarioMetaHtml}
+  ${affectedSection}
 
   <section class="summary-grid" aria-label="Summary">
     <div class="stat"><div class="stat-label">Total</div><div class="stat-value">${escapeHtml(summary.total)}</div></div>

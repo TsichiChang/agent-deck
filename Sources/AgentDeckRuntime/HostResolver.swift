@@ -1,7 +1,7 @@
 import AgentDeckDomain
 import Foundation
 
-protocol ReminderHostResolving: SessionHostResolving {
+package protocol ReminderHostResolving: SessionHostResolving {
     func resolveHosts(
         for snapshot: MonitorSnapshot, t3Enabled: Bool, reminders: [SavedSessionResult]
     ) -> ResolvedSnapshotHosts
@@ -118,7 +118,7 @@ public final class HostResolver: ReminderHostResolving, @unchecked Sendable {
         resolveHosts(for: snapshot, t3Enabled: t3Enabled, reminders: [])
     }
 
-    func resolveHosts(
+    package func resolveHosts(
         for snapshot: MonitorSnapshot, t3Enabled: Bool, reminders: [SavedSessionResult]
     ) -> ResolvedSnapshotHosts {
         let now = nowProvider()

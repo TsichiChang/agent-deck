@@ -24,4 +24,30 @@ public enum DeckAccessibilityID {
     // Dashboard Quick Start
     public static let dashboardQuickStartCard = "dashboard.quickStart.card"
     public static let dashboardQuickStartDismissButton = "dashboard.quickStart.dismissButton"
+
+    // Settings Window & Leaf Controls
+    public static let settingsWindow = "settings.window"
+    public static let settingsSearchField = "settings.searchField"
+    public static let settingsMenuBarLightFullScreenSearchResult = "settings.searchResult.menubar-light-full-screen"
+    public static let settingsMenuBarLightHideInFullScreenToggle = "settings.macMenuBar.hideInFullScreenToggle"
+    public static let settingsNotificationsToggle = "settings.general.notificationsToggle"
+    public static let settingsAutoCheckUpdatesToggle = "settings.general.autoCheckUpdatesToggle"
+
+    public static func settingsSearchResult(_ entryID: String) -> String {
+        "settings.searchResult.\(entryID)"
+    }
+
+    public static func settingsSidebarPane(_ rawValue: String) -> String {
+        "settings.sidebar.\(rawValue)"
+    }
+
+    // MADE90 Lighting Studio
+    public static let lightingMade90PreviewStatus = "lighting.made90.previewStatus"
+    public static let lightingMade90PreviewBar = "lighting.made90.previewBar"
+    public static let lightingMade90PreviewDemoButton = "lighting.made90.previewDemoButton"
+    public static let lightingMade90ResetButton = "lighting.made90.resetButton"
+    public static let lightingMade90PresetStandard = "lighting.made90.preset.standard"
+    public static let lightingMade90PresetFocus = "lighting.made90.preset.focus"
+    public static let lightingMade90PresetMinimal = "lighting.made90.preset.minimal"
+    public static let lightingMade90BrightnessReadout = "lighting.made90.brightnessReadout"
 }

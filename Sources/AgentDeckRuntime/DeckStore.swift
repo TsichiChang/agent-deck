@@ -3,7 +3,7 @@ import Combine
 import Foundation
 
 @MainActor
-protocol ReminderClock {
+package protocol ReminderClock {
     var now: Date { get }
     func schedule(at date: Date, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
     func schedule(after duration: Duration, _ action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
@@ -133,7 +133,7 @@ public final class DeckStore: ObservableObject {
     private let hostActionCoordinator: HostActionCoordinator
     private var attentionNavigator = AttentionQueueNavigator()
     private var engine: SessionStateEngine
-    var reminderClock: any ReminderClock = SystemReminderClock()
+    package var reminderClock: any ReminderClock = SystemReminderClock()
     private var reminderTimer: (deadline: Date, token: AnyCancellable)?
     private var monitorTask: Task<Void, Never>?
     private var checkedTurns: Set<CodexTurnLookup.Key> = []
