@@ -1,10 +1,11 @@
+#if canImport(XCTest)
 import AgentDeckTestObserverHook
 import Darwin
 import Foundation
 import XCTest
 
 @objc(AgentDeckXCTestEventObserver)
-final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendable {
+package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendable {
     private static let lock = NSLock()
     private static nonisolated(unsafe) var installedInstance: XCTestEventObserver?
 
@@ -33,7 +34,7 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
         }
     }
 
-    @objc static func installIfConfigured() {
+    @objc package static func installIfConfigured() {
         agentdeck_test_observer_hook_anchor()
         guard let rawPath = ProcessInfo.processInfo.environment["AGENTDECK_XCTEST_EVENTS_PATH"] else {
             return
@@ -57,7 +58,7 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
 
     // MARK: - XCTestObservation
 
-    func testBundleWillStart(_ testBundle: Bundle) {
+    package func testBundleWillStart(_ testBundle: Bundle) {
         emit([
             "type": "bundle_start",
             "timestamp": isoTimestamp(),
@@ -66,7 +67,7 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
         ])
     }
 
-    func testBundleDidFinish(_ testBundle: Bundle) {
+    package func testBundleDidFinish(_ testBundle: Bundle) {
         emit([
             "type": "bundle_finish",
             "timestamp": isoTimestamp(),
@@ -75,7 +76,7 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
         ])
     }
 
-    func testCaseWillStart(_ testCase: XCTestCase) {
+    package func testCaseWillStart(_ testCase: XCTestCase) {
         let ident = parseIdentifier(for: testCase)
         stateLock.lock()
         issuesByCaseKey[ident.swiftIdentifier] = []
@@ -93,7 +94,7 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
         ])
     }
 
-    func testCase(_ testCase: XCTestCase, didRecord issue: XCTIssue) {
+    package func testCase(_ testCase: XCTestCase, didRecord issue: XCTIssue) {
         let ident = parseIdentifier(for: testCase)
         let location = issue.sourceCodeContext.location
         var issuePayload: [String: Any] = [
@@ -128,7 +129,7 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
         emit(issuePayload)
     }
 
-    func testCaseDidFinish(_ testCase: XCTestCase) {
+    package func testCaseDidFinish(_ testCase: XCTestCase) {
         let ident = parseIdentifier(for: testCase)
         stateLock.lock()
         let recordedIssues = issuesByCaseKey.removeValue(forKey: ident.swiftIdentifier) ?? []
@@ -271,3 +272,4 @@ final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked Sendabl
         }
     }
 }
+#endif

@@ -10,7 +10,7 @@ import { runUnifiedTests } from '../../scripts/testing/runner.mjs'
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const cliPath = fileURLToPath(new URL('../../scripts/testing/test-cli.mjs', import.meta.url))
 const hookDir = join(repoRoot, 'Tests/AgentDeckTestObserverHook')
-const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTests/TestSupport/XCTestEventObserver.swift')
+const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTestSupport/XCTestEventObserver.swift')
 
 async function createSwiftAndNodeFixture(dir, { swiftFails, nodeFails }) {
   await cp(hookDir, join(dir, 'Tests/AgentDeckTestObserverHook'), { recursive: true })

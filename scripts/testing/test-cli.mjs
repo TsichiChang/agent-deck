@@ -33,6 +33,8 @@ Modes:
 
 Selection & Discovery Options:
   --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>
+  --layer <layer>             Repeatable: L1, L2, L3, L4, legacy, node
+  --scenario <id>             Run/list cases belonging to a named scenario (via migration ledger or name match)
   --filter <regex>            Filter test cases by regular expression
   --skip-build                Skip 'swift build --build-tests' during Swift discovery/execution
   --cwd <dir>                 Override working directory (default: repo root)
@@ -72,6 +74,8 @@ function parseArgs(argv) {
     mode: 'run',
     json: false,
     suites: [],
+    layers: [],
+    scenario: null,
     filter: null,
     skipBuild: false,
     cwd: process.cwd(),
@@ -117,6 +121,12 @@ function parseArgs(argv) {
         break
       case '--suite':
         opts.suites.push(requireValue(argv, ++i, '--suite'))
+        break
+      case '--layer':
+        opts.layers.push(requireValue(argv, ++i, '--layer'))
+        break
+      case '--scenario':
+        opts.scenario = requireValue(argv, ++i, '--scenario')
         break
       case '--filter':
         opts.filter = requireValue(argv, ++i, '--filter')
@@ -232,14 +242,16 @@ async function writeJsonFile(filePath, data) {
 }
 
 function formatManifestText(manifest) {
+  const layerSuffix = manifest.selection.layers?.length ? ` layers=[${manifest.selection.layers.join(', ')}]` : ''
+  const scenarioSuffix = manifest.selection.scenario ? ` scenario=${manifest.selection.scenario}` : ''
   const lines = [
     `Commit: ${manifest.commit}`,
-    `Selection: suites=[${manifest.selection.suites.join(', ')}] filter=${manifest.selection.filter ?? 'none'}`,
+    `Selection: suites=[${manifest.selection.suites.join(', ')}]${layerSuffix}${scenarioSuffix} filter=${manifest.selection.filter ?? 'none'}`,
     `Status: ${manifest.status}${manifest.reason ? ` (${manifest.reason})` : ''}`,
     `Summary: ${manifest.summary.selectedCases}/${manifest.summary.discoveredCases} cases across ${manifest.summary.suiteCount} suite(s)`,
   ]
   for (const s of manifest.suites) {
-    lines.push(`  [${s.status}] ${s.id}: ${s.selectedCount}/${s.discoveredCount}${s.reason ? ` — ${s.reason}` : ''}`)
+    lines.push(`  [${s.status}] ${s.id}${s.layer ? ` (${s.layer})` : ''}: ${s.selectedCount}/${s.discoveredCount}${s.reason ? ` — ${s.reason}` : ''}`)
   }
   for (const c of manifest.cases) {
     lines.push(`  ${c.id}`)
@@ -345,6 +357,8 @@ async function handleDiff(opts) {
     headManifest = await buildManifest({
       cwd: opts.cwd,
       suites: opts.suites.length > 0 ? opts.suites : (baseManifest.selection?.suites ?? ['all']),
+      layers: opts.layers.length > 0 ? opts.layers : (baseManifest.selection?.layers ?? []),
+      scenario: opts.scenario ?? baseManifest.selection?.scenario ?? null,
       filter: opts.filter ?? baseManifest.selection?.filter ?? null,
       skipBuild: opts.skipBuild,
       swiftBin: opts.swiftBin,
@@ -389,6 +403,8 @@ async function handleList(opts) {
   const manifest = await buildManifest({
     cwd: opts.cwd,
     suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    layers: opts.layers,
+    scenario: opts.scenario,
     filter: opts.filter,
     skipBuild: opts.skipBuild,
     swiftBin: opts.swiftBin,
@@ -431,6 +447,8 @@ async function handleRun(opts) {
   const result = await runUnifiedTests({
     cwd: opts.cwd,
     suites: opts.suites.length > 0 ? opts.suites : ['all'],
+    layers: opts.layers,
+    scenario: opts.scenario,
     filter: opts.filter,
     skipBuild: opts.skipBuild,
     nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,

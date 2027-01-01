@@ -71,6 +71,62 @@ let package = Package(
             dependencies: [],
             path: "Tests/AgentDeckTestObserverHook"
         ),
+        .target(
+            name: "AgentDeckTestSupport",
+            dependencies: [
+                "AgentDeckDomain",
+                "AgentDeckRuntime",
+                "AgentDeckUI",
+                "AgentDeckTestObserverHook",
+                .product(name: "Made90Lighting", package: "swift-melgeek-made90")
+            ],
+            path: "Tests/AgentDeckTestSupport",
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "AgentDeckUnitTests",
+            dependencies: [
+                "AgentDeckDomain",
+                "AgentDeckRuntime",
+                "AgentDeckUI",
+                "AgentDeckTestObserverHook",
+                "AgentDeckTestSupport",
+                .product(name: "Made90Lighting", package: "swift-melgeek-made90")
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "AgentDeckIntegrationTests",
+            dependencies: [
+                "AgentDeckDomain",
+                "AgentDeckRuntime",
+                "AgentDeckUI",
+                "AgentDeckTestObserverHook",
+                "AgentDeckTestSupport",
+                .product(name: "Made90Lighting", package: "swift-melgeek-made90")
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
+        .testTarget(
+            name: "AgentDeckComponentTests",
+            dependencies: [
+                "AgentDeckDomain",
+                "AgentDeckRuntime",
+                "AgentDeckUI",
+                "AgentDeckTestObserverHook",
+                "AgentDeckTestSupport",
+                .product(name: "Made90Lighting", package: "swift-melgeek-made90")
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6)
+            ]
+        ),
         .testTarget(
             name: "AgentDeckTests",
             dependencies: [
@@ -78,6 +134,7 @@ let package = Package(
                 "AgentDeckRuntime",
                 "AgentDeckUI",
                 "AgentDeckTestObserverHook",
+                "AgentDeckTestSupport",
                 .product(name: "Made90Lighting", package: "swift-melgeek-made90")
             ],
             swiftSettings: [

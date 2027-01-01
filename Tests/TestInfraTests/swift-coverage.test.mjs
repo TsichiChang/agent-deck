@@ -16,7 +16,7 @@ import {
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 const cliPath = fileURLToPath(new URL('../../scripts/testing/test-cli.mjs', import.meta.url))
 const hookDir = join(repoRoot, 'Tests/AgentDeckTestObserverHook')
-const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTests/TestSupport/XCTestEventObserver.swift')
+const observerSwiftPath = join(repoRoot, 'Tests/AgentDeckTestSupport/XCTestEventObserver.swift')
 
 async function createBranchFixturePackage(dir) {
   await mkdir(join(dir, 'Sources/SampleCore'), { recursive: true })

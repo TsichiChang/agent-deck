@@ -147,6 +147,229 @@
       ],
       "removedIds": [],
       "renamed": []
+    },
+    {
+      "baseCommit": "1458be4035a28e8d99289621c66886c30d691c0c",
+      "headCommit": "632107365b667a660d381cd4493d00ca45ad3efb",
+      "note": "Pilot L1/L2/L3 split for dashboard-status-summary (#81) and sync #107 release-package-verification tests",
+      "summary": {
+        "unchanged": 765,
+        "added": 35,
+        "removed": 1,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 33,
+          "headCount": 64,
+          "delta": 31
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 0,
+          "headCount": 1,
+          "delta": 1
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 0,
+          "headCount": 1,
+          "delta": 1
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 700,
+          "headCount": 699,
+          "delta": -1
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 0,
+          "headCount": 2,
+          "delta": 2
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::buildIsolatedAppEnv strips repo-override variables and locks PATH to system directories",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verify-release-package CLI exits 0 on valid candidate and writes structured JSON report",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verify-release-package CLI exits 1 on verification failure and still writes failing step report",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verify-release-package CLI handles --help (exit 0) and missing/unknown arguments (exit 2)",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at source_and_sha256 when SHA256SUMS.txt disagrees with ZIP hash",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at source_and_sha256 when expected SHA-256 does not match and records candidate metadata",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at source_and_sha256 when expected source does not match",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundle_resources when monitor entrypoint is not executable",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundle_resources when required agent-monitor files or runtime/bin/node are missing",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_monitor when monitor child fails to start",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_monitor when monitor child runs an external non-bundled Node binary",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_node when bundled Node is below minimum 22.5.0",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_node when bundled Node links non-system dylibs",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_bundled_node when bundled Node version mismatches test runner Node version",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_clean_shutdown when child process or socket leaks after SIGTERM and force-reaps leftovers",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_codesign when bundle is tampered after signing",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_info_plist when version or build number mismatches",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_no_test_hooks when binary embeds forbidden mock-host symbol",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_no_test_hooks when bundle packages preset-sessions or mock-host resources",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_no_test_hooks when release binary accepts forbidden --scenario CLI flag",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_process_origin when instance identity claims a different bundle origin",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage fails at verify_ui_health when menu bar or dashboard window is unavailable",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage passes full static + runtime lifecycle and cleans up all per-run processes and resources",
+        "node:test-infra:Tests/TestInfraTests/release-package-verification.test.mjs::verifyReleasePackage rejects a bundle symlink escaping outside the extracted app",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::CLI --scenario dashboard-status-summary executes L1, L2, and L3 cleanly with zero skips",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::CLI exposes --layer and --scenario flags and returns non-zero on invalid layer or empty scenario",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::XCTestEventObserver auto-registers and emits per-case NDJSON across L1, L2, L3, and legacy Swift targets",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::buildManifest selects tests by --scenario via migration ledger and combines with --layer",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::buildManifest supports independent --layer selection (L1, L2, L3, legacy, node) and rejects unknown layers",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::inventory classifies multi-target Swift suites and Node suites into L1/L2/L3/legacy/node layers",
+        "node:test-infra:Tests/TestInfraTests/test-layered-execution.test.mjs::live migration ledger matches discovered SwiftPM layered targets with zero dangling or duplicate legacy IDs",
+        "swift:AgentDeckComponentTests.DashboardStatusSummaryComponentTests/testTopBarStatusButtonsNavigateToMatchingSessionsAndPreviewErrorWithoutClearingUnreadCount",
+        "swift:AgentDeckIntegrationTests.DashboardStatusSummaryIntegrationTests/testSnapshotAggregationKeepsBothApprovalsOnSingleCodexSessionAndDistinguishesTopBarFromAttentionQueue",
+        "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testSingleWaitingSessionDisplaysBlockerCountAndAnomalyTerminology",
+        "swift:AgentDeckUnitTests.DashboardStatusSummaryUnitTests/testTopBarTelemetryLabelsAndTooltipsMatchEachStatus"
+      ],
+      "removedIds": [
+        "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testStatusTerminologyUsesAnomalyAppWideAndDistinguishesTopBarFromAttentionQueue"
+      ],
+      "renamed": []
+    },
+    {
+      "baseCommit": "632107365b667a660d381cd4493d00ca45ad3efb",
+      "headCommit": "242705c682ba90aed23029f860b05e79b19a0030",
+      "note": "Sync test inventory after merging feat/spec-70-layered-testing (#80 node-coverage and #108 real-acceptance-runner)",
+      "summary": {
+        "unchanged": 800,
+        "added": 20,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 64,
+          "headCount": 84,
+          "delta": 20
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 699,
+          "headCount": 699,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 2,
+          "headCount": 2,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::CLI --coverage node and --coverage-base write sanitized JSON and HTML coverage reports",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::CLI --coverage without argument enables Node coverage and invalid --coverage value exits 2",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::computes new/modified business line coverage against git base ref and 85% target",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::empty or missing V8 coverage directory marks all business modules uncollected",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::merging V8 coverage dumps from repeated executions keeps line counts and denominators identical",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::omitting subprocess or module coverage marks modules uncollected and never reuses prior run data",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::real spawn path with rebuilt clean env collects coverage for branch executed only in child process",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::separates AgentDeck business modules by role from upstream, generated, dependencies, and tests",
+        "node:test-infra:Tests/TestInfraTests/node-coverage.test.mjs::source, packaged dist/ copy, and deleted temp copy deduplicate to count once while ignoring unrelated stubs",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::correlateTurnEvidence passes only when all 4 pillars correlate on same session, turn, entry, project, UI state, and verified result",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::correlateTurnEvidence rejects wrong session, wrong/missing turn, process-launch-only, card-only, entry mismatch, stale evidence, and missing task result as functional_failure",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::createBudgetGuard enforces task scope, invocation count, cost, duration, and abort signal limits",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::daily unified test runner enforces AGENTDECK_DISALLOW_REAL_MODELS=1 and never triggers real model calls",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::end-to-end local bounded safe-task run verifies real signed ZIP, isolated process/socket, 4-way correlation, sanitized reports, and scoped cleanup without touching personal files",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::evaluateRealModelAuthorization blocks real model calls unless explicit release-acceptance opt-in is granted",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::run-real-acceptance CLI enforces --help, invalid args, unauthorized real-model rejection, and --safe-self-check execution",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance enforces unauthorized block, out-of-scope task, maxInvocations, maxCostUsd, timeout, and AbortSignal with scoped cleanup",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance preflight rejects bad candidate ZIP, unverified instance identity, and blocks unauthenticated tools before any task executes",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::runRealAcceptance preserves all 4 distinct outcomes in mixed runs and reaps driver child processes on abort/timeout",
+        "node:test-infra:Tests/TestInfraTests/real-acceptance-runner.test.mjs::sanitizeAcceptanceReport and renderAcceptanceHtmlReport strip credentials, personal paths, and raw session transcripts"
+      ],
+      "removedIds": [],
+      "renamed": []
+    },
+    {
+      "baseCommit": "242705c682ba90aed23029f860b05e79b19a0030",
+      "headCommit": "ce648c20e8816e7bd1ec08473a661c5346eabc7f",
+      "note": "Sync test inventory after merging #79 swift-coverage and #81 pilot-layered-split",
+      "summary": {
+        "unchanged": 820,
+        "added": 7,
+        "removed": 0,
+        "renamed": 0
+      },
+      "suiteDeltas": [
+        {
+          "suite": "node:agent-monitor",
+          "baseCount": 33,
+          "headCount": 33,
+          "delta": 0
+        },
+        {
+          "suite": "node:test-infra",
+          "baseCount": 84,
+          "headCount": 91,
+          "delta": 7
+        },
+        {
+          "suite": "swift:AgentDeckComponentTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckIntegrationTests",
+          "baseCount": 1,
+          "headCount": 1,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckTests",
+          "baseCount": 699,
+          "headCount": 699,
+          "delta": 0
+        },
+        {
+          "suite": "swift:AgentDeckUnitTests",
+          "baseCount": 2,
+          "headCount": 2,
+          "delta": 0
+        }
+      ],
+      "addedIds": [
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::classifies core business vs pure layout, generated code, dependencies, and excludes tests",
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::controlled branch fixture: executing one side vs both sides reports exact covered and uncovered line numbers",
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::diff-based new business lines: calculates gap to 85% target, ignores pure_layout & comments, and handles not_applicable & uncollected gaps",
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::end-to-end CLI --coverage swift integrates sanitized Swift coverage into JSON & HTML reports separately from Node",
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::extracts zero executable lines for indented LLVM skipped regions (#if blocks)",
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::parseGitDiffAddedLines extracts exact added/modified line numbers from unified=0 diff and ignores pure deletions",
+        "node:test-infra:Tests/TestInfraTests/swift-coverage.test.mjs::removing one module coverage marks it uncollected and aggregate does not hide the gap"
+      ],
+      "removedIds": [],
+      "renamed": []
     }
   ]
 }
