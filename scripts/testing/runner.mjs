@@ -147,6 +147,7 @@ async function runSwiftSuite({
   const childEnv = {
     ...process.env,
     AGENTDECK_XCTEST_EVENTS_PATH: eventsPath,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
   }
   const run = await spawnCapture(swiftBin, swiftArgs, { cwd, env: childEnv, quiet })
   const events = await readNdjsonEvents(eventsPath)
@@ -185,6 +186,7 @@ async function runSwiftSuite({
         const retryEnv = {
           ...process.env,
           AGENTDECK_XCTEST_EVENTS_PATH: retryEventsPath,
+          AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
         const retryRun = await spawnCapture(
           swiftBin,
@@ -263,6 +265,7 @@ async function runNodeSuite({
   const childEnv = {
     ...process.env,
     AGENTDECK_NODE_EVENTS_PATH: eventsPath,
+    AGENTDECK_DISALLOW_REAL_MODELS: '1',
   }
   delete childEnv.NODE_TEST_CONTEXT
 
@@ -302,6 +305,7 @@ async function runNodeSuite({
         const retryEnv = {
           ...process.env,
           AGENTDECK_NODE_EVENTS_PATH: retryEventsPath,
+          AGENTDECK_DISALLOW_REAL_MODELS: '1',
         }
         delete retryEnv.NODE_TEST_CONTEXT
         const retryArgs = [
