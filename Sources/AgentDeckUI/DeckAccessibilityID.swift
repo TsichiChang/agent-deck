@@ -19,7 +19,19 @@ public enum DeckAccessibilityID {
     public static let dashboardSettingsButton = "dashboard.toolbar.settingsButton"
     public static let dashboardWorkspaceFilter = "dashboard.toolbar.workspaceFilter"
     public static let dashboardSortButton = "dashboard.toolbar.sortButton"
+    public static let dashboardAttentionJumpButton = "dashboard.attention.jumpButton"
     public static let dashboardEmptyBanner = "dashboard.emptyState.banner"
+
+    // Quick Switcher Floating Panel
+    public static let quickSwitcherPanel = "quickSwitcher.panel"
+    public static let quickSwitcherSearchField = "quickSwitcher.searchField"
+    public static let quickSwitcherStatusHint = "quickSwitcher.statusHint"
+    public static let quickSwitcherResultCount = "quickSwitcher.resultCount"
+    public static let quickSwitcherCloseButton = "quickSwitcher.closeButton"
+
+    public static func quickSwitcherRow(_ sessionID: String) -> String {
+        "quickSwitcher.row.\(sessionID)"
+    }
 
     // Dashboard Quick Start
     public static let dashboardQuickStartCard = "dashboard.quickStart.card"
