@@ -1,0 +1,360 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "core-lifecycle-transitions",
+  "title": "Standard session lifecycle transitions across idle, working, waiting_input, finished, and error",
+  "description": "Verifies canonical AgentMonitor protocol reduction and DeckStore projection/host actions through idle -> working -> waiting_input -> working -> finished (pending -> accepted) -> working -> error (unread -> acknowledged).",
+  "harness": "claude",
+  "entryMethod": "protocol",
+  "countsTowardNativeCoverage": false,
+  "host": {
+    "kind": "vscode",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T08:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "claude:lifecycle-1",
+      "instanceId": "claude:lifecycle-1",
+      "harness": "claude",
+      "title": "Core Lifecycle Verification",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-protocol-replay",
+      "sourceKind": "daemon",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "claude:lifecycle-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: working -> waiting_input -> working -> finished -> accepted",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "turn-2",
+      "sessionId": "claude:lifecycle-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: working -> error -> acknowledged",
+      "expectedOutcome": "error_acknowledged"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "session-idle",
+      "turnId": null,
+      "checkLocation": "protocol_reduction",
+      "description": "Session initializes in idle state",
+      "advanceMs": 0,
+      "protocolEvents": [
+        {
+          "type": "instance.started",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "initial_reason": "initialized",
+            "metadata": {
+              "cwd": "/Users/dev/agent-deck",
+              "workspace_root": "/Users/dev/agent-deck",
+              "title": "Core Lifecycle Verification",
+              "model": "claude-sonnet-4"
+            }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "runningCount": 0,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-working",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 1 transitions to working",
+      "advanceMs": 3000,
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "turn_id": "turn-1",
+            "activity_summary": "Analyzing repository"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "inAttentionQueue": false,
+          "runningCount": 1,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-waiting-input",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 1 requests permission approval and transitions to waiting_input",
+      "advanceMs": 4000,
+      "protocolEvents": [
+        {
+          "type": "hitl.requested",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "blocker_id": "blk-approval-1",
+            "kind": "permission_approval",
+            "tool_name": "Bash",
+            "summary": "Approve running swift test"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1,
+          "runningCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-blocker-resolved",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Permission approval resolves and Turn 1 returns to working",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        {
+          "type": "hitl.resolved",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "blocker_id": "blk-approval-1",
+            "kind": "permission_approval",
+            "resolution": "approved"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0,
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-finished-pending",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 1 completes normally and enters pending acceptance",
+      "advanceMs": 6000,
+      "protocolEvents": [
+        {
+          "type": "turn.ended",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "turn_id": "turn-1",
+            "skip_classifier": true
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "runningCount": 0,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-accepted",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 completion, clearing pending acceptance while keeping session listed as finished",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:lifecycle-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-working",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 2 starts running",
+      "advanceMs": 4000,
+      "protocolEvents": [
+        {
+          "type": "turn.started",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "turn_id": "turn-2",
+            "activity_summary": "Deploying build"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "working",
+          "turnGeneration": 2,
+          "inAttentionQueue": false,
+          "runningCount": 1,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-error",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Turn 2 encounters runtime_error and raises unread error alert",
+      "advanceMs": 5000,
+      "protocolEvents": [
+        {
+          "type": "error.occurred",
+          "instance_id": "claude:lifecycle-1",
+          "payload": {
+            "kind": "runtime_error",
+            "error_code": "E_TOOL",
+            "error_message": "Tool execution failed"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:lifecycle-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "runtime_error",
+          "errorMessage": "Tool execution failed",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1,
+          "finishedCount": 0,
+          "runningCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-error-acknowledged",
+      "turnId": "turn-2",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 2 error, clearing unread error badge while retaining error status",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:lifecycle-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "claude:lifecycle-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "errorCount": 0
+        }
+      }
+    }
+  ]
+}

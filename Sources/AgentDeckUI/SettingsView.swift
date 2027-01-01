@@ -309,6 +309,7 @@ struct SettingsWindowView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(DeckAccessibilityID.settingsSidebarPane(pane.rawValue))
         .help("\(pane.subtitle)（⌘\(pane.shortcutNumber)）")
         .onHover { isHovering in
             hoveredPane = isHovering ? pane : (hoveredPane == pane ? nil : hoveredPane)
@@ -428,6 +429,7 @@ struct SettingsWindowView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(DeckAccessibilityID.settingsSearchResult(entry.id))
                 }
             }
         }

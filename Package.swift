@@ -25,7 +25,8 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/TsichiChang/swift-melgeek-made90.git", from: "0.1.3")
+        .package(url: "https://github.com/TsichiChang/swift-melgeek-made90.git", from: "0.1.3"),
+        .package(url: "https://github.com/pointfreeco/swift-snapshot-testing.git", from: "1.18.0")
     ],
     targets: [
         .target(
@@ -78,7 +79,8 @@ let package = Package(
                 "AgentDeckRuntime",
                 "AgentDeckUI",
                 "AgentDeckTestObserverHook",
-                .product(name: "Made90Lighting", package: "swift-melgeek-made90")
+                .product(name: "Made90Lighting", package: "swift-melgeek-made90"),
+                .product(name: "SnapshotTesting", package: "swift-snapshot-testing")
             ],
             path: "Tests/AgentDeckTestSupport",
             swiftSettings: [
@@ -121,7 +123,11 @@ let package = Package(
                 "AgentDeckUI",
                 "AgentDeckTestObserverHook",
                 "AgentDeckTestSupport",
-                .product(name: "Made90Lighting", package: "swift-melgeek-made90")
+                .product(name: "Made90Lighting", package: "swift-melgeek-made90"),
+                .product(name: "SnapshotTesting", package: "swift-snapshot-testing")
+            ],
+            exclude: [
+                "VisualBaselines"
             ],
             swiftSettings: [
                 .swiftLanguageMode(.v6)
