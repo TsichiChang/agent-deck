@@ -318,8 +318,8 @@ test('XCTestEventObserver auto-registers and emits per-case NDJSON across L1, L2
     {
       layer: 'legacy',
       target: 'AgentDeckTests',
-      filter: '^AgentDeckTests\\.DisplayCopyTests/',
-      expectedPrefix: 'AgentDeckTests.DisplayCopyTests/',
+      filter: '^AgentDeckTests\\.Ticket2SeamsTests/testPermissionsExposeOnlyAccessibilityAndNotifications$',
+      expectedId: 'AgentDeckTests.Ticket2SeamsTests/testPermissionsExposeOnlyAccessibilityAndNotifications',
     },
   ]
 
