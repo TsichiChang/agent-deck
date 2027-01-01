@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "kind": "agentdeck-branch-protection-and-release-enforcement",
+  "repository": "TsichiChang/agent-deck",
+  "branch": "main",
+  "prWorkflow": {
+    "path": ".github/workflows/pr-tests.yml",
+    "jobId": "pr-l1-l3-gate",
+    "requiredCheckContext": "Full L1-L3 & Node Gate",
+    "enforcesFullL1ToL3": true,
+    "disallowsAffectedScopeReduction": true
+  },
+  "branchProtection": {
+    "required_status_checks": {
+      "strict": true,
+      "contexts": [
+        "Full L1-L3 & Node Gate"
+      ]
+    },
+    "enforce_admins": true,
+    "required_pull_request_reviews": null,
+    "restrictions": null,
+    "required_linear_history": false,
+    "allow_force_pushes": false,
+    "allow_deletions": false,
+    "block_creations": false,
+    "required_conversation_resolution": false,
+    "lock_branch": false,
+    "allow_fork_syncing": false
+  },
+  "releaseWorkflow": {
+    "path": ".github/workflows/release.yml",
+    "l4WorkflowPath": ".github/workflows/l4-ui-automation.yml",
+    "requiredJobs": [
+      "validate-release-inputs",
+      "pr-l1-l3-gate",
+      "l4-p0-gate",
+      "build-and-verify-candidate",
+      "wait-and-evaluate-acceptance",
+      "approve-acceptance-skip",
+      "publish-release"
+    ],
+    "nonSkippableGates": [
+      "full-l1-l3-and-node-pr-gate",
+      "core-p0-l4-ui-automation",
+      "formal-release-package-verification"
+    ],
+    "localReleaseEntrypoint": "scripts/release.sh",
+    "localReleasePolicy": {
+      "requiresRealAgentAcceptance": true,
+      "rejectsGithubManualSkip": true,
+      "rejectsSkipTestsForFormalRelease": true
+    }
+  },
+  "releaseEnvironment": {
+    "name": "release-acceptance-skip-approval",
+    "wait_timer": 0,
+    "prevent_self_review": false,
+    "reviewerLogins": [
+      "TsichiChang"
+    ],
+    "deployment_branch_policy": {
+      "protected_branches": false,
+      "custom_branch_policies": true,
+      "allowed_branches": [
+        "main"
+      ]
+    }
+  },
+  "postEnforcementVerification": {
+    "successSamples": [
+      "Open or update a PR targeting main with clean L1-L3 + Node tests -> 'Full L1-L3 & Node Gate' reports success and PR becomes mergeable.",
+      "Dispatch Release macOS App workflow with dry_run=true and matched 15/15 acceptance report -> passes without creating a release or pushing a tag."
+    ],
+    "failureSamples": [
+      "Trigger a failing assertion in a draft PR -> 'Full L1-L3 & Node Gate' fails and GitHub blocks merge even for admins (enforce_admins=true).",
+      "Run `node scripts/testing/run-release-drill.mjs --out .build/test-results/release-drill-report.json --html-out .build/test-results/release-drill-report.html --skip-build` -> confirms rejection of wrong ZIP, mismatched commit/task, stale approval, bot/agent approval, timeout auto-continue, confirmed functional_failure, and local --skip-tests."
+    ],
+    "troubleshootingDocs": [
+      "docs/testing/release-drill-runbook.md",
+      "docs/testing/github-environment-setup.md",
+      "docs/adr/0010-test-user-workflows-in-an-isolated-app.md"
+    ]
+  }
+}
