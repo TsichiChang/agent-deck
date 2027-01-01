@@ -53,6 +53,10 @@ xcrun actool --compile "$PWD/dist/icon" --platform macosx --target-device mac \
 ./test.sh --layer node
 ./test.sh --scenario dashboard-status-summary
 
+# 按 Git 变更选择相关测试（不自动启动 L4，仅列出建议命令；不确定时保守回退至完整 L1–L3 + Node；局部选测不产生完整通过证明）
+./test.sh affected
+./test.sh affected --base origin/main --dry-run
+
 # L3 视觉基准：正常验证绝不覆写已提交基准；仅显式生成候选图供人工审阅，再经人工批准升级正式基准
 ./test.sh --layer L3 --filter VisualBaselineComponentTests
 ./test.sh --layer L3 --generate-visual-candidates

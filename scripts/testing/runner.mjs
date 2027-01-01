@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { selectAffectedTests } from './affected.mjs'
 import { renderHtmlReport } from './html-report.mjs'
 import { DEFAULT_NODE_SUITES, buildManifest } from './inventory.mjs'
 import {
@@ -285,6 +286,7 @@ async function runNodeSuite({
   nodeV8CoverageDir = null,
 }) {
   const suiteCases = manifest.cases.filter(c => c.suite === suite.id)
+  const isSubset = suiteCases.length > 0 && suiteCases.length < suite.discoveredCount
   const files = [...new Set(suiteCases.map(c => c.file))]
   const eventsPath = join(eventsDir, `node-${suiteIndex}.ndjson`)
 
@@ -297,7 +299,7 @@ async function runNodeSuite({
     `--test-reporter=${nodeEventReporterPath}`,
     '--test-reporter-destination=stdout',
   ]
-  if (filter || scenario) {
+  if (isSubset || filter || scenario) {
     const exactNames = [...new Set(suiteCases.map(c => escapeRegex(c.name)))]
     nodeArgs.push(`--test-name-pattern=^(${exactNames.join('|')})$`)
   }
@@ -458,6 +460,12 @@ export async function runUnifiedTests({
   allLayers = false,
   scenario = null,
   filter = null,
+  affected = false,
+  affectedBase = null,
+  affectedMapPath = null,
+  affectedImpactMap = null,
+  affectedPlan = null,
+  onAffectedPlan = null,
   skipBuild = false,
   commit,
   nodeSuites = DEFAULT_NODE_SUITES,
@@ -486,13 +494,24 @@ export async function runUnifiedTests({
 } = {}) {
   const swiftCoverageEnabled = isSwiftCoverageRequested(coverage)
   const collectNodeCoverage = isNodeCoverageRequested(coverage)
+  const resolvedAffectedPlan = affectedPlan ?? (
+    affected
+      ? await selectAffectedTests({
+          cwd,
+          baseRef: affectedBase,
+          mapPath: affectedMapPath,
+          impactMap: affectedImpactMap,
+        })
+      : null
+  )
   const manifest = await buildManifest({
     cwd,
     suites,
     layers,
-    allLayers,
+    allLayers: resolvedAffectedPlan ? false : allLayers,
     scenario,
     filter,
+    affectedPlan: resolvedAffectedPlan,
     skipBuild,
     enableCodeCoverage: swiftCoverageEnabled,
     commit,
@@ -501,6 +520,23 @@ export async function runUnifiedTests({
     swiftBin,
     nodeBin,
   })
+  const effectiveAffectedPlan = resolvedAffectedPlan
+    ? {
+        ...resolvedAffectedPlan,
+        scope: manifest.selection?.scope ?? resolvedAffectedPlan.scope,
+        fallback: manifest.selection?.fallback ?? resolvedAffectedPlan.fallback,
+        fallbackReason: manifest.selection?.fallbackReason ?? resolvedAffectedPlan.fallbackReason,
+        isPartial: manifest.selection?.isPartial ?? resolvedAffectedPlan.isPartial,
+        fullPassProof: false,
+        layers: manifest.selection?.layers ?? resolvedAffectedPlan.layers,
+        suites: manifest.selection?.suites ?? resolvedAffectedPlan.suites,
+        rationale: manifest.selection?.rationale ?? resolvedAffectedPlan.rationale,
+        recommendedL4: manifest.selection?.recommendedL4 ?? resolvedAffectedPlan.recommendedL4,
+      }
+    : null
+  if (effectiveAffectedPlan && typeof onAffectedPlan === 'function') {
+    onAffectedPlan(effectiveAffectedPlan)
+  }
   const normalizedSuites = manifest.selection?.suites ?? (suites.length > 0 ? suites : ['all'])
 
   const manifestAbs = manifestOut ? resolve(cwd, manifestOut) : null
@@ -687,5 +723,6 @@ export async function runUnifiedTests({
     report,
     html,
     exitCode: report.exitCode,
+    ...(effectiveAffectedPlan ? { affectedPlan: effectiveAffectedPlan } : {}),
   }
 }

@@ -796,6 +796,7 @@ final class StudioSwitchControl: DeckInteractiveNSControl {
 private struct StudioSwitchAccessibilityBridge: NSViewRepresentable {
     let title: String
     let help: String?
+    let accessibilityIdentifier: String?
     let isOn: Bool
     let isEnabled: Bool
     let capsuleSize: CGSize
@@ -821,6 +822,8 @@ private struct StudioSwitchAccessibilityBridge: NSViewRepresentable {
         control.setAccessibilityLabel(title)
         control.setAccessibilityHelp(help)
         control.setAccessibilityEnabled(isEnabled)
+        control.identifier = accessibilityIdentifier.map { NSUserInterfaceItemIdentifier(rawValue: $0) }
+        control.setAccessibilityIdentifier(accessibilityIdentifier)
         control.toolTip = help
         control.onToggle = onToggle
         control.onFocusChanged = onFocusChanged
@@ -832,6 +835,7 @@ private struct StudioSwitchAccessibilityBridge: NSViewRepresentable {
 struct StudioToggleStyle: ToggleStyle {
     let accessibilityTitle: String
     var accessibilityHelp: String? = nil
+    var accessibilityIdentifier: String? = nil
     var mini: Bool = false
     var tint: Color = DeckPalette.accentFill
     var showsLabel: Bool = true
@@ -841,6 +845,7 @@ struct StudioToggleStyle: ToggleStyle {
             configuration: configuration,
             accessibilityTitle: accessibilityTitle,
             accessibilityHelp: accessibilityHelp,
+            accessibilityIdentifier: accessibilityIdentifier,
             mini: mini,
             tint: tint,
             showsLabel: showsLabel
@@ -854,6 +859,7 @@ struct StudioToggleStyle: ToggleStyle {
         let configuration: Configuration
         let accessibilityTitle: String
         let accessibilityHelp: String?
+        let accessibilityIdentifier: String?
         let mini: Bool
         let tint: Color
         let showsLabel: Bool
@@ -951,6 +957,7 @@ struct StudioToggleStyle: ToggleStyle {
                 StudioSwitchAccessibilityBridge(
                     title: accessibilityTitle,
                     help: accessibilityHelp,
+                    accessibilityIdentifier: accessibilityIdentifier,
                     isOn: configuration.isOn,
                     isEnabled: isEnabled,
                     capsuleSize: CGSize(width: width, height: height),
@@ -994,6 +1001,7 @@ struct StudioToggleRow: View {
     var subtitle: String? = nil
     @Binding var isOn: Bool
     var disabled: Bool = false
+    var accessibilityIdentifier: String? = nil
 
     var body: some View {
         Toggle(isOn: $isOn) {
@@ -1013,6 +1021,7 @@ struct StudioToggleRow: View {
             StudioToggleStyle(
                 accessibilityTitle: title,
                 accessibilityHelp: subtitle,
+                accessibilityIdentifier: accessibilityIdentifier,
                 showsLabel: true
             )
         )

@@ -2,6 +2,10 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import {
+  formatAffectedRationaleText,
+  selectAffectedTests,
+} from './affected.mjs'
+import {
   DEFAULT_NODE_SUITES,
   EXIT_CODES,
   VALID_LAYERS,
@@ -33,11 +37,14 @@ Daily test entrypoint with deterministic pre-run manifest discovery, independent
 
 Modes:
   (default)                   Generate pre-run manifest, run all selected Swift & Node suites independently, emit JSON + HTML reports
-  --list                      List discovered test manifest without executing any tests
+  affected | --affected       Select & run tests impacted by Git changes (never auto-launches L4; falls back to full L1-L3 + Node when uncertain; fullPassProof=false)
+  --list | --dry-run          List discovered test manifest (and affected rationale if in affected mode) without executing any tests
   --diff <base> [head]        Compare two manifest JSON files (if head omitted, discovers live manifest)
   --diff-baseline             Compare ${DEFAULT_BASELINE_PATH} against live manifest
 
 Selection & Discovery Options:
+  --base <ref>                Git base ref for affected mode (default: origin/main or main merge-base)
+  --affected-map <path>       Override declarative affected impact map JSON (default: docs/testing/affected-map.json)
   --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>, xcuitest:AgentDeckUITests
   --layer <layer>             Repeatable: L1, L2, L3, L4, legacy, node (daily default excludes L4)
   --all-layers                Run daily suites PLUS explicit L4 isolated desktop UI tests
@@ -84,6 +91,9 @@ Exit codes:
 function parseArgs(argv) {
   const opts = {
     mode: 'run',
+    affected: false,
+    affectedBase: null,
+    affectedMap: null,
     json: false,
     suites: [],
     layers: [],
@@ -125,7 +135,19 @@ function parseArgs(argv) {
       case '--help':
         opts.help = true
         break
+      case 'affected':
+      case '--affected':
+        opts.affected = true
+        break
+      case '--base':
+      case '--affected-base':
+        opts.affectedBase = requireValue(argv, ++i, arg)
+        break
+      case '--affected-map':
+        opts.affectedMap = requireValue(argv, ++i, '--affected-map')
+        break
       case '--list':
+      case '--dry-run':
         opts.mode = 'list'
         break
       case '--json':
@@ -331,6 +353,20 @@ function formatRunSummaryText(report) {
     `=== AgentDeck Test Summary (${report.overallStatus}) ===`,
     `Total: ${s.total} | passed=${s.passed} failed=${s.failed} skipped=${s.skipped} not_started=${s.not_started} interrupted=${s.interrupted} environment_error=${s.environment_error} flaky=${s.flaky}`,
   ]
+  if (report.selection?.mode === 'affected') {
+    lines.push(
+      `Scope: affected (${report.selection.scope ?? (report.selection.isPartial ? 'partial' : 'fallback_full_daily')}) | isPartial=${Boolean(report.selection.isPartial)} | fullPassProof=false`,
+    )
+    if (report.selection.fallback && report.selection.fallbackReason) {
+      lines.push(`Fallback reason: ${report.selection.fallbackReason}`)
+    }
+    if (Array.isArray(report.selection.recommendedL4) && report.selection.recommendedL4.length > 0) {
+      lines.push('Recommended explicit L4 runs (NOT auto-launched):')
+      for (const wf of report.selection.recommendedL4) {
+        lines.push(`  - [${wf.priority}] ${wf.id}: ${wf.command}`)
+      }
+    }
+  }
   for (const suite of report.suites) {
     lines.push(
       `  [${suite.status}] ${suite.id} (${suite.layer}): ${suite.counts.passed}/${suite.expectedCases} passed` +
@@ -446,13 +482,22 @@ async function handleDiff(opts) {
 }
 
 async function handleList(opts) {
+  const affectedPlan = opts.affected
+    ? await selectAffectedTests({
+        cwd: opts.cwd,
+        baseRef: opts.affectedBase,
+        mapPath: opts.affectedMap,
+      })
+    : null
+
   const manifest = await buildManifest({
     cwd: opts.cwd,
     suites: opts.suites,
     layers: opts.layers,
-    allLayers: opts.allLayers,
+    allLayers: opts.affected ? false : opts.allLayers,
     scenario: opts.scenario,
     filter: opts.filter,
+    affectedPlan,
     skipBuild: opts.skipBuild,
     swiftBin: opts.swiftBin,
     nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
@@ -465,6 +510,21 @@ async function handleList(opts) {
   if (opts.json) {
     process.stdout.write(JSON.stringify(manifest, null, 2) + '\n')
   } else {
+    if (affectedPlan) {
+      const effectivePlan = {
+        ...affectedPlan,
+        scope: manifest.selection?.scope ?? affectedPlan.scope,
+        fallback: manifest.selection?.fallback ?? affectedPlan.fallback,
+        fallbackReason: manifest.selection?.fallbackReason ?? affectedPlan.fallbackReason,
+        isPartial: manifest.selection?.isPartial ?? affectedPlan.isPartial,
+        fullPassProof: false,
+        layers: manifest.selection?.layers ?? affectedPlan.layers,
+        suites: manifest.selection?.suites ?? affectedPlan.suites,
+        rationale: manifest.selection?.rationale ?? affectedPlan.rationale,
+        recommendedL4: manifest.selection?.recommendedL4 ?? affectedPlan.recommendedL4,
+      }
+      process.stdout.write(formatAffectedRationaleText(effectivePlan))
+    }
     process.stdout.write(formatManifestText(manifest))
   }
   if (manifest.status !== 'ok') {
@@ -475,13 +535,19 @@ async function handleList(opts) {
 
 function buildReproducibleRunCommand(opts) {
   const parts = ['./test.sh']
+  if (opts.affected) {
+    parts.push('affected')
+    if (opts.affectedBase) {
+      parts.push('--base', opts.affectedBase)
+    }
+  }
   for (const s of opts.suites) {
     parts.push('--suite', s)
   }
   for (const l of opts.layers) {
     parts.push('--layer', l)
   }
-  if (opts.allLayers) {
+  if (opts.allLayers && !opts.affected) {
     parts.push('--all-layers')
   }
   if (opts.scenario) {
@@ -504,9 +570,17 @@ async function handleRun(opts) {
     cwd: opts.cwd,
     suites: opts.suites,
     layers: opts.layers,
-    allLayers: opts.allLayers,
+    allLayers: opts.affected ? false : opts.allLayers,
     scenario: opts.scenario,
     filter: opts.filter,
+    affected: opts.affected,
+    affectedBase: opts.affectedBase,
+    affectedMapPath: opts.affectedMap,
+    onAffectedPlan: plan => {
+      if (!opts.json && !opts.quiet) {
+        process.stdout.write(formatAffectedRationaleText(plan))
+      }
+    },
     skipBuild: opts.skipBuild,
     nodeSuites: opts.nodeSuites ?? DEFAULT_NODE_SUITES,
     swiftBin: opts.swiftBin,

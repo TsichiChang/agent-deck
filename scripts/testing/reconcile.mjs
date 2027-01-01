@@ -939,12 +939,20 @@ export function reconcileRun({
   ]
   const uniqueXcresultPaths = [...new Set(collectedXcresultPaths.filter(Boolean))]
 
+  const reportSelection = manifest.selection?.mode === 'affected'
+    ? {
+        ...manifest.selection,
+        mode: 'affected',
+        fullPassProof: false,
+      }
+    : manifest.selection
+
   return {
     schemaVersion: 2,
     generatedAt,
     redacted: false,
     commit: manifest.commit,
-    selection: manifest.selection,
+    selection: reportSelection,
     manifestPath: artifacts.manifestPath ?? null,
     artifacts: {
       manifestPath: artifacts.manifestPath ?? null,

@@ -428,6 +428,7 @@ struct SettingsWindowView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier(DeckAccessibilityID.settingsSearchResult(entry.id))
                 }
             }
         }
