@@ -373,6 +373,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var appDidBecomeActiveCancellable: AnyCancellable?
     private let frameAutosaveName: String
     private let userDefaults: UserDefaults
+    private let presentWindow: (NSWindow) -> Void
     private var window: NSWindow?
     package var onVisibilityChanged: ((Bool) -> Void)?
 
@@ -419,7 +420,8 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         notificationCenter: NotificationCenter = .default,
         frameAutosaveName: String = "AgentDeckSettingsWindow",
         userDefaults: UserDefaults = .standard,
-        onOpenQuickSwitcher: @escaping () -> Void = {}
+        onOpenQuickSwitcher: @escaping () -> Void = {},
+        presentWindow: ((NSWindow) -> Void)? = nil
     ) {
         self.store = store
         self.permissions = permissions
@@ -432,6 +434,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.frameAutosaveName = frameAutosaveName
         self.userDefaults = userDefaults
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
+        self.presentWindow = presentWindow ?? { window in
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         super.init()
         appDidBecomeActiveCancellable = notificationCenter
             .publisher(for: NSApplication.didBecomeActiveNotification)
@@ -461,8 +467,9 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         permissions.refresh()
         loginManager.refresh()
         Task { await harnessOnboarding.refresh() }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            presentWindow(window)
+        }
         syncVisibility()
     }
 
@@ -470,7 +477,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
-    private func ensureWindow() {
+    func ensureWindow() {
         guard window == nil else { return }
         let rootView = SettingsWindowView(
             store: store,
@@ -491,6 +498,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         let win = NSWindow(contentViewController: hosting)
         win.delegate = self
         win.title = "AgentDeck 设置"
+        win.setAccessibilityIdentifier(DeckAccessibilityID.settingsWindow)
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden

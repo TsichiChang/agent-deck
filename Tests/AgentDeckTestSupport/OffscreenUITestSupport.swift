@@ -271,6 +271,75 @@ package final class OffscreenViewHost<Content: View> {
         return rep.representation(using: .png, properties: [:]) ?? Data()
     }
 
+    /// Renders ONLY this offscreen host's `controller.view` into an explicit fixed-scale sRGB PNG
+    /// (`width * backingScale` × `height * backingScale` pixels), independent of physical display
+    /// scale or desktop contents, with AppKit/CoreAnimation transactions disabled.
+    package func renderDeterministicPNG(backingScale: CGFloat = 2.0) -> Data {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
+        defer {
+            NSAnimationContext.endGrouping()
+            CATransaction.commit()
+        }
+
+        pumpLayout(duration: 0.05)
+        let bounds = controller.view.bounds
+        guard bounds.width > 0, bounds.height > 0 else {
+            return Data()
+        }
+        let pixelWidth = max(1, Int((bounds.width * backingScale).rounded()))
+        let pixelHeight = max(1, Int((bounds.height * backingScale).rounded()))
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: pixelWidth,
+            pixelsHigh: pixelHeight,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .calibratedRGB,
+            bytesPerRow: pixelWidth * 4,
+            bitsPerPixel: 32
+        ) else {
+            return Data()
+        }
+        rep.size = bounds.size
+
+        let drawBlock = {
+            self.controller.view.cacheDisplay(in: bounds, to: rep)
+        }
+        if let appearance = window.appearance ?? controller.view.appearance {
+            appearance.performAsCurrentDrawingAppearance(drawBlock)
+        } else {
+            drawBlock()
+        }
+
+        // Normalize into sRGB CGImage so PNG output never embeds host-monitor ICC profiles.
+        guard let srgbSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let cgSource = rep.cgImage,
+              let ctx = CGContext(
+                  data: nil,
+                  width: pixelWidth,
+                  height: pixelHeight,
+                  bitsPerComponent: 8,
+                  bytesPerRow: pixelWidth * 4,
+                  space: srgbSpace,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return rep.representation(using: .png, properties: [:]) ?? Data()
+        }
+        ctx.draw(cgSource, in: CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
+        guard let normalizedCG = ctx.makeImage() else {
+            return rep.representation(using: .png, properties: [:]) ?? Data()
+        }
+        let normalizedRep = NSBitmapImageRep(cgImage: normalizedCG)
+        normalizedRep.size = bounds.size
+        return normalizedRep.representation(using: .png, properties: [:]) ?? Data()
+    }
+
     package func allViews() -> [NSView] {
         var result: [NSView] = []
         func walk(_ view: NSView) {

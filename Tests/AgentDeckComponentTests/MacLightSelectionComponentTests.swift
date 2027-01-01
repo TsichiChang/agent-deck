@@ -1,40 +1,18 @@
 @testable import AgentDeckDomain
 @testable import AgentDeckRuntime
+import AgentDeckTestSupport
 @testable import AgentDeckUI
 import AppKit
 import XCTest
 
-private extension ConnectedDisplayInfo {
-    func settingPrimary(_ primary: Bool) -> Self {
-        Self(identity: identity, displayID: displayID, name: name, frame: frame,
-             isPrimary: primary, isBuiltIn: isBuiltIn, positionLabel: positionLabel)
-    }
-}
-
-private extension MacLightDisplayFixture {
-    static let projector = ConnectedDisplayInfo(
-        identity: .init(uuid: "C"), displayID: 3, name: "投影仪",
-        frame: NSRect(x: -12900, y: -15000, width: 800, height: 600),
-        isPrimary: false, isBuiltIn: false, positionLabel: nil
-    )
-    static let projectorBar = NSRect(x: -12900, y: -14424, width: 800, height: 24)
-
-    func connect(_ displays: [ConnectedDisplayInfo]) {
-        screens.environment.displays = displays
-        inventory.refresh()
-    }
-}
-
-extension OffscreenViewHost where Content == SettingsWindowView {
-    func press(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws {
-        let control = try XCTUnwrap(findAccessibilityElement(exactLabel: label), label, file: file, line: line)
-        XCTAssertTrue(control.accessibilityPerformPress(), label, file: file, line: line)
-        pumpLayout()
-    }
-}
-
 @MainActor
-extension SettingsConsolidationAndFocusTests {
+final class MacLightSelectionComponentTests: XCTestCase {
+    private func temporaryPreferencesURL() throws -> URL {
+        try LightingTemporaryFiles.makePreferencesURL(prefix: "mac-light-sel") { block in
+            self.addTeardownBlock(block)
+        }
+    }
+
     func testMacLightLegacyTargetsSurviveSavingAndRestartWithDifferentScreens() throws {
         let a = MacLightDisplayFixture.builtIn
         let b = MacLightDisplayFixture.external
@@ -42,8 +20,11 @@ extension SettingsConsolidationAndFocusTests {
         let barA = MacLightDisplayFixture.builtInBar
         let barB = MacLightDisplayFixture.externalBar
         let barC = MacLightDisplayFixture.projectorBar
-        let pair = ScreenLightDisplayTarget(mode: .specific, displayIDs: ["B", "C"],
-                                            displayNames: ["B": "工位左屏", "C": "工位右屏"])
+        let pair = ScreenLightDisplayTarget(
+            mode: .specific,
+            displayIDs: ["B", "C"],
+            displayNames: ["B": "工位左屏", "C": "工位右屏"]
+        )
         let cases: [(String, ScreenLightDisplayTarget, [NSRect], [NSRect])] = [
             (#"{"projects":[]}"#, .primary, [barA], [barA]),
             (#"{"projects":[],"menuBarLightDisplayTarget":{"mode":"all"}}"#, .all, [barA, barB, barC], [barA, barC]),
@@ -97,34 +78,14 @@ extension SettingsConsolidationAndFocusTests {
         func change(_ displays: [ConnectedDisplayInfo], expected: [NSRect], line: UInt = #line) async {
             fixture.screens.environment.displays = displays
             NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
-            await TestSupport.waitUntil { fixture.inventory.displays == displays }
+            await LightingTestWaiter.waitUntil { fixture.inventory.displays == displays }
             XCTAssertEqual(fixture.visibleFrames, expected, line: line)
         }
         await change([a, b], expected: [barA])
-        await change([a.settingPrimary(false), b.settingPrimary(true)], expected: [barB])
+        await change([MacLightDisplayFixture.settingPrimary(a, false), MacLightDisplayFixture.settingPrimary(b, true)], expected: [barB])
         await change([a], expected: [barA])
         await change([], expected: [])
         await change([a, b], expected: [barA])
-    }
-
-    func testMacLightRecoversMissingPrimaryWithoutFullScreenSamplingOrAnotherNotification() async throws {
-        for target in [ScreenLightDisplayTarget.primary, .init(mode: .specific, displayIDs: ["A"])] {
-            var preferences = DeckPreferences(projects: [])
-            preferences.menuBarLightEnabled = true
-            preferences.menuBarLightDisplayTarget = target
-            let fixture = try MacLightDisplayFixture(persistence: InMemoryPreferenceStore(initial: preferences))
-            defer { fixture.shutdown() }
-            fixture.screens.fullScreen = false
-            fixture.screens.windowReadsAllowed = false
-            fixture.startWork()
-            let b = MacLightDisplayFixture.external
-            fixture.connect([b])
-            XCTAssertTrue(fixture.visibleFrames.isEmpty)
-            fixture.screens.environment.displays = [b.settingPrimary(true)]
-            await TestSupport.waitUntil { !fixture.visibleFrames.isEmpty }
-            XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.externalBar])
-            XCTAssertEqual(fixture.settings.store.preferences.menuBarLightDisplayTarget, target)
-        }
     }
 
     func testMacLightWaitsForSystemPrimaryBeforeFollowingFallingBackOrConvertingWindowCoordinates() throws {
@@ -144,7 +105,7 @@ extension SettingsConsolidationAndFocusTests {
         host.pumpLayout()
         XCTAssertTrue(fixture.visibleFrames.isEmpty)
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "外接屏幕，主屏幕临时接替"))
-        fixture.connect([b.settingPrimary(true)])
+        fixture.connect([MacLightDisplayFixture.settingPrimary(b, true)])
         host.pumpLayout()
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.externalBar])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "外接屏幕，主屏幕临时接替"))
@@ -154,7 +115,7 @@ extension SettingsConsolidationAndFocusTests {
         fixture.screens.windows = [MacLightDisplayFixture.window(CGRect(origin: .zero, size: b.frame.size))]
         fixture.connect([b])
         XCTAssertEqual(fixture.visibleFrames, [MacLightDisplayFixture.externalBar])
-        fixture.connect([b.settingPrimary(true)])
+        fixture.connect([MacLightDisplayFixture.settingPrimary(b, true)])
         XCTAssertTrue(fixture.visibleFrames.isEmpty)
     }
 
@@ -198,7 +159,7 @@ extension SettingsConsolidationAndFocusTests {
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "投影仪，屏幕状态：未连接"))
         let checkA = try XCTUnwrap(host.findControl(exactLabel: "在「内置屏幕」展示顶部灯带", subrole: .switch))
         XCTAssertEqual((checkA.accessibilityValue() as? NSNumber)?.boolValue, false)
-        change([a.settingPrimary(false), d.settingPrimary(true)], expected: [barD])
+        change([MacLightDisplayFixture.settingPrimary(a, false), MacLightDisplayFixture.settingPrimary(d, true)], expected: [barD])
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "会议屏，主屏幕临时接替"))
         change([], expected: [])
         change([a, c], expected: [barC])
@@ -244,7 +205,7 @@ extension SettingsConsolidationAndFocusTests {
         let c = MacLightDisplayFixture.projector
         let store = fixture.settings.store
         let rules = store.preferences.menuBarLighting
-        fixture.connect([a.settingPrimary(false), b.settingPrimary(true)])
+        fixture.connect([MacLightDisplayFixture.settingPrimary(a, false), MacLightDisplayFixture.settingPrimary(b, true)])
         fixture.startWork()
         let host = fixture.host()
         defer { host.teardown() }

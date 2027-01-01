@@ -12,6 +12,7 @@ package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked
     private let stateLock = NSLock()
     private let fd: Int32
     private var issuesByCaseKey: [String: [[String: Any]]] = [:]
+    private var currentCaseIdentity: CaseIdentity?
 
     private init?(eventsPath: String) {
         let parentURL = URL(fileURLWithPath: eventsPath).deletingLastPathComponent()
@@ -80,6 +81,7 @@ package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked
         let ident = parseIdentifier(for: testCase)
         stateLock.lock()
         issuesByCaseKey[ident.swiftIdentifier] = []
+        currentCaseIdentity = ident
         stateLock.unlock()
 
         emit([
@@ -133,6 +135,9 @@ package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked
         let ident = parseIdentifier(for: testCase)
         stateLock.lock()
         let recordedIssues = issuesByCaseKey.removeValue(forKey: ident.swiftIdentifier) ?? []
+        if currentCaseIdentity?.swiftIdentifier == ident.swiftIdentifier {
+            currentCaseIdentity = nil
+        }
         stateLock.unlock()
 
         let run = testCase.testRun
@@ -174,6 +179,71 @@ package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked
             payload["skipReason"] = skipReason
         }
 
+        emit(payload)
+    }
+
+    package static func recordVisualArtifact(
+        snapshotName: String,
+        status: String,
+        baselinePath: String?,
+        actualPath: String?,
+        diffPath: String?,
+        changedPixels: Int,
+        totalPixels: Int,
+        environmentMismatch: String? = nil,
+        reproduceCommand: String? = nil
+    ) {
+        lock.lock()
+        let observer = installedInstance
+        lock.unlock()
+        observer?.emitVisualArtifact(
+            snapshotName: snapshotName,
+            status: status,
+            baselinePath: baselinePath,
+            actualPath: actualPath,
+            diffPath: diffPath,
+            changedPixels: changedPixels,
+            totalPixels: totalPixels,
+            environmentMismatch: environmentMismatch,
+            reproduceCommand: reproduceCommand
+        )
+    }
+
+    private func emitVisualArtifact(
+        snapshotName: String,
+        status: String,
+        baselinePath: String?,
+        actualPath: String?,
+        diffPath: String?,
+        changedPixels: Int,
+        totalPixels: Int,
+        environmentMismatch: String?,
+        reproduceCommand: String?
+    ) {
+        stateLock.lock()
+        let ident = currentCaseIdentity
+        stateLock.unlock()
+        guard let ident else { return }
+
+        var payload: [String: Any] = [
+            "type": "case_visual_diff",
+            "timestamp": isoTimestamp(),
+            "pid": Int(getpid()),
+            "suite": ident.suite,
+            "target": ident.target,
+            "container": ident.container,
+            "name": ident.methodName,
+            "swiftIdentifier": ident.swiftIdentifier,
+            "snapshotName": snapshotName,
+            "status": status,
+            "changedPixels": changedPixels,
+            "totalPixels": totalPixels,
+        ]
+        if let baselinePath { payload["baselinePath"] = baselinePath }
+        if let actualPath { payload["actualPath"] = actualPath }
+        if let diffPath { payload["diffPath"] = diffPath }
+        if let environmentMismatch { payload["environmentMismatch"] = environmentMismatch }
+        if let reproduceCommand { payload["reproduceCommand"] = reproduceCommand }
         emit(payload)
     }
 
