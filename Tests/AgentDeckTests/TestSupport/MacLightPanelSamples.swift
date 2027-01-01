@@ -1,3 +1,0 @@
-import AgentDeckTestSupport
-
-typealias MacLightPanelSamples = AgentDeckTestSupport.MacLightPanelSamples

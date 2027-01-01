@@ -2,8 +2,7 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import Foundation
 
-/// Immutable harness constants shared by layered test targets (`L1`, `L2`, `L3`)
-/// without colliding with legacy `AgentDeckTests` extensions.
+/// Immutable harness constants shared by layered test targets (`L1`, `L2`, `L3`).
 package enum TestHarnessFixtures {
     package static let claude = DeckHarness(rawValue: "claude")!
     package static let codex = DeckHarness(rawValue: "codex")!

@@ -42,14 +42,13 @@ xcrun actool --compile "$PWD/dist/icon" --platform macosx --target-device mac \
 ## 验证与命令行诊断
 
 ```sh
-# 运行全量分层测试（L1/L2/L3 + 未迁移 legacy 用例 + Node 测试；执行前先写入 .build/test-results/manifest.json）
+# 运行全量分层测试（L1/L2/L3 + Node 测试；执行前先写入 .build/test-results/manifest.json）
 ./test.sh
 
 # 按层或按场景单独运行
 ./test.sh --layer L1
 ./test.sh --layer L2
 ./test.sh --layer L3
-./test.sh --layer legacy
 ./test.sh --layer node
 ./test.sh --scenario dashboard-status-summary
 
