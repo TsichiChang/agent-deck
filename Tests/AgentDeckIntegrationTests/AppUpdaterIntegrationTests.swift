@@ -1,9 +1,10 @@
-import CryptoKit
-import Foundation
-import XCTest
 @testable import AgentDeckDomain
 @testable import AgentDeckRuntime
 @testable import AgentDeckUI
+import Combine
+import CryptoKit
+import Foundation
+import XCTest
 
 private final class StubUpdateTransport: AppUpdateTransport, @unchecked Sendable {
     private let lock = NSLock()
@@ -81,16 +82,189 @@ private final class StubUpdateInstaller: AppUpdateInstaller, @unchecked Sendable
         stagingRootURL: URL,
         currentPID: Int32
     ) throws {
-        lock.lock()
-        scheduledSwaps.append((staged: stagedAppURL, target: targetAppURL, pid: currentPID))
-        lock.unlock()
+        lock.withLock {
+            scheduledSwaps.append((staged: stagedAppURL, target: targetAppURL, pid: currentPID))
+        }
     }
 }
 
-final class AppUpdaterTests: XCTestCase {
+private final class LockedBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+
+    init(_ initial: T) { self.value = initial }
+    func get() -> T { lock.withLock { value } }
+    func set(_ next: T) { lock.withLock { value = next } }
+    func swap(_ next: T) -> T {
+        lock.withLock {
+            let old = value
+            value = next
+            return old
+        }
+    }
+}
+
+private final class BlockingDownloadURLProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var onStartHandler: (@Sendable () -> Void)?
+    private nonisolated(unsafe) static var onStopHandler: (@Sendable () -> Void)?
+
+    static func configure(
+        onStart: @escaping @Sendable () -> Void,
+        onStop: @escaping @Sendable () -> Void
+    ) {
+        lock.withLock {
+            onStartHandler = onStart
+            onStopHandler = onStop
+        }
+    }
+
+    static func reset() {
+        lock.withLock {
+            onStartHandler = nil
+            onStopHandler = nil
+        }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let handler = Self.lock.withLock { Self.onStartHandler }
+        handler?()
+    }
+
+    override func stopLoading() {
+        let handler = Self.lock.withLock {
+            let current = Self.onStopHandler
+            Self.onStopHandler = nil
+            return current
+        }
+        handler?()
+    }
+}
+
+private final class CancellableStubTransport: AppUpdateTransport, @unchecked Sendable {
+    let fetchHandler: @Sendable (URL, String?, String?) async throws -> AppUpdateHTTPResponse
+    let onDownloadStart: @Sendable () -> Void
+
+    init(
+        fetchHandler: @escaping @Sendable (URL, String?, String?) async throws -> AppUpdateHTTPResponse,
+        onDownloadStart: @escaping @Sendable () -> Void
+    ) {
+        self.fetchHandler = fetchHandler
+        self.onDownloadStart = onDownloadStart
+    }
+
+    func fetch(url: URL, accept: String?, ifNoneMatch: String?) async throws -> AppUpdateHTTPResponse {
+        try await fetchHandler(url, accept, ifNoneMatch)
+    }
+
+    func download(
+        url: URL,
+        to destinationURL: URL,
+        onProgress: @escaping @Sendable (Double?) -> Void
+    ) async throws -> Int {
+        onDownloadStart()
+        let continuationBox = LockedBox<CheckedContinuation<Int, Error>?>(nil)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                continuationBox.set(continuation)
+                if Task.isCancelled, let cont = continuationBox.swap(nil) {
+                    cont.resume(throwing: CancellationError())
+                }
+            }
+        } onCancel: {
+            if let cont = continuationBox.swap(nil) {
+                cont.resume(throwing: CancellationError())
+            }
+        }
+    }
+}
+
+private final class BurstProgressStubTransport: AppUpdateTransport, @unchecked Sendable {
+    let fetchHandler: @Sendable (URL, String?, String?) async throws -> AppUpdateHTTPResponse
+    let payload: Data
+    let chunkCount: Int
+
+    init(
+        fetchHandler: @escaping @Sendable (URL, String?, String?) async throws -> AppUpdateHTTPResponse,
+        payload: Data,
+        chunkCount: Int
+    ) {
+        self.fetchHandler = fetchHandler
+        self.payload = payload
+        self.chunkCount = chunkCount
+    }
+
+    func fetch(url: URL, accept: String?, ifNoneMatch: String?) async throws -> AppUpdateHTTPResponse {
+        try await fetchHandler(url, accept, ifNoneMatch)
+    }
+
+    func download(
+        url: URL,
+        to destinationURL: URL,
+        onProgress: @escaping @Sendable (Double?) -> Void
+    ) async throws -> Int {
+        for step in 1...chunkCount {
+            onProgress(Double(step) / Double(chunkCount))
+        }
+        try payload.write(to: destinationURL)
+        return 200
+    }
+}
+
+private final class TrackingStubInstaller: AppUpdateInstaller, @unchecked Sendable {
+    let baseDir: URL
+    let onStagingCreated: @Sendable (URL) -> Void
+
+    init(baseDir: URL, onStagingCreated: @escaping @Sendable (URL) -> Void) {
+        self.baseDir = baseDir
+        self.onStagingCreated = onStagingCreated
+    }
+
+    func stagingDirectory() throws -> URL {
+        let dir = baseDir.appendingPathComponent("stage-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        onStagingCreated(dir)
+        return dir
+    }
+
+    func extractAndValidate(
+        archiveURL: URL,
+        stagingRootURL: URL,
+        expectedVersion: AppVersion,
+        expectedBundleID: String
+    ) async throws -> StagedAppUpdate {
+        let appURL = stagingRootURL.appendingPathComponent("extracted/AgentDeck.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: appURL, withIntermediateDirectories: true)
+        return StagedAppUpdate(
+            stagingRootURL: stagingRootURL,
+            appBundleURL: appURL,
+            version: expectedVersion,
+            buildNumber: "62"
+        )
+    }
+
+    func scheduleReplacementAndRelaunch(
+        stagedAppURL: URL,
+        targetAppURL: URL,
+        stagingRootURL: URL,
+        currentPID: Int32
+    ) throws {}
+}
+
+final class AppUpdaterIntegrationTests: XCTestCase {
     private var tempDirs: [URL] = []
+    private var defaultsSuites: [String] = []
 
     override func tearDown() {
+        BlockingDownloadURLProtocol.reset()
+        for suite in defaultsSuites {
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        defaultsSuites.removeAll()
         for dir in tempDirs {
             try? FileManager.default.removeItem(at: dir)
         }
@@ -100,7 +274,7 @@ final class AppUpdaterTests: XCTestCase {
 
     private func makeTempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("agentdeck-updater-tests-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("agentdeck-updater-integration-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         tempDirs.append(dir)
         return dir
@@ -108,6 +282,7 @@ final class AppUpdaterTests: XCTestCase {
 
     private func makeIsolatedDefaults() -> UserDefaults {
         let suite = "org.agentdeck.tests.updater.\(UUID().uuidString)"
+        defaultsSuites.append(suite)
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         return defaults
@@ -116,122 +291,6 @@ final class AppUpdaterTests: XCTestCase {
     private func sha256Hex(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
-
-    // MARK: - SemVer
-
-    func testAppVersionParsingAndOrdering() {
-        let v010 = AppVersion(parsing: "0.1.0")
-        let v020RC1 = AppVersion(parsing: "v0.2.0-rc.1")
-        let v020RC2 = AppVersion(parsing: "v0.2.0-rc.2")
-        let v020RC10 = AppVersion(parsing: "v0.2.0-rc.10")
-        let v020 = AppVersion(parsing: "v0.2.0+build.60")
-        let v100 = AppVersion(parsing: "1.0")
-
-        XCTAssertNotNil(v010)
-        XCTAssertNotNil(v020RC1)
-        XCTAssertNotNil(v020RC2)
-        XCTAssertNotNil(v020RC10)
-        XCTAssertNotNil(v020)
-        XCTAssertEqual(v100, AppVersion(major: 1, minor: 0, patch: 0))
-
-        XCTAssertLessThan(v010!, v020RC1!)
-        XCTAssertLessThan(v020RC1!, v020RC2!)
-        XCTAssertLessThan(v020RC2!, v020RC10!)
-        XCTAssertLessThan(v020RC10!, v020!)
-        XCTAssertLessThan(v020!, v100!)
-
-        XCTAssertNil(AppVersion(parsing: ""))
-        XCTAssertNil(AppVersion(parsing: "vNext"))
-        XCTAssertNil(AppVersion(parsing: "1.2.3-"))
-    }
-
-    // MARK: - Parser & Trust Checks
-
-    func testParseLatestReleaseSelectsArchitectureAndChecksums() throws {
-        let json = """
-        {
-          "tag_name": "v0.2.0",
-          "name": "AgentDeck v0.2.0",
-          "body": "### What's Changed\\n- Auto updater",
-          "html_url": "https://github.com/TsichiChang/agent-deck/releases/tag/v0.2.0",
-          "published_at": "2026-12-24T08:00:00Z",
-          "draft": false,
-          "prerelease": false,
-          "assets": [
-            {
-              "name": "AgentDeck-v0.2.0-macos-x86_64.zip",
-              "browser_download_url": "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/AgentDeck-v0.2.0-macos-x86_64.zip",
-              "size": 21000000
-            },
-            {
-              "name": "AgentDeck-v0.2.0-macos-arm64.zip",
-              "browser_download_url": "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/AgentDeck-v0.2.0-macos-arm64.zip",
-              "size": 20000000
-            },
-            {
-              "name": "SHA256SUMS.txt",
-              "browser_download_url": "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/SHA256SUMS.txt",
-              "size": 128
-            }
-          ]
-        }
-        """.data(using: .utf8)!
-
-        let arm64 = try GitHubReleaseParser.parseLatestRelease(jsonData: json, architecture: .arm64)
-        XCTAssertEqual(arm64.version, AppVersion(major: 0, minor: 2, patch: 0))
-        XCTAssertEqual(arm64.archiveAsset?.name, "AgentDeck-v0.2.0-macos-arm64.zip")
-        XCTAssertEqual(arm64.checksumAsset?.name, "SHA256SUMS.txt")
-        XCTAssertNotNil(arm64.publishedAt)
-
-        let intel = try GitHubReleaseParser.parseLatestRelease(jsonData: json, architecture: .x86_64)
-        XCTAssertEqual(intel.archiveAsset?.name, "AgentDeck-v0.2.0-macos-x86_64.zip")
-    }
-
-    func testParseSHA256SumsAndHostValidation() {
-        let validHashA = String(repeating: "a", count: 64)
-        let validHashB = String(repeating: "F", count: 64)
-        let text = """
-        # comment line
-        \(validHashA)  AgentDeck-v0.2.0-macos-arm64.zip
-        \(validHashB) *./dist/AgentDeck-v0.2.0-macos-x86_64.zip
-        short-hash  ignored.zip
-        """
-        let map = GitHubReleaseParser.parseSHA256Sums(text)
-        XCTAssertEqual(map["AgentDeck-v0.2.0-macos-arm64.zip"], validHashA)
-        XCTAssertEqual(map["AgentDeck-v0.2.0-macos-x86_64.zip"], validHashB.lowercased())
-        XCTAssertNil(map["ignored.zip"])
-
-        XCTAssertTrue(GitHubReleaseParser.isTrustedDownloadHost(URL(string: "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/a.zip")!))
-        XCTAssertTrue(GitHubReleaseParser.isTrustedDownloadHost(URL(string: "https://objects.githubusercontent.com/github-production-release-asset/foo")!))
-        XCTAssertTrue(GitHubReleaseParser.isTrustedDownloadHost(URL(string: "https://release-assets.githubusercontent.com/asset")!))
-        XCTAssertFalse(GitHubReleaseParser.isTrustedDownloadHost(URL(string: "http://github.com/a.zip")!))
-        XCTAssertFalse(GitHubReleaseParser.isTrustedDownloadHost(URL(string: "https://github.com.evil.example/a.zip")!))
-        XCTAssertFalse(GitHubReleaseParser.isTrustedDownloadHost(URL(string: "https://evil.example/a.zip")!))
-    }
-
-    func testResolveInstallTargetChecksBundleAndAppTranslocation() throws {
-        let dir = try makeTempDir()
-        let appURL = dir.appendingPathComponent("AgentDeck.app", isDirectory: true)
-        try FileManager.default.createDirectory(at: appURL, withIntermediateDirectories: true)
-
-        XCTAssertEqual(GitHubReleaseParser.resolveInstallTarget(bundleURL: appURL), .replace(appURL.standardizedFileURL))
-
-        let binaryURL = dir.appendingPathComponent("AgentDeck")
-        if case .unsupported = GitHubReleaseParser.resolveInstallTarget(bundleURL: binaryURL) {
-            // expected
-        } else {
-            XCTFail("Expected non-.app bundle path to be unsupported")
-        }
-
-        let translocated = URL(fileURLWithPath: "/private/var/folders/xx/T/AppTranslocation/ABC/d/AgentDeck.app")
-        if case .unsupported = GitHubReleaseParser.resolveInstallTarget(bundleURL: translocated) {
-            // expected
-        } else {
-            XCTFail("Expected AppTranslocation path to be unsupported")
-        }
-    }
-
-    // MARK: - Updater Flow
 
     @MainActor
     func testCheckAndInstallVerifiesSHA256AndSchedulesSwap() async throws {
@@ -312,10 +371,9 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertTrue(update.canInstallAutomatically)
         XCTAssertTrue(updater.hasUnignoredUpdate)
 
-        // Skipping suppresses unignored banner; manual check clears skip
         updater.skipAvailableVersion()
         XCTAssertFalse(updater.hasUnignoredUpdate)
-        await updater.checkForUpdates(manual: true) // hits 304 ETag cache!
+        await updater.checkForUpdates(manual: true)
         XCTAssertTrue(updater.hasUnignoredUpdate)
 
         await updater.downloadAndInstallUpdate()
@@ -414,7 +472,7 @@ final class AppUpdaterTests: XCTestCase {
         }
         """.data(using: .utf8)!
 
-        let offline = LockedFlag(false)
+        let offline = LockedBox(false)
         let transport = StubUpdateTransport(fetchHandler: { _, _, _ in
             if offline.get() {
                 throw URLError(.notConnectedToInternet)
@@ -440,8 +498,6 @@ final class AppUpdaterTests: XCTestCase {
         await updater.checkForUpdates(manual: false)
         XCTAssertEqual(updater.state, .available(update))
     }
-
-    // MARK: - Swap Helper Script (Real Execution in Temp Directory)
 
     func testSwapHelperScriptWaitsForPIDReplacesAppAndCleansStaging() throws {
         let dir = try makeTempDir()
@@ -516,8 +572,6 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertEqual(restoredVersion, "v0.1.0-intact")
     }
 
-    // MARK: - Preferences & Search Index
-
     func testAutoCheckUpdatesPreferenceDefaultsTrueAndPersists() throws {
         let dir = try makeTempDir()
         let prefsURL = dir.appendingPathComponent("preferences.json")
@@ -533,20 +587,12 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertFalse(store.load(defaultProject: nil).value.autoCheckUpdates)
     }
 
-    func testSettingsSearchFindsSoftwareUpdatesEntry() {
-        let byChinese = SettingsSearchIndex.search("自动更新")
-        XCTAssertTrue(byChinese.contains(where: { $0.id == "software-updates" && $0.pane == .general }))
-        let byEnglish = SettingsSearchIndex.search("github release")
-        XCTAssertTrue(byEnglish.contains(where: { $0.id == "software-updates" }))
-    }
-
     func testMacOSInstallerExtractsAndValidatesSignedBundleAndRejectsMismatch() async throws {
         let dir = try makeTempDir()
         let appURL = dir.appendingPathComponent("AgentDeck.app", isDirectory: true)
         let macOSDir = appURL.appendingPathComponent("Contents/MacOS", isDirectory: true)
         try FileManager.default.createDirectory(at: macOSDir, withIntermediateDirectories: true)
 
-        // Copy /usr/bin/true as a minimal valid Mach-O executable and write Info.plist
         let execURL = macOSDir.appendingPathComponent("AgentDeck")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: execURL)
         let plist = """
@@ -590,7 +636,6 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertEqual(staged.version, AppVersion(major: 0, minor: 2, patch: 0))
         XCTAssertEqual(staged.buildNumber, "60")
 
-        // Version mismatch must be rejected
         let stageWrongVersion = try installer.stagingDirectory()
         do {
             _ = try await installer.extractAndValidate(
@@ -608,7 +653,6 @@ final class AppUpdaterTests: XCTestCase {
             }
         }
 
-        // Bundle ID mismatch must be rejected
         let stageWrongID = try installer.stagingDirectory()
         do {
             _ = try await installer.extractAndValidate(
@@ -626,12 +670,196 @@ final class AppUpdaterTests: XCTestCase {
             }
         }
     }
-}
 
-private final class LockedFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: Bool
-    init(_ initial: Bool) { self.value = initial }
-    func get() -> Bool { lock.withLock { value } }
-    func set(_ next: Bool) { lock.withLock { value = next } }
+    func testURLSessionAppUpdateTransportDownloadCancelsUnderlyingURLSessionTask() async throws {
+        let dir = try makeTempDir()
+        let dest = dir.appendingPathComponent("download.zip")
+
+        let startedExpectation = expectation(description: "URLProtocol started loading")
+        let stoppedExpectation = expectation(description: "URLProtocol received stopLoading on cancel")
+        BlockingDownloadURLProtocol.configure(
+            onStart: { startedExpectation.fulfill() },
+            onStop: { stoppedExpectation.fulfill() }
+        )
+
+        let transport = URLSessionAppUpdateTransport(userAgent: "AgentDeckTests/1.0") {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [BlockingDownloadURLProtocol.self]
+            return config
+        }
+
+        let downloadURL = URL(string: "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/AgentDeck.zip")!
+        let task = Task {
+            try await transport.download(url: downloadURL, to: dest, onProgress: { _ in })
+        }
+
+        await fulfillment(of: [startedExpectation], timeout: 2.0)
+        task.cancel()
+
+        do {
+            _ = try await task.value
+            XCTFail("Expected CancellationError when download task is cancelled")
+        } catch is CancellationError {
+            // expected
+        } catch {
+            XCTFail("Expected CancellationError, got \(error)")
+        }
+
+        await fulfillment(of: [stoppedExpectation], timeout: 2.0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dest.path))
+    }
+
+    @MainActor
+    func testAppUpdaterDownloadCancellationRevertsToAvailableAndCleansStaging() async throws {
+        let tempDir = try makeTempDir()
+        let fakeApp = tempDir.appendingPathComponent("AgentDeck.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeApp, withIntermediateDirectories: true)
+
+        let expectedHash = sha256Hex(Data("zip-bytes".utf8))
+        let releaseJSON = """
+        {
+          "tag_name": "v0.2.0",
+          "html_url": "https://github.com/TsichiChang/agent-deck/releases/tag/v0.2.0",
+          "published_at": "2026-12-25T05:15:30.250Z",
+          "assets": [
+            {
+              "name": "AgentDeck-v0.2.0-macos-arm64.zip",
+              "browser_download_url": "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/AgentDeck-v0.2.0-macos-arm64.zip",
+              "digest": "sha256:\(expectedHash)"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let downloadEntered = expectation(description: "download entered")
+        let stagingDirBox = LockedBox<URL?>(nil)
+
+        let transport = CancellableStubTransport(
+            fetchHandler: { _, _, _ in AppUpdateHTTPResponse(statusCode: 200, data: releaseJSON) },
+            onDownloadStart: { downloadEntered.fulfill() }
+        )
+        let installer = TrackingStubInstaller(baseDir: tempDir) { dir in
+            stagingDirBox.set(dir)
+        }
+        let updater = AppUpdater(
+            currentVersion: AppVersion(major: 0, minor: 1, patch: 0),
+            bundleURL: fakeApp,
+            architecture: .arm64,
+            transport: transport,
+            installer: installer,
+            defaults: makeIsolatedDefaults(),
+            onTerminateForInstall: {},
+            openExternalURL: { _ in }
+        )
+
+        await updater.checkForUpdates(manual: true)
+        guard case .available(let update) = updater.state else {
+            return XCTFail("Expected .available, got \(updater.state)")
+        }
+        XCTAssertNotNil(update.publishedAt)
+
+        let downloadTask = Task { @MainActor in
+            await updater.downloadAndInstallUpdate()
+        }
+        await fulfillment(of: [downloadEntered], timeout: 2.0)
+        downloadTask.cancel()
+        await downloadTask.value
+
+        XCTAssertEqual(updater.state, .available(update))
+        if let stagingRoot = stagingDirBox.get() {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: stagingRoot.path))
+        } else {
+            XCTFail("Expected staging directory to have been created")
+        }
+    }
+
+    @MainActor
+    func testAppUpdaterThrottlesDownloadProgressAndSilentCheckDoesNotPublishOnFailure() async throws {
+        let throttle = DownloadProgressThrottle(minInterval: .milliseconds(80), minDelta: 0.01)
+        let t0 = ContinuousClock.now
+        XCTAssertTrue(throttle.shouldEmit(0.0, now: t0))
+        XCTAssertFalse(throttle.shouldEmit(0.005, now: t0 + .milliseconds(10)))
+        XCTAssertFalse(throttle.shouldEmit(0.50, now: t0 + .milliseconds(40)))
+        XCTAssertFalse(throttle.shouldEmit(0.005, now: t0 + .milliseconds(100)))
+        XCTAssertTrue(throttle.shouldEmit(0.25, now: t0 + .milliseconds(80)))
+        XCTAssertTrue(throttle.shouldEmit(1.0, now: t0 + .milliseconds(81)))
+        XCTAssertFalse(throttle.shouldEmit(1.0, now: t0 + .milliseconds(200)))
+
+        let tempDir = try makeTempDir()
+        let fakeApp = tempDir.appendingPathComponent("AgentDeck.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeApp, withIntermediateDirectories: true)
+
+        let payload = Data("payload-for-throttle-test".utf8)
+        let expectedHash = sha256Hex(payload)
+        let releaseJSON = """
+        {
+          "tag_name": "v0.2.0",
+          "html_url": "https://github.com/TsichiChang/agent-deck/releases/tag/v0.2.0",
+          "published_at": "2026-12-25T05:15:30+08:00",
+          "assets": [
+            {
+              "name": "AgentDeck-v0.2.0-macos-arm64.zip",
+              "browser_download_url": "https://github.com/TsichiChang/agent-deck/releases/download/v0.2.0/AgentDeck-v0.2.0-macos-arm64.zip",
+              "digest": "sha256:\(expectedHash)"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+
+        let failFetch = LockedBox(false)
+        let transport = BurstProgressStubTransport(
+            fetchHandler: { _, _, _ in
+                if failFetch.get() {
+                    throw URLError(.notConnectedToInternet)
+                }
+                return AppUpdateHTTPResponse(statusCode: 200, data: releaseJSON)
+            },
+            payload: payload,
+            chunkCount: 250
+        )
+        let installer = TrackingStubInstaller(baseDir: tempDir) { _ in }
+        let updater = AppUpdater(
+            currentVersion: AppVersion(major: 0, minor: 1, patch: 0),
+            bundleURL: fakeApp,
+            architecture: .arm64,
+            transport: transport,
+            installer: installer,
+            defaults: makeIsolatedDefaults(),
+            onTerminateForInstall: {},
+            openExternalURL: { _ in }
+        )
+
+        XCTAssertEqual(updater.bundleIdentifier, AppUpdater.defaultBundleIdentifier)
+
+        await updater.checkForUpdates(manual: false)
+        guard case .available(let update) = updater.state else {
+            return XCTFail("Expected .available, got \(updater.state)")
+        }
+        XCTAssertNotNil(update.publishedAt)
+
+        var silentFailurePublishes = 0
+        let silentCancellable = updater.objectWillChange.sink { _ in silentFailurePublishes += 1 }
+        failFetch.set(true)
+        await updater.checkForUpdates(manual: false)
+        silentCancellable.cancel()
+        XCTAssertEqual(silentFailurePublishes, 0)
+        XCTAssertEqual(updater.state, .available(update))
+
+        var downloadingStateCount = 0
+        let stateCancellable = updater.$state.dropFirst().sink { state in
+            if case .downloading = state {
+                downloadingStateCount += 1
+            }
+        }
+        await updater.downloadAndInstallUpdate()
+        await Task.yield()
+        stateCancellable.cancel()
+
+        XCTAssertLessThanOrEqual(downloadingStateCount, 5)
+        if case .installing = updater.state {
+            // expected
+        } else {
+            XCTFail("Expected .installing, got \(updater.state)")
+        }
+    }
 }

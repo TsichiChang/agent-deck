@@ -1,0 +1,496 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "openclaw-local-plugin-native",
+  "title": "OpenClaw local interactive plugin native replay (lifecycle, exclusion, anti-guess long wait, observation loss)",
+  "description": "Drives the real bundled OpenClaw local plugin adapter (Vendor/agent-monitor/src/adapters/openclaw.js) over an isolated UDS socket into MonitorCore and DeckStore. Verifies non-interactive/cron/gateway contexts are excluded, interactive tasks report lifecycle transitions with declared approval_state blind spot, long tool wait durations never synthesize approvals, and UDS observation loss transitions cleanly to stale.",
+  "harness": "openclaw",
+  "entryMethod": "plugin",
+  "entryPoint": "local_interactive_plugin",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "tmux",
+    "workspacePath": "/Users/dev/openclaw-local-workspace",
+    "paneId": "%21",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "openclaw:agent:main:local-tui-1",
+      "instanceId": "openclaw:agent:main:local-tui-1",
+      "harness": "openclaw",
+      "title": "Local OpenClaw Interactive TUI",
+      "cwd": "/Users/dev/openclaw-local-workspace",
+      "workspaceRoot": "/Users/dev/openclaw-local-workspace",
+      "adapterId": "openclaw-local:42001",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "tmux",
+        "workspacePath": "/Users/dev/openclaw-local-workspace",
+        "paneId": "%21",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "run-local-1",
+      "sessionId": "openclaw:agent:main:local-tui-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: long tool wait (no guessed approval) -> finished -> acknowledged",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "run-local-2",
+      "sessionId": "openclaw:agent:main:local-tui-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: rate limit error -> acknowledged",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "run-local-3",
+      "sessionId": "openclaw:agent:main:local-tui-1",
+      "turnGeneration": 3,
+      "label": "Turn 3: active turn loses observation -> stale without guessing",
+      "expectedOutcome": "stale"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "local-non-interactive-and-gateway-silenced",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Non-TTY, cron CLI, default gateway-backed tui, OPENCLAW_GATEWAY=1, and gateway_start silenced plugin emit zero user sessions",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_context_probe",
+          "label": "cron-non-tty",
+          "argv": ["node", "/usr/local/bin/openclaw", "cron", "run", "nightly-report"],
+          "stdinIsTTY": false,
+          "stdoutIsTTY": false,
+          "sessionKey": "agent:main:cron:nightly-report"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_context_probe",
+          "label": "non-interactive-agent-cli",
+          "argv": ["node", "/usr/local/bin/openclaw", "agent", "-m", "summarize"],
+          "stdinIsTTY": true,
+          "stdoutIsTTY": true,
+          "sessionKey": "agent:main:oneshot:1"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_context_probe",
+          "label": "default-gateway-tui-without-local-flag",
+          "argv": ["node", "/usr/local/bin/openclaw", "tui"],
+          "stdinIsTTY": true,
+          "stdoutIsTTY": true,
+          "sessionKey": "agent:main:gateway-tui-only"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_context_probe",
+          "label": "gateway-env-flag",
+          "argv": ["node", "/usr/local/bin/openclaw", "tui", "--local"],
+          "stdinIsTTY": true,
+          "stdoutIsTTY": true,
+          "env": { "OPENCLAW_GATEWAY": "1" },
+          "sessionKey": "agent:main:gateway-env-blocked"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_context_probe",
+          "label": "gateway-start-silences-plugin",
+          "argv": ["node", "/usr/local/bin/openclaw", "chat"],
+          "stdinIsTTY": true,
+          "stdoutIsTTY": true,
+          "fireGatewayStart": true,
+          "sessionKey": "agent:main:silenced-by-gateway-start"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 0,
+          "verifiedEntryPoints": []
+        },
+        "store": {
+          "sessionCount": 0,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "local-session-idle",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Interactive openclaw tui --local session initializes in idle state with approval_state blind spot",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "session_start",
+          "pluginId": "local-main",
+          "pid": 42001,
+          "argv": ["node", "/usr/local/bin/openclaw", "tui", "--local"],
+          "cwd": "/Users/dev/openclaw-local-workspace",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "title": "Local OpenClaw Interactive TUI"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "workspaceDir": "/Users/dev/openclaw-local-workspace",
+            "modelProviderId": "anthropic",
+            "modelId": "claude-sonnet-4"
+          },
+          "waitForFrameType": "instance.started"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0,
+          "pendingBlockerCount": 0,
+          "blindSpotsContain": ["approval_state"],
+          "verifiedEntryPoints": ["local_interactive_plugin"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "idle",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "local-turn-1-working",
+      "turnId": "run-local-1",
+      "checkLocation": "adapter_translation",
+      "description": "Local interactive turn starts and begins executing a tool call",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "before_agent_run",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1"
+          },
+          "waitForFrameType": "turn.started"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "before_tool_call",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1",
+            "toolName": "exec"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1",
+            "toolName": "exec"
+          },
+          "waitForFrameType": "turn.activity"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0,
+          "blindSpotsContain": ["approval_state"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "runningCount": 1,
+          "pendingCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "local-long-tool-wait-no-guessed-approval",
+      "turnId": "run-local-1",
+      "checkLocation": "adapter_translation",
+      "description": "Local tool call waits for 12 minutes with live TUI process; neither adapter nor MonitorCore nor DeckStore guesses waiting_input approval",
+      "advanceMs": 720000,
+      "nativeEvents": [],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0,
+          "blindSpotsContain": ["approval_state"],
+          "verifiedEntryPoints": ["local_interactive_plugin"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "local-turn-1-finished",
+      "turnId": "run-local-1",
+      "checkLocation": "adapter_translation",
+      "description": "Tool finishes and agent_end completes Turn 1 cleanly",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "after_tool_call",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1",
+            "toolName": "exec"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1"
+          },
+          "waitForFrameType": "turn.activity"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "agent_end",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1",
+            "success": true
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-1"
+          },
+          "waitForFrameType": "turn.ended"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "local-turn-1-acknowledged",
+      "turnId": "run-local-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 result and removes it from Attention Queue",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "openclaw:agent:main:local-tui-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "local-turn-2-error",
+      "turnId": "run-local-2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 hits a quota/rate-limit failure and surfaces an unread error",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "before_agent_run",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-2"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-2"
+          },
+          "waitForFrameType": "turn.started"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "agent_end",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-2",
+            "success": false,
+            "error": "HTTP 429 rate limit exceeded"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-2"
+          },
+          "waitForFrameType": "error.occurred"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "quota_exhausted",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "local-turn-2-acknowledged",
+      "turnId": "run-local-2",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 2 error",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "openclaw:agent:main:local-tui-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "local-turn-3-observation-loss",
+      "turnId": "run-local-3",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 3 starts and loses plugin UDS observation without clean completion; transitions to stale without guessing finished or waiting_input",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_hook",
+          "hook": "before_agent_run",
+          "pluginId": "local-main",
+          "event": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-3"
+          },
+          "ctx": {
+            "sessionKey": "agent:main:local-tui-1",
+            "runId": "run-local-3"
+          },
+          "waitForFrameType": "turn.started"
+        },
+        {
+          "entryPoint": "local_interactive_plugin",
+          "kind": "plugin_disconnect",
+          "pluginId": "local-main",
+          "pid": 42001,
+          "advanceAfterDisconnectMs": 6000
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected",
+          "turnGeneration": 3,
+          "pendingBlockerCount": 0,
+          "verifiedEntryPoints": ["local_interactive_plugin"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "openclaw:agent:main:local-tui-1",
+          "displayState": "stale",
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    }
+  ]
+}

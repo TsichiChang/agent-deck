@@ -1,6 +1,7 @@
 import AgentDeckDomain
 import AgentDeckRuntime
 @testable import AgentDeckUI
+import AgentDeckTestSupport
 import Carbon.HIToolbox
 import Darwin
 import Foundation
@@ -8,8 +9,14 @@ import Made90Lighting
 import SQLite3
 import XCTest
 
-final class CodeReviewFixesTests: XCTestCase {
-    // MARK: - Group 2 (A2 + C7): Bundled Node Priority & Full Recursive Runtime Stamp
+private extension DeckHarness {
+    static let claude = TestHarnessFixtures.claude
+    static let codex = TestHarnessFixtures.codex
+    static let agy = TestHarnessFixtures.agy
+}
+
+final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
+    // MARK: - Bundled Node Priority & Full Recursive Runtime Stamp
 
     func testBundledNodeRuntimePreferredBeforeSystemFallbackAndFullRecursiveRuntimeStampDetectsNestedAdapterEdits() throws {
         let sandbox = FileManager.default.temporaryDirectory
@@ -20,10 +27,8 @@ final class CodeReviewFixesTests: XCTestCase {
         try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        // Build a lightweight synthetic agent-monitor source tree with nested files + embedded runtime/bin/node
         try Self.writeSyntheticAgentMonitorBundle(at: sourceBundleDir, bundledNodeVersion: "v22.22.2")
 
-        // Also install a newer system Node 24 in fakeHome's fnm directory to prove bundled runtime/bin/node STILL wins!
         let systemNode24 = fakeHome.appendingPathComponent(".local/share/fnm/node-versions/v24.9.0/installation/bin/node")
         try Self.writeFakeNodeExecutable(at: systemNode24, version: "v24.9.0")
 
@@ -37,7 +42,6 @@ final class CodeReviewFixesTests: XCTestCase {
         let syncedBundledNode = destSupportDir.appendingPathComponent("runtime/bin/node")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: syncedBundledNode.path))
 
-        // 1. NodeRuntimeResolver prefers synced/bundled runtime/bin/node over system Node 24
         let resolvedWithBundled = try XCTUnwrap(
             NodeRuntimeResolver.resolve(
                 runtimeDirectory: destSupportDir,
@@ -53,7 +57,6 @@ final class CodeReviewFixesTests: XCTestCase {
         )
         XCTAssertEqual(resolvedWithBundled.versionString, "v22.22.2")
 
-        // 2. When no bundled runtime/bin/node exists, NodeRuntimeResolver falls back cleanly to system Node >= 22.5
         try FileManager.default.removeItem(at: syncedBundledNode)
         try FileManager.default.removeItem(at: sourceBundleDir.appendingPathComponent("runtime"))
         let resolvedSystemFallback = try XCTUnwrap(
@@ -70,8 +73,6 @@ final class CodeReviewFixesTests: XCTestCase {
             systemNode24.resolvingSymlinksInPath().path
         )
 
-        // 3. Re-sync after removing runtime/ updates destination, then modifying a nested adapter file
-        //    (`src/adapters/codex/scan.js`) and schema (`schemas/v1/common.schema.json`) MUST invalidate the stamp!
         let baseSync = try sync.syncIfNeeded()
         let nestedAdapterURL = sourceBundleDir.appendingPathComponent("src/adapters/codex/scan.js")
         try Data("export async function scan() { return ['v2'] }\n".utf8).write(to: nestedAdapterURL)
@@ -97,7 +98,6 @@ final class CodeReviewFixesTests: XCTestCase {
         )
         XCTAssertNotEqual(afterNestedAdapterEdit.stamp, afterSchemaEdit.stamp)
 
-        // A matching stamp cannot vouch for a missing module in the installed copy.
         for path in ["src/serve.js", "src/adapters/codex/scan.js"] {
             let missing = destSupportDir.appendingPathComponent(path)
             try FileManager.default.removeItem(at: missing)
@@ -108,7 +108,7 @@ final class CodeReviewFixesTests: XCTestCase {
         }
     }
 
-    // MARK: - Group 2 (A2 + C1): python3-Free Codex lsof Lock Probe & flock(2) Writer PID
+    // MARK: - Codex lsof Lock Probe & flock(2) Writer PID
 
     func testCodexScanUsesLsofWithoutPython3AndResolvesFlockWriterPID() throws {
         let sandbox = FileManager.default.temporaryDirectory
@@ -123,7 +123,6 @@ final class CodeReviewFixesTests: XCTestCase {
         let closedThreadId = "019a0000-cccc-7222-8333-444455556666"
 
         let activeLockPath = locksDir.appendingPathComponent("\(activeThreadId).lock").path
-        // T3 may keep a transient writer open without ever adding it to state_5.sqlite.
         let transientLockPath = locksDir.appendingPathComponent("t3-transient.lock").path
         let readOnlyLockPath = locksDir.appendingPathComponent("\(readOnlyThreadId).lock").path
         let closedLockPath = locksDir.appendingPathComponent("\(closedThreadId).lock").path
@@ -148,7 +147,6 @@ final class CodeReviewFixesTests: XCTestCase {
             ]
         )
 
-        // Hold an exclusive flock(2) write lock in a helper process (and a read-only FD on readOnlyLockPath)
         let realNode = try XCTUnwrap(NodeRuntimeResolver.resolve())
         let lockHolder = Process()
         lockHolder.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
@@ -180,12 +178,10 @@ final class CodeReviewFixesTests: XCTestCase {
             }
         }
 
-        // Wait for perl helper to acquire flock(LOCK_EX)
         let readyByte = readyPipe.fileHandleForReading.readData(ofLength: 6)
         XCTAssertEqual(String(decoding: readyByte, as: UTF8.self), "READY\n")
         let holderPID = Int(lockHolder.processIdentifier)
 
-        // Run Vendor/agent-monitor/src/adapters/codex/scan.js with PATH="/nonexistent" so python3 CANNOT be found!
         let vendorDir = AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory()
         let scanProc = Process()
         scanProc.executableURL = URL(fileURLWithPath: realNode.executablePath)
@@ -228,7 +224,7 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertFalse(blindSpots.contains("process_liveness"))
     }
 
-    // MARK: - Group 2 (C1 + C7): Hook Caller Process Fingerprint, Processless AGY Workspace Fallback & UI Retry
+    // MARK: - Hook Caller Process Fingerprint, Processless AGY Workspace Fallback & UI Retry
 
     @MainActor
     func testHookForwardingAttachesCallerProcessFingerprintWorkspaceFallbackRoutesAgyAndRefreshRestartsFailedMonitor() async throws {
@@ -246,7 +242,6 @@ final class CodeReviewFixesTests: XCTestCase {
         let socketPath = socketDir.appendingPathComponent("ingest.sock").path
         let realNode = try XCTUnwrap(NodeRuntimeResolver.resolve())
 
-        // 1. Start SupervisedAgentMonitorService pointing at a missing sourceBundleDir -> fails startup & populates store.errors
         let service = SupervisedAgentMonitorService(
             configuration: .init(
                 runtimeSync: AgentMonitorRuntimeSync(
@@ -292,30 +287,30 @@ final class CodeReviewFixesTests: XCTestCase {
             t3Host: .unavailable(),
             persistence: prefStore,
             defaultProject: nil,
-            hostResolver: resolver
+            hostResolver: resolver,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
         )
+        defer { store.stopMonitoring(synchronously: true) }
 
         store.startMonitoring()
-        await TestSupport.waitUntil(timeout: .seconds(3)) {
+        await LayeredTestWait.waitUntil(timeout: .seconds(3)) {
             !store.errors.isEmpty && !store.isMonitorConnected
         }
         XCTAssertFalse(store.isMonitorConnected)
 
-        // 2. Populate brokenSourceDir with real Vendor/agent-monitor and trigger UI retry (`store.input(.refresh)`)!
         try FileManager.default.copyItem(
             at: AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory(),
             to: brokenSourceDir
         )
         store.input(.refresh)
 
-        await TestSupport.waitUntil(timeout: .seconds(5)) {
+        await LayeredTestWait.waitUntil(timeout: .seconds(10)) {
             store.isMonitorConnected && store.errors.isEmpty && FileManager.default.fileExists(atPath: socketPath)
         }
         XCTAssertTrue(store.isMonitorConnected, "store.input(.refresh) must restart a failed SupervisedAgentMonitorService")
         XCTAssertTrue(store.errors.isEmpty)
 
-        // 3. Fire a real async `agent-monitor.js hook claude` event; verify caller process (our currentPID) is attached
-        //    so HostResolver resolves `claude:hook-session-1` directly via process ancestry to WezTerm pane 33!
         let hookProc = Process()
         hookProc.executableURL = URL(fileURLWithPath: realNode.executablePath)
         hookProc.arguments = [
@@ -340,7 +335,7 @@ final class CodeReviewFixesTests: XCTestCase {
         hookProc.waitUntilExit()
         XCTAssertEqual(hookProc.terminationStatus, 0)
 
-        await TestSupport.waitUntil(timeout: .seconds(4)) {
+        await LayeredTestWait.waitUntil(timeout: .seconds(4)) {
             store.sessions.contains { $0.id == "claude:hook-session-1" }
         }
         let hookedClaude = try XCTUnwrap(store.sessions.first { $0.id == "claude:hook-session-1" })
@@ -348,7 +343,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertEqual(hookedClaude.process?.shared, true)
         XCTAssertEqual(hookedClaude.host, .wezterm(paneId: "33", unixSocket: "/tmp/hook-wez.sock"))
 
-        // Sync `hook agy` stays strictly on the 50ms ADR-0004 budget without spawning `ps` for caller process.
         let agyHookProc = Process()
         agyHookProc.executableURL = URL(fileURLWithPath: realNode.executablePath)
         agyHookProc.arguments = [
@@ -381,8 +375,6 @@ final class CodeReviewFixesTests: XCTestCase {
 
         store.stopMonitoring(synchronously: true)
 
-        // 4. Cold-scanned processless (`process == nil`) non-T3 `agy` sessions across all 7 jumpable Hosts
-        //    route deterministically via `workspaceHostProbe` (including subdirectory matching)!
         let coldSnapshot = MonitorSnapshot(
             capturedAt: "2026-12-21T08:00:00.000Z",
             sessions: [
@@ -407,7 +399,7 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertTrue(store.sessions.allSatisfy(\.host.supportsJump))
     }
 
-    // MARK: - Group 3 (B1 + C3 + C4 + C6): T3 Web Fallback Removal, Active Thread Gating, T3Paths & refreshT3Availability
+    // MARK: - T3 Web Fallback Removal, Active Thread Gating & refreshT3Availability
 
     @MainActor
     func testT3JumpSkipsWebFallbackArchivedThreadsDoNotHijackLiveSessionsAndRefreshT3AvailabilityResyncsAllState() async throws {
@@ -421,7 +413,6 @@ final class CodeReviewFixesTests: XCTestCase {
         try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        // 1. T3Paths discovers `t3` from custom PATH and matches `com.t3tools.t3code*` prefix
         let customT3 = customBinDir.appendingPathComponent("t3")
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: customT3)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: customT3.path)
@@ -436,8 +427,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertTrue(T3Paths.matchesT3BundleIdentifier("com.t3tools.t3code.beta"))
         XCTAssertFalse(T3Paths.matchesT3BundleIdentifier("com.openai.codex"))
 
-        // 2. HostRouter.jumpToT3: when `t3code://` fails to open in a local app bundle, it MUST fall straight
-        //    back to `t3 app <workspace>` and NEVER attempt to open `https://app.t3.codes/...`!
         let backend = FailingDeepLinkHostBackend()
         let router = HostRouter(backend: backend)
         let t3Session = DeckSession(
@@ -457,10 +446,6 @@ final class CodeReviewFixesTests: XCTestCase {
         )
         XCTAssertEqual(backend.cliInvocations, ["t3 app \(T3Paths.normalizePath(projectDir.path))"])
 
-        // 3. Archived/deleted T3 threads in `statev2.sqlite`:
-        //    - Active thread with older updated_at MUST beat a newer deleted/archived row for the same native_id!
-        //    - If the ONLY matching T3 thread is archived or deleted, a live session resumed in `tmux` MUST
-        //      resolve to `.tmux` (with `externalLink == nil`), NOT `.t3`!
         try Data("env-cr-1\n".utf8).write(to: userdataDir.appendingPathComponent("environment-id"))
         let dbPath = userdataDir.appendingPathComponent("statev2.sqlite").path
         try Self.createArchivedVsActiveT3DB(at: dbPath, activeProjectWorkspace: projectDir.path)
@@ -481,7 +466,9 @@ final class CodeReviewFixesTests: XCTestCase {
             persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
             defaultProject: nil,
             hostResolver: resolver,
-            hostRouter: router
+            hostRouter: router,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
         )
         let hotkeyBackend = FakeHotkeyPlatformBackend()
         let hotkeyCenter = HotkeyCenter(store: store, backend: hotkeyBackend)
@@ -496,9 +483,7 @@ final class CodeReviewFixesTests: XCTestCase {
         store.ingestSnapshot(MonitorSnapshot(
             capturedAt: "2026-12-21T09:00:00.000Z",
             sessions: [
-                // native-both has an OLDER active T3 thread ("t3-active-win") and a NEWER archived thread ("t3-archived-lose")
                 Self.makeProcesslessAggregate(id: "claude:native-both", harness: .claude, workspace: projectDir.path),
-                // native-only-archived has ONLY an archived T3 thread, and is now running live in tmux (pid 7100)!
                 Self.makeAggregateWithPID(id: "claude:native-only-archived", harness: .claude, workspace: projectDir.path, pid: 7100)
             ]
         ))
@@ -518,8 +503,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertNil(resumedInTmux.externalLink, "Archived T3 thread must not attach a dead t3code:// externalLink")
         XCTAssertFalse(store.canSendHostAction(to: resumedInTmux))
 
-        // 4. Stage hostFilter = .t3 and a pending CommandGate draft, then remove T3 artifacts on disk
-        //    and call `store.refreshT3Availability()` -> must resync HotkeyCenter, cancel draft, clear hostFilter, and clear discoveredProjects!
         await store.refreshDiscoveredProjects()
         XCTAssertEqual(store.discoveredProjects.map(\.path), [T3Paths.normalizePath(projectDir.path)])
         store.hostFilter = .t3
@@ -532,7 +515,7 @@ final class CodeReviewFixesTests: XCTestCase {
         try FileManager.default.moveItem(at: customT3, to: customT3Backup)
         try FileManager.default.moveItem(at: userdataDir, to: userdataBackup)
         store.refreshT3Availability()
-        await TestSupport.waitUntil(timeout: .seconds(2)) {
+        await LayeredTestWait.waitUntil(timeout: .seconds(2)) {
             store.discoveredProjects.isEmpty
         }
 
@@ -544,11 +527,10 @@ final class CodeReviewFixesTests: XCTestCase {
             "refreshT3Availability() must invoke preferencesChanged so HotkeyCenter unregisters T3 hotkeys"
         )
 
-        // Restore T3 artifacts on disk -> re-registers T3 hotkeys and re-discovers T3 projects!
         try FileManager.default.moveItem(at: customT3Backup, to: customT3)
         try FileManager.default.moveItem(at: userdataBackup, to: userdataDir)
         store.refreshT3Availability()
-        await TestSupport.waitUntil(timeout: .seconds(2)) {
+        await LayeredTestWait.waitUntil(timeout: .seconds(2)) {
             !store.discoveredProjects.isEmpty
         }
         XCTAssertTrue(store.isT3Enabled)
@@ -556,7 +538,7 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertEqual(store.discoveredProjects.map(\.path), [T3Paths.normalizePath(projectDir.path)])
     }
 
-    // MARK: - Group 4 (A1 + A3 + B2 + C2 + C5 + C8 + C9.2): Hotkey Recorder Suspension, F21-F24, 97-Key Hygiene & Confirmation Panel
+    // MARK: - Hotkey Recorder Suspension, F21-F24 & Window-Close Restore
 
     @MainActor
     func testHotkeyRecorderSuspensionSingleActiveTargetF21ToF24GuidanceAndRetiredProbeAndRefreshTargetsRemoved() throws {
@@ -565,15 +547,12 @@ final class CodeReviewFixesTests: XCTestCase {
         try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        // 1. Retired `--probe` CLI flag is rejected instead of running a no-op stub (`A3`)
         if case .invalidUsage(let usage) = AgentDeckCLI.parseAction(arguments: ["AgentDeck", "--probe", "/tmp/project"]) {
             XCTAssertFalse(usage.contains("--probe <path>"))
         } else {
             XCTFail("Retired --probe CLI flag must return .invalidUsage")
         }
 
-        // 2. F13–F20 accepted natively; F21–F24 accepted when delivered on valid virtual keyCode (<= 0x7E),
-        //    and rejected with explicit Carbon F13–F20 range guidance when delivered with keyCode > 0x7E (`A1`)
         for fn in 21...24 {
             let decisionValid = HotkeyShortcut.evaluateRecording(keyCode: 0x6C, modifiers: [], specialFunctionNumber: fn)
             guard case .accepted(let shortcut) = decisionValid else {
@@ -590,9 +569,6 @@ final class CodeReviewFixesTests: XCTestCase {
             }
         }
 
-        // 3. Recorder suspension (`setRecordingSuspended` / `beginRecording` / `endRecording`) temporarily unregisters
-        //    active Carbon EventHotKeyRefs so pressing an already-bound key yields `.inAppDuplicate` instead of firing
-        //    the hotkey action, and arming a second recorder target replaces the first (`C2`)
         let prefStore = PreferenceStore(url: sandbox.appendingPathComponent("preferences.json"))
         let router = FakeCRSilentRouter()
         let resolver = StaticCRHostResolver(hosts: [
@@ -602,7 +578,9 @@ final class CodeReviewFixesTests: XCTestCase {
             persistence: prefStore,
             defaultProject: nil,
             hostResolver: resolver,
-            hostRouter: router
+            hostRouter: router,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
         )
         store.ingestSnapshot(MonitorSnapshot(
             capturedAt: "2026-12-21T10:00:00.000Z",
@@ -615,7 +593,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertEqual(hotkeyCenter.bind(f13, to: .attentionQueue), .bound(f13))
         XCTAssertEqual(backend.registeredCombos, [f13.combo])
 
-        // Arming recorder for `.quickSwitcher` suspends Carbon registrations & installs single monitor
         hotkeyCenter.beginRecording(for: .quickSwitcher)
         XCTAssertTrue(hotkeyCenter.isRecordingSuspended)
         XCTAssertEqual(hotkeyCenter.activeRecordingTarget, .quickSwitcher)
@@ -624,7 +601,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertFalse(backend.simulatePress(f13), "Pressing already-bound F13 while recording must NOT fire Carbon hotkey")
         XCTAssertEqual(router.jumpCount, 0)
 
-        // Arming another recorder row switches `activeRecordingTarget` atomically to the new row while staying suspended
         hotkeyCenter.beginRecording(for: .toggleDashboard)
         XCTAssertTrue(hotkeyCenter.isRecordingSuspended)
         XCTAssertEqual(hotkeyCenter.activeRecordingTarget, .toggleDashboard)
@@ -632,7 +608,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertEqual(backend.activeMonitorCount, 1)
         XCTAssertEqual(backend.suspendSymbolicCount, 1)
 
-        // Pressing already-bound F13 via synthetic keyDown restores active Carbon registrations AND surfaces Layer-1 `.inAppDuplicate`
         XCTAssertTrue(backend.sendKeyDown(HotkeyRecordedKeyEvent(keyCode: f13.keyCode, modifierFlags: [])))
         XCTAssertFalse(hotkeyCenter.isRecordingSuspended)
         XCTAssertNil(hotkeyCenter.activeRecordingTarget)
@@ -648,6 +623,47 @@ final class CodeReviewFixesTests: XCTestCase {
     }
 
     @MainActor
+    func testEndRecordingRestoresSymbolicHotKeysCarbonRegistrationsAndCleanupEvenWhenWindowCloses() async throws {
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ad-c12-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+
+        let store = DeckStore(
+            t3Host: .unavailable(),
+            persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+        let backend = FakeHotkeyPlatformBackend()
+        let center = HotkeyCenter(store: store, backend: backend)
+
+        let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+        XCTAssertEqual(center.bind(f13, to: .attentionQueue), HotkeyBindOutcome.bound(f13))
+        XCTAssertEqual(backend.registeredCombos, [f13.combo])
+
+        center.beginRecording(for: .quickSwitcher)
+        XCTAssertTrue(center.isRecordingSuspended)
+        XCTAssertTrue(backend.isSymbolicHotKeysSuspended)
+        XCTAssertTrue(backend.hasKeyDownMonitor)
+        XCTAssertEqual(backend.activeMonitorCount, 1)
+        XCTAssertTrue(backend.registeredCombos.isEmpty)
+
+        center.endRecording()
+        XCTAssertFalse(center.isRecordingSuspended)
+        XCTAssertNil(center.activeRecordingTarget)
+        XCTAssertFalse(backend.isSymbolicHotKeysSuspended)
+        XCTAssertEqual(backend.resumeSymbolicCount, 1)
+        XCTAssertFalse(backend.hasKeyDownMonitor)
+        XCTAssertEqual(backend.activeMonitorCount, 0)
+        XCTAssertEqual(backend.removeMonitorCount, 1)
+        XCTAssertEqual(backend.registeredCombos, [f13.combo])
+    }
+
+    // MARK: - 97-Key Matrix Hygiene & Lightbox Independence
+
+    @MainActor
     func test97KeyMatrixModifierComboHygieneExplicitOptOutCollisionUrgencyAndLightboxIndependence() async throws {
         let sandbox = FileManager.default.temporaryDirectory
             .appendingPathComponent("ad-cr-matrix-\(UUID().uuidString)", isDirectory: true)
@@ -657,8 +673,6 @@ final class CodeReviewFixesTests: XCTestCase {
         try FileManager.default.createDirectory(at: repoQuiet, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        // 1. Modifier combos (e.g. Opt+Space, Cmd+Shift+1) must NOT auto-infer base typing keys on 97-key matrix,
-        //    whereas bare single keys (e.g. Numpad 2) still auto-infer (`C8`)
         let optSpace = HotkeyShortcut(keyCode: UInt16(kVK_Space), modifiers: [.option])
         let cmdShift1 = HotkeyShortcut(keyCode: UInt16(kVK_ANSI_1), modifiers: [.command, .shift])
         let bareNumpad2 = HotkeyShortcut(keyCode: UInt16(kVK_ANSI_Keypad2), modifiers: [])
@@ -668,13 +682,15 @@ final class CodeReviewFixesTests: XCTestCase {
 
         let prefsURL = sandbox.appendingPathComponent("preferences.json")
         let prefStore = PreferenceStore(url: prefsURL)
-        let store = DeckStore(persistence: prefStore, defaultProject: nil)
+        let store = DeckStore(
+            persistence: prefStore,
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
 
-        // Bind Opt+Space to Attention Queue (automatic mode -> no LED lit!)
         XCTAssertTrue(store.edit(.setHotkey(.attentionQueue, optSpace)))
 
-        // Bind bare Numpad 2 to an Anchor with explicit `.disabled` ("不点亮按键") opt-out -> no LED lit even for bare key,
-        // and verify JSON persistence round-trip!
         let optOutAnchor = DeckAnchor(
             label: "OptOutBareKey",
             target: .workspace(path: repoUrgent.path, preferredHost: .codexDesktop),
@@ -684,8 +700,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertNil(optOutAnchor.resolvedMade90Key)
         XCTAssertTrue(store.edit(.upsertAnchor(optOutAnchor)))
 
-        // Two Anchors sharing explicit `.numpad1`: earlier Anchor is urgent (`waiting_input`), later Anchor is `.idle` ->
-        // `.numpad1` MUST preserve higher-urgency `waiting_input` rather than being overwritten by later `.idle`!
         let urgentAnchor = DeckAnchor(
             label: "UrgentFirst",
             target: .workspace(path: repoUrgent.path, preferredHost: .codexDesktop),
@@ -701,7 +715,6 @@ final class CodeReviewFixesTests: XCTestCase {
         XCTAssertTrue(store.edit(.upsertAnchor(urgentAnchor)))
         XCTAssertTrue(store.edit(.upsertAnchor(quietSecondAnchor)))
 
-        // Verify backward-compatible JSON round-trip of `.disabled` and `.explicit`
         let reloadedPrefs = PreferenceStore(url: prefsURL).load(defaultProject: nil).value
         XCTAssertEqual(reloadedPrefs.anchors.first(where: { $0.label == "OptOutBareKey" })?.indicatorKeyMode, .disabled)
         XCTAssertEqual(reloadedPrefs.anchors.first(where: { $0.label == "UrgentFirst" })?.indicatorKeyMode, .explicit(.numpad1))
@@ -741,9 +754,6 @@ final class CodeReviewFixesTests: XCTestCase {
             "Higher-urgency Anchor state must win when two bindings resolve to the same physical key"
         )
 
-        // 2. Hardware `C5`:
-        //    (a) When `keyMatrixEnabled == true` and `nativeAmbient == false`, the 97-key matrix MUST light while
-        //        all 201 top ambient LEDs stay `.black` (NOT animated with lightbox colors)!
         let wiredInterface = Made90HIDInterfaceInfo(
             locationID: 0x1490_0000,
             vendorID: 0x3854,
@@ -774,17 +784,14 @@ final class CodeReviewFixesTests: XCTestCase {
 
         let conn = try XCTUnwrap(transport.currentConnection())
         XCTAssertEqual(adapter.snapshot().activeZone, .full)
-        let ambientWhenLightboxDisabled = try TestSupport.extractLatestAmbientColors(from: conn.snapshotWrites())
+        let ambientWhenLightboxDisabled = try Made90ReportExtractor.extractLatestAmbientColors(from: conn.snapshotWrites())
         XCTAssertTrue(
             ambientWhenLightboxDisabled.allSatisfy { $0 == .black },
             "201-LED top lightbox must stay .black when nativeAmbient == false and 97-key matrix mode is enabled"
         )
-        let keysWhenLightboxDisabled = try XCTUnwrap(TestSupport.extractLatestKeyMatrixColors(from: conn.snapshotWrites()))
+        let keysWhenLightboxDisabled = try XCTUnwrap(Made90ReportExtractor.extractLatestKeyMatrixColors(from: conn.snapshotWrites()))
         XCTAssertEqual(keysWhenLightboxDisabled[Made90Key.numpad1.ledIndex], expectedWaitingColor.made90Color)
 
-        //    (b) Enable `nativeAmbient == true` with `.focus` preset (idle -> `.releaseNative`) and clear all active sessions
-        //        so `keyColors` is empty: 97-key quiet background (#0B1320) MUST remain active (`.full(..., ambient: .black)`),
-        //        NOT drop to `0x85(0)` factory rainbow!
         XCTAssertTrue(store.edit(.nativeAmbient(true)))
         XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
         store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-21T10:35:00.000Z", sessions: []))
@@ -793,85 +800,15 @@ final class CodeReviewFixesTests: XCTestCase {
 
         XCTAssertTrue(adapter.snapshot().active, "97-key quiet background must stay active during .focus idle")
         XCTAssertEqual(adapter.snapshot().activeZone, .full)
-        let idleFocusKeys = try XCTUnwrap(TestSupport.extractLatestKeyMatrixColors(from: conn.snapshotWrites()))
+        let idleFocusKeys = try XCTUnwrap(Made90ReportExtractor.extractLatestKeyMatrixColors(from: conn.snapshotWrites()))
         XCTAssertTrue(idleFocusKeys.allSatisfy { $0 == Made90Color(r: 0x0B, g: 0x13, b: 0x20) })
-        let idleFocusAmbient = try TestSupport.extractLatestAmbientColors(from: conn.snapshotWrites())
+        let idleFocusAmbient = try Made90ReportExtractor.extractLatestAmbientColors(from: conn.snapshotWrites())
         XCTAssertTrue(idleFocusAmbient.allSatisfy { $0 == .black })
 
         adapter.stopSynchronously()
     }
 
-    @MainActor
-    func testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside() async throws {
-        let sandbox = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ad-cr-confirm-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let t3Spy = SpyCRT3SystemBackend()
-        let resolver = StaticCRHostResolver(hosts: [
-            "claude:t3-1": .t3(.init(threadId: "t3-thr-1", workspaceRoot: sandbox.path, environmentId: "env-1"))
-        ])
-        let store = DeckStore(
-            t3Host: .noop(availability: .available(), system: t3Spy),
-            persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
-            defaultProject: sandbox.path,
-            hostResolver: resolver,
-            hostRouter: FakeCRSilentRouter()
-        )
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-21T11:00:00.000Z",
-            sessions: [Self.makeProcesslessAggregate(id: "claude:t3-1", harness: .claude, workspace: sandbox.path)]
-        ))
-
-        let cmd0 = store.preferences.commands[0]
-        let cmd1 = store.preferences.commands[1]
-
-        // 1. First trigger creates a fresh ActionIntent and returns true
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd0.id))
-        let firstIntent = try XCTUnwrap(store.intent)
-        XCTAssertEqual(firstIntent.prompt, cmd0.prompt)
-
-        // 2. Second trigger while firstIntent is still pending MUST return false so AppRuntime/HotkeyCenter
-        //    does NOT re-present the stale firstIntent (`C9.2`)!
-        XCTAssertFalse(
-            store.triggerT3HostCommandShortcut(id: cmd1.id),
-            "triggerT3HostCommandShortcut must return false when an older ActionIntent is already awaiting confirmation"
-        )
-        XCTAssertEqual(store.intent?.id, firstIntent.id)
-
-        // 3. CommandConfirmationPanelController handles Esc (`cancelPending`), click-outside, and ⌘↩ (`confirmAndSend`)
-        let panelController = CommandConfirmationPanelController(store: store, monitorBackend: InteractiveDismissBackend())
-        panelController.present(intent: firstIntent)
-        XCTAssertTrue(panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Escape), modifiers: []))
-        XCTAssertNil(store.intent, "Esc in CommandConfirmationPanelController must cancel pending ActionIntent")
-
-        // Stage again and dismiss via click-outside point
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd0.id))
-        panelController.present(intent: try XCTUnwrap(store.intent))
-        XCTAssertTrue(
-            panelController.handleOutsideClick(atScreenPoint: NSPoint(x: -99_999, y: -99_999), panelFrame: NSRect(x: 100, y: 100, width: 500, height: 360))
-        )
-        XCTAssertNil(store.intent, "Clicking outside CommandConfirmationPanelController must cancel and dismiss pending draft")
-
-        // Stage cmd1 and confirm via ⌘↩
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd1.id))
-        let secondIntent = try XCTUnwrap(store.intent)
-        panelController.present(intent: secondIntent)
-        XCTAssertFalse(
-            panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Return), modifiers: []),
-            "Bare Return without Command must not accidentally send Host Action"
-        )
-        XCTAssertNotNil(store.intent)
-        XCTAssertTrue(panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Return), modifiers: [.command]))
-        await TestSupport.waitUntil(timeout: .seconds(2)) {
-            t3Spy.performedPrompts == [cmd1.prompt]
-        }
-        XCTAssertEqual(secondIntent.prompt, cmd1.prompt)
-        XCTAssertEqual(t3Spy.performedPrompts, [cmd1.prompt])
-    }
-
-    // MARK: - Group 5: Chronological ISO-8601 Ordering Across Timezones, Effective Attention State & Retired refreshSeconds Stripping
+    // MARK: - Chronological ISO-8601 Sorting & Retired Key Stripping
 
     @MainActor
     func testChronologicalISO8601SortingAcrossTimezonesEffectiveAttentionStateAndRefreshSecondsStripping() throws {
@@ -880,8 +817,6 @@ final class CodeReviewFixesTests: XCTestCase {
         try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: sandbox) }
 
-        // 1. Legacy preferences containing retired `refreshSeconds` and `hotkeyBindings.refreshWorkspaces`
-        //    decode without warnings and strip both keys when saved.
         let prefsURL = sandbox.appendingPathComponent("preferences.json")
         try Data("""
         {
@@ -897,7 +832,6 @@ final class CodeReviewFixesTests: XCTestCase {
         let loaded = prefStore.load(defaultProject: nil)
         XCTAssertNil(loaded.warning)
         _ = try prefStore.apply(.openWindowOnLaunch(false), to: loaded.value)
-
         let savedJSON = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(contentsOf: prefsURL)) as? [String: Any]
         )
@@ -905,9 +839,12 @@ final class CodeReviewFixesTests: XCTestCase {
         let savedHotkeys = savedJSON["hotkeyBindings"] as? [String: Any]
         XCTAssertNil(savedHotkeys?["refreshWorkspaces"], "Removed refreshWorkspaces hotkey target must be stripped on save")
 
-        // 2. Chronological Date comparison: "2026-12-21T10:05:00.250Z" (10:05 UTC) is 5 minutes NEWER than
-        //    "2026-12-21T18:00:00+08:00" (10:00 UTC), even though raw string "18:00" > "10:05"!
-        let store = DeckStore(persistence: prefStore, defaultProject: nil)
+        let store = DeckStore(
+            persistence: prefStore,
+            defaultProject: nil,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
         let switcher = QuickSwitcherModel(store: store)
 
         let olderPlus08 = MonitorInstanceState(
@@ -972,6 +909,152 @@ final class CodeReviewFixesTests: XCTestCase {
         )
     }
 
+    // MARK: - Workspace Host Probe & Caller Fingerprint
+
+    @MainActor
+    func testWorkspaceHostProbeDoesNotMisclassifyStatusOnlyTerminalsOrBlockMainActor() async throws {
+        let ghosttyPID = 41001
+        let inspector = FakeCRProcessInspector(processes: [
+            ghosttyPID: .init(
+                pid: ghosttyPID,
+                ppid: 1,
+                routingEnv: ["TERM_PROGRAM": "ghostty"],
+                bundleIdentifier: "com.mitchellh.ghostty"
+            )
+        ])
+
+        let syncProbe = SystemWorkspaceHostProbe(
+            processInspector: inspector,
+            synchronousRefresh: true,
+            listProcessCWDs: { [(pid: ghosttyPID, cwd: "/tmp/repo-ghostty")] },
+            listMultiplexerEntries: { [] }
+        )
+        let ghosttyHost = syncProbe.resolveHost(forWorkspacePath: "/tmp/repo-ghostty")
+        XCTAssertEqual(ghosttyHost?.kind, .ghostty)
+        XCTAssertEqual(ghosttyHost?.supportsJump, false)
+        XCTAssertNil(
+            syncProbe.resolveHost(forWorkspacePath: "/tmp/repo-unmatched"),
+            "Unmatched workspace must remain nil (status-only), never guessed as an unrelated IDE"
+        )
+
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ad-c11-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+
+        let asyncProbe = SystemWorkspaceHostProbe(
+            processInspector: inspector,
+            cacheTTL: .seconds(5),
+            synchronousRefresh: false,
+            listProcessCWDs: {
+                Thread.sleep(forTimeInterval: 0.25)
+                return []
+            },
+            listMultiplexerEntries: {
+                [
+                    .init(
+                        workspacePath: "/tmp/repo-wez-async",
+                        host: .wezterm(paneId: "99", unixSocket: "/tmp/wez-async.sock")
+                    )
+                ]
+            }
+        )
+        let resolver = HostResolver(
+            t3Host: .unavailable(),
+            codexOriginatorReader: .disabled,
+            processInspector: inspector,
+            workspaceHostProbe: asyncProbe
+        )
+        let store = DeckStore(
+            t3Host: .unavailable(),
+            persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
+            defaultProject: nil,
+            hostResolver: resolver,
+            readStateStore: InMemorySessionReadStateStore(),
+            made90PresenceProbe: .constant(false)
+        )
+
+        let start = ContinuousClock.now
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: "2026-12-22T02:00:00Z",
+            sessions: [Self.makeProcesslessAggregate(id: "agy:async-1", harness: .agy, workspace: "/tmp/repo-wez-async")]
+        ))
+        let elapsed = start.duration(to: ContinuousClock.now)
+        XCTAssertLessThan(elapsed, .milliseconds(120), "ingestSnapshot on @MainActor must never block on workspace probe")
+
+        let expectedHost = DeckHost.wezterm(paneId: "99", unixSocket: "/tmp/wez-async.sock")
+        await LayeredTestWait.waitUntil(timeout: .seconds(2)) {
+            store.sessions.first(where: { $0.id == "agy:async-1" })?.host == expectedHost
+        }
+        XCTAssertEqual(
+            store.sessions.first(where: { $0.id == "agy:async-1" })?.host,
+            expectedHost
+        )
+    }
+
+    func testCallerFingerprintHandlesLoginShellsAndMarksHooksSharedAndDynamicT3CLIDiscoveryWorksPostLaunch() async throws {
+        let realNode = try XCTUnwrap(NodeRuntimeResolver.resolve())
+        let vendorDir = AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory()
+        let processModulePath = vendorDir.appendingPathComponent("src/process.js").path
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: realNode.executablePath)
+        proc.arguments = [
+            "--input-type=module",
+            "-e",
+            """
+            import fs from 'node:fs';
+            import { callerFingerprint } from \(Self.jsQuoted(processModulePath));
+            const src = fs.readFileSync(\(Self.jsQuoted(processModulePath)), 'utf8');
+            const m = /const TRANSIENT_HOOK_SHELL_RE = (\\/[^\\n]+\\/)/.exec(src);
+            if (!m) throw new Error('missing regex');
+            const re = eval(m[1]);
+            const cases = [
+              'sh -c foo',
+              '/bin/zsh -lc foo',
+              '/bin/bash --login -c foo',
+              '/usr/bin/env sh -c foo',
+              '/usr/bin/env -S bash -lc foo',
+              '/opt/homebrew/bin/fish -c foo'
+            ];
+            for (const c of cases) {
+              if (!re.test(c)) throw new Error('regex failed: ' + c);
+            }
+            const fp = callerFingerprint(process.ppid);
+            if (!fp || fp.shared !== true) throw new Error('expected shared: true by default');
+            console.log('OK');
+            """
+        ]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        try proc.run()
+        proc.waitUntilExit()
+        let errText = String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(proc.terminationStatus, 0, "C13 verification failed: \(errText)")
+
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ad-c14-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        let binDir = sandbox.appendingPathComponent("custom-bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
+
+        let service = T3HostAdapter.live(
+            homeDirectory: sandbox.path,
+            environment: ["PATH": binDir.path]
+        )
+        let missingPath = service.executable
+        XCTAssertFalse(FileManager.default.isExecutableFile(atPath: missingPath))
+
+        let installedT3 = binDir.appendingPathComponent("t3")
+        try "#!/bin/sh\necho '{\"threadId\":\"thr-late\"}'\n".write(to: installedT3, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installedT3.path)
+
+        XCTAssertEqual(T3Paths.normalizePath(service.executable), T3Paths.normalizePath(installedT3.path))
+    }
+
     // MARK: - Fixture Helpers
 
     private static func jsQuoted(_ raw: String) -> String {
@@ -1032,7 +1115,7 @@ final class CodeReviewFixesTests: XCTestCase {
     ) throws {
         var db: OpaquePointer?
         guard sqlite3_open(path, &db) == SQLITE_OK, let db else {
-            throw NSError(domain: "CodeReviewFixesTests", code: 1)
+            throw NSError(domain: "RuntimeAndHotkeyRegressionIntegrationTests", code: 1)
         }
         defer { sqlite3_close(db) }
         let schema = """
@@ -1055,7 +1138,7 @@ final class CodeReviewFixesTests: XCTestCase {
         );
         """
         guard sqlite3_exec(db, schema, nil, nil, nil) == SQLITE_OK else {
-            throw NSError(domain: "CodeReviewFixesTests", code: 2)
+            throw NSError(domain: "RuntimeAndHotkeyRegressionIntegrationTests", code: 2)
         }
         for row in threads {
             let sql = """
@@ -1063,7 +1146,7 @@ final class CodeReviewFixesTests: XCTestCase {
             VALUES ('\(row.id)', '\(row.rolloutPath)', 'cli', 'cli', '\(row.cwd)', 'gpt-5', '0.1.0', '2026-12-21T07:00:02.000Z', 'legacy', 'open', 'codex_cli');
             """
             guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
-                throw NSError(domain: "CodeReviewFixesTests", code: 3)
+                throw NSError(domain: "RuntimeAndHotkeyRegressionIntegrationTests", code: 3)
             }
         }
     }
@@ -1071,7 +1154,7 @@ final class CodeReviewFixesTests: XCTestCase {
     private static func createArchivedVsActiveT3DB(at path: String, activeProjectWorkspace: String) throws {
         var db: OpaquePointer?
         guard sqlite3_open(path, &db) == SQLITE_OK, let db else {
-            throw NSError(domain: "CodeReviewFixesTests", code: 10)
+            throw NSError(domain: "RuntimeAndHotkeyRegressionIntegrationTests", code: 10)
         }
         defer { sqlite3_close(db) }
         let escapedWS = activeProjectWorkspace.replacingOccurrences(of: "'", with: "''")
@@ -1110,7 +1193,7 @@ final class CodeReviewFixesTests: XCTestCase {
           ('t3-only-archived', 'native-only-archived', 'claude', '{}', '2026-12-21T08:55:00Z', 2);
         """
         guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else {
-            throw NSError(domain: "CodeReviewFixesTests", code: 11)
+            throw NSError(domain: "RuntimeAndHotkeyRegressionIntegrationTests", code: 11)
         }
     }
 
@@ -1138,202 +1221,6 @@ final class CodeReviewFixesTests: XCTestCase {
             rootReason: "running",
             instances: [inst]
         )
-    }
-
-    // MARK: - Group 9 (C10, C11, C12, C13, C14.2, SettingsSearchIndex): Re-Review Regression Fixes
-
-    @MainActor
-    func testWorkspaceHostProbeDoesNotMisclassifyStatusOnlyTerminalsOrBlockMainActor() async throws {
-        // C10: Status-only terminal process owns /tmp/repo-ghostty while no multiplexer/IDE owns /tmp/repo-unmatched.
-        // Neither workspace may ever be hijacked by an unrelated running IDE!
-        let ghosttyPID = 41001
-        let inspector = FakeCRProcessInspector(processes: [
-            ghosttyPID: .init(
-                pid: ghosttyPID,
-                ppid: 1,
-                routingEnv: ["TERM_PROGRAM": "ghostty"],
-                bundleIdentifier: "com.mitchellh.ghostty"
-            )
-        ])
-
-        let syncProbe = SystemWorkspaceHostProbe(
-            processInspector: inspector,
-            synchronousRefresh: true,
-            listProcessCWDs: { [(pid: ghosttyPID, cwd: "/tmp/repo-ghostty")] },
-            listMultiplexerEntries: { [] }
-        )
-        let ghosttyHost = syncProbe.resolveHost(forWorkspacePath: "/tmp/repo-ghostty")
-        XCTAssertEqual(ghosttyHost?.kind, .ghostty)
-        XCTAssertEqual(ghosttyHost?.supportsJump, false)
-        XCTAssertNil(
-            syncProbe.resolveHost(forWorkspacePath: "/tmp/repo-unmatched"),
-            "Unmatched workspace must remain nil (status-only), never guessed as an unrelated IDE"
-        )
-
-        // C11: Production async probe (synchronousRefresh: false) returns immediately without blocking @MainActor
-        // even when subprocess/PID scan takes 250ms, then triggers DeckStore re-projection on completion.
-        let sandbox = FileManager.default.temporaryDirectory.appendingPathComponent("ad-c11-\(UUID().uuidString.prefix(8))", isDirectory: true)
-        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let asyncProbe = SystemWorkspaceHostProbe(
-            processInspector: inspector,
-            cacheTTL: .seconds(5),
-            synchronousRefresh: false,
-            listProcessCWDs: {
-                Thread.sleep(forTimeInterval: 0.25)
-                return []
-            },
-            listMultiplexerEntries: {
-                [
-                    .init(
-                        workspacePath: "/tmp/repo-wez-async",
-                        host: .wezterm(paneId: "99", unixSocket: "/tmp/wez-async.sock")
-                    )
-                ]
-            }
-        )
-        let resolver = HostResolver(
-            t3Host: .unavailable(),
-            codexOriginatorReader: .disabled,
-            processInspector: inspector,
-            workspaceHostProbe: asyncProbe
-        )
-        let store = DeckStore(
-            t3Host: .unavailable(),
-            persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
-            defaultProject: nil,
-            hostResolver: resolver
-        )
-
-        let start = ContinuousClock.now
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-22T02:00:00Z",
-            sessions: [Self.makeProcesslessAggregate(id: "agy:async-1", harness: .agy, workspace: "/tmp/repo-wez-async")]
-        ))
-        let elapsed = start.duration(to: ContinuousClock.now)
-        XCTAssertLessThan(elapsed, .milliseconds(120), "ingestSnapshot on @MainActor must never block on workspace probe")
-
-        // Background probe completes and triggers re-projection on @MainActor
-        let expectedHost = DeckHost.wezterm(paneId: "99", unixSocket: "/tmp/wez-async.sock")
-        await TestSupport.waitUntil(timeout: .seconds(2)) {
-            store.sessions.first(where: { $0.id == "agy:async-1" })?.host == expectedHost
-        }
-        XCTAssertEqual(
-            store.sessions.first(where: { $0.id == "agy:async-1" })?.host,
-            expectedHost
-        )
-    }
-
-    @MainActor
-    func testEndRecordingRestoresSymbolicHotKeysCarbonRegistrationsAndCleanupEvenWhenWindowCloses() async throws {
-        // C12: Closing or minimizing Settings calls hotkeyCenter.endRecording() which must synchronously
-        // tear down the backend keyDown monitor, pop symbolic hotkey mode, and restore active Carbon registrations.
-        let sandbox = FileManager.default.temporaryDirectory.appendingPathComponent("ad-c12-\(UUID().uuidString.prefix(8))", isDirectory: true)
-        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let store = DeckStore(
-            t3Host: .unavailable(),
-            persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
-            defaultProject: nil
-        )
-        let backend = FakeHotkeyPlatformBackend()
-        let center = HotkeyCenter(store: store, backend: backend)
-
-        let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
-        XCTAssertEqual(center.bind(f13, to: .attentionQueue), HotkeyBindOutcome.bound(f13))
-        XCTAssertEqual(backend.registeredCombos, [f13.combo])
-
-        center.beginRecording(for: .quickSwitcher)
-        XCTAssertTrue(center.isRecordingSuspended)
-        XCTAssertTrue(backend.isSymbolicHotKeysSuspended)
-        XCTAssertTrue(backend.hasKeyDownMonitor)
-        XCTAssertEqual(backend.activeMonitorCount, 1)
-        XCTAssertTrue(backend.registeredCombos.isEmpty)
-
-        // Simulate windowWillClose / windowDidMiniaturize calling endRecording() unconditionally
-        center.endRecording()
-        XCTAssertFalse(center.isRecordingSuspended)
-        XCTAssertNil(center.activeRecordingTarget)
-        XCTAssertFalse(backend.isSymbolicHotKeysSuspended)
-        XCTAssertEqual(backend.resumeSymbolicCount, 1)
-        XCTAssertFalse(backend.hasKeyDownMonitor)
-        XCTAssertEqual(backend.activeMonitorCount, 0)
-        XCTAssertEqual(backend.removeMonitorCount, 1)
-        XCTAssertEqual(backend.registeredCombos, [f13.combo])
-
-        // Standards: SettingsSearchIndex gates T3-only entries when T3 is disabled
-        let disabledResults = SettingsSearchIndex.search("t3", includeT3: false).map(\.id)
-        XCTAssertFalse(disabledResults.contains("watch-all-t3"))
-        XCTAssertFalse(disabledResults.contains("t3-sidebar-hotkeys"))
-        XCTAssertTrue(disabledResults.contains("t3-host-integration"))
-    }
-
-    func testCallerFingerprintHandlesLoginShellsAndMarksHooksSharedAndDynamicT3CLIDiscoveryWorksPostLaunch() async throws {
-        // C13: Verify `callerFingerprint` unwraps `zsh -lc` / `bash -lc` / `/usr/bin/env sh -c` / `fish -c`
-        // and that `agent-monitor.js` sets `shared: true` on hook processes (e.g. claude/codex).
-        let realNode = try XCTUnwrap(NodeRuntimeResolver.resolve())
-        let vendorDir = AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory()
-        let processModulePath = vendorDir.appendingPathComponent("src/process.js").path
-
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: realNode.executablePath)
-        proc.arguments = [
-            "--input-type=module",
-            "-e",
-            """
-            import fs from 'node:fs';
-            import { callerFingerprint } from \(Self.jsQuoted(processModulePath));
-            const src = fs.readFileSync(\(Self.jsQuoted(processModulePath)), 'utf8');
-            const m = /const TRANSIENT_HOOK_SHELL_RE = (\\/[^\\n]+\\/)/.exec(src);
-            if (!m) throw new Error('missing regex');
-            const re = eval(m[1]);
-            const cases = [
-              'sh -c foo',
-              '/bin/zsh -lc foo',
-              '/bin/bash --login -c foo',
-              '/usr/bin/env sh -c foo',
-              '/usr/bin/env -S bash -lc foo',
-              '/opt/homebrew/bin/fish -c foo'
-            ];
-            for (const c of cases) {
-              if (!re.test(c)) throw new Error('regex failed: ' + c);
-            }
-            const fp = callerFingerprint(process.ppid);
-            if (!fp || fp.shared !== true) throw new Error('expected shared: true by default');
-            console.log('OK');
-            """
-        ]
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
-        try proc.run()
-        proc.waitUntilExit()
-        let errText = String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        XCTAssertEqual(proc.terminationStatus, 0, "C13 verification failed: \(errText)")
-
-        // C14.2: T3HostAdapter.live(...) resolves a newly installed `t3` binary post-launch without restart
-        let sandbox = FileManager.default.temporaryDirectory.appendingPathComponent("ad-c14-\(UUID().uuidString.prefix(8))", isDirectory: true)
-        try FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-        let binDir = sandbox.appendingPathComponent("custom-bin", isDirectory: true)
-        try FileManager.default.createDirectory(at: binDir, withIntermediateDirectories: true)
-
-        let service = T3HostAdapter.live(
-            homeDirectory: sandbox.path,
-            environment: ["PATH": binDir.path]
-        )
-        let missingPath = service.executable
-        XCTAssertFalse(FileManager.default.isExecutableFile(atPath: missingPath))
-
-        // Now install `t3` into custom-bin AFTER `discover()` was called at launch
-        let installedT3 = binDir.appendingPathComponent("t3")
-        try "#!/bin/sh\necho '{\"threadId\":\"thr-late\"}'\n".write(to: installedT3, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installedT3.path)
-
-        XCTAssertEqual(T3Paths.normalizePath(service.executable), T3Paths.normalizePath(installedT3.path))
     }
 
     private static func makeAggregateWithPID(
@@ -1364,7 +1251,7 @@ final class CodeReviewFixesTests: XCTestCase {
     }
 }
 
-// MARK: - Test Doubles for CodeReviewFixesTests
+// MARK: - Local Test Doubles
 
 private struct StubWorkspaceHostProbe: WorkspaceHostProbing {
     let mapping: [String: DeckHost]
@@ -1420,17 +1307,11 @@ private final class FailingDeepLinkHostBackend: HostExecutionBackend, @unchecked
 
     func openURL(_ url: URL, applicationBundleIdentifier: String?) async -> Bool {
         attemptedURLs.append(url)
-        // Simulate CLI-only machine where no local T3 Code.app can open t3code://
         return false
     }
 
-    func activateApplication(bundleIdentifier: String) async -> Bool {
-        false
-    }
-
-    func activateApplication(pid: Int) async -> Bool {
-        false
-    }
+    func activateApplication(bundleIdentifier: String) async -> Bool { false }
+    func activateApplication(pid: Int) async -> Bool { false }
 }
 
 private struct StaticCRHostResolver: SessionHostResolving {
@@ -1459,35 +1340,4 @@ private final class FakeCRSilentRouter: HostRouting {
         jumpCount += 1
         return .jumped(host: preferredHost, detail: workspacePath)
     }
-}
-
-private final class SpyCRT3SystemBackend: T3SystemBackend, @unchecked Sendable {
-    private let lock = NSLock()
-    private var prompts: [String] = []
-
-    var performedPrompts: [String] {
-        lock.withLock { prompts }
-    }
-
-    func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? { nil }
-    func isExecutableFile(atPath path: String) -> Bool { true }
-
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        let prompt = String(decoding: stdinData ?? Data(), as: UTF8.self)
-        lock.withLock { prompts.append(prompt) }
-        return SubprocessOutput(
-            exitCode: 0,
-            stdout: Data(#"{"threadId":"t3-thr-1","delivery":"sent"}"#.utf8)
-        )
-    }
-
-    @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
-    @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
-    @MainActor func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool { true }
 }

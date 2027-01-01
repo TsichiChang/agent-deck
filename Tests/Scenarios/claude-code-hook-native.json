@@ -1,0 +1,820 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "claude-code-hook-native",
+  "title": "Claude Code Hook native event replay across lifecycle, unobservable boundaries, duplicate/delayed events, and observation loss",
+  "description": "Drives Vendor/agent-monitor/src/adapters/claude.js hook(input) directly with sanitized Claude Code Hook payloads (zero scan input) and verifies MonitorCore + DeckStore state, source provenance, no-guessing boundaries, duplicate/delayed per-turn handling, and heartbeat timeout observation loss.",
+  "harness": "claude",
+  "entryMethod": "hook",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "vscode",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "claude:cc-hook-1",
+      "instanceId": "claude:cc-hook-1",
+      "harness": "claude",
+      "title": "Claude Hook Native Replay",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-hook-replay",
+      "sourceKind": "hook",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "claude:cc-hook-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: UserPromptSubmit -> PermissionRequest -> PostToolUse -> Stop -> duplicate Stop -> acknowledge",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "turn-2",
+      "sessionId": "claude:cc-hook-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: UserPromptSubmit -> delayed Turn 1 Stop ignored -> StopFailure -> duplicate StopFailure -> acknowledge",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "turn-3",
+      "sessionId": "claude:cc-hook-1",
+      "turnGeneration": 3,
+      "label": "Turn 3: UserPromptSubmit -> delayed Turn 2 StopFailure ignored -> user Interrupt -> idle",
+      "expectedOutcome": "user_interrupted"
+    },
+    {
+      "turnId": "turn-4",
+      "sessionId": "claude:cc-hook-1",
+      "turnGeneration": 4,
+      "label": "Turn 4: UserPromptSubmit -> silent timeout -> observation_lost (stale)",
+      "expectedOutcome": "observation_lost"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "hook-session-start-idle",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "SessionStart hook initializes idle session with HOOK_BLIND_SPOTS and no guessed process fingerprint",
+      "advanceMs": 0,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-session-start",
+          "connectionId": "conn:hook:1",
+          "input": {
+            "hook_event_name": "SessionStart",
+            "session_id": "cc-hook-1",
+            "cwd": "/Users/dev/agent-deck",
+            "model": "claude-sonnet-4",
+            "session_title": "Claude Hook Native Replay"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0,
+          "translatedMessageCount": 1,
+          "blindSpotsIncludes": ["process_liveness", "transient_retry", "background_tasks"],
+          "hasProcessFingerprint": false
+        },
+        "provenance": {
+          "sessionId": "claude:cc-hook-1",
+          "requiredEntries": ["hook"],
+          "forbiddenEntries": ["independent_scan"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "idle",
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "runningCount": 0,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-unobservable-signals-no-guessing",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Unobservable/non-actionable hook payloads emit 0 protocol frames without guessing state transitions",
+      "advanceMs": 1000,
+      "claudeHookEvents": [
+        {
+          "connectionId": "conn:hook:2",
+          "input": {
+            "hook_event_name": "SessionStart",
+            "session_id": "cc-hook-1",
+            "source": "compact"
+          }
+        },
+        {
+          "connectionId": "conn:hook:3",
+          "input": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-hook-1",
+            "prompt_id": "btw-1",
+            "prompt": "/btw quick sidebar note"
+          }
+        },
+        {
+          "connectionId": "conn:hook:4",
+          "input": {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "cc-hook-1",
+            "tool_use_id": "toolu-auto-1",
+            "tool_name": "Bash",
+            "permission_mode": "dontAsk",
+            "tool_input": { "command": "echo hi" }
+          }
+        },
+        {
+          "connectionId": "conn:hook:5",
+          "input": {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "cc-hook-1",
+            "tool_use_id": "toolu-bypass-1",
+            "tool_name": "Bash",
+            "permission_mode": "bypassPermissions",
+            "tool_input": { "command": "echo hi" }
+          }
+        },
+        {
+          "connectionId": "conn:hook:6",
+          "input": {
+            "hook_event_name": "PostToolUseFailure",
+            "session_id": "cc-hook-1",
+            "tool_use_id": "toolu-int-1",
+            "tool_name": "Bash",
+            "is_interrupt": true
+          }
+        },
+        {
+          "connectionId": "conn:hook:7",
+          "input": {
+            "hook_event_name": "SubagentStart",
+            "session_id": "cc-hook-1",
+            "agent_id": "internal-1",
+            "agent_type": "prompt-suggestion"
+          }
+        },
+        {
+          "connectionId": "conn:hook:8",
+          "input": {
+            "hook_event_name": "RetryAttempt",
+            "session_id": "cc-hook-1",
+            "attempt": 2
+          }
+        },
+        {
+          "connectionId": "conn:hook:9",
+          "input": {
+            "hook_event_name": "BackgroundTaskStarted",
+            "session_id": "cc-hook-1",
+            "task_id": "bg-1"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "turnGeneration": 0,
+          "translatedMessageCount": 0,
+          "hasProcessFingerprint": false
+        },
+        "provenance": {
+          "sessionId": "claude:cc-hook-1",
+          "requiredEntries": ["hook"],
+          "forbiddenEntries": ["independent_scan"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "idle",
+          "turnGeneration": 0,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-working",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "UserPromptSubmit starts Turn 1 in working state",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-start",
+          "connectionId": "conn:hook:10",
+          "input": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-1",
+            "prompt": "Run the Claude adapter verification suite"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "translatedMessageCount": 1
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "runningCount": 1,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-tool-activity",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PreToolUse for Read records tool activity while staying working",
+      "advanceMs": 1500,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-read",
+          "connectionId": "conn:hook:11",
+          "input": {
+            "hook_event_name": "PreToolUse",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-read-1",
+            "tool_name": "Read",
+            "tool_input": { "file_path": "/Users/dev/agent-deck/Package.swift" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "translatedMessageCount": 1
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "runningCount": 1,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-permission-requested",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PermissionRequest transitions session to waiting_input with named tool blocker",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-perm-req",
+          "connectionId": "conn:hook:12",
+          "input": {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-bash-1",
+            "tool_name": "Bash",
+            "tool_input": { "command": "swift test" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "pendingBlockerIds": ["tool:toolu-bash-1"],
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1,
+          "runningCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-permission-resolved",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "PostToolUse resolves the permission blocker and resumes working",
+      "advanceMs": 2500,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-perm-res",
+          "connectionId": "conn:hook:13",
+          "input": {
+            "hook_event_name": "PostToolUse",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-bash-1",
+            "tool_name": "Bash",
+            "tool_input": { "command": "swift test" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0,
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-finished",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Stop hook finishes Turn 1 and raises a single pending acceptance reminder",
+      "advanceMs": 3000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-stop",
+          "connectionId": "conn:hook:14",
+          "input": {
+            "hook_event_name": "Stop",
+            "session_id": "cc-hook-1",
+            "last_assistant_message": "All verification checks passed."
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-duplicate-stop",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Replaying both an exact duplicate Stop (same eventId) and a redundant Stop for Turn 1 causes zero duplicate reminders",
+      "advanceMs": 1000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-stop",
+          "connectionId": "conn:hook:14",
+          "input": {
+            "hook_event_name": "Stop",
+            "session_id": "cc-hook-1",
+            "last_assistant_message": "All verification checks passed."
+          }
+        },
+        {
+          "eventId": "evt-hook-t1-stop-dup-2",
+          "connectionId": "conn:hook:15",
+          "input": {
+            "hook_event_name": "Stop",
+            "session_id": "cc-hook-1",
+            "last_assistant_message": "All verification checks passed."
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-accepted",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 completion and clears pending acceptance",
+      "advanceMs": 1500,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:cc-hook-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-working",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "UserPromptSubmit starts Turn 2",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t2-start",
+          "connectionId": "conn:hook:16",
+          "input": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-2",
+            "prompt": "Check release diagnostics"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "turnGeneration": 2,
+          "runningCount": 1,
+          "finishedCount": 0,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-1-delayed-stop-ignored",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Delayed Stop from Turn 1 (earlier occurred_at) arriving during Turn 2 is ignored and does not trigger completion or reminder",
+      "advanceMs": 1000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t1-delayed-stop",
+          "connectionId": "conn:hook:17",
+          "occurredAtOffsetMs": 12000,
+          "input": {
+            "hook_event_name": "Stop",
+            "session_id": "cc-hook-1",
+            "last_assistant_message": "Delayed Turn 1 summary"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-stop-failure-error",
+      "turnId": "turn-2",
+      "checkLocation": "adapter_translation",
+      "description": "StopFailure raises an unread api_error alert for Turn 2",
+      "advanceMs": 3000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t2-stop-failure",
+          "connectionId": "conn:hook:18",
+          "input": {
+            "hook_event_name": "StopFailure",
+            "session_id": "cc-hook-1",
+            "error": "rate_limit_error",
+            "error_details": "API rate limit reached"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "errorCode": "rate_limit_error",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-duplicate-stop-failure",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Duplicate StopFailure for Turn 2 emits zero duplicate error reminders",
+      "advanceMs": 1000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t2-stop-failure-dup",
+          "connectionId": "conn:hook:19",
+          "input": {
+            "hook_event_name": "StopFailure",
+            "session_id": "cc-hook-1",
+            "error": "rate_limit_error",
+            "error_details": "API rate limit reached"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "error",
+          "hasUnseenError": true,
+          "errorCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-error-acknowledged",
+      "turnId": "turn-2",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 2 error alert",
+      "advanceMs": 1500,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:cc-hook-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-3-working",
+      "turnId": "turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "UserPromptSubmit starts Turn 3",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t3-start",
+          "connectionId": "conn:hook:20",
+          "input": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-3",
+            "prompt": "Refactor state parser"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 3
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "turnGeneration": 3,
+          "runningCount": 1,
+          "errorCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-2-delayed-error-ignored",
+      "turnId": "turn-2",
+      "checkLocation": "protocol_reduction",
+      "description": "Delayed StopFailure from Turn 2 arriving after Turn 3 started is ignored without raising a false error",
+      "advanceMs": 1000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t2-delayed-failure",
+          "connectionId": "conn:hook:21",
+          "occurredAtOffsetMs": 20500,
+          "input": {
+            "hook_event_name": "StopFailure",
+            "session_id": "cc-hook-1",
+            "error": "rate_limit_error",
+            "error_details": "Delayed Turn 2 failure"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 3
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "turnGeneration": 3,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-3-user-interrupted-idle",
+      "turnId": "turn-3",
+      "checkLocation": "adapter_translation",
+      "description": "User Interrupt hook transitions Turn 3 cleanly to idle(user_interrupted) with no pending acceptance",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t3-interrupt",
+          "connectionId": "conn:hook:22",
+          "input": {
+            "hook_event_name": "Interrupt",
+            "session_id": "cc-hook-1",
+            "source": "user",
+            "reason": "stop"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "user_interrupted",
+          "turnGeneration": 3
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-4-working",
+      "turnId": "turn-4",
+      "checkLocation": "adapter_translation",
+      "description": "UserPromptSubmit starts Turn 4 before silence",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-hook-t4-start",
+          "connectionId": "conn:hook:23",
+          "input": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-hook-1",
+            "prompt_id": "turn-4",
+            "prompt": "Long running migration"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 4
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "working",
+          "turnGeneration": 4,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "hook-turn-4-observation-lost",
+      "turnId": "turn-4",
+      "checkLocation": "protocol_reduction",
+      "description": "Silent working Hook-only session without SessionEnd expires unprotected timeout and transitions to observation_lost (stale/heartbeat_timeout) without guessing finished or error",
+      "advanceMs": 1805000,
+      "expect": {
+        "protocol": {
+          "sessionId": "claude:cc-hook-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "heartbeat_timeout",
+          "turnGeneration": 4
+        },
+        "provenance": {
+          "sessionId": "claude:cc-hook-1",
+          "requiredEntries": ["hook"],
+          "forbiddenEntries": ["independent_scan"]
+        },
+        "store": {
+          "sessionId": "claude:cc-hook-1",
+          "displayState": "stale",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "runningCount": 0
+        }
+      }
+    }
+  ]
+}
