@@ -240,6 +240,7 @@ struct ConfirmationSheet: View {
     let intent: ActionIntent
     let onCancel: () -> Void
     let onConfirm: () -> Void
+    @State private var didSubmit = false
 
     private var isNewSession: Bool {
         if case .new = intent.target { return true }
@@ -293,6 +294,7 @@ struct ConfirmationSheet: View {
                 Text(targetProjectName)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(DeckPalette.textPrimary)
+                    .accessibilityIdentifier(DeckAccessibilityID.confirmationTargetProject)
                 if let title = targetSessionTitle, title != targetProjectName {
                     Text("/")
                         .foregroundStyle(DeckPalette.textTertiary)
@@ -300,6 +302,7 @@ struct ConfirmationSheet: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
+                        .accessibilityIdentifier(DeckAccessibilityID.confirmationTargetTitle)
                 }
                 Spacer()
             }
@@ -319,6 +322,8 @@ struct ConfirmationSheet: View {
                         .foregroundStyle(DeckPalette.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
+                        .accessibilityLabel(intent.prompt)
+                        .accessibilityIdentifier(DeckAccessibilityID.confirmationPrompt)
                         .padding(12)
                 }
                 .frame(minHeight: 110, maxHeight: 230)
@@ -344,8 +349,11 @@ struct ConfirmationSheet: View {
                 Button("取消", action: onCancel)
                     .buttonStyle(DeckSecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier(DeckAccessibilityID.confirmationCancelButton)
 
                 Button {
+                    guard !didSubmit else { return }
+                    didSubmit = true
                     onConfirm()
                 } label: {
                     HStack(spacing: 6) {
@@ -358,11 +366,15 @@ struct ConfirmationSheet: View {
                     }
                 }
                 .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accentFill))
+                .disabled(didSubmit)
                 .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityIdentifier(DeckAccessibilityID.confirmationConfirmButton)
             }
         }
         .padding(22)
         .frame(width: 500)
         .background(DeckPalette.surface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(DeckAccessibilityID.confirmationSheet)
     }
 }

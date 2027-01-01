@@ -380,18 +380,23 @@ final class RecordingHostActionPerformer: HostActionPerforming, @unchecked Senda
             workspacePath = project.path
         }
 
-        if let rule = nextMatchingRule(kind: kind, sessionID: sessionID), rule.shouldFail {
-            let msg = rule.errorMessage ?? "模拟宿主执行失败"
-            recorder.record(
-                kind: kind,
-                sessionID: sessionID,
-                hostKind: hostKind.rawValue,
-                workspacePath: workspacePath,
-                prompt: intent.prompt,
-                outcome: "failed",
-                detail: msg
-            )
-            throw NSError(domain: "AgentDeckTestApp.MockHostAction", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
+        if let rule = nextMatchingRule(kind: kind, sessionID: sessionID) {
+            if let delayMs = rule.delayMilliseconds, delayMs > 0 {
+                try? await Task.sleep(for: .milliseconds(delayMs))
+            }
+            if rule.shouldFail {
+                let msg = rule.errorMessage ?? "模拟宿主执行失败"
+                recorder.record(
+                    kind: kind,
+                    sessionID: sessionID,
+                    hostKind: hostKind.rawValue,
+                    workspacePath: workspacePath,
+                    prompt: intent.prompt,
+                    outcome: "failed",
+                    detail: msg
+                )
+                throw NSError(domain: "AgentDeckTestApp.MockHostAction", code: 1, userInfo: [NSLocalizedDescriptionKey: msg])
+            }
         }
 
         recorder.record(

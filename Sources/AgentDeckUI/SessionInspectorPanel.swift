@@ -646,6 +646,7 @@ struct SessionInspectorPanel: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help("\(session.project.path) · \(session.title)")
+                    .accessibilityIdentifier(DeckAccessibilityID.inspectorDraftTargetHint)
             }
             ZStack(alignment: .topLeading) {
                 if prompt.isEmpty {
@@ -660,6 +661,7 @@ struct SessionInspectorPanel: View {
                     .id(target)
                     .disabled(target == nil)
                     .accessibilityLabel(newMode ? "初始指令" : "发送指令")
+                    .accessibilityIdentifier(DeckAccessibilityID.inspectorDraftEditor)
                     .font(.system(size: 12.5))
                     .foregroundStyle(DeckPalette.textPrimary)
                     .scrollContentBackground(.hidden)
@@ -700,6 +702,7 @@ struct SessionInspectorPanel: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier(DeckAccessibilityID.inspectorClearDraftButton)
                 }
                 Button {
                     guard target == draftTarget else { return }
@@ -731,6 +734,7 @@ struct SessionInspectorPanel: View {
                 ))
                 .disabled(!canSend)
                 .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityIdentifier(DeckAccessibilityID.inspectorSendButton)
             }
         }
     }
