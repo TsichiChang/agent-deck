@@ -20,6 +20,7 @@ export const VALID_ENTRY_METHODS = [
   'gateway',
   'plugin',
   't3_sqlite',
+  't3_host_correlation',
   'ui_preset',
 ]
 
@@ -31,6 +32,7 @@ export const NATIVE_ADAPTER_ENTRY_METHODS = new Set([
   'gateway',
   'plugin',
   't3_sqlite',
+  't3_host_correlation',
 ])
 
 const SCENARIO_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/

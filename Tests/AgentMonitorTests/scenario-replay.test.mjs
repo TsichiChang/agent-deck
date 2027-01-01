@@ -25,6 +25,9 @@ function discoverScenarioSpecsSync() {
 const discoveredScenarios = discoverScenarioSpecsSync()
 
 for (const { spec } of discoveredScenarios) {
+  if (spec.countsTowardNativeCoverage === true) {
+    continue
+  }
   if (!Array.isArray(spec.checkLocations) || !spec.checkLocations.includes('protocol_reduction')) {
     continue
   }
