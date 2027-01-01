@@ -353,8 +353,8 @@ test('Emitted reproduceCommand executes cleanly and targets only the specific Sw
   const htmlOut = join(dir, 'report.html')
   const runResult = await runUnifiedTests({
     cwd: repoRoot,
-    suites: ['swift:AgentDeckTests', 'node:agent-monitor'],
-    filter: 'testBadgeTextAndColorForAllStates|DSH web reports without scanning',
+    suites: ['swift:AgentDeckUnitTests', 'node:agent-monitor'],
+    filter: 'DisplayCopyUnitTests/test|DSH web reports without scanning',
     skipBuild: true,
     manifestOut: join(dir, 'manifest.json'),
     runOut: jsonOut,

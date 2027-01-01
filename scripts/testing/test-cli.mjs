@@ -46,7 +46,7 @@ Selection & Discovery Options:
   --base <ref>                Git base ref for affected mode (default: origin/main or main merge-base)
   --affected-map <path>       Override declarative affected impact map JSON (default: docs/testing/affected-map.json)
   --suite <selector>          Repeatable: all, swift, node, swift:<Target>, node:<name>, xcuitest:AgentDeckUITests
-  --layer <layer>             Repeatable: L1, L2, L3, L4, legacy, node (daily default excludes L4)
+  --layer <layer>             Repeatable: L1, L2, L3, L4, node (daily default excludes L4)
   --all-layers                Run daily suites PLUS explicit L4 isolated desktop UI tests
   --scenario <id>             Run/list cases belonging to a named scenario (via migration ledger or name match)
   --filter <regex>            Filter test cases by regular expression
