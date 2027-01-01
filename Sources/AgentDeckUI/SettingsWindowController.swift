@@ -420,8 +420,8 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         notificationCenter: NotificationCenter = .default,
         frameAutosaveName: String = "AgentDeckSettingsWindow",
         userDefaults: UserDefaults = .standard,
-        presentWindow: ((NSWindow) -> Void)? = nil,
-        onOpenQuickSwitcher: @escaping () -> Void = {}
+        onOpenQuickSwitcher: @escaping () -> Void = {},
+        presentWindow: ((NSWindow) -> Void)? = nil
     ) {
         self.store = store
         self.permissions = permissions
@@ -433,11 +433,11 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.loginManager = loginManager
         self.frameAutosaveName = frameAutosaveName
         self.userDefaults = userDefaults
+        self.onOpenQuickSwitcher = onOpenQuickSwitcher
         self.presentWindow = presentWindow ?? { window in
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         }
-        self.onOpenQuickSwitcher = onOpenQuickSwitcher
         super.init()
         appDidBecomeActiveCancellable = notificationCenter
             .publisher(for: NSApplication.didBecomeActiveNotification)

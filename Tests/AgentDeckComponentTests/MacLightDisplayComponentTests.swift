@@ -1,103 +1,17 @@
 @testable import AgentDeckDomain
 @testable import AgentDeckRuntime
+import AgentDeckTestSupport
 @testable import AgentDeckUI
 import AppKit
-import Combine
 import QuartzCore
 import XCTest
 
 @MainActor
-struct MacLightDisplayFixture {
-    static let windowManagerPID: pid_t = 77
-    static let builtIn = ConnectedDisplayInfo(
-        identity: .init(uuid: "A"), displayID: 1, name: "内置屏幕",
-        frame: NSRect(x: -15000, y: -15000, width: 900, height: 700),
-        isPrimary: true, isBuiltIn: true, positionLabel: nil
-    )
-    static let external = ConnectedDisplayInfo(
-        identity: .init(uuid: "B"), displayID: 2, name: "外接屏幕",
-        frame: NSRect(x: -14100, y: -15000, width: 1200, height: 800),
-        isPrimary: false, isBuiltIn: false, positionLabel: nil
-    )
-    static let externalBar = NSRect(x: -14100, y: -14224, width: 1200, height: 24)
-    static let builtInBar = NSRect(x: -15000, y: -14324, width: 900, height: 24)
-
-    @MainActor
-    final class Screens {
-        var environment = ScreenEnvironment(displays: [MacLightDisplayFixture.builtIn])
-        var windows: [NSDictionary]? = []
-        var windowReadsAllowed = true
-        var frontmostPID: pid_t? = 42
-        var fullScreen = true
-
-        func makeInventory() -> ScreenInventoryMonitor {
-            ScreenInventoryMonitor(
-                readEnvironment: { self.environment },
-                readPresentation: { (self.frontmostPID, self.fullScreen) },
-                isWindowManager: { $0 == MacLightDisplayFixture.windowManagerPID },
-                readWindows: {
-                    XCTAssertTrue(self.windowReadsAllowed, "暂停全屏判断时不应读取窗口列表")
-                    return self.windows
-                }
-            )
-        }
-    }
-
-    let screens: Screens
-    let settings: MacMenuBarSettingsFixture
-    let inventory: ScreenInventoryMonitor
-    let controller: MenuBarLightController
-    let subscription: AnyCancellable
-
-    init(
-        persistence: any PreferenceStoring = InMemoryPreferenceStore(),
-        mediaTime: @escaping () -> CFTimeInterval = CACurrentMediaTime
-    ) throws {
-        try self.init(settings: MacMenuBarSettingsFixture(persistence: persistence), mediaTime: mediaTime)
-    }
-
-    init(settings: MacMenuBarSettingsFixture, mediaTime: @escaping () -> CFTimeInterval) throws {
-        guard !NSScreen.screens.contains(where: { $0.frame.intersects(MacLightPanelSamples.area) }) else {
-            throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
-        }
-        let screens = Screens()
-        self.screens = screens
-        self.settings = settings
-        inventory = screens.makeInventory()
-        controller = MenuBarLightController(screenInventory: inventory)
-        inventory.trackSelection(in: settings.store)
-        var previous: MenuBarStatusSignature?
-        subscription = settings.store.$surfaceSnapshot.sink { [controller] snapshot in
-            let status = MenuBarStatusSignature(snapshot: snapshot)
-            controller.update(status, replay: status.shouldReplayWaitingFlash(after: previous), at: mediaTime())
-            previous = status
-        }
-        settings.navigation.navigate(to: .macMenuBar)
-    }
-
-    func host() -> OffscreenViewHost<SettingsWindowView> {
-        settings.host(size: MacMenuBarSettingsFixture.standard, screenInventory: inventory)
-    }
-
-    func startWork() {
-        settings.store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T10:00:00Z", sessions: [
-            TestSupport.aggregate(id: "claude:work", harness: .claude, state: .working, cwd: "/tmp", title: "Working")
-        ]))
-    }
-
-    var visibleFrames: [NSRect] { MacLightPanelSamples.visibleFrames }
-
-    func shutdown() {
-        subscription.cancel()
-        controller.stop()
-    }
-}
-
-@MainActor
-extension SettingsConsolidationAndFocusTests {
+final class MacLightDisplayComponentTests: XCTestCase {
     func testMacLightHeightAppliesToAllTargetsImmediatelyAndAfterRestart() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = try LightingTemporaryFiles.makePreferencesURL(prefix: "mac-light-height") { block in
+            self.addTeardownBlock(block)
+        }
         let both = [MacLightDisplayFixture.builtIn, MacLightDisplayFixture.external]
         let taller = [
             NSRect(x: -15000, y: -14325, width: 900, height: 25),
@@ -200,8 +114,10 @@ extension SettingsConsolidationAndFocusTests {
             host.allViews().compactMap { $0 as? MenuBarLightBandView }.first
         }
         func changeAccessibility() {
-            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
-                                                      object: nil)
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
             host.pumpLayout()
         }
         fixture.screens.environment.reduceMotion = true
@@ -246,8 +162,10 @@ extension SettingsConsolidationAndFocusTests {
         func update(reduceMotion: Bool, reduceTransparency: Bool) {
             fixture.screens.environment.reduceMotion = reduceMotion
             fixture.screens.environment.reduceTransparency = reduceTransparency
-            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
-                                                      object: nil)
+            NSWorkspace.shared.notificationCenter.post(
+                name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+                object: nil
+            )
             host.pumpLayout()
         }
         func checkTrial(animated: Bool, line: UInt = #line) throws {
@@ -325,11 +243,15 @@ extension SettingsConsolidationAndFocusTests {
         let resizedBar = NSRect(x: -13200, y: -13324, width: 1100, height: 24)
         let original = MacLightDisplayFixture.builtIn
         let originalBar = MacLightDisplayFixture.builtInBar
-        func change(_ name: Notification.Name, _ displays: [ConnectedDisplayInfo], expected: [NSRect],
-                    line: UInt = #line) async {
+        func change(
+            _ name: Notification.Name,
+            _ displays: [ConnectedDisplayInfo],
+            expected: [NSRect],
+            line: UInt = #line
+        ) async {
             fixture.screens.environment.displays = displays
             NSWorkspace.shared.notificationCenter.post(name: name, object: nil)
-            await TestSupport.waitUntil { fixture.visibleFrames == expected }
+            await LightingTestWaiter.waitUntil { fixture.visibleFrames == expected }
             XCTAssertEqual(fixture.visibleFrames, expected, line: line)
         }
         do {

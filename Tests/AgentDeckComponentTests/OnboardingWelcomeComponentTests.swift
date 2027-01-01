@@ -283,7 +283,7 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
     }
 
     func testNoKeyboardCanTryActualLightBeforeOptingIn() async throws {
-        let fixture = try LayeredMacLightDisplayFixture()
+        let fixture = try MacLightDisplayFixture()
         defer { fixture.shutdown() }
         let store = fixture.settings.store
         XCTAssertTrue(store.edit(.menuBarIconEnabled(false)))
@@ -302,7 +302,7 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
         XCTAssertFalse(host.findAccessibilityElements(labelContains: "选中屏幕").isEmpty)
         XCTAssertTrue(host.findAccessibilityElements(labelContains: "菜单栏会亮起").isEmpty)
         let previous = store.preferences
-        let frame = LayeredMacLightDisplayFixture.builtInBar
+        let frame = MacLightDisplayFixture.builtInBar
         try press("试灯", in: host)
         let panel = try XCTUnwrap(NSApp.windows.first { $0 is MenuBarLightPanel && $0.frame == frame && $0.isVisible })
         let layer = try XCTUnwrap(panel.contentView?.layer)

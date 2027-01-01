@@ -1,73 +1,16 @@
 @testable import AgentDeckDomain
 @testable import AgentDeckRuntime
+import AgentDeckTestSupport
 @testable import AgentDeckUI
 import AppKit
 import XCTest
 
 @MainActor
-struct MacMenuBarSettingsFixture {
-    static let standard = NSSize(width: 960, height: 720)
-    static let legacy = NSSize(width: 820, height: 640)
-    static let minimum = NSSize(width: 740, height: 560)
-
-    let store: DeckStore
-    let navigation = SettingsNavigationState()
-    let permissions = DeckPermissionsMonitor(
-        initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
-        signingStatus: .adHoc,
-        probes: DeckPermissionProbes(
-            checkAccessibility: { true },
-            hasBundleIdentifier: { true },
-            checkNotifications: { $0(.granted) }
-        )
-    )
-    let hotkeys: HotkeyCenter
-    let login = LaunchAtLoginManager(statusProvider: { .notRegistered })
-    let onboarding = HarnessOnboardingController(service: StubSetupService(initialHarnesses: []))
-    let updater = AppUpdater.live(onTerminateForInstall: {})
-
-    init(
-        persistence: any PreferenceStoring = InMemoryPreferenceStore(),
-        backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()
-    ) {
-        let store = DeckStore(
-            t3Host: .noop(availability: .unavailable),
-            persistence: persistence, defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore(),
-            made90PresenceProbe: .constant(false)
-        )
-        self.init(store: store, backend: backend)
-    }
-
-    init(store: DeckStore, backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()) {
-        self.store = store
-        hotkeys = HotkeyCenter(store: store, backend: backend)
-    }
-
-    func host(
-        size: NSSize = Self.minimum,
-        appearance: NSAppearance.Name? = nil,
-        screenInventory: ScreenInventoryMonitor = ScreenInventoryMonitor()
-    ) -> OffscreenViewHost<SettingsWindowView> {
-        OffscreenViewHost(
-            rootView: SettingsWindowView(
-                store: store, permissions: permissions, hotkeyCenter: hotkeys,
-                navigation: navigation, loginManager: login, harnessOnboarding: onboarding,
-                updater: updater, visibility: DeckWindowVisibility(isVisible: true),
-                screenInventory: screenInventory
-            ),
-            size: size, appearance: appearance
-        )
-    }
-}
-
-@MainActor
-extension SettingsConsolidationAndFocusTests {
-    func temporaryPreferencesURL() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mac-strip-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
-        return dir.appendingPathComponent("preferences.json")
+final class MacMenuBarSettingsComponentTests: XCTestCase {
+    private func temporaryPreferencesURL() throws -> URL {
+        try LightingTemporaryFiles.makePreferencesURL(prefix: "mac-strip") { block in
+            self.addTeardownBlock(block)
+        }
     }
 
     func testSidebarOpensMacStripEditorWithoutT3OrKeyboard() throws {
@@ -120,8 +63,10 @@ extension SettingsConsolidationAndFocusTests {
         let fixture = MacMenuBarSettingsFixture(persistence: PreferenceStore(url: url))
         let store = fixture.store
         let navigation = fixture.navigation
+        let fakeScreens = MacLightDisplayFixture.Screens()
+        fakeScreens.environment.displays = [MacLightDisplayFixture.builtIn, MacLightDisplayFixture.external]
         navigation.navigate(to: .macMenuBar)
-        let host = fixture.host()
+        let host = fixture.host(screenInventory: fakeScreens.makeInventory())
         defer { host.teardown() }
 
         func press(_ label: String) throws {
@@ -138,7 +83,7 @@ extension SettingsConsolidationAndFocusTests {
         try press("指定屏幕")
         let chosen = store.surfaceSnapshot.menuBarLightDisplayTarget
         XCTAssertEqual(chosen.mode, .specific)
-        if !NSScreen.screens.isEmpty { XCTAssertFalse(chosen.displayIDs.isEmpty) }
+        XCTAssertEqual(chosen.displayIDs, ["A"])
         navigation.navigate(to: .macMenuBar, highlight: "menubar-light-rules")
         host.pumpLayout(duration: 0.25)
         try press("上移「等待输入或审批」优先级")
@@ -172,7 +117,6 @@ extension SettingsConsolidationAndFocusTests {
         let clip = try XCTUnwrap(lowerControl.enclosingScrollView?.contentView)
         let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
         XCTAssertTrue(viewport.contains(target.accessibilityFrame()))
-        // Revealing the lower control alone can leave part of the search target visible.
         let bottomY = clip.isFlipped ? clip.documentRect.maxY - clip.bounds.height : clip.documentRect.minY
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: bottomY))
         host.pumpLayout(duration: 0.3)
@@ -214,7 +158,7 @@ extension SettingsConsolidationAndFocusTests {
                 host.pumpLayout(duration: 0.25)
                 XCTAssertEqual(navigation.selectedPane, .macMenuBar)
                 XCTAssertEqual(navigation.highlightedEntryID, id)
-                let scroll = try host.detailScrollView(containing: "启用 Mac 顶部灯带")
+                let scroll = try host.settingsDetailScrollView(containing: "启用 Mac 顶部灯带")
                 let clip = scroll.contentView
                 let viewport = host.window.convertToScreen(clip.convert(clip.bounds, to: nil))
                 let preview = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "Mac 顶部灯带预览")).accessibilityFrame()
@@ -227,12 +171,29 @@ extension SettingsConsolidationAndFocusTests {
     }
 
     func testPopoverMacStripSettingsReusesSettingsWindowWithoutOpeningDashboard() throws {
+        let suiteName = "agentdeck.test.mac-strip-reuse.\(UUID().uuidString)"
+        let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+
         let fixture = MacMenuBarSettingsFixture()
         let store = fixture.store
+        let fakeScreens = MacLightDisplayFixture.Screens()
+        var presentedCount = 0
         let settings = SettingsWindowController(
-            store: store, permissions: fixture.permissions, hotkeyCenter: fixture.hotkeys,
-            harnessOnboarding: fixture.onboarding, updater: fixture.updater,
-            screenInventory: ScreenInventoryMonitor(), loginManager: fixture.login
+            store: store,
+            permissions: fixture.permissions,
+            hotkeyCenter: fixture.hotkeys,
+            harnessOnboarding: fixture.onboarding,
+            updater: fixture.updater,
+            screenInventory: fakeScreens.makeInventory(),
+            loginManager: fixture.login,
+            frameAutosaveName: "",
+            userDefaults: isolatedDefaults,
+            presentWindow: { window in
+                presentedCount += 1
+                window.setFrameOrigin(NSPoint(x: -15500, y: -15500))
+                window.orderBack(nil)
+            }
         )
         defer { settings.close() }
         let interaction = PopoverInteractionModel()
@@ -254,47 +215,15 @@ extension SettingsConsolidationAndFocusTests {
         settings.navigation.searchQuery = "软件更新"
         settings.close()
         host.pumpLayout()
-        let menu = try openLightingMenu(in: host)
+        let menu = try host.openLightingMenu()
         let title = "Mac 顶部灯带设置…"
         _ = try XCTUnwrap(menu.item(withTitle: title), "\(menu.items.map(\.title))")
         menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
         host.pumpLayout()
         XCTAssertTrue(window === settings.settingsWindow)
         XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(presentedCount, 2)
         XCTAssertEqual(settings.currentPane, .macMenuBar)
         XCTAssertEqual(settings.navigation.searchQuery, "")
-    }
-
-    // SwiftUI creates the NSMenu on demand. Dismiss it after AppKit enters the tracking loop
-    // so the test can perform the real menu action without waiting for a mouse click.
-    func openLightingMenu(in host: OffscreenViewHost<MenuBarPopoverView>) throws -> NSMenu {
-        let button = try XCTUnwrap(host.findAccessibilityElements(role: .menuButton, labelContains: "灯效，").first)
-        @MainActor final class MenuObserver: NSObject {
-            var menu: NSMenu?
-            @objc func capture(_ notification: Notification) {
-                guard let menu = notification.object as? NSMenu else { return }
-                self.menu = menu
-                menu.perform(#selector(NSMenu.cancelTrackingWithoutAnimation), with: nil, afterDelay: 0, inModes: [.eventTracking])
-            }
-        }
-        let observer = MenuObserver()
-        NotificationCenter.default.addObserver(
-            observer, selector: #selector(MenuObserver.capture(_:)), name: NSMenu.didBeginTrackingNotification, object: nil
-        )
-        defer { NotificationCenter.default.removeObserver(observer) }
-        // Bound the tracking loop if AppKit does not deliver the notification.
-        let timeout = Timer(timeInterval: 0.5, repeats: false) { _ in
-            MainActor.assumeIsolated {
-                if let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: 0, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) {
-                    NSApp.postEvent(escape, atStart: true)
-                }
-            }
-        }
-        RunLoop.main.add(timeout, forMode: .eventTracking)
-        defer { timeout.invalidate() }
-        XCTAssertTrue(button.accessibilityPerformPress())
-        host.pumpLayout(duration: 0.15)
-        return try XCTUnwrap(observer.menu)
     }
 }
