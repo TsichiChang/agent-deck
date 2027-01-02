@@ -103,30 +103,12 @@ public enum HotkeyBindOutcome: Equatable, Sendable {
     case rejected(HotkeyConflictKind)
 }
 
-/// Saved command keys remain visible even when disabled T3 bindings are excluded from registration.
+/// Summary of active configured global hotkey bindings.
 public struct HotkeyBindingSummary: Equatable, Sendable {
     public let configuredCount: Int
-    public let pendingCommandCount: Int
-    package let pendingCommandRequirement: String?
-    public var pendingCommandMessage: String? {
-        pendingCommandRequirement.map { "已保存，\($0)" }
-    }
 
     public init(preferences: DeckPreferences, isT3Enabled: Bool) {
-        let commandCount = preferences.commands.count {
-            preferences.shortcut(for: .t3HostCommand($0.id)) != nil
-        }
-        configuredCount = preferences.configuredShortcuts(includeT3: isT3Enabled).count + (isT3Enabled ? 0 : commandCount)
-        pendingCommandCount = isT3Enabled && preferences.globalHotkeys ? 0 : commandCount
-        if pendingCommandCount == 0 {
-            pendingCommandRequirement = nil
-        } else if isT3Enabled {
-            pendingCommandRequirement = "开启全局快捷键后生效"
-        } else if preferences.globalHotkeys {
-            pendingCommandRequirement = "开启 T3 后生效"
-        } else {
-            pendingCommandRequirement = "开启 T3 和全局快捷键后生效"
-        }
+        configuredCount = preferences.configuredShortcuts(includeT3: isT3Enabled).count
     }
 }
 
@@ -451,7 +433,6 @@ public final class HotkeyCenter: ObservableObject {
     public var onSummonQuickSwitcher: (() -> Void)?
     public var onToggleDashboard: (() -> Void)?
     public var onInspectAttention: (() -> Void)?
-    public var onPresentCommandConfirmation: ((ActionIntent) -> Void)?
     public var onRecordingCommitted: ((DeckHotkeyTarget, HotkeyShortcut?, HotkeyBindOutcome) -> Void)?
 
     private static let reservedAppMenuCombos: Set<HotkeyKeyCombo> = [
@@ -502,9 +483,6 @@ public final class HotkeyCenter: ObservableObject {
     ) -> String {
         switch outcome {
         case .bound(let bound):
-            if case .t3HostCommand = target, let pending = bindingSummary.pendingCommandMessage {
-                return "\(bound.displayString) \(pending)"
-            }
             if autoEnabledGlobalHotkeys {
                 return "已绑定 \(bound.displayString) → \(title(for: target))，并自动启用全局快捷键"
             }
@@ -537,7 +515,7 @@ public final class HotkeyCenter: ObservableObject {
             return "全局快捷键已暂停，已保留 \(configuredBindingCount) 条绑定。"
         }
         if configuredBindingCount == 0 {
-            return "尚未录制快捷键。可在下方或「快捷命令」中录制。"
+            return "尚未录制快捷键。可在下方录制。"
         }
         if let firstIssue {
             return firstIssue.message
@@ -637,11 +615,7 @@ public final class HotkeyCenter: ObservableObject {
     }
 
     private var issuesToRestoreAfterRecording: [DeckHotkeyTarget: HotkeyConflictKind] {
-        // sync() retries saved command bindings. Restoring an old failure would hide a successful retry.
-        issuesByTarget.filter { target, _ in
-            if case .t3HostCommand = target { return currentShortcut(for: target) == nil }
-            return true
-        }
+        issuesByTarget
     }
 
     private func handleRecordedKeyEvent(
@@ -704,10 +678,6 @@ public final class HotkeyCenter: ObservableObject {
             return label.map { "快捷入口 · \($0)" } ?? "快捷入口"
         case .t3Sidebar(digit: let digit):
             return "T3 侧边栏 ⌘\(digit)"
-        case .t3HostCommand(let id):
-            let commands = store.preferences.commands
-            guard let index = commands.firstIndex(where: { $0.id == id }) else { return "快捷命令" }
-            return "C\(index + 1) · \(commands[index].title)"
         }
     }
 
@@ -788,12 +758,7 @@ public final class HotkeyCenter: ObservableObject {
         }
 
         let previousShortcut = currentShortcut(for: target)
-        let didAutoEnableGlobalHotkeys: Bool
-        if case .t3HostCommand = target {
-            didAutoEnableGlobalHotkeys = false
-        } else {
-            didAutoEnableGlobalHotkeys = !store.preferences.globalHotkeys
-        }
+        let didAutoEnableGlobalHotkeys = !store.preferences.globalHotkeys
         guard saveShortcut(shortcut, for: target, globalHotkeys: didAutoEnableGlobalHotkeys ? true : nil) else {
             return rejectWrite(for: target)
         }
@@ -887,12 +852,6 @@ public final class HotkeyCenter: ObservableObject {
                 activeTargetsByToken.removeValue(forKey: existingToken)
             }
 
-            // A command saved while T3 or global shortcuts were off may now conflict with macOS.
-            if case .t3HostCommand = target, let conflict = validateLayers1And2(shortcut, for: target) {
-                nextIssues[target] = conflict
-                continue
-            }
-
             let token = allocateToken()
             let status = backend.registerHotKey(
                 token: token,
@@ -943,30 +902,6 @@ public final class HotkeyCenter: ObservableObject {
         return .carbonRegistrationFailed(status: code, message: message)
     }
 
-    package func commandBindingStatus(for target: DeckHotkeyTarget) -> String {
-        let issue = issuesByTarget[target]
-        if let failure = registrationFailures[target] {
-            let attempt = issue == failure ? "" : (issue?.message ?? "")
-            return "\(attempt)注册失败，\(failure.message)"
-        }
-        guard let shortcut = currentShortcut(for: target) else {
-            return issue?.message ?? "未录制快捷键"
-        }
-        let summary = bindingSummary
-        if let issue, let requirement = summary.pendingCommandRequirement {
-            return "\(issue.message)原快捷键 \(shortcut.displayString) 仍保留，\(requirement)。"
-        }
-        if let pending = summary.pendingCommandMessage { return pending }
-        guard isRegistered(target) else { return "暂未生效" }
-        if let issue { return "\(issue.message)\(shortcut.displayString) 仍生效。" }
-        return "已生效"
-    }
-
-    private func isRegistered(_ target: DeckHotkeyTarget) -> Bool {
-        guard let token = tokenByTarget[target], let shortcut = currentShortcut(for: target) else { return false }
-        return comboByToken[token] == shortcut.combo
-    }
-
     private func updateSummaryMessage() {
         let summary = bindingSummary
         let failure = registrationFailures.values.first?.message
@@ -975,10 +910,6 @@ public final class HotkeyCenter: ObservableObject {
         }
         if let issue = issuesByTarget.values.first {
             store.hotkeyMessage = issue.message
-        } else if let pending = summary.pendingCommandMessage {
-            let active = activeTargetsByToken.count
-            let prefix = active > 0 ? "已有 \(active) 个快捷键生效。" : ""
-            store.hotkeyMessage = "\(prefix)\(summary.pendingCommandCount) 个命令快捷键\(pending)。"
         } else {
             store.hotkeyMessage = Self.statusMessage(
                 globalHotkeysEnabled: store.preferences.globalHotkeys,
@@ -1008,11 +939,6 @@ public final class HotkeyCenter: ObservableObject {
             store.triggerAnchor(id: id)
         case .t3Sidebar(digit: let digit):
             store.triggerT3SidebarShortcut(digit)
-        case .t3HostCommand(let commandID):
-            if store.triggerT3HostCommandShortcut(id: commandID),
-               let intent = store.intent {
-                onPresentCommandConfirmation?(intent)
-            }
         }
     }
 }

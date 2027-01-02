@@ -666,7 +666,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
                             self.actions.openSettings(nil, nil)
                             return nil
                         case "r":
-                            self.store.input(.refresh)
+                            self.store.refresh()
                             return nil
                         case "o":
                             self.openDashboardPreservingFocusedSession()
@@ -834,7 +834,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
     @objc private func contextOpenDashboard() { actions.openDashboard() }
     @objc private func contextOpenWelcome() { actions.openWelcome() }
     @objc private func contextOpenQuickSwitcher() { actions.openQuickSwitcher() }
-    @objc private func contextRefresh() { store.input(.refresh) }
+    @objc private func contextRefresh() { store.refresh() }
     @objc private func contextTogglePin() {
         interaction.isPinned.toggle()
         if interaction.isPinned && !isPanelVisible { openPanel() }

@@ -187,7 +187,7 @@ final class HostAdapterRulesUnitTests: XCTestCase {
     // MARK: - 3. T3SQLiteStore Single Shared WAL Cache & ADR-0002
 
 
-    // MARK: - 4. T3AvailabilityProbe, T3ActionClient & T3ShortcutForwarder
+    // MARK: - 4. T3AvailabilityProbe & T3ShortcutForwarder
 
 
 

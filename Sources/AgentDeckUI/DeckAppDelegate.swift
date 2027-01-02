@@ -37,7 +37,6 @@ public struct DeckAppRuntimeDependencies {
     public let t3Host: T3HostAdapter
     public let hostResolver: any SessionHostResolving
     public let hostRouter: any HostRouting
-    public let actionPerformers: [any HostActionPerforming]?
     public let preferenceStore: any PreferenceStoring
     public let harnessCatalog: HarnessCatalog
     public let harnessCatalogProvider: (@Sendable () -> HarnessCatalog)?
@@ -65,7 +64,6 @@ public struct DeckAppRuntimeDependencies {
         t3Host: T3HostAdapter,
         hostResolver: any SessionHostResolving,
         hostRouter: any HostRouting,
-        actionPerformers: [any HostActionPerforming]? = nil,
         preferenceStore: any PreferenceStoring,
         harnessCatalog: HarnessCatalog = .bundledDefault,
         harnessCatalogProvider: (@Sendable () -> HarnessCatalog)? = nil,
@@ -92,7 +90,6 @@ public struct DeckAppRuntimeDependencies {
         self.t3Host = t3Host
         self.hostResolver = hostResolver
         self.hostRouter = hostRouter
-        self.actionPerformers = actionPerformers
         self.preferenceStore = preferenceStore
         self.harnessCatalog = harnessCatalog
         self.harnessCatalogProvider = harnessCatalogProvider
@@ -135,7 +132,6 @@ public struct DeckAppRuntimeDependencies {
             t3Host: t3Host,
             hostResolver: launchContext.makeHostResolver(t3Host: t3Host),
             hostRouter: HostRouter(t3Host: t3Host),
-            actionPerformers: nil,
             preferenceStore: launchContext.makePreferenceStore(),
             harnessCatalog: monitorRuntime.harnessCatalog,
             harnessCatalogProvider: { [monitorRuntime] in monitorRuntime.harnessCatalog },
@@ -166,7 +162,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         let updater: AppUpdater
         let hotkeyCenter: HotkeyCenter
         let quickSwitcher: QuickSwitcherPanelController
-        let commandConfirmationPanel: CommandConfirmationPanelController
         let notifications: DeckNotificationService
         var lastT3AcpScanEnabled: Bool
     }
@@ -228,7 +223,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             hostResolver: dependencies.hostResolver,
             hostRouter: dependencies.hostRouter,
             harnessCatalog: dependencies.harnessCatalog,
-            actionPerformers: dependencies.actionPerformers,
             harnessCatalogProvider: dependencies.harnessCatalogProvider,
             made90PresenceProbe: dependencies.made90PresenceProbe
         )
@@ -272,10 +266,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             backend: dependencies.hotkeyBackend
         )
         let quickSwitcher = QuickSwitcherPanelController(
-            store: store,
-            userDefaults: dependencies.userDefaults
-        )
-        let commandConfirmationPanel = CommandConfirmationPanelController(
             store: store,
             userDefaults: dependencies.userDefaults
         )
@@ -360,14 +350,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         hotkeyCenter.onInspectAttention = { [weak self] in
             self?.openMainWindow()
         }
-        hotkeyCenter.onPresentCommandConfirmation = { [weak self] intent in
-            guard let self, let appSession = self.session else { return }
-            if self.windowVisibility.isVisible {
-                self.openMainWindow()
-            } else {
-                appSession.commandConfirmationPanel.present(intent: intent)
-            }
-        }
 
         self.session = AppSession(
             store: store,
@@ -378,7 +360,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             updater: updater,
             hotkeyCenter: hotkeyCenter,
             quickSwitcher: quickSwitcher,
-            commandConfirmationPanel: commandConfirmationPanel,
             notifications: notifications,
             lastT3AcpScanEnabled: initialT3AcpScanEnabled
         )
@@ -577,7 +558,7 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         }
     }
 
-    @objc private func refresh() { session?.store.input(.refresh) }
+    @objc private func refresh() { session?.store.refresh() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     private func updatePreferences(requestPermission: Bool = true) {
@@ -626,7 +607,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
         if let session {
             session.updater.stop()
             session.quickSwitcher.close()
-            session.commandConfirmationPanel.close()
             session.menuBar.shutdown()
             ambient?.stopSynchronously()
             session.store.stopMonitoring(synchronously: true)

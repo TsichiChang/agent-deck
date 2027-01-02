@@ -277,10 +277,6 @@ final class LightingSupportingRuntimeIntegrationTests: XCTestCase {
         switcher.resetForPresentation()
         XCTAssertEqual(switcher.query, "")
         XCTAssertEqual(switcher.focusTrigger, 2)
-
-        let confirmationController = CommandConfirmationPanelController(store: store)
-        XCTAssertFalse(confirmationController.isVisible)
-        XCTAssertFalse(confirmationController.hasActiveStoreSubscription)
     }
 
     func testMacAppActivationSkipsRunningApplicationsOffMainAndFallsBackToLaunchServicesAndApplicationsScan() async throws {

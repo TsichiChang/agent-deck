@@ -127,7 +127,6 @@ final class DynamicHarnessIntegrationTests: XCTestCase {
         let thread = try XCTUnwrap(store.sessions.first { $0.id == "t3:native-thread" })
         XCTAssertEqual(thread.rootInstanceId, codex.sessionId)
         XCTAssertEqual(plugin.host.kind, .observer)
-        XCTAssertFalse(store.canSendHostAction(to: plugin))
         XCTAssertFalse(plugin.hasPersistentHostEntry)
         XCTAssertEqual(thread.host.t3ThreadId, "native-thread")
         XCTAssertEqual(store.attentionQueue.count, 2)
@@ -172,7 +171,6 @@ final class DynamicHarnessIntegrationTests: XCTestCase {
             for row in snapshot.sessions {
                 let host = try XCTUnwrap(result.hostsBySessionID[row.sessionId])
                 XCTAssertFalse(host.supportsJump)
-                XCTAssertFalse(host.supportsHostActions)
                 XCTAssertNil(host.t3ThreadId)
             }
         }

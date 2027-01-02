@@ -160,53 +160,6 @@ final class DashboardAndCommandRulesUnitTests: XCTestCase {
         XCTAssertEqual(engine.sessions.first?.state, .stale)
     }
 
-    // MARK: - CommandGate Validation, Single-Use Confirmation & Removal Invalidation (from BaselineTests)
-
-    func testCommandGateValidationSingleUseAndRemovalInvalidation() throws {
-        let project = DeckProject(path: "/tmp/project")
-        var gate = CommandGate()
-        let statusOnlyRow = makeSession("gate-readonly", state: .working, project: project)
-        XCTAssertThrowsError(try gate.prepareSend(selection: statusOnlyRow, prompt: "blocked", enabledActionHosts: [.t3])) { error in
-            XCTAssertTrue(error is CommandGate.Rejection)
-        }
-        XCTAssertNil(gate.intent)
-
-        let row = makeSession("gate", state: .working, project: project, host: .t3(.init(threadId: "gate-thread")))
-        XCTAssertThrowsError(try gate.prepareSend(selection: row, prompt: "blocked-disabled", enabledActionHosts: [])) { error in
-            XCTAssertTrue(error is CommandGate.Rejection)
-        }
-        XCTAssertNil(gate.intent)
-
-        try gate.prepareSend(selection: row, prompt: "first", enabledActionHosts: [.t3])
-        let firstToken = try XCTUnwrap(gate.intent?.id)
-        gate.cancel()
-        try gate.prepareSend(selection: row, prompt: "second", enabledActionHosts: [.t3])
-        let secondToken = try XCTUnwrap(gate.intent?.id)
-
-        let obsolete = try gate.confirm(firstToken, sessions: [row], projects: [project], enabledActionHosts: [.t3])
-        XCTAssertNil(obsolete)
-        XCTAssertEqual(gate.intent?.id, secondToken)
-
-        let approved = try gate.confirm(secondToken, sessions: [row], projects: [project], enabledActionHosts: [.t3])
-        let duplicate = try gate.confirm(secondToken, sessions: [row], projects: [project], enabledActionHosts: [.t3])
-        XCTAssertEqual(approved?.prompt, "second")
-        XCTAssertNil(duplicate)
-        XCTAssertTrue(gate.isSending)
-
-        gate.finish(firstToken)
-        XCTAssertTrue(gate.isSending)
-        gate.finish(secondToken)
-        XCTAssertFalse(gate.isSending)
-
-        try gate.prepareSend(selection: row, prompt: "removed", enabledActionHosts: [.t3])
-        let removedToken = try XCTUnwrap(gate.intent?.id)
-        XCTAssertThrowsError(try gate.confirm(removedToken, sessions: [], projects: [], enabledActionHosts: [.t3])) { error in
-            XCTAssertTrue(error is CommandGate.Rejection)
-        }
-        XCTAssertNil(gate.intent)
-        XCTAssertFalse(gate.isSending)
-    }
-
     // MARK: - Ambient Animation Rules, Hex/ISO-8601 Parsing & Time Formatting (from BaselineTests)
 
     @MainActor
@@ -366,35 +319,7 @@ final class DashboardAndCommandRulesUnitTests: XCTestCase {
         XCTAssertEqual(Color(deckHex: "2484FF").deckHex, "2484FF")
     }
 
-    // MARK: - Default Commands & Host Action Deck Presentation Mode (from DashboardRhythmAndCommandsTests)
-
-    func testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts() {
-        let defaults = DeckCommand.defaults
-        XCTAssertEqual(defaults.count, 7)
-
-        let expectedTitles = [
-            "代码审查",
-            "运行测试",
-            "解释代码",
-            "总结进度",
-            "检查差异",
-            "诊断问题",
-            "整理计划"
-        ]
-        XCTAssertEqual(defaults.map(\.title), expectedTitles)
-        XCTAssertFalse(defaults.contains { $0.title == "Code Review" })
-
-        for command in defaults {
-            XCTAssertEqual(command.title.count, 4)
-            XCTAssertTrue(
-                command.title.unicodeScalars.allSatisfy { (0x4E00...0x9FFF).contains($0.value) },
-                "Default Host Action title '\(command.title)' must consist strictly of Chinese characters"
-            )
-            let trimmedPrompt = command.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-            XCTAssertFalse(trimmedPrompt.isEmpty)
-            XCTAssertTrue(trimmedPrompt.unicodeScalars.allSatisfy(\.isASCII))
-        }
-    }
+    // MARK: - Window Default Size & Inspector Primary Action Hierarchy
 
     func testWindowDefaultSizeAndInspectorPrimaryActionHierarchy() {
         XCTAssertEqual(DeckWindowLayout.defaultContentSize, NSSize(width: 1040, height: 660))

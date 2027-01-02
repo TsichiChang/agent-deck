@@ -27,7 +27,6 @@ public enum DeckHostKind: String, Codable, CaseIterable, Identifiable, Hashable,
     public var shortLabel: String { descriptor.shortLabel }
     public var supportsJumpByDefault: Bool { descriptor.supportsJumpByDefault }
     public var supportsEmptyWorkspaceLaunch: Bool { descriptor.supportsEmptyWorkspaceLaunch }
-    public var supportsHostActions: Bool { descriptor.supportsHostActions }
     public var bundleIdentifier: String? { descriptor.primaryBundleIdentifier }
 }
 
@@ -156,7 +155,6 @@ public struct HostDescriptor: Equatable, Hashable, Sendable {
     public let isOuterTerminalContainer: Bool
     public let supportsJumpByDefault: Bool
     public let supportsEmptyWorkspaceLaunch: Bool
-    public let supportsHostActions: Bool
     public let cli: CLISpec?
 
     public init(
@@ -173,7 +171,6 @@ public struct HostDescriptor: Equatable, Hashable, Sendable {
         isOuterTerminalContainer: Bool = false,
         supportsJumpByDefault: Bool = false,
         supportsEmptyWorkspaceLaunch: Bool = false,
-        supportsHostActions: Bool = false,
         cli: CLISpec? = nil
     ) {
         self.kind = kind
@@ -189,7 +186,6 @@ public struct HostDescriptor: Equatable, Hashable, Sendable {
         self.isOuterTerminalContainer = isOuterTerminalContainer
         self.supportsJumpByDefault = supportsJumpByDefault
         self.supportsEmptyWorkspaceLaunch = supportsEmptyWorkspaceLaunch
-        self.supportsHostActions = supportsHostActions
         self.cli = cli
     }
 
@@ -270,7 +266,6 @@ public struct HostDescriptor: Equatable, Hashable, Sendable {
                 codexOriginators: ["T3 Code"],
                 supportsJumpByDefault: true,
                 supportsEmptyWorkspaceLaunch: true,
-                supportsHostActions: true,
                 cli: CLISpec(
                     binaryName: "t3",
                     overrideEnvVar: "AGENTDECK_T3",
@@ -749,28 +744,6 @@ public enum DeckHost: Codable, Equatable, Hashable, Sendable {
         return kind.supportsJumpByDefault
     }
 
-    /// True iff this Host exposes optional write/control Host Actions (such as creating a session or sending a command).
-    public var supportsHostActions: Bool {
-        if case .statusOnly = self { return false }
-        return kind.supportsHostActions
-    }
-
-    /// Concrete session-scoped identifier targeted by an existing-session Host Action
-    /// (for example, a T3 thread ID for `t3 thread send`), or `nil` when direct command delivery is unsupported.
-    public var hostActionTargetID: String? {
-        switch self {
-        case .t3(let identity):
-            return identity.threadId
-        default:
-            return nil
-        }
-    }
-
-    /// True iff this Host has a concrete session target eligible for an existing-session Host Action.
-    public var supportsSessionHostAction: Bool {
-        hostActionTargetID != nil
-    }
-
     /// Authoritative lineage metadata owned by this Host, or `nil` when callers should fall back
     /// to monitor instance metadata.
     public var lineageMetadata: HostLineageMetadata? {
@@ -1011,62 +984,6 @@ public protocol HostReadStateProvider: Sendable {
 
 public extension HostReadStateProvider {
     func isMonitoringEnabled(t3Enabled: Bool) -> Bool { true }
-}
-
-/// Receipt returned by a `HostActionPerforming` adapter after executing a confirmed `ActionIntent`.
-public struct HostActionReceipt: Equatable, Sendable {
-    public var hostKind: DeckHostKind
-    public var targetSessionId: String?
-    public var delivery: String?
-
-    public init(
-        hostKind: DeckHostKind,
-        targetSessionId: String? = nil,
-        delivery: String? = nil
-    ) {
-        self.hostKind = hostKind
-        self.targetSessionId = targetSessionId?.nonEmptyTrimmed
-        self.delivery = delivery?.nonEmptyTrimmed
-    }
-}
-
-/// Capability protocol for Host adapters supporting optional write/control Host Actions
-/// gated behind `CommandGate` (such as sending a prompt to an existing session or creating a new one).
-public protocol HostActionPerforming: Sendable {
-    var hostKind: DeckHostKind { get }
-    var isActionAvailable: Bool { get }
-    func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt
-}
-
-/// Zero-side-effect `HostActionPerforming` conformance for isolated unit tests and read-only hosts.
-public struct NoopHostActionPerformer: HostActionPerforming {
-    public let hostKind: DeckHostKind
-    public let isActionAvailable: Bool
-    public let defaultTargetSessionId: String?
-
-    public init(
-        hostKind: DeckHostKind = .t3,
-        isActionAvailable: Bool = true,
-        defaultTargetSessionId: String? = nil
-    ) {
-        self.hostKind = hostKind
-        self.isActionAvailable = isActionAvailable
-        self.defaultTargetSessionId = defaultTargetSessionId?.nonEmptyTrimmed
-    }
-
-    public func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt {
-        let fallbackTarget: String? = {
-            if case .existing(let sessionID, _, _) = intent.target {
-                return sessionID
-            }
-            return defaultTargetSessionId
-        }()
-        return HostActionReceipt(
-            hostKind: hostKind,
-            targetSessionId: fallbackTarget,
-            delivery: "noop"
-        )
-    }
 }
 
 public protocol SessionHostResolving: Sendable {

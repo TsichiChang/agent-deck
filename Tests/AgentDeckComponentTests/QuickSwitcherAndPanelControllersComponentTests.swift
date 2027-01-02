@@ -309,22 +309,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(zeroOn.tapAction, .openHotkeySettings)
 
         let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
-        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        let commandID = try XCTUnwrap(prefs.commands.first?.id)
-        prefs.hotkeyBindings.t3Commands[commandID] = f14
-
-        // Retired command bindings must never count toward popover navigation shortcuts or show pending command state.
-        let commandOnlyT3Disabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
-        XCTAssertEqual(commandOnlyT3Disabled.configuredBindingCount, 0)
-        XCTAssertFalse(commandOnlyT3Disabled.isActive)
-        XCTAssertEqual(commandOnlyT3Disabled.subtitle, "未录制")
-        XCTAssertEqual(commandOnlyT3Disabled.tapAction, .openHotkeySettings)
-
-        let commandOnlyT3Enabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: true)
-        XCTAssertEqual(commandOnlyT3Enabled.configuredBindingCount, 0)
-        XCTAssertFalse(commandOnlyT3Enabled.isActive)
-        XCTAssertEqual(commandOnlyT3Enabled.subtitle, "未录制")
-        XCTAssertEqual(commandOnlyT3Enabled.tapAction, .openHotkeySettings)
 
         prefs.hotkeyBindings.t3Sidebar[1] = f13
         let t3OnlyDisabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
@@ -454,63 +438,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(visibilityHistory, [true, false])
     }
 
-    func testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation() async throws {
-        ensureHeadlessTestAppPolicy()
-        let dir = try makeTempDir()
-        let repo = dir.appendingPathComponent("confirm-repo", isDirectory: true)
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-
-        let project = DeckProject(path: repo.path)
-        let t3Host = T3HostAdapter.noop(availability: .available())
-        let store = try makeStore(projects: [project], t3Host: t3Host)
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T10:00:00.000Z",
-            sessions: [DashboardHostTestHelpers.aggregate(id: "claude:t3-confirm", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: repo.path, title: "Confirm Target")]
-        ))
-        store.prepareNew(project: project, prompt: "Run full build")
-        let intent = try XCTUnwrap(store.intent)
-
-        let backend = InteractiveDismissBackend()
-        let ownPID: pid_t = 5150
-        var visibilityEvents: [Bool] = []
-
-        do {
-            let controller = CommandConfirmationPanelController(store: store, monitorBackend: backend, currentProcessIdentifier: { ownPID })
-            controller.onVisibilityChanged = { visibilityEvents.append($0) }
-
-            XCTAssertFalse(controller.hasActiveStoreSubscription)
-            XCTAssertFalse(controller.hasActiveDismissMonitors)
-
-            controller.present(intent: intent)
-            XCTAssertTrue(controller.visibility.isVisible)
-            XCTAssertTrue(controller.hasActiveStoreSubscription)
-            XCTAssertTrue(controller.hasActiveDismissMonitors)
-            XCTAssertEqual(backend.activeWorkspaceCount, 1)
-            XCTAssertEqual(visibilityEvents, [true])
-
-            backend.fireWorkspaceActivation(pid: ownPID)
-            await Task.yield()
-            XCTAssertNotNil(store.intent)
-            XCTAssertTrue(controller.visibility.isVisible)
-
-            backend.fireWorkspaceActivation(pid: 9001)
-            await Task.yield()
-            XCTAssertNil(store.intent)
-            XCTAssertFalse(controller.visibility.isVisible)
-            XCTAssertFalse(controller.hasActiveStoreSubscription)
-            XCTAssertFalse(controller.hasActiveDismissMonitors)
-            XCTAssertEqual(backend.totalActiveCount, 0)
-            XCTAssertEqual(visibilityEvents, [true, false])
-
-            store.prepareNew(project: project, prompt: "Second prompt")
-            let secondIntent = try XCTUnwrap(store.intent)
-            controller.present(intent: secondIntent)
-            XCTAssertEqual(backend.totalActiveCount, 3)
-        }
-
-        XCTAssertEqual(backend.totalActiveCount, 0)
-    }
-
     func testQuickSwitcherModelHasNoRetainCycleAndSurvivesStoreScopeExit() async throws {
         ensureHeadlessTestAppPolicy()
         weak var weakPureStore: DeckStore?
@@ -633,54 +560,5 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(standaloneAttention.count, 1)
         XCTAssertEqual(standaloneAttention.first?.anchorLabels, ["InjectedAnchor"])
         XCTAssertEqual(standaloneAttention.first?.isFavorite, true)
-    }
-
-    // MARK: - CommandConfirmationPanelController Narrow Slice Subscription (from Wave3UIViewsTests)
-
-    func testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear() throws {
-        ensureHeadlessTestAppPolicy()
-        let project = DeckProject(path: "/tmp/wave3-confirm")
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [project])),
-            defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
-        )
-        store.prepareNew(project: project, prompt: "Ship Wave 3A")
-        let intent = try XCTUnwrap(store.commandGateSlice.intent)
-
-        let backend = InteractiveDismissBackend()
-        let controller = CommandConfirmationPanelController(store: store, monitorBackend: backend)
-
-        XCTAssertFalse(controller.hasActiveStoreSubscription)
-        controller.present(intent: intent)
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertTrue(controller.hasActiveStoreSubscription)
-        XCTAssertEqual(controller.intentSignalCount, 0)
-
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:01:00.000Z",
-            sessions: [DashboardHostTestHelpers.aggregate(id: "claude:tick-1", harness: TestHarnessFixtures.claude, state: .working, cwd: project.path, title: "Tick 1")]
-        ))
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:02:00.000Z",
-            sessions: [
-                DashboardHostTestHelpers.aggregate(id: "claude:tick-1", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: project.path, title: "Tick 1"),
-                DashboardHostTestHelpers.aggregate(id: "codex:tick-2", harness: TestHarnessFixtures.codex, state: .working, cwd: project.path, title: "Tick 2")
-            ]
-        ))
-        store.message = "Background sync info"
-        store.ambientMessage = "灯带运行中"
-        _ = store.edit(.notifications(true))
-
-        XCTAssertEqual(controller.intentSignalCount, 0)
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertTrue(controller.hasActiveStoreSubscription)
-        XCTAssertNotNil(store.commandGateSlice.intent)
-
-        store.cancelIntent()
-        XCTAssertEqual(controller.intentSignalCount, 1)
-        XCTAssertFalse(controller.isVisible)
-        XCTAssertFalse(controller.hasActiveStoreSubscription)
-        XCTAssertEqual(backend.totalActiveCount, 0)
     }
 }

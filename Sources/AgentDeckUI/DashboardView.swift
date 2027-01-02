@@ -585,7 +585,7 @@ struct DashboardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 400)
             HStack(spacing: 8) {
-                Button("刷新") { store.input(.refresh) }
+                Button("刷新") { store.refresh() }
                     .buttonStyle(DeckSecondaryButtonStyle())
                 if showSetup {
                     Button(presentation.primaryButtonTitle, action: openHarnessesSettings)

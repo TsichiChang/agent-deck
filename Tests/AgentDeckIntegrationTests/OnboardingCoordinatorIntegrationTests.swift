@@ -511,14 +511,14 @@ final class OnboardingCoordinatorIntegrationTests: XCTestCase {
         XCTAssertNil(flow.welcomeStep)
 
         stub.setHarnesses([missing])
-        store.input(.refresh)
+        store.refresh()
         await LayeredTestWait.waitUntil { flow.remaining.contains(.connect(.claude)) }
         XCTAssertTrue(flow.remaining.contains(.connect(.claude)))
         flow.reopenWelcome()
         await flow.previewSetup()
         let preview = try XCTUnwrap(flow.setupPreview)
         stub.setHarnesses([installed])
-        store.input(.refresh)
+        store.refresh()
         await flow.refreshExternalSetup()
         await Task.yield()
         XCTAssertEqual(flow.setupPreview, preview)
@@ -972,7 +972,6 @@ final class OnboardingCoordinatorIntegrationTests: XCTestCase {
             t3Host: .noop(),
             hostResolver: PassthroughHostResolver(),
             hostRouter: NoopHostRouter(),
-            actionPerformers: nil,
             preferenceStore: InMemoryPreferenceStore(),
             harnessCatalog: .bundledDefault,
             harnessCatalogProvider: nil,

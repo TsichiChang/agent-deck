@@ -662,9 +662,7 @@ final class ProfileIsolationIntegrationTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.object(forKey: standardFrameKey))
 
         let quickSwitcher = QuickSwitcherPanelController(store: store, userDefaults: context.userDefaults)
-        let confirmationPanel = CommandConfirmationPanelController(store: store, userDefaults: context.userDefaults)
         XCTAssertFalse(quickSwitcher.isVisible)
-        XCTAssertFalse(confirmationPanel.isVisible)
 
         let standardAppearanceBefore = UserDefaults.standard.object(forKey: DeckAppearance.storageKey)
         UserDefaults.standard.set(DeckAppearance.light.rawValue, forKey: DeckAppearance.storageKey)

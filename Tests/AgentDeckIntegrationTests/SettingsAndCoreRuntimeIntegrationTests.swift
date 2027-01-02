@@ -78,6 +78,82 @@ final class SettingsAndCoreRuntimeIntegrationTests: XCTestCase {
         XCTAssertNil(savedObject["nativeCommands"], "Retired nativeCommands key must be stripped on save")
     }
 
+    func testLegacyPreferencesWithRetiredCommandKeysLoadSilentlyPreserveSettingsAllowWriteBackAndStripOnDisk() throws {
+        let prefsURL = try makePreferencesURL()
+        let cmdID = "11111111-1111-1111-1111-111111111111"
+        let profileID = "22222222-2222-2222-2222-222222222222"
+        let legacyJSON = """
+        {
+          "projects": [{"id": "00000000-0000-0000-0000-000000000001", "path": "/tmp/legacy-project", "name": "legacy-project"}],
+          "favorites": ["sess-99"],
+          "ambientEnabled": true,
+          "globalHotkeys": true,
+          "t3IntegrationEnabled": true,
+          "notifications": true,
+          "colors": {
+            "working": "3B82F6",
+            "waiting_input": "F59E0B"
+          },
+          "commands": [
+            {"id": "\(cmdID)", "title": "继续执行", "prompt": "Continue working."}
+          ],
+          "hotkeyBindings": {
+            "attentionQueue": {"keyCode": 105, "modifiers": 0},
+            "t3Sidebar": {
+              "2": {"keyCode": 113, "modifiers": 0}
+            },
+            "t3Commands": {
+              "\(cmdID)": {"keyCode": 107, "modifiers": 0}
+            }
+          },
+          "profiles": [
+            {
+              "id": "\(profileID)",
+              "name": "Focus",
+              "ambientEnabled": true,
+              "colors": {
+                "working": "3B82F6",
+                "waiting_input": "F59E0B"
+              },
+              "commands": [
+                {"id": "\(cmdID)", "title": "旧指令", "prompt": "Old prompt"}
+              ]
+            }
+          ]
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: prefsURL)
+
+        let store = PreferenceStore(url: prefsURL)
+        let loaded = store.load(defaultProject: nil)
+        XCTAssertNil(loaded.warning, "Legacy preferences with retired command keys must load silently without corrupt-file warning")
+        XCTAssertEqual(loaded.value.projects.map(\.path), ["/tmp/legacy-project"])
+        XCTAssertEqual(loaded.value.favorites, ["sess-99"])
+        XCTAssertTrue(loaded.value.ambientEnabled)
+        XCTAssertTrue(loaded.value.globalHotkeys)
+        XCTAssertEqual(loaded.value.t3IntegrationEnabled, true)
+        XCTAssertEqual(loaded.value.hotkeyBindings.t3Sidebar[2]?.keyCode, 113)
+        XCTAssertTrue(loaded.value.notifications)
+        XCTAssertEqual(loaded.value.hotkeyBindings.attentionQueue?.keyCode, 105)
+        XCTAssertEqual(loaded.value.profiles.map(\.name), ["Focus"])
+
+        // Subsequent save must NOT trigger corrupt-file write protection.
+        let updated = try store.apply(.nativeAmbient(true), to: loaded.value)
+        XCTAssertTrue(updated.nativeAmbient)
+        XCTAssertEqual(updated.favorites, ["sess-99"])
+        XCTAssertEqual(updated.profiles.map(\.name), ["Focus"])
+
+        let rawSaved = try Data(contentsOf: prefsURL)
+        let savedObject = try XCTUnwrap(JSONSerialization.jsonObject(with: rawSaved) as? [String: Any])
+        XCTAssertEqual(savedObject["nativeAmbient"] as? Bool, true)
+        XCTAssertNil(savedObject["commands"], "Retired commands key must be stripped from disk on save")
+        let savedHotkeys = try XCTUnwrap(savedObject["hotkeyBindings"] as? [String: Any])
+        XCTAssertNil(savedHotkeys["t3Commands"], "Retired hotkeyBindings.t3Commands key must be stripped from disk on save")
+        let savedProfiles = try XCTUnwrap(savedObject["profiles"] as? [[String: Any]])
+        XCTAssertEqual(savedProfiles.count, 1)
+        XCTAssertNil(savedProfiles[0]["commands"], "Retired profiles[].commands key must be stripped from disk on save")
+    }
+
     // MARK: - MADE90 Lighting Adapter & CLI Diagnostics
 
     @MainActor
@@ -561,32 +637,7 @@ final class SettingsAndCoreRuntimeIntegrationTests: XCTestCase {
         XCTAssertEqual(store.discoveredProjects, [freshProject])
     }
 
-    // MARK: - Settings Persistence Retry & Hotkey Deferral
-
-    @MainActor
-    func testRetryingRejectedCommandClearsOnlyItsOwnBanner() throws {
-        let url = try makePreferencesURL()
-        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
-        let prefs = DeckPreferences(projects: [])
-        try persistence.saveSynchronously(prefs)
-        let store = MacMenuBarSettingsFixture(persistence: persistence).store
-        let data = try Data(contentsOf: url)
-        try Data("oops".utf8).write(to: url)
-        let id = store.preferences.commands[1].id
-        XCTAssertFalse(store.edit(.commandPrompt(id, "retry")))
-        try data.write(to: url)
-        store.retryCommandEdit(id)
-        store.flushPersistence()
-        XCTAssertEqual(persistence.load(defaultProject: nil).value.commands[1].prompt, "retry")
-        XCTAssertNil(store.preferencesSlice.unsavedCommands[id])
-        XCTAssertNil(store.feedbackBannerSlice.message)
-        try Data("oops".utf8).write(to: url)
-        XCTAssertFalse(store.edit(.commandTitle(id, "new title")))
-        store.message = "会话已结束"
-        try data.write(to: url)
-        store.retryCommandEdit(id)
-        XCTAssertEqual(store.feedbackBannerSlice.message, "会话已结束")
-    }
+    // MARK: - Hotkey Deferral
 
     @MainActor
     func testRegisteredHotkeysDeferToSettingsOnlyWhileKey() throws {

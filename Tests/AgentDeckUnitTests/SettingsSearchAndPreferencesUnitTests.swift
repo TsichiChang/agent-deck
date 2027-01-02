@@ -258,6 +258,119 @@ final class SettingsSearchAndPreferencesUnitTests: XCTestCase {
         XCTAssertEqual(v04.anchors[0].indicatorKeyMode, .explicit(.numpad1))
     }
 
+    func testLegacyPreferencesWithRetiredCommandKeysDecodeSilentlyMatchProfileByColorsAndLightingAndStripOnEncode() throws {
+        let legacyCommandID = "11111111-1111-1111-1111-111111111111"
+        let legacyProfileID = "22222222-2222-2222-2222-222222222222"
+        let legacyAnchorID = "33333333-3333-3333-3333-333333333333"
+        let legacyJSON = """
+        {
+          "projects": [{"id": "00000000-0000-0000-0000-000000000001", "path": "/tmp/legacy-cmd-repo", "name": "legacy-cmd-repo"}],
+          "favorites": ["sess-keep"],
+          "ambientEnabled": true,
+          "globalHotkeys": true,
+          "t3IntegrationEnabled": true,
+          "colors": {
+            "working": "112233",
+            "waiting_input": "445566"
+          },
+          "lighting": {
+            "brightness": 0.65,
+            "keyMatrixEnabled": true,
+            "keyMatrixBackgroundColor": "101828"
+          },
+          "menuBarLighting": {
+            "brightness": 0.85
+          },
+          "commands": [
+            {"id": "\(legacyCommandID)", "title": "继续执行", "prompt": "Continue."}
+          ],
+          "hotkeyBindings": {
+            "attentionQueue": {"keyCode": 105, "modifiers": 0},
+            "t3Sidebar": {
+              "1": {"keyCode": 113, "modifiers": 0}
+            },
+            "t3Commands": {
+              "\(legacyCommandID)": {"keyCode": 107, "modifiers": 0},
+              "not-even-a-uuid": {"keyCode": 111, "modifiers": 0}
+            }
+          },
+          "anchors": [
+            {
+              "id": "\(legacyAnchorID)",
+              "label": "MainRepo",
+              "target": {"kind": "workspace", "path": "/tmp/legacy-cmd-repo", "preferredHost": "t3"}
+            }
+          ],
+          "profiles": [
+            {
+              "id": "\(legacyProfileID)",
+              "name": "Night Studio",
+              "ambientEnabled": true,
+              "colors": {
+                "working": "112233",
+                "waiting_input": "445566"
+              },
+              "lighting": {
+                "brightness": 0.65,
+                "keyMatrixEnabled": true,
+                "keyMatrixBackgroundColor": "101828"
+              },
+              "menuBarLighting": {
+                "brightness": 0.85
+              },
+              "commands": [
+                {"id": "\(legacyCommandID)", "title": "旧命令", "prompt": "Legacy prompt"}
+              ]
+            }
+          ]
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(DeckPreferences.self, from: Data(legacyJSON.utf8))
+        XCTAssertEqual(decoded.projects.map(\.path), ["/tmp/legacy-cmd-repo"])
+        XCTAssertEqual(decoded.favorites, ["sess-keep"])
+        XCTAssertTrue(decoded.ambientEnabled)
+        XCTAssertTrue(decoded.globalHotkeys)
+        XCTAssertEqual(decoded.t3IntegrationEnabled, true)
+        XCTAssertEqual(decoded.colors[DeckState.working.rawValue], "112233")
+        XCTAssertEqual(decoded.lighting.brightness, 0.65, accuracy: 0.001)
+        XCTAssertTrue(decoded.lighting.keyMatrixEnabled)
+        XCTAssertEqual(decoded.menuBarLighting.brightness, 0.85, accuracy: 0.001)
+        XCTAssertEqual(decoded.hotkeyBindings.attentionQueue?.keyCode, 105)
+        XCTAssertEqual(decoded.hotkeyBindings.t3Sidebar[1]?.keyCode, 113)
+        XCTAssertEqual(decoded.anchors.map(\.label), ["MainRepo"])
+        XCTAssertEqual(decoded.profiles.count, 1)
+
+        // DeckProfile matches solely on colors, ambientEnabled, lighting, and menuBarLighting.
+        let profile = try XCTUnwrap(decoded.profiles.first)
+        XCTAssertTrue(profile.matches(decoded))
+
+        var changedColor = decoded
+        changedColor.colors[DeckState.working.rawValue] = "000000"
+        XCTAssertFalse(profile.matches(changedColor))
+
+        var changedAmbient = decoded
+        changedAmbient.ambientEnabled = false
+        XCTAssertFalse(profile.matches(changedAmbient))
+
+        var changedKeyboardLight = decoded
+        changedKeyboardLight.lighting.brightness = 0.2
+        XCTAssertFalse(profile.matches(changedKeyboardLight))
+
+        var changedMacTopLight = decoded
+        changedMacTopLight.menuBarLighting.brightness = 0.2
+        XCTAssertFalse(profile.matches(changedMacTopLight))
+
+        // Re-encoding strips retired command keys everywhere.
+        let reencoded = try JSONEncoder().encode(decoded)
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
+        XCTAssertNil(root["commands"], "Retired top-level commands key must be omitted on encode")
+        let hotkeys = try XCTUnwrap(root["hotkeyBindings"] as? [String: Any])
+        XCTAssertNil(hotkeys["t3Commands"], "Retired hotkeyBindings.t3Commands key must be omitted on encode")
+        let profiles = try XCTUnwrap(root["profiles"] as? [[String: Any]])
+        XCTAssertNil(profiles.first?["commands"], "Retired profiles[].commands key must be omitted on encode")
+    }
+
     func testMade90IndicatorPickerVisibilityTruthTable() {
         XCTAssertFalse(
             Made90IndicatorPickerVisibility.shouldShow(
@@ -390,23 +503,6 @@ final class SettingsSearchAndPreferencesUnitTests: XCTestCase {
             ambientActive: false
         )
         XCTAssertFalse(StatusBarIconSurface.tooltip(for: inactiveSig).contains("MADE90"))
-    }
-
-    func testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans() {
-        var prefs = DeckPreferences(projects: [])
-        let cmd = prefs.commands[0]
-        let orphanID = UUID()
-        let shortcut = HotkeyShortcut(keyCode: 105, modifiers: []) // F13
-        prefs.hotkeyBindings.t3Commands[cmd.id] = shortcut
-        prefs.hotkeyBindings.t3Commands[orphanID] = HotkeyShortcut(keyCode: 107, modifiers: [])
-
-        let withT3 = prefs.configuredShortcuts(includeT3: true)
-        XCTAssertEqual(withT3.count, 1)
-        XCTAssertEqual(withT3.first?.0, .t3HostCommand(cmd.id))
-        XCTAssertEqual(withT3.first?.1, shortcut)
-
-        let withoutT3 = prefs.configuredShortcuts(includeT3: false)
-        XCTAssertTrue(withoutT3.isEmpty)
     }
 
     func testCLIParsesDefaultLaunchAndProfileOptions() {

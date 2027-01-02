@@ -114,7 +114,7 @@ package struct DeckView: View {
                 monitorStatusSlice: store.monitorStatusSlice,
                 feedbackBannerSlice: store.feedbackBannerSlice,
                 missingPermissionCount: missingPermissionCount,
-                onRefresh: { store.input(.refresh) },
+                onRefresh: { store.refresh() },
                 onOpenPermissions: { onOpenSettings(.permissions) },
                 onOpenKeyboardSettings: { onOpenSettings(.made90) }
             )
@@ -171,7 +171,7 @@ package struct DeckView: View {
 
             // Refresh trigger
             Button {
-                store.input(.refresh)
+                store.refresh()
             } label: {
                 toolbarSquareIcon(
                     systemName: "arrow.clockwise",

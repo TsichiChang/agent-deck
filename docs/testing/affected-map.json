@@ -153,16 +153,13 @@
     },
     {
       "id": "host-routing-and-actions",
-      "description": "Host routing, adapters, attention queue, anchors, and command gate",
+      "description": "Host routing, adapters, attention queue, and anchors",
       "patterns": [
         "Sources/AgentDeckDomain/HostModels.swift",
-        "Sources/AgentDeckDomain/CommandGate.swift",
         "Sources/AgentDeckDomain/AttentionQueueNavigator.swift",
         "Sources/AgentDeckRuntime/HostRouter.swift",
         "Sources/AgentDeckRuntime/HostResolver.swift",
-        "Sources/AgentDeckRuntime/HostActionCoordinator.swift",
         "Sources/AgentDeckRuntime/T3HostAdapter.swift",
-        "Sources/AgentDeckRuntime/T3ActionClient.swift",
         "Sources/AgentDeckRuntime/T3AvailabilityProbe.swift",
         "Sources/AgentDeckRuntime/T3ShortcutForwarder.swift",
         "Sources/AgentDeckRuntime/CodexDesktopHostAdapter.swift",

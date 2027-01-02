@@ -41,10 +41,9 @@
     {
       "id": "AgentDeckUI-business",
       "name": "AgentDeckUI (business)",
-      "description": "UI business rules: search/ranking, send confirmation, top-bar telemetry, popover/settings/display/lighting/onboarding state models",
+      "description": "UI business rules: search/ranking, top-bar telemetry, popover/settings/display/lighting/onboarding state models",
       "files": [
         "Sources/AgentDeckUI/ColdStartOnboardingPresentation.swift",
-        "Sources/AgentDeckUI/CommandConfirmationPanelController.swift",
         "Sources/AgentDeckUI/DeckAppDelegate.swift",
         "Sources/AgentDeckUI/DeckSessionPresentation.swift",
         "Sources/AgentDeckUI/DeckView.swift",

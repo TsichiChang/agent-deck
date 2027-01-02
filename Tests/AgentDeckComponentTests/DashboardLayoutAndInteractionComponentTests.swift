@@ -748,20 +748,10 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         )
         defer { host.teardown() }
 
-        // Even while CommandGate/retryActionIntent still exist prior to #129, DeckView renders neither confirmation sheet nor send-retry button.
-        store.prepareSend("Run tests")
+        // Plain toast displays dismiss control without any retry button or confirmation sheet.
+        store.message = "提示消息"
         host.pumpLayout()
-        XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "确认发送").isEmpty)
         XCTAssertNil(host.window.attachedSheet)
-        store.cancelIntent()
-
-        store.message = "发送失败"
-        store.feedbackBannerSlice.retryActionIntent = ActionIntent(
-            hostKind: .t3,
-            target: .existing(sessionID: "t3-1", title: "T3 会话", project: project),
-            prompt: "Run tests"
-        )
-        host.pumpLayout()
         XCTAssertNotNil(host.findAccessibilityElement(identifier: DeckAccessibilityID.dashboardToastMessage))
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "重试", role: .button))
         XCTAssertNotNil(host.findControl(exactLabel: "关闭提示", role: .button))

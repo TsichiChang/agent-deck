@@ -7,10 +7,10 @@ import SQLite3
 import XCTest
 
 final class HostRoutingAndResolverIntegrationTests: XCTestCase {
-    // MARK: - Preferences Persistence, Profiles, Legacy Migration & T3 CLI Subprocess (from BaselineTests)
+    // MARK: - Preferences Persistence, Profiles & Legacy Migration (from BaselineTests)
 
     @MainActor
-    func testPreferencesPersistenceProfilesLegacyMigrationAndT3CLISubprocess() async throws {
+    func testPreferencesPersistenceProfilesAndLegacyMigration() async throws {
         let project = DeckProject(path: "/tmp/project")
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ad-int-base-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -25,19 +25,13 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
         XCTAssertEqual(result.projects.first?.path, project.path)
         XCTAssertEqual(result.favorites, ["claude:a"])
         XCTAssertTrue(result.globalHotkeys)
-        XCTAssertEqual(result.commands.count, 7)
 
-        let commandID = prefs.commands[0].id
-        prefs = try prefsStore.apply(.commandTitle(commandID, "My command"), to: prefs)
         prefs = try prefsStore.apply(.color(.working, "#abcdef"), to: prefs)
         prefs = try prefsStore.apply(.ambientEnabled(false), to: prefs)
         prefs = try prefsStore.apply(.saveProfile("  Work  "), to: prefs)
-        prefs = try prefsStore.apply(.resetCommands, to: prefs)
-        XCTAssertThrowsError(try prefsStore.apply(.commandTitle(commandID, "Obsolete"), to: prefs)) { error in
-            XCTAssertTrue(error is PreferenceStore.Rejection)
-        }
+        prefs = try prefsStore.apply(.color(.working, "#112233"), to: prefs)
+        XCTAssertFalse(prefs.profiles[0].matches(prefs))
         prefs = try prefsStore.apply(.applyProfile(prefs.profiles[0].id), to: prefs)
-        XCTAssertEqual(prefs.commands[0].title, "My command")
         XCTAssertEqual(prefs.colors["working"], "ABCDEF")
         XCTAssertFalse(prefs.ambientEnabled)
         XCTAssertEqual(prefs.profiles[0].name, "Work")
@@ -80,125 +74,13 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
         try Data("{\"followSlot\":99,\"refreshSeconds\":0,\"commands\":[],\"colors\":{\"running\":\"#abcDEF\",\"error\":\"bad\"}}".utf8).write(to: legacy.url)
         let migrated = legacy.load(defaultProject: nil)
         XCTAssertNil(migrated.warning)
-        XCTAssertEqual(migrated.value.commands.count, 7)
         XCTAssertTrue(migrated.value.ambientEnabled)
         XCTAssertEqual(migrated.value.colors, ["working": "ABCDEF"])
         XCTAssertEqual(migrated.value.menuBarStyle, .smartCount)
         XCTAssertTrue(migrated.value.openWindowOnLaunch)
-
-        // Real CLI subprocess adapter: exact argv, literal stdin, cancellation & SIGKILL escalation
-        let fakeCLI = dir.appendingPathComponent("fake t3")
-        let script = """
-        #!/bin/sh
-        set -eu
-        [ "$1" = thread ] && [ "$3" = --json ] && [ "$5" = - ]
-        case "$2" in
-          send) [ "$4" = thread-id ] ;;
-          start) [ "$4" = '/tmp/project with spaces' ] ;;
-          *) exit 2 ;;
-        esac
-        input=$(/bin/cat)
-        [ "$input" = 'hello ; $(not a shell expression)' ]
-        printf '{}'
-        """
-        try Data(script.utf8).write(to: fakeCLI)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeCLI.path)
-        let adapter = T3HostAdapter(executable: fakeCLI.path)
-        let command = "hello ; $(not a shell expression)"
-        try await adapter.perform(ActionIntent(target: .existing(sessionID: "thread-id", title: "Test", project: project), prompt: command))
-        try await adapter.perform(ActionIntent(target: .new(project: DeckProject(path: "/tmp/project with spaces")), prompt: command))
-
-        let slowCLI = dir.appendingPathComponent("slow t3")
-        try Data("#!/bin/sh\nexec /bin/sleep 10\n".utf8).write(to: slowCLI)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: slowCLI.path)
-        let started = Date()
-        let readTask = Task { try await T3HostAdapter(executable: slowCLI.path).invokeCommand(["app", project.path]) }
-        try await Task.sleep(for: .milliseconds(100))
-        readTask.cancel()
-        do {
-            _ = try await readTask.value
-            XCTFail("Canceled process returned success")
-        } catch is CancellationError {
-            XCTAssertLessThan(Date().timeIntervalSince(started), 2)
-        }
-
-        let stubbornCLI = dir.appendingPathComponent("stubborn-t3")
-        try Data("#!/bin/sh\ntrap '' TERM\n/bin/sleep 10\n".utf8).write(to: stubbornCLI)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stubbornCLI.path)
-        let stubbornStart = Date()
-        let stubbornTask = Task { try await T3HostAdapter(executable: stubbornCLI.path).invokeCommand(["app", project.path]) }
-        try await Task.sleep(for: .milliseconds(100))
-        stubbornTask.cancel()
-        do {
-            _ = try await stubbornTask.value
-            XCTFail("Stubborn canceled process returned success")
-        } catch is CancellationError {
-            XCTAssertLessThan(Date().timeIntervalSince(stubbornStart), 1.5)
-        }
     }
 
-    // MARK: - Custom Commands Decode & Reset Persistence (from DashboardRhythmAndCommandsTests)
-
-    func testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agentdeck-t21-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-
-        let legacyIDs = (0..<7).map { _ in UUID() }
-        let legacyCommands: [[String: String]] = [
-            ["id": legacyIDs[0].uuidString, "title": "Code Review", "prompt": "My custom review checklist."],
-            ["id": legacyIDs[1].uuidString, "title": "发布自检", "prompt": "Check release notes and tags."],
-            ["id": legacyIDs[2].uuidString, "title": "Explain Diff", "prompt": "Explain staged git diff."],
-            ["id": legacyIDs[3].uuidString, "title": "总结进度", "prompt": "Custom summary prompt."],
-            ["id": legacyIDs[4].uuidString, "title": "检查差异", "prompt": "Custom diff prompt."],
-            ["id": legacyIDs[5].uuidString, "title": "诊断问题", "prompt": "Custom debug prompt."],
-            ["id": legacyIDs[6].uuidString, "title": "整理计划", "prompt": "Custom plan prompt."]
-        ]
-        let payload: [String: Any] = ["commands": legacyCommands]
-        let jsonData = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted])
-        let prefURL = dir.appendingPathComponent("preferences.json")
-        try jsonData.write(to: prefURL)
-
-        let prefStore = PreferenceStore(url: prefURL, writeMode: .synchronous)
-        let loaded = prefStore.load(defaultProject: nil)
-        XCTAssertNil(loaded.warning)
-        XCTAssertEqual(loaded.value.commands.count, 7)
-        XCTAssertEqual(loaded.value.commands[0].id, legacyIDs[0])
-        XCTAssertEqual(loaded.value.commands[0].title, "Code Review")
-        XCTAssertEqual(loaded.value.commands[0].prompt, "My custom review checklist.")
-        XCTAssertEqual(loaded.value.commands[1].title, "发布自检")
-        XCTAssertEqual(loaded.value.commands[2].title, "Explain Diff")
-
-        let partialID = UUID()
-        let partialPayload: [String: Any] = [
-            "commands": [
-                ["id": partialID.uuidString, "title": "我的命令", "prompt": "Run custom check."]
-            ]
-        ]
-        let partialURL = dir.appendingPathComponent("partial-preferences.json")
-        try JSONSerialization.data(withJSONObject: partialPayload).write(to: partialURL)
-        let partialLoaded = PreferenceStore(url: partialURL, writeMode: .synchronous).load(defaultProject: nil)
-        XCTAssertEqual(partialLoaded.value.commands.count, 7)
-        XCTAssertEqual(partialLoaded.value.commands[0].id, partialID)
-        XCTAssertEqual(partialLoaded.value.commands[0].title, "我的命令")
-        XCTAssertEqual(partialLoaded.value.commands[1].title, "运行测试")
-
-        var prefs = loaded.value
-        let editableID = prefs.commands[0].id
-        prefs = try prefStore.apply(.commandTitle(editableID, "代码体检"), to: prefs)
-        prefs = try prefStore.apply(.commandPrompt(editableID, "Audit changed Swift files for concurrency issues."), to: prefs)
-        XCTAssertEqual(prefs.commands[0].title, "代码体检")
-        XCTAssertEqual(prefs.commands[0].prompt, "Audit changed Swift files for concurrency issues.")
-
-        prefs = try prefStore.apply(.resetCommands, to: prefs)
-        XCTAssertEqual(
-            prefs.commands.map(\.title),
-            ["代码审查", "运行测试", "解释代码", "总结进度", "检查差异", "诊断问题", "整理计划"]
-        )
-        XCTAssertTrue(prefs.commands[0].prompt.contains("Review the current changes"))
-    }
-
-    // MARK: - Ticket 5 Seams (T3 SQLite, HostResolver, HostRouter, HostAction, HostDescriptor, Codex SQLite)
+    // MARK: - Ticket 5 Seams (T3 SQLite, HostResolver, HostRouter, HostDescriptor, Codex SQLite)
 
     @MainActor
     func testT3ReadOnlySQLiteJoinCorrelatesHarnessesResolvesSubagentLineageDropsArchivedAndNeverOverridesCanonicalSixStates() throws {
@@ -231,7 +113,6 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
             DeckHost.statusOnly(kind: .unknownTerminal, terminalName: "Alacritty")
         ] {
             XCTAssertFalse(statusHost.supportsJump)
-            XCTAssertFalse(statusHost.supportsHostActions)
         }
 
         let t3Host = T3HostAdapter(
@@ -642,7 +523,7 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3() async throws {
+    func testEmptyWorkspaceLaunchOpensT3AppWhenEnabledAndBlocksWhenT3Disabled() async throws {
         let sandbox = FileManager.default.temporaryDirectory
             .appendingPathComponent("agentdeck-t5-seam5-\(UUID().uuidString)", isDirectory: true)
         let userdataDir = sandbox.appendingPathComponent("userdata", isDirectory: true)
@@ -656,37 +537,18 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
         try DashboardHostTestHelpers.createT3StateV2Fixture(at: userdataDir.appendingPathComponent("statev2.sqlite").path)
 
         let fakeT3CLI = sandbox.appendingPathComponent("fake-t3")
-        let logFile = sandbox.appendingPathComponent("t3-invocations.log")
-        let cliScript = """
-        #!/bin/sh
-        set -eu
-        prompt=$(/bin/cat)
-        printf '%s|%s\\n' "$*" "$prompt" >> '\(logFile.path)'
-        if [ "$1" = "thread" ] && [ "$2" = "send" ]; then
-          printf '{"threadId":"%s","delivery":"sent"}\\n' "$4"
-          exit 0
-        fi
-        if [ "$1" = "thread" ] && [ "$2" = "start" ]; then
-          printf '{"threadId":"t3-created-thread-99","projectId":"proj-alpha","runId":"run-1"}\\n'
-          exit 0
-        fi
-        exit 2
-        """
-        try Data(cliScript.utf8).write(to: fakeT3CLI)
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: fakeT3CLI)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeT3CLI.path)
 
         let backend = RecordingHostExecutionBackend()
         let router = HostRouter(backend: backend)
-        let inspector = FakeProcessInspector(processes: [
-            4100: .init(pid: 4100, ppid: 1, routingEnv: ["TMUX_PANE": "%2", "TMUX": "/tmp/tmux-501/default,1,0"])
-        ])
         let t3Host = T3HostAdapter(
             userdataDirectoryPath: userdataDir.path,
             executable: fakeT3CLI.path,
             applicationDirectories: [],
             cliSearchPaths: [fakeT3CLI.path]
         )
-        let resolver = HostResolver(t3Host: t3Host, processInspector: inspector)
+        let resolver = HostResolver(t3Host: t3Host)
         let store = DeckStore(
             t3Host: t3Host,
             persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
@@ -695,72 +557,15 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
             hostRouter: router
         )
 
-        let snapshot = MonitorSnapshot(
-            capturedAt: "2026-12-21T09:00:00.000Z",
-            sessions: [
-                Self.makeAggregate(sessionId: "claude:native-claude-top", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: alphaWorkspace.path),
-                Self.makeAggregate(sessionId: "claude:tmux-only", harness: TestHarnessFixtures.claude, state: .working, cwd: alphaWorkspace.path, process: .init(pid: 4100, startedAt: "2026-12-21T08:50:00Z"))
-            ]
-        )
-        store.ingestSnapshot(snapshot)
-
-        let t3Session = try XCTUnwrap(store.sessions.first { $0.id == "t3:t3-top-claude" })
-        let tmuxSession = try XCTUnwrap(store.sessions.first { $0.id == "claude:tmux-only" })
         let alphaProject = try XCTUnwrap(store.preferences.projects.first)
-
-        XCTAssertTrue(store.canCreateNewT3Session)
-        XCTAssertTrue(store.canSendHostAction(to: t3Session))
-        XCTAssertFalse(store.canSendHostAction(to: tmuxSession))
 
         backend.clearRecorded()
         let wsOpenOutcome = await store.openNewSessionInHost(workspacePath: alphaProject.path, preferredHost: .t3)
         XCTAssertTrue(wsOpenOutcome.didJump)
-        XCTAssertNil(store.intent)
         XCTAssertEqual(backend.cliCalls.last?.arguments, ["app", T3Paths.normalizePath(alphaProject.path)])
 
         backend.clearRecorded()
-        store.selectSession(t3Session.id)
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
-        store.prepareSend("Review latest commit")
-        let sendIntent = try XCTUnwrap(store.intent)
-        if case .existing(let targetThreadID, _, _) = sendIntent.target {
-            XCTAssertEqual(targetThreadID, "t3-top-claude")
-        } else {
-            XCTFail("Expected .existing target")
-        }
-
-        store.confirm(sendIntent)
-        await DashboardHostTestHelpers.waitUntil(timeout: .seconds(3)) {
-            !store.isSending && backend.openedURLs.contains { $0.url.absoluteString == "t3code://threads/env-act-01/t3-top-claude" }
-        }
-        XCTAssertEqual(backend.openedURLs.last?.url.absoluteString, "t3code://threads/env-act-01/t3-top-claude")
-
-        backend.clearRecorded()
-        store.prepareNew(project: alphaProject, prompt: "Implement new spec")
-        let startIntent = try XCTUnwrap(store.intent)
-        store.confirm(startIntent)
-        await DashboardHostTestHelpers.waitUntil(timeout: .seconds(3)) {
-            !store.isSending && backend.openedURLs.contains { $0.url.absoluteString == "t3code://threads/env-act-01/t3-created-thread-99" }
-        }
-        XCTAssertEqual(backend.openedURLs.last?.url.absoluteString, "t3code://threads/env-act-01/t3-created-thread-99")
-
-        let invocationLog = try String(contentsOf: logFile, encoding: .utf8)
-        XCTAssertTrue(invocationLog.contains("thread send --json t3-top-claude -|Review latest commit"))
-        XCTAssertTrue(invocationLog.contains("thread start --json \(T3Paths.normalizePath(alphaProject.path)) -|Implement new spec"))
-
-        store.selectSession(tmuxSession.id)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
-        store.prepareSend("Must not send to tmux")
-        XCTAssertNil(store.intent)
-        store.input(.command(0))
-        XCTAssertNil(store.intent)
-
-        backend.clearRecorded()
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        XCTAssertFalse(store.canCreateNewT3Session)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
-        store.prepareNew(project: alphaProject, prompt: "Blocked while T3 disabled")
-        XCTAssertNil(store.intent)
         let disabledOpen = await store.openNewSessionInHost(workspacePath: alphaProject.path, preferredHost: .t3)
         XCTAssertFalse(disabledOpen.didJump)
         XCTAssertTrue(backend.cliCalls.isEmpty)
@@ -866,7 +671,6 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
             XCTAssertEqual(kind.bundleIdentifier, desc.primaryBundleIdentifier)
             XCTAssertEqual(kind.supportsJumpByDefault, desc.supportsJumpByDefault)
             XCTAssertEqual(kind.supportsEmptyWorkspaceLaunch, desc.supportsEmptyWorkspaceLaunch)
-            XCTAssertEqual(kind.supportsHostActions, desc.supportsHostActions)
             if kind.supportsJumpByDefault {
                 XCTAssertNotNil(desc.cli)
             }
@@ -1235,7 +1039,6 @@ final class HostRoutingAndResolverIntegrationTests: XCTestCase {
             let session = try XCTUnwrap(byID[id])
             XCTAssertEqual(session.host.kind, kind)
             XCTAssertTrue(session.host.supportsJump)
-            XCTAssertFalse(session.host.supportsHostActions)
             backend.clearRecorded()
             let outcome = await router.jump(to: session, t3Enabled: false)
             guard case .jumped(let jumpedKind, _, _) = outcome else {

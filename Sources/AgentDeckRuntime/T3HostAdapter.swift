@@ -2,13 +2,12 @@ import AgentDeckDomain
 import Carbon.HIToolbox
 import Foundation
 
-/// Lean facade composing the four T3 Code Host components:
+/// Lean facade composing the three T3 Code Host components:
 /// 1. `T3AvailabilityProbe` — local CLI, `.app` bundle, userdata, and `environment-id` discovery,
 /// 2. `T3SQLiteStore` — single shared WAL-cached read-only `statev2.sqlite` snapshot serving BOTH
 ///    thread/fork/subagent/visit correlation AND active `projection_projects` discovery (never
 ///    reading T3's `status` column per ADR-0002),
-/// 3. `T3ActionClient` — optional `t3` CLI write actions (`t3 thread send`, `t3 thread start`),
-/// 4. `T3ShortcutForwarder` — `@MainActor` desktop activation and serialized `⌘1…⌘9` forwarding.
+/// 3. `T3ShortcutForwarder` — `@MainActor` desktop activation and serialized `⌘1…⌘9` forwarding.
 public final class T3HostAdapter: @unchecked Sendable {
     nonisolated public static var sidebarKeyCodes: [Int: CGKeyCode] {
         T3ShortcutForwarder.sidebarKeyCodes
@@ -20,7 +19,6 @@ public final class T3HostAdapter: @unchecked Sendable {
 
     public let availabilityProbe: T3AvailabilityProbe
     public let store: T3SQLiteStore
-    public let actionClient: T3ActionClient
     public let shortcutForwarder: T3ShortcutForwarder
 
     var databaseOpenCount: Int {
@@ -53,11 +51,6 @@ public final class T3HostAdapter: @unchecked Sendable {
             environmentIdPathProvider: { probe.environmentIdPath },
             isDisabled: false
         )
-        self.actionClient = T3ActionClient(
-            executableProvider: { probe.executable },
-            availabilityProvider: { probe.detectAvailability().isAvailable },
-            system: system
-        )
         self.shortcutForwarder = T3ShortcutForwarder(
             system: system,
             fallbackAppURLProvider: { probe.sandboxFallbackAppBundleURL() }
@@ -71,11 +64,6 @@ public final class T3HostAdapter: @unchecked Sendable {
         let probe = T3AvailabilityProbe(staticAvailability: staticAvailability, system: system)
         self.availabilityProbe = probe
         self.store = T3SQLiteStore.disabled
-        self.actionClient = T3ActionClient(
-            executableProvider: { probe.executable },
-            availabilityProvider: { staticAvailability.isAvailable },
-            system: system
-        )
         self.shortcutForwarder = T3ShortcutForwarder(
             system: system,
             fallbackAppURLProvider: { nil }
@@ -147,17 +135,6 @@ public final class T3HostAdapter: @unchecked Sendable {
         await store.listProjects()
     }
 
-    // MARK: - Optional T3 CLI Host Actions
-
-    @discardableResult
-    public func perform(_ intent: ActionIntent) async throws -> T3ActionReceipt {
-        try await actionClient.perform(intent)
-    }
-
-    func invokeCommand(_ args: [String], input: String? = nil, timeout: TimeInterval = 10) async throws -> Data {
-        try await actionClient.invokeCommand(args, input: input, timeout: timeout)
-    }
-
     // MARK: - T3 Desktop Activation & ⌘1…⌘9 Sidebar Shortcut Forwarding
 
     @MainActor
@@ -182,15 +159,5 @@ extension T3HostAdapter: HostReadStateProvider {
 
     public func isMonitoringEnabled(t3Enabled: Bool) -> Bool {
         t3Enabled
-    }
-}
-
-extension T3HostAdapter: HostActionPerforming {
-    public var isActionAvailable: Bool {
-        actionClient.isActionAvailable
-    }
-
-    public func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt {
-        try await actionClient.performAction(intent)
     }
 }
