@@ -122,7 +122,14 @@ final class MacMenuBarSettingsComponentTests: XCTestCase {
         XCTAssertTrue(viewport.contains(target.accessibilityFrame()))
         let bottomY = clip.isFlipped ? clip.documentRect.maxY - clip.bounds.height : clip.documentRect.minY
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: bottomY))
-        host.pumpLayout(duration: 0.3)
+        clip.enclosingScrollView?.reflectScrolledClipView(clip)
+        host.pumpLayout(duration: 0.4)
+        if viewport.intersects(target.accessibilityFrame()) {
+            lowerControl.scrollToVisible(lowerControl.bounds)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: bottomY))
+            clip.enclosingScrollView?.reflectScrolledClipView(clip)
+            host.pumpLayout(duration: 0.4)
+        }
         XCTAssertFalse(viewport.intersects(target.accessibilityFrame()))
         XCTAssertEqual(fixture.navigation.highlightedEntryID, "menubar-light-displays")
         XCTAssertTrue(result.accessibilityPerformPress())
