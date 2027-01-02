@@ -47,7 +47,7 @@ env:
 jobs:
   pr-l1-l3-gate:
     name: Full L1-L3 & Node Gate
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -59,6 +59,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Inspect macOS and Swift toolchain
+        run: |
+          sw_vers || true
+          swift --version || true
 
       - name: Resolve coverage diff base ref
         id: base

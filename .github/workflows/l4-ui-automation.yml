@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: "Runner kind: 'github-hosted' (default macos-15) or 'dedicated-mac' fallback"
+        description: "Runner kind: 'github-hosted' (default macos-26) or 'dedicated-mac' fallback"
         required: false
         default: "github-hosted"
         type: string
@@ -53,7 +53,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "Runner kind (defaults to GitHub-hosted macos-15; switch to dedicated-mac if hosted UI automation is unstable)"
+        description: "Runner kind (defaults to GitHub-hosted macos-26; switch to dedicated-mac if hosted UI automation is unstable)"
         required: false
         default: "github-hosted"
         type: choice
@@ -95,7 +95,7 @@ env:
 jobs:
   l4-release-gate:
     name: L4 UI Automation (${{ inputs.runner || 'github-hosted' }})
-    runs-on: ${{ inputs.runner == 'dedicated-mac' && fromJSON(inputs.dedicated_mac_labels || '["self-hosted", "macOS", "ARM64", "agentdeck-l4"]') || 'macos-15' }}
+    runs-on: ${{ inputs.runner == 'dedicated-mac' && fromJSON(inputs.dedicated_mac_labels || '["self-hosted", "macOS", "ARM64", "agentdeck-l4"]') || 'macos-26' }}
     timeout-minutes: 45
     outputs:
       can_pass_release_gate: ${{ steps.gate.outputs.can_pass_release_gate }}

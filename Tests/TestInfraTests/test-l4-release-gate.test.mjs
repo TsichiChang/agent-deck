@@ -934,8 +934,8 @@ test('.github/workflows/l4-ui-automation.yml defines reusable GitHub-hosted maco
   assert.match(yml, /^\s*workflow_call:/m)
   assert.match(yml, /^\s*workflow_dispatch:/m)
 
-  // Default GitHub-hosted macos-15 with clean dedicated-mac fallback (no persistent personal Mac runner required)
-  assert.match(yml, /macos-15/)
+  // Default GitHub-hosted macos-26 with clean dedicated-mac fallback (no persistent personal Mac runner required)
+  assert.match(yml, /macos-26/)
   assert.match(yml, /github-hosted/)
   assert.match(yml, /dedicated-mac/)
   assert.match(yml, /dedicated_mac_labels/)

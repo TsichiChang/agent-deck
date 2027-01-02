@@ -133,7 +133,7 @@ jobs:
   build-and-verify-candidate:
     name: Build, Sign & Verify Candidate ZIP
     needs: [validate-release-inputs, pr-l1-l3-gate, l4-p0-gate]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       AGENTDECK_DISALLOW_REAL_MODELS: "1"
