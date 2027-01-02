@@ -158,7 +158,7 @@ package struct DeckView: View {
                 DashboardView(
                     store: store,
                     ui: ui,
-                    editCommands: { onOpenSettings(.commands) },
+                    editCommands: {},
                     openWorkspacesSettings: { onOpenSettings(.workspaces) },
                     openHarnessesSettings: { onOpenSettings(.harnesses) },
                     onboarding: onboarding,

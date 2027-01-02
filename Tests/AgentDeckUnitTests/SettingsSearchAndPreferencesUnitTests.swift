@@ -5,6 +5,61 @@ import Foundation
 import XCTest
 
 final class SettingsSearchAndPreferencesUnitTests: XCTestCase {
+    func testSettingsPaneUsesThreeGroupsSevenPanesAndCmd1To7Shortcuts() {
+        XCTAssertEqual(SettingsPane.groups.map(\.title), ["常规与导航", "灯光", "系统"])
+        XCTAssertEqual(
+            SettingsPane.groups.map(\.panes),
+            [
+                [.general, .harnesses, .workspaces],
+                [.macMenuBar, .made90],
+                [.profiles, .permissions]
+            ]
+        )
+        XCTAssertEqual(
+            SettingsPane.allCases,
+            [.general, .harnesses, .workspaces, .macMenuBar, .made90, .profiles, .permissions]
+        )
+        XCTAssertEqual(SettingsPane.allCases.map(\.shortcutNumber), [1, 2, 3, 4, 5, 6, 7])
+        XCTAssertFalse(SettingsPane.profiles.subtitle.contains("命令"))
+    }
+
+    func testSettingsSearchExcludesRemovedCommandEntriesAndUsesReadOnlyCopy() throws {
+        let allIDs = Set(SettingsSearchIndex.all.map(\.id))
+        XCTAssertFalse(allIDs.contains("quick-commands"))
+        XCTAssertFalse(allIDs.contains("command-hotkeys"))
+
+        for query in [
+            "快捷命令",
+            "命令录制",
+            "录制命令快捷键",
+            "快捷命令快捷键",
+            "command hotkey",
+            "C1",
+            "C7",
+            "预设消息",
+            "发送指令"
+        ] {
+            XCTAssertTrue(
+                SettingsSearchIndex.search(query, includeT3: true).isEmpty,
+                "Expected removed command query '\(query)' to yield no search matches"
+            )
+            XCTAssertTrue(
+                SettingsSearchIndex.search(query, includeT3: false).isEmpty,
+                "Expected removed command query '\(query)' (T3 off) to yield no search matches"
+            )
+        }
+
+        let t3Entry = try XCTUnwrap(SettingsSearchIndex.all.first(where: { $0.id == "t3-host-integration" }))
+        XCTAssertEqual(t3Entry.pane, .harnesses)
+        XCTAssertFalse(t3Entry.subtitle.contains("发送"))
+        XCTAssertFalse(t3Entry.subtitle.contains("新建会话"))
+        XCTAssertFalse(t3Entry.keywords.contains("action"))
+
+        let profilesEntry = try XCTUnwrap(SettingsSearchIndex.all.first(where: { $0.id == "profiles-save" }))
+        XCTAssertEqual(profilesEntry.pane, .profiles)
+        XCTAssertFalse(profilesEntry.subtitle.contains("命令"))
+    }
+
     /// Consolidated single source of truth for T3-disabled / T3-enabled settings search gating
     /// (deduplicated from legacy SettingsConsolidationAndFocusTests:198-200 and CodeReviewFixesTests:1265-1269).
     func testSettingsSearchGatesT3OnlyEntriesWhenT3DisabledAndFindsAutoDiscoverWhenEnabled() throws {

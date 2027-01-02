@@ -9,7 +9,6 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
     case general
     case harnesses
     case workspaces
-    case commands
     case macMenuBar
     case made90
     case profiles
@@ -23,8 +22,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
     }
 
     static let groups = [
-        SidebarGroup(title: "常规与接入", panes: [.general, .harnesses]),
-        SidebarGroup(title: "工作区与命令", panes: [.workspaces, .commands]),
+        SidebarGroup(title: "常规与导航", panes: [.general, .harnesses, .workspaces]),
         SidebarGroup(title: "灯光", panes: [.macMenuBar, .made90]),
         SidebarGroup(title: "系统", panes: [.profiles, .permissions])
     ]
@@ -39,10 +37,9 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable, Sendable
         case .general: ("通用与更新", "外观、菜单栏、启动、通知与软件更新", "gearshape.fill")
         case .harnesses: ("接入 Agent", "配置会话监控、只读插件和 T3 集成", "point.3.connected.trianglepath.dotted")
         case .workspaces: ("工作区与快捷键", "管理工作区、快捷入口与全局快捷键", "folder.fill")
-        case .commands: ("快捷命令", "编辑 C1–C7 的名称和正文，录制快捷键", "command")
         case .macMenuBar: ("Mac 顶部灯带", "选择显示屏幕，设置灯效和状态优先级", "rectangle.topthird.inset.filled")
         case .made90: ("MADE90 键盘", "设置顶部 201 颗光幕和 97 键背光", "keyboard.fill")
-        case .profiles: ("配置方案", "保存或切换命令和灯光设置", "tray.full.fill")
+        case .profiles: ("配置方案", "保存或切换配色和灯效", "tray.full.fill")
         case .permissions: ("权限与安全", "管理辅助功能和通知权限", "checkmark.shield.fill")
         }
     }
@@ -137,17 +134,9 @@ package enum SettingsSearchID {
     static let permAccessibility = "perm-accessibility"
     static let permNotifications = "perm-notifications"
     static let permTccReset = "perm-tcc-reset"
-    static let quickCommands = "quick-commands"
-    static let commandHotkeys = "command-hotkeys"
-
-    static func command(_ base: String, number: Int) -> String {
-        number == 1 ? base : "\(base)-c\(number)"
-    }
 }
 
 public enum SettingsSearchIndex {
-    private static let commandLabels = DeckCommand.defaults.indices.map { "C\($0 + 1)" }
-
     public static var all: [SettingsSearchEntry] {
         entries(catalog: .bundledDefault)
     }
@@ -177,7 +166,7 @@ public enum SettingsSearchIndex {
 
             // Harnesses (Integration Health & Onboarding + T3 Host Integration)
             SettingsSearchEntry(id: SettingsSearchID.harnessOnboarding, pane: .harnesses, title: "接入 Agent", subtitle: "检查接入状态，配置或移除只读插件", keywords: ["harness", "hook", "extension", "setup", "uninstall", "backup", "agent-monitor", "接入", "健康", "备份", "卸载", "预览", "插件"] + catalog.definitions.flatMap { [$0.id.rawValue, $0.displayName, catalog.shortLabel(for: $0.id)] }),
-            SettingsSearchEntry(id: SettingsSearchID.t3HostIntegration, pane: .harnesses, title: "T3 集成", subtitle: "在 T3 中打开会话、发送指令或新建会话", keywords: ["t3", "t3code", "host", "deep link", "sqlite", "action", "宿主", "集成", "开关", "自动探测", "cli", "自动检测"]),
+            SettingsSearchEntry(id: SettingsSearchID.t3HostIntegration, pane: .harnesses, title: "T3 集成", subtitle: "只读观测会话状态与已读回执，支持深链跳转与可选 ⌘1–9 侧边栏快切", keywords: ["t3", "t3code", "host", "deep link", "sqlite", "宿主", "集成", "开关", "自动探测", "cli", "自动检测"]),
 
             // Workspaces, Anchors & Hotkeys
             SettingsSearchEntry(id: SettingsSearchID.watchAllT3, pane: .workspaces, title: "自动发现 T3 工作区", subtitle: "显示本机 T3 的所有工作区", keywords: ["t3", "project", "auto", "discover", "workspace", "自动发现", "项目", "目录", "工程", "监听"], requiresT3: true),
@@ -187,11 +176,8 @@ public enum SettingsSearchIndex {
             SettingsSearchEntry(id: SettingsSearchID.quickSwitcher, pane: .workspaces, title: "搜索会话", subtitle: "用快捷键打开搜索，按回车跳转", keywords: ["quick", "switcher", "panel", "search", "jump", "速切", "浮窗", "检索", "跳转", "速切浮窗", "quick switcher"]),
             SettingsSearchEntry(id: SettingsSearchID.t3SidebarHotkeys, pane: .workspaces, title: "T3 侧边栏导航", subtitle: "用快捷键切换 T3 侧边栏会话", keywords: ["t3", "cmd", "1", "9", "sidebar", "T3快捷键", "侧边栏快捷键", "转发", "快切"], requiresT3: true),
 
-            SettingsSearchEntry(id: SettingsSearchID.quickCommands, pane: .commands, title: "快捷命令", subtitle: "编辑名称和正文，恢复默认命令", keywords: ["command", "prompt", "预设消息", "编辑命令", "指令"] + commandLabels),
-            SettingsSearchEntry(id: SettingsSearchID.commandHotkeys, pane: .commands, title: "录制命令快捷键", subtitle: "在 C1–C7 卡片上录制、更换或解除按键", keywords: ["command", "hotkey", "shortcut", "host action", "命令录制", "快捷命令快捷键", "录制快捷键", "录制快捷命令", "T3 命令", "绑定", "冲突"] + commandLabels),
-
             // Profiles
-            SettingsSearchEntry(id: SettingsSearchID.profilesSave, pane: .profiles, title: "配置方案", subtitle: "保存或切换命令、配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),
+            SettingsSearchEntry(id: SettingsSearchID.profilesSave, pane: .profiles, title: "配置方案", subtitle: "保存或切换配色和灯效", keywords: ["profile", "preset", "snapshot", "backup", "配置档", "快照", "方案", "光幕", "应用"]),
 
             // Permissions
             SettingsSearchEntry(id: SettingsSearchID.permAccessibility, pane: .permissions, title: "辅助功能", subtitle: "使用快捷键切换 T3 侧边栏会话时需要", keywords: ["accessibility", "ax", "privacy", "辅助功能", "权限", "快切", "⌘1"]),
@@ -203,17 +189,8 @@ public enum SettingsSearchIndex {
     public static func search(_ query: String, includeT3: Bool = true, catalog: HarnessCatalog = .bundledDefault) -> [SettingsSearchEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
-        let matches = entries(catalog: catalog).filter { entry in
+        return entries(catalog: catalog).filter { entry in
             (includeT3 || !entry.requiresT3) && entry.matches(trimmed)
-        }
-        let tokens = trimmed.uppercased().split(whereSeparator: \.isWhitespace)
-        guard let index = commandLabels.firstIndex(where: { tokens.contains(Substring($0)) }) else { return matches }
-        return matches.map { entry in
-            guard entry.pane == .commands else { return entry }
-            return SettingsSearchEntry(
-                id: SettingsSearchID.command(entry.id, number: index + 1), pane: entry.pane,
-                title: "\(entry.title) \(commandLabels[index])", subtitle: entry.subtitle, keywords: entry.keywords
-            )
         }
     }
 }

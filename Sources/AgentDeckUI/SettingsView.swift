@@ -342,7 +342,7 @@ struct SettingsWindowView: View {
                 surface: store.dashboardSurface,
                 preferencesSlice: preferencesSlice
             )
-        case .commands, .macMenuBar, .made90:
+        case .macMenuBar, .made90:
             EmptyView()
         case .profiles:
             if !preferencesSlice.preferences.profiles.isEmpty {
@@ -521,7 +521,7 @@ struct SettingsWindowView: View {
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundStyle(DeckPalette.textSecondary)
                 .fixedSize()
-                .help("在设置窗口中按 ⌘1–⌘8 切换页面")
+                .help("在设置窗口中按 ⌘1–⌘7 切换页面")
 
             Spacer(minLength: 8)
 
@@ -615,8 +615,6 @@ struct SettingsWindowView: View {
                 navigation: navigation,
                 openQuickSwitcher: openQuickSwitcher
             )
-        case .commands:
-            CommandsView(store: store, hotkeyCenter: hotkeyCenter, highlightedEntryID: navigation.highlightedEntryID)
         case .macMenuBar:
             MacMenuBarLightStudioContent(
                 store: store, screenInventory: screenInventory, highlightedEntryID: navigation.highlightedEntryID

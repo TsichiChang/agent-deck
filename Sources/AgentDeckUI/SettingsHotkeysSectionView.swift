@@ -76,7 +76,7 @@ struct SettingsHotkeysSectionView: View {
             globalHotkeysEnabled: preferences.globalHotkeys,
             configuredBindingCount: summary.configuredCount,
             registeredBindingCount: hotkeyCenter.activeTargetsByToken.count,
-            runtimeMessage: feedbackBannerSlice.hotkeyMessage ?? summary.pendingCommandMessage
+            runtimeMessage: feedbackBannerSlice.hotkeyMessage
         )
     }
 
@@ -178,21 +178,6 @@ struct SettingsHotkeysSectionView: View {
                         hotkeyCenter: hotkeyCenter,
                         onNotice: { navigation.showNotice($0) }
                     )
-
-                    StudioDivider()
-
-                    HStack {
-                        Text("在 C1–C7 命令卡片上录制或解除快捷键。")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(DeckPalette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Button("前往快捷命令") {
-                            navigation.navigate(to: .commands, highlight: SettingsSearchID.commandHotkeys)
-                        }
-                        .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                        .fixedSize()
-                    }
                 }
             }
             .settingsSearchHighlight([SettingsSearchID.globalHotkeys, SettingsSearchID.quickSwitcher], highlightedID: navigation.highlightedEntryID)

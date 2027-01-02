@@ -274,7 +274,7 @@ struct SettingsHarnessesPane: View {
 
         return StudioSectionCard(
             "T3 集成",
-            subtitle: "可在 T3 中打开会话、发送指令和新建会话。",
+            subtitle: "只读观测会话状态与已读回执，支持深链跳转与可选 ⌘1–9 侧边栏快切。",
             icon: "macwindow.badge.plus",
             trailing: {
                 HStack(spacing: 6) {
@@ -301,7 +301,7 @@ struct SettingsHarnessesPane: View {
                     title: "启用 T3 集成",
                     subtitle: isAuto
                         ? (detected.isAvailable ? "已检测到 T3，自动开启。" : "未检测到 T3，可手动开启。")
-                        : (preferencesSlice.isT3Enabled ? "已手动开启。" : "已手动关闭，发送和新建会话的入口已隐藏。"),
+                        : (preferencesSlice.isT3Enabled ? "已手动开启。" : "已手动关闭 T3 集成。"),
                     isOn: Binding(
                         get: { preferencesSlice.isT3Enabled },
                         set: { value in

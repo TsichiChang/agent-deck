@@ -1069,9 +1069,13 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore()
         )
 
-        XCTAssertEqual(SettingsPane.commands.shortcutNumber, 4)
-        XCTAssertEqual(SettingsPane.macMenuBar.shortcutNumber, 5)
-        XCTAssertEqual(SettingsPane.made90.shortcutNumber, 6)
+        XCTAssertEqual(SettingsPane.general.shortcutNumber, 1)
+        XCTAssertEqual(SettingsPane.harnesses.shortcutNumber, 2)
+        XCTAssertEqual(SettingsPane.workspaces.shortcutNumber, 3)
+        XCTAssertEqual(SettingsPane.macMenuBar.shortcutNumber, 4)
+        XCTAssertEqual(SettingsPane.made90.shortcutNumber, 5)
+        XCTAssertEqual(SettingsPane.profiles.shortcutNumber, 6)
+        XCTAssertEqual(SettingsPane.permissions.shortcutNumber, 7)
 
         let nav = SettingsNavigationState()
         for pane in SettingsPane.allCases {
@@ -1531,7 +1535,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
 
         _ = DeckView(store: store, ui: ui, visibility: visibility, permissions: permissions)
         _ = DashboardView(store: store, ui: ui, editCommands: {})
-        _ = CommandsView(store: store, hotkeyCenter: hotkeyCenter)
         _ = Made90LightingEditor(store: store)
         _ = MenuBarPopoverView(
             store: store, visibility: visibility, permissions: permissions,
