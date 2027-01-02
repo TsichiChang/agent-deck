@@ -396,6 +396,8 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(menuBarPanel.level, .popUpMenu)
         XCTAssertEqual(menuBarPanel.collectionBehavior, [.canJoinAllSpaces, .fullScreenAuxiliary, .transient])
         XCTAssertEqual(menuBarPanel.animationBehavior, .none)
+        XCTAssertEqual(menuBarPanel.accessibilityRole(), .window)
+        XCTAssertEqual(menuBarPanel.accessibilitySubrole(), .floatingWindow)
 
         let spotlightPanel = NonActivatingFloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 596, height: 428), configuration: .spotlightUtility)
         XCTAssertTrue(spotlightPanel.canBecomeKey)
@@ -403,6 +405,8 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(spotlightPanel.level, .floating)
         XCTAssertEqual(spotlightPanel.collectionBehavior, [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle])
         XCTAssertEqual(spotlightPanel.animationBehavior, .utilityWindow)
+        XCTAssertEqual(spotlightPanel.accessibilityRole(), .window)
+        XCTAssertEqual(spotlightPanel.accessibilitySubrole(), .floatingWindow)
 
         let backend = InteractiveDismissBackend()
         let host = FloatingPanelHost<NSViewController>(configuration: .spotlightUtility, monitorBackend: backend)

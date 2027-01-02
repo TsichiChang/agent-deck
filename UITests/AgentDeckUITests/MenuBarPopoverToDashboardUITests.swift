@@ -34,7 +34,7 @@ final class MenuBarPopoverToDashboardUITests: L4UITestCase {
     override func tearDownWithError() throws {
         if let run = testRun, run.totalFailureCount > 0, let app = trackedAppForFailureCapture,
            app.state == .runningForeground || app.state == .runningBackground {
-            let popover = app.windows[menuBarPopoverPanelID]
+            let popover = floatingPanelElement(in: app, identifier: menuBarPopoverPanelID)
             if popover.exists {
                 _ = captureTestWindowScreenshot(app: app, step: "failure-state-popover", window: popover)
             }
@@ -303,17 +303,16 @@ final class MenuBarPopoverToDashboardUITests: L4UITestCase {
 
         statusItem.click()
 
-        let popover = app.windows[menuBarPopoverPanelID]
         waitForCondition(
             scenario: scenario,
             step: "\(stepPrefix)-wait-popover-open",
             expected: "Menu Bar Popover panel '\(menuBarPopoverPanelID)' opens after clicking real status item",
             reproduceCommand: reproduce,
-            describeActual: { "windows=\(app.windows.allElementsBoundByIndex.map(\.identifier))" }
+            describeActual: { self.describeTopLevelSurfaces(in: app) }
         ) {
-            popover.exists
+            self.floatingPanelElement(in: app, identifier: self.menuBarPopoverPanelID).exists
         }
-        return popover
+        return floatingPanelElement(in: app, identifier: menuBarPopoverPanelID)
     }
 
     // MARK: - P1 Workflow: Menu Bar Popover Select Non-Default Same-Title Session -> Enter Dashboard -> Switch Session -> Preserve Untouched State

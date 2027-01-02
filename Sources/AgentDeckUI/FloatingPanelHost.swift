@@ -77,6 +77,8 @@ public final class NonActivatingFloatingPanel: NSPanel {
         hidesOnDeactivate = configuration.hidesOnDeactivate
         isMovableByWindowBackground = configuration.isMovableByWindowBackground
         animationBehavior = configuration.animationBehavior
+        setAccessibilityRole(.window)
+        setAccessibilitySubrole(.floatingWindow)
     }
 }
 

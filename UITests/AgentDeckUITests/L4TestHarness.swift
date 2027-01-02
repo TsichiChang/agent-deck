@@ -220,7 +220,7 @@ class L4UITestCase: XCTestCase {
                 if settingsWin.exists {
                     _ = captureTestWindowScreenshot(app: active.app, step: "failure-state-settings", window: settingsWin)
                 }
-                let quickSwitcherPanel = active.app.windows["quickSwitcher.panel"]
+                let quickSwitcherPanel = floatingPanelElement(in: active.app, identifier: "quickSwitcher.panel")
                 if quickSwitcherPanel.exists {
                     _ = captureTestWindowScreenshot(app: active.app, step: "failure-state-quickswitcher", window: quickSwitcherPanel)
                 }
@@ -371,6 +371,27 @@ class L4UITestCase: XCTestCase {
     }
 
     // MARK: - Explicit Condition Waiters (Zero Blind Sleeps)
+
+    /// Resolves a floating `NSPanel` across both `.window` (`AXFloatingWindow`) and `.dialog`
+    /// (`AXDialog`/`AXSystemDialog`) XCUI element types so macOS version differences never hide
+    /// an open floating panel.
+    func floatingPanelElement(in app: XCUIApplication, identifier: String) -> XCUIElement {
+        let windowMatch = app.windows[identifier]
+        if windowMatch.exists {
+            return windowMatch
+        }
+        let dialogMatch = app.dialogs[identifier]
+        if dialogMatch.exists {
+            return dialogMatch
+        }
+        return windowMatch
+    }
+
+    func describeTopLevelSurfaces(in app: XCUIApplication) -> String {
+        let windows = app.windows.allElementsBoundByIndex.map(\.identifier)
+        let dialogs = app.dialogs.allElementsBoundByIndex.map(\.identifier)
+        return "windows=\(windows), dialogs=\(dialogs)"
+    }
 
     @discardableResult
     func waitForElement(

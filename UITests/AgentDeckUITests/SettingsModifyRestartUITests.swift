@@ -316,8 +316,9 @@ final class SettingsModifyRestartUITests: L4UITestCase {
         )
         searchResult.click()
 
+        let targetToggle = settingsWindow.descendants(matching: .any)[hideInFullScreenToggleID]
         return waitForElement(
-            settingsWindow.switches[hideInFullScreenToggleID],
+            targetToggle,
             scenario: scenario,
             step: "\(stepPrefix)-locate-target-switch",
             expected: "Selecting search result navigates to Mac Top Light pane and exposes switch '\(hideInFullScreenToggleID)'"
