@@ -335,20 +335,34 @@ print(json.dumps({"trusted": True, "extraMenuBarItemCount": extra_count, "axWind
   }
 }
 
-async function inspectLiveAppUI({ pid, appPath, exec }) {
+function enclosingAppBundleFromExecutable(execPath) {
+  if (typeof execPath !== 'string' || !execPath.trim()) return null
+  const match = execPath.trim().match(/^(.*\.app)\/Contents\/MacOS\/[^/]+$/)
+  return match ? match[1] : null
+}
+
+function activationPolicyToApplicationType(policy) {
+  if (policy === 0) return 'Foreground'
+  if (policy === 1) return 'UIElement'
+  if (policy === 2) return 'BackgroundOnly'
+  return null
+}
+
+export async function inspectLiveAppUI({ pid, appPath, exec }) {
   const cleanEnv = buildIsolatedAppEnv(process.env)
   const lsRes = exec('/usr/bin/lsappinfo', ['info', '-only', 'pid,bundlepath,name,ApplicationType', '-app', String(pid)], {
     env: cleanEnv,
     timeoutMs: 4000,
   })
   const lsOutput = `${lsRes.stdout}\n${lsRes.stderr}`.trim()
-  const bundleMatch = lsOutput.match(/bundle path="([^"]+)"/)
-  const appTypeMatch = lsOutput.match(/type="([^"]+)"/)
-  const registeredBundlePath = bundleMatch ? await safeRealpath(bundleMatch[1]) : null
-  const applicationType = appTypeMatch ? appTypeMatch[1] : null
+  const bundleMatch = lsOutput.match(/bundle path\s*=\s*"([^"]+)"/)
+  const appTypeMatch = lsOutput.match(/type\s*=\s*"([^"]+)"/)
+  const lsBundlePath = bundleMatch ? await safeRealpath(bundleMatch[1]) : null
+  const lsApplicationType = appTypeMatch ? appTypeMatch[1] : null
   const normalizedExpectedApp = await safeRealpath(appPath)
 
   const jxa = `
+ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 ObjC.import("Foundation");
 const targetPid = ${Number(pid)};
@@ -361,7 +375,13 @@ const owned = windows.filter(w => Number(w.kCGWindowOwnerPID) === targetPid).map
   width: Number(w.kCGWindowBounds && w.kCGWindowBounds.Width || 0),
   height: Number(w.kCGWindowBounds && w.kCGWindowBounds.Height || 0),
 }));
-console.log(JSON.stringify(owned));
+const runningApp = $.NSRunningApplication.runningApplicationWithProcessIdentifier(targetPid);
+const appInfo = (runningApp && !runningApp.isNil()) ? {
+  bundlePath: (runningApp.bundleURL && !runningApp.bundleURL.isNil()) ? ObjC.unwrap(runningApp.bundleURL.path) : null,
+  executablePath: (runningApp.executableURL && !runningApp.executableURL.isNil()) ? ObjC.unwrap(runningApp.executableURL.path) : null,
+  activationPolicy: Number(runningApp.activationPolicy),
+} : null;
+console.log(JSON.stringify({ windows: owned, app: appInfo }));
 `
   const cgRes = exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], {
     env: cleanEnv,
@@ -369,17 +389,46 @@ console.log(JSON.stringify(owned));
   })
 
   let ownedWindows = []
+  let jxaApp = null
   let cgError = null
   const cgText = (cgRes.stderr || cgRes.stdout || '').trim()
   if (cgRes.error || cgRes.status !== 0) {
     cgError = cgRes.error?.message || cgText || `osascript exit ${cgRes.status}`
   } else {
     try {
-      ownedWindows = JSON.parse(cgText)
+      const parsed = JSON.parse(cgText)
+      if (Array.isArray(parsed)) {
+        ownedWindows = parsed
+      } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.windows)) {
+        ownedWindows = parsed.windows
+        jxaApp = parsed.app && typeof parsed.app === 'object' ? parsed.app : null
+      } else {
+        cgError = 'Unexpected CGWindowList output shape'
+      }
     } catch (error) {
       cgError = `Failed to parse CGWindowList output: ${error.message}`
     }
   }
+
+  let registeredBundlePath = lsBundlePath
+  let bundleSource = lsBundlePath ? 'lsappinfo' : null
+  if (registeredBundlePath === null && jxaApp) {
+    const rawNsBundle = jxaApp.bundlePath || enclosingAppBundleFromExecutable(jxaApp.executablePath)
+    if (rawNsBundle) {
+      registeredBundlePath = await safeRealpath(rawNsBundle)
+      bundleSource = 'NSRunningApplication'
+    }
+  }
+  if (registeredBundlePath === null) {
+    const osExecPath = getProcessExecutablePath(pid, exec)
+    const rawOsBundle = enclosingAppBundleFromExecutable(osExecPath)
+    if (rawOsBundle) {
+      registeredBundlePath = await safeRealpath(rawOsBundle)
+      bundleSource = 'proc_pidpath'
+    }
+  }
+
+  const applicationType = lsApplicationType ?? activationPolicyToApplicationType(jxaApp?.activationPolicy)
 
   const ax = probeAccessibilityUI(pid, exec)
   const hasCGStatusWindow = ownedWindows.some(w => w.layer === 25 && w.width > 0 && w.height > 0)
@@ -419,6 +468,7 @@ console.log(JSON.stringify(owned));
     ok,
     pid,
     registeredBundlePath,
+    bundleSource,
     applicationType,
     axTrusted: ax.trusted,
     extraMenuBarItemCount: ax.extraMenuBarItemCount,
