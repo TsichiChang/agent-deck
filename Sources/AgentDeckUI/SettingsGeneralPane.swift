@@ -18,7 +18,7 @@ struct LaunchAtLoginControls<Manager: OnboardingLoginManaging>: View {
         StudioToggleRow(
             title: "登录时自动启动",
             subtitle: subtitle,
-            isOn: Binding(get: { manager.isEnabled }, set: manager.setEnabled)
+            isOn: Binding(get: { manager.isEnabled }, set: { manager.setEnabled($0) })
         )
         .onAppear { manager.refresh() }
 
@@ -33,7 +33,7 @@ struct LaunchAtLoginControls<Manager: OnboardingLoginManaging>: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if manager.requiresApproval {
-                    Button("打开登录项", action: manager.openLoginItemsSettings)
+                    Button("打开登录项", action: { manager.openLoginItemsSettings() })
                         .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 }
             }
