@@ -1226,7 +1226,7 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks() {
+    func testSettingsSlicesStaySilentAcrossMonitorSnapshotTicks() {
         let project = DeckProject(path: "/tmp/wave3-isolation")
         let store = DeckStore(
             t3Host: .noop(availability: .available()),

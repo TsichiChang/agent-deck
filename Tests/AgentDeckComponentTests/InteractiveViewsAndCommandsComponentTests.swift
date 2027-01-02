@@ -438,7 +438,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertNotEqual(before, afterLive)
     }
 
-    // MARK: - 2. Settings Window Login Manager & MenuBar Popover / QuickSwitcher Flows (4 tests)
+    // MARK: - 2. Settings Window Login Manager & MenuBar Popover / QuickSwitcher Flows (3 tests)
 
     func testSettingsWindowRefreshesLoginManagerOnAppBecomeActiveWhenVisibleWithoutDuplicatingPermissions() throws {
         ensureHeadlessTestAppPolicy()

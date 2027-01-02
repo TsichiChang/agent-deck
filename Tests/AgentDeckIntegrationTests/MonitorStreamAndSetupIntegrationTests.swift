@@ -254,7 +254,7 @@ final class MonitorStreamAndSetupIntegrationTests: XCTestCase {
     // MARK: - Seam 2: Canonical 6-State DeckStore Stream, Ordered Attention Queue & Seen-State Clearing
 
     @MainActor
-    func testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending() async throws {
+    func testDisconnectedStreamKeepsAcceptedResultAndRestoresMonitoringOnFreshSnapshot() async throws {
         let stream = ControlledMonitorStream()
         let id = "codex:result"
         let store = DeckStore(

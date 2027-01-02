@@ -60,7 +60,7 @@ final class SessionReminderIntegrationTests: XCTestCase {
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: rows))
     }
 
-    func testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent() throws {
+    func testOnlyDelegatedWorkersDoNotRestoreMonitoringAvailabilityForAbsentParent() throws {
         let hosts = Hosts(hosts: [
             completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
             "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
@@ -570,7 +570,7 @@ final class SessionReminderIntegrationTests: XCTestCase {
         XCTAssertEqual(notifications, ["t3:branch"])
     }
 
-    func testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending() async throws {
+    func testProcessingRemovesOnlyTheMatchingCardImmediately() async throws {
         let local = fileStore()
         let router = SessionMonitorSilentHostRouter()
         let hosts = Hosts(hosts: [

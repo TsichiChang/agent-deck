@@ -184,14 +184,7 @@ final class HostAdapterRulesUnitTests: XCTestCase {
     }
 
 
-    // MARK: - 3. T3SQLiteStore Single Shared WAL Cache & ADR-0002
-
-
-    // MARK: - 4. T3AvailabilityProbe & T3ShortcutForwarder
-
-
-
-    // MARK: - 5. HostResolver processCache TTL & LRU Eviction Hygiene
+    // MARK: - 3. HostResolver processCache TTL & LRU Eviction Hygiene
 
     func testHostResolverProcessCachePrunesExpiredInactiveEntriesAndEnforcesLRUCapacity() throws {
         final class ClockBox: @unchecked Sendable {

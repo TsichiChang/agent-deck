@@ -315,7 +315,7 @@ final class CodexTurnRecoveryIntegrationTests: XCTestCase {
         }
     }
 
-    func testDisconnectedStreamConfirmsResultWithoutRestoringMonitoringOrSendingCommands() async throws {
+    func testDisconnectedStreamConfirmsResultWithoutRestoringMonitoring() async throws {
         struct Stream: AgentMonitorStreaming {
             let channel = AsyncStream<AgentMonitorStreamEvent>.makeStream()
             func events() -> AsyncStream<AgentMonitorStreamEvent> { channel.stream }

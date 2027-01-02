@@ -2,31 +2,31 @@
 
 This document summarizes the completed P2 layered test migration (`#81`–`#86`), tracked machine-readably in [migration-ledger.json](migration-ledger.json) and verified automatically by [`scripts/testing/verify-migration-ledger.mjs`](../../scripts/testing/verify-migration-ledger.mjs) and [`Tests/TestInfraTests/test-migration-ledger.test.mjs`](../../Tests/TestInfraTests/test-migration-ledger.test.mjs).
 
-## Completion Summary (`#86`)
+## Completion Summary (`#86`, aligned in Spec `#124` / `#130`)
 
 - **Legacy `AgentDeckTests` target**: Removed from `Package.swift` and `Tests/AgentDeckTests/` deleted. Zero legacy suites or cases remain in the active test manifest.
 - **Implementation baseline coverage**: **703 / 703 (100%)** legacy `swift:AgentDeckTests` cases traced (`691` from baseline `c6b1cf7` + `9` from `#106` `ProfileIsolationTests` + `3` from `#100` `DeckAppShellSeamTests` at `aa00e41`).
 - **Dispositions**:
-  - `kept`: **698** (relocated 1:1 into `AgentDeckUnitTests` / `AgentDeckIntegrationTests` / `AgentDeckComponentTests` with isolated test doubles)
-  - `split`: **5** (decomposed into focused multi-layer test cases, producing 14 layered cases — including the shared consolidated T3 settings-search unit test)
-  - `renamed`: **0**
+  - `kept`: **651** (relocated 1:1 into `AgentDeckUnitTests` / `AgentDeckIntegrationTests` / `AgentDeckComponentTests` with isolated test doubles)
+  - `split`: **5** (decomposed into focused multi-layer test cases, producing 13 active layered cases after removing the retired `CommandGate` L1 split target under Spec `#124` / [ADR-0011](../adr/0011-read-only-observation-and-host-routing-only.md))
+  - `renamed`: **10** (renamed in Spec `#124` / `#127` / `#129` / `#130` to reflect read-only observation, 3-group / 7-pane Settings, and removal of write-control assertions while preserving surviving regression coverage)
   - `merged`: **0** (all four overlapping assertion groups from [`docs/test-suite-review.md`](../test-suite-review.md) were consolidated inside their owning cases and recorded in `removedRedundantAssertions`)
-  - `removed`: **0** (no whole legacy test case was dropped)
+  - `removed`: **37** (whole legacy write-control, quick-command, message-draft, send-confirmation, and `HostAction` cases explicitly retired under Spec `#124` / [ADR-0011](../adr/0011-read-only-observation-and-host-routing-only.md))
   - `added`: **3** (new layered regression cases added in `#85` for lighting preset switching and restoring defaults)
-- **Active layered targets produced by migration**: **714 unique cases** (`L1: 108`, `L2: 408`, `L3: 198`) + subsequent P3/P4 additions in the active targets.
+- **Active layered targets traced by ledger**: **676 unique cases** (`L1: 104`, `L2: 397`, `L3: 175`) + subsequent P3/P4 and Spec `#124` additions in the active targets.
 - **Node suites**: All **33 / 33** baseline `node:agent-monitor` cases preserved intact (`kept`) with shared harness `Tests/AgentMonitorTests/fixtures/monitor-harness.mjs`, alongside `node:test-infra`.
 - **Unexpected skips**: **0**.
 
 ## Consolidated Batches
 
-| Batch ID | Ticket | Scope | Legacy Cases | Target Cases (L1 / L2 / L3) | Shared Fixture |
-| --- | --- | --- | ---: | --- | --- |
-| `pilot-81-dashboard-status-summary` | `#81` | Pilot dashboard status summary (4-session scenario) | 1 | 4 (`L1: 2`, `L2: 1`, `L3: 1`) | `Tests/AgentDeckTestSupport/DashboardStatusSummaryScenario.swift` |
-| `batch-82-sessions-and-monitor` | `#82` | Sessions, subagents, read-state, reminders, monitor lifecycle & adapters | 272 | 272 (`L1: 25`, `L2: 242`, `L3: 5`) | `Tests/AgentDeckTestSupport/SessionMonitorTestSupport.swift` |
-| `batch-83-dashboard-popover-host` | `#83` | Dashboard, popover, quick switcher, command gate, host routing & actions | 148 | 152 (`L1: 26`, `L2: 67`, `L3: 59`) | `Tests/AgentDeckTestSupport/DashboardHostTestSupport.swift` |
-| `batch-84-onboarding-settings-updater` | `#84` | Onboarding, settings, accessibility, profile isolation, app shell, updater | 145 | 146 (`L1: 24`, `L2: 59`, `L3: 63`) | `Tests/AgentDeckTestSupport/OnboardingSettingsTestSupport.swift` |
-| `batch-85-lighting-and-screens` | `#85` | Mac Top Light, multi-screen selection, MADE90 lighting & studio | 137 (+3 added) | 140 (`L1: 31`, `L2: 39`, `L3: 70`) | `Tests/AgentDeckTestSupport/LightingScreenTestSupport.swift` |
-| **Total** | **`#81`–`#86`** | **Complete migration & legacy target removal** | **703 (+3 added)** | **714 unique (`L1: 108`, `L2: 408`, `L3: 198`)** | — |
+| Batch ID | Ticket | Scope | Legacy Cases | Removed (`#124`) | Active Target Cases (L1 / L2 / L3) | Shared Fixture |
+| --- | --- | --- | ---: | ---: | --- | --- |
+| `pilot-81-dashboard-status-summary` | `#81` | Pilot dashboard status summary (4-session scenario) | 1 | 0 | 4 (`L1: 2`, `L2: 1`, `L3: 1`) | `Tests/AgentDeckTestSupport/DashboardStatusSummaryScenario.swift` |
+| `batch-82-sessions-and-monitor` | `#82` | Sessions, subagents, read-state, reminders, monitor lifecycle & adapters | 272 | 1 | 271 (`L1: 25`, `L2: 241`, `L3: 5`) | `Tests/AgentDeckTestSupport/SessionMonitorTestSupport.swift` |
+| `batch-83-dashboard-popover-host` | `#83` | Dashboard, popover, quick switcher, host routing & navigation (write-control cases retired in `#124`) | 148 | 30 | 121 (`L1: 23`, `L2: 58`, `L3: 40`) | `Tests/AgentDeckTestSupport/DashboardHostTestSupport.swift` |
+| `batch-84-onboarding-settings-updater` | `#84` | Onboarding, settings, accessibility, profile isolation, app shell, updater | 145 | 6 | 140 (`L1: 23`, `L2: 58`, `L3: 59`) | `Tests/AgentDeckTestSupport/OnboardingSettingsTestSupport.swift` |
+| `batch-85-lighting-and-screens` | `#85` | Mac Top Light, multi-screen selection, MADE90 lighting & studio | 137 (+3 added) | 0 | 140 (`L1: 31`, `L2: 39`, `L3: 70`) | `Tests/AgentDeckTestSupport/LightingScreenTestSupport.swift` |
+| **Total** | **`#81`–`#86`, `#130`** | **Complete migration, legacy target removal & Spec `#124` read-only alignment** | **703 (+3 added)** | **37** | **676 unique (`L1: 104`, `L2: 397`, `L3: 175`)** | — |
 
 ## Consolidated Redundant Assertions (per `docs/test-suite-review.md`)
 
