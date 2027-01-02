@@ -980,6 +980,7 @@ struct StudioSwitch: View {
     @Binding var isOn: Bool
     var mini: Bool = false
     var tint: Color = DeckPalette.accentFill
+    var accessibilityIdentifier: String? = nil
 
     var body: some View {
         Toggle(label, isOn: $isOn)
@@ -987,6 +988,7 @@ struct StudioSwitch: View {
                 StudioToggleStyle(
                     accessibilityTitle: label,
                     accessibilityHelp: help,
+                    accessibilityIdentifier: accessibilityIdentifier,
                     mini: mini,
                     tint: tint,
                     showsLabel: false
@@ -1004,7 +1006,7 @@ struct StudioToggleRow: View {
     var accessibilityIdentifier: String? = nil
 
     var body: some View {
-        Toggle(isOn: $isOn) {
+        HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 2.5) {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
@@ -1016,16 +1018,16 @@ struct StudioToggleRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-        }
-        .toggleStyle(
-            StudioToggleStyle(
-                accessibilityTitle: title,
-                accessibilityHelp: subtitle,
-                accessibilityIdentifier: accessibilityIdentifier,
-                showsLabel: true
+            .accessibilityHidden(true)
+            Spacer(minLength: 12)
+            StudioSwitch(
+                label: title,
+                help: subtitle,
+                isOn: $isOn,
+                accessibilityIdentifier: accessibilityIdentifier
             )
-        )
-        .disabled(disabled)
+            .disabled(disabled)
+        }
     }
 }
 

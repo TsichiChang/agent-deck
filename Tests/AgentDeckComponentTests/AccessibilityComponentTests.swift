@@ -100,7 +100,8 @@ final class AccessibilityComponentTests: XCTestCase {
                     StudioToggleRow(
                         title: "启用 Mac 顶部灯带",
                         subtitle: "在屏幕顶部展示当前最高优会话状态。",
-                        isOn: $box.enabled
+                        isOn: $box.enabled,
+                        accessibilityIdentifier: "test.studioToggleRow.active"
                     )
                     StudioToggleRow(
                         title: "禁用态开关行",
@@ -126,6 +127,23 @@ final class AccessibilityComponentTests: XCTestCase {
             host.findControl(exactLabel: "启用 Mac 顶部灯带", role: .checkBox, subrole: .switch),
             "StudioToggleRow must expose an AppKit switch element with role .checkBox and subrole .switch"
         )
+        let activeAccessibilityNodes = host.findAccessibilityElements(
+            role: .checkBox,
+            labelContains: "启用 Mac 顶部灯带"
+        )
+        XCTAssertFalse(activeAccessibilityNodes.isEmpty)
+        for node in activeAccessibilityNodes {
+            XCTAssertLessThanOrEqual(
+                node.accessibilityFrame().width,
+                60,
+                "StudioToggleRow AXCheckBox must wrap only the compact switch pill (not the full 420pt row) so XCUIAutomation center-clicks hit StudioSwitchControl"
+            )
+        }
+        let identifiedSwitch = try XCTUnwrap(
+            host.findAccessibilityElement(identifier: "test.studioToggleRow.active", role: .checkBox),
+            "StudioToggleRow must expose its accessibilityIdentifier on the compact AXCheckBox switch element"
+        )
+        XCTAssertLessThanOrEqual(identifiedSwitch.accessibilityFrame().width, 60)
         XCTAssertEqual(activeControl.accessibilityTitle(), "启用 Mac 顶部灯带")
         XCTAssertEqual(activeControl.accessibilityLabel(), "启用 Mac 顶部灯带")
         XCTAssertEqual(activeControl.accessibilityHelp(), "在屏幕顶部展示当前最高优会话状态。")

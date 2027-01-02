@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, posix, relative, resolve, sep } from 'node:path'
+import { basename, join, posix, relative, resolve, sep } from 'node:path'
 import {
   DEFAULT_L4_ARTIFACTS_DIR,
   DEFAULT_L4_DERIVED_DATA_DIR,
@@ -140,6 +140,246 @@ function sanitizeFilenameToken(value) {
   return String(value).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'l4'
 }
 
+function stripTrailingParens(name) {
+  return String(name ?? '').replace(/\(\)$/, '').trim()
+}
+
+function collectXcresultFailureMessages(node, out = []) {
+  if (!node || typeof node !== 'object') return out
+  const nodeType = String(node.nodeType ?? '')
+  if (nodeType === 'Failure Message' || nodeType === 'Assertion Failure') {
+    const compact = String(node.name ?? '').trim()
+    if (compact) {
+      const isUITimeout = compact.includes('UI_TIMEOUT:')
+      const issue = {
+        issueType: isUITimeout ? 'uiTimeout' : 'assertionFailure',
+        isFailure: true,
+        compactDescription: compact,
+      }
+      if (node.sourceLocation?.filePath) {
+        issue.file = String(node.sourceLocation.filePath)
+      }
+      if (Number.isFinite(node.sourceLocation?.lineNumber)) {
+        issue.line = Number(node.sourceLocation.lineNumber)
+      }
+      out.push(issue)
+    }
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      collectXcresultFailureMessages(child, out)
+    }
+  }
+  return out
+}
+
+export function parseXcresultTestResults(xcresultTestsJson, { targetName = DEFAULT_L4_TARGET } = {}) {
+  const events = []
+  const rootNodes = Array.isArray(xcresultTestsJson?.testNodes) ? xcresultTestsJson.testNodes : []
+  const nowIso = new Date().toISOString()
+
+  function walk(node, ctx) {
+    if (!node || typeof node !== 'object') return
+    const nodeType = String(node.nodeType ?? '')
+    let nextTarget = ctx.target
+    let nextSuite = ctx.suite
+
+    if (nodeType === 'UI test bundle' || nodeType === 'Unit test bundle') {
+      if (node.name) nextTarget = String(node.name)
+    } else if (nodeType === 'Test Suite') {
+      if (node.name) nextSuite = String(node.name)
+    } else if (nodeType === 'Test Case') {
+      const rawIdentifier = String(node.nodeIdentifier ?? '')
+      const idParts = rawIdentifier.split('/').filter(Boolean)
+      const container = nextSuite || (idParts.length >= 2 ? idParts[0] : '')
+      const methodName = stripTrailingParens(node.name || idParts[idParts.length - 1] || '')
+      if (!container || !methodName) return
+
+      const resolvedTarget = nextTarget || targetName || DEFAULT_L4_TARGET
+      const suiteId = `xcuitest:${resolvedTarget}`
+      const xcuitestIdentifier = `${resolvedTarget}/${container}/${methodName}`
+      const resultStr = String(node.result ?? '').trim().toLowerCase()
+      let outcome = null
+      if (resultStr === 'passed' || resultStr === 'expected failure') {
+        outcome = 'passed'
+      } else if (resultStr === 'failed') {
+        outcome = 'failed'
+      } else if (resultStr === 'skipped') {
+        outcome = 'skipped'
+      }
+
+      const durationMs = Math.round((Number(node.durationInSeconds) || 0) * 1000)
+      events.push({
+        type: 'case_start',
+        timestamp: nowIso,
+        suite: suiteId,
+        target: resolvedTarget,
+        container,
+        name: methodName,
+        xcuitestIdentifier,
+      })
+
+      const rawIssues = collectXcresultFailureMessages(node, [])
+      const issues = rawIssues.map(issue => ({
+        type: 'case_issue',
+        timestamp: nowIso,
+        suite: suiteId,
+        target: resolvedTarget,
+        container,
+        name: methodName,
+        xcuitestIdentifier,
+        ...issue,
+      }))
+      for (const issue of issues) {
+        events.push(issue)
+      }
+
+      if (outcome) {
+        events.push({
+          type: 'case_finish',
+          timestamp: nowIso,
+          suite: suiteId,
+          target: resolvedTarget,
+          container,
+          name: methodName,
+          xcuitestIdentifier,
+          outcome,
+          durationMs,
+          hasBeenSkipped: outcome === 'skipped',
+          skipCount: outcome === 'skipped' ? 1 : 0,
+          failureCount: outcome === 'failed' ? Math.max(1, issues.length) : 0,
+          unexpectedExceptionCount: 0,
+          issues,
+        })
+      }
+      return
+    }
+
+    if (Array.isArray(node.children)) {
+      for (const child of node.children) {
+        walk(child, { target: nextTarget, suite: nextSuite })
+      }
+    }
+  }
+
+  for (const node of rootNodes) {
+    walk(node, { target: targetName || DEFAULT_L4_TARGET, suite: null })
+  }
+  return events
+}
+
+async function exportXcresultTestWindowScreenshots({
+  xcresultAbs,
+  artifactsDirAbs,
+  targetName,
+  xcrunBin,
+  cwd,
+}) {
+  const exportDir = await mkdtemp(join(tmpdir(), 'agentdeck-l4-attachments-'))
+  try {
+    const res = await spawnCapture(
+      xcrunBin,
+      ['xcresulttool', 'export', 'attachments', '--path', xcresultAbs, '--output-path', exportDir],
+      { cwd, env: process.env, quiet: true },
+    )
+    if (res.spawnError || res.exitCode !== 0) return []
+    const manifestPath = join(exportDir, 'manifest.json')
+    let entries
+    try {
+      entries = JSON.parse(await readFile(manifestPath, 'utf8'))
+    } catch {
+      return []
+    }
+    if (!Array.isArray(entries)) return []
+
+    const screenshotsDir = join(artifactsDirAbs, 'screenshots')
+    await mkdir(screenshotsDir, { recursive: true })
+    const events = []
+    const nowIso = new Date().toISOString()
+    const resolvedTarget = targetName || DEFAULT_L4_TARGET
+
+    for (const entry of entries) {
+      const testId = String(entry?.testIdentifier ?? '')
+      const parts = testId.split('/').filter(Boolean)
+      if (parts.length < 2) continue
+      const container = parts[parts.length - 2]
+      const methodName = stripTrailingParens(parts[parts.length - 1])
+      if (!container || !methodName) continue
+      const xcuitestIdentifier = `${resolvedTarget}/${container}/${methodName}`
+
+      for (const att of entry?.attachments ?? []) {
+        const suggested = String(att?.suggestedHumanReadableName ?? '')
+        const exported = String(att?.exportedFileName ?? '')
+        if (!exported || !/^test-window-.*\.png$/i.test(suggested)) continue
+        const stepMatch = suggested.match(/^test-window-(.+?)_\d+_[0-9A-Fa-f-]+\.png$/i)
+        const step = sanitizeFilenameToken(stepMatch ? stepMatch[1] : suggested.replace(/^test-window-|\.png$/gi, ''))
+        const destName = `${sanitizeFilenameToken(`${container}-${methodName}`)}-${step}.png`
+        const destPath = join(screenshotsDir, destName)
+        try {
+          await copyFile(join(exportDir, basename(exported)), destPath)
+          events.push({
+            type: 'case_screenshot',
+            timestamp: nowIso,
+            suite: `xcuitest:${resolvedTarget}`,
+            target: resolvedTarget,
+            container,
+            name: methodName,
+            xcuitestIdentifier,
+            step,
+            path: destPath,
+            scope: 'test_window_only',
+          })
+        } catch {
+          // Best-effort screenshot extraction
+        }
+      }
+    }
+    return events
+  } finally {
+    await rm(exportDir, { recursive: true, force: true })
+  }
+}
+
+async function readEventsWithXcresultFallback({
+  eventsPath,
+  xcresultAbs,
+  artifactsDirAbs,
+  targetName,
+  xcrunBin,
+  cwd,
+  spawnError,
+}) {
+  const ndjsonEvents = await readNdjsonEvents(eventsPath)
+  if (ndjsonEvents.length > 0 || spawnError || !xcresultAbs) {
+    return ndjsonEvents
+  }
+  const res = await spawnCapture(
+    xcrunBin,
+    ['xcresulttool', 'get', 'test-results', 'tests', '--path', xcresultAbs],
+    { cwd, env: process.env, quiet: true },
+  )
+  if (res.spawnError || res.exitCode !== 0 || !res.stdout.trim()) {
+    return []
+  }
+  let parsed
+  try {
+    parsed = JSON.parse(res.stdout)
+  } catch {
+    return []
+  }
+  const events = parseXcresultTestResults(parsed, { targetName })
+  if (events.length === 0) return []
+
+  const screenshotEvents = await exportXcresultTestWindowScreenshots({
+    xcresultAbs,
+    artifactsDirAbs,
+    targetName,
+    xcrunBin,
+    cwd,
+  })
+  return [...events, ...screenshotEvents]
+}
+
 export async function runL4Suite({
   suite,
   manifest,
@@ -147,6 +387,7 @@ export async function runL4Suite({
   filter,
   scenario = null,
   xcodebuildBin = 'xcodebuild',
+  xcrunBin = 'xcrun',
   quiet = false,
   maxUiRetries = 1,
   xcresultDir = DEFAULT_L4_XCRESULT_DIR,
@@ -223,7 +464,15 @@ export async function runL4Suite({
         quiet,
       },
     )
-    const primaryEvents = await readNdjsonEvents(eventsPath)
+    const primaryEvents = await readEventsWithXcresultFallback({
+      eventsPath,
+      xcresultAbs: primaryXcresultAbs,
+      artifactsDirAbs,
+      targetName: suite.target ?? DEFAULT_L4_TARGET,
+      xcrunBin,
+      cwd,
+      spawnError: primaryRun.spawnError,
+    })
     const primaryXcresultRel = toPosixRelative(cwd, primaryXcresultAbs)
 
     const primaryEnvError = detectUITestingEnvironmentError(primaryRun, primaryEvents)
@@ -275,7 +524,15 @@ export async function runL4Suite({
               quiet,
             },
           )
-          const retryEvents = await readNdjsonEvents(retryEventsPath)
+          const retryEvents = await readEventsWithXcresultFallback({
+            eventsPath: retryEventsPath,
+            xcresultAbs: retryXcresultAbs,
+            artifactsDirAbs,
+            targetName: suite.target ?? DEFAULT_L4_TARGET,
+            xcrunBin,
+            cwd,
+            spawnError: retryRun.spawnError,
+          })
           const retryXcresultRel = toPosixRelative(cwd, retryXcresultAbs)
           if (!retryRun.spawnError) {
             xcresultPaths.push(retryXcresultRel)
