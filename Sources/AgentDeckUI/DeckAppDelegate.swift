@@ -302,12 +302,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
                     self.deckUI.newMode = false
                     self.openMainWindow()
                 },
-                prepareCommand: { [weak self] targetSession, prompt in
-                    guard let self, let appSession = self.session else { return }
-                    self.deckUI.newMode = false
-                    appSession.store.prepareSend(to: targetSession, prompt: prompt)
-                    self.openMainWindow()
-                },
                 openSettings: { [weak self] pane, entryID in
                     self?.openSettings(pane: pane, highlight: entryID)
                 },

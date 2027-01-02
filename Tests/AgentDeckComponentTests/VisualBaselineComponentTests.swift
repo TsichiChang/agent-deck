@@ -660,7 +660,6 @@ final class VisualBaselineComponentTests: XCTestCase {
                         updater: updater,
                         onOpenDashboard: { openedDashboardCount += 1 },
                         onInspectSession: { _ in },
-                        onPrepareCommand: { _, _ in },
                         onOpenSettings: { _, _ in openedSettingsCount += 1 },
                         onDismissIfUnpinned: {},
                         onQuit: {}

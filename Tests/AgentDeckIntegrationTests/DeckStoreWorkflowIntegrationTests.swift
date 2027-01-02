@@ -1536,7 +1536,7 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         _ = MenuBarPopoverView(
             store: store, visibility: visibility, permissions: permissions,
             interaction: popoverInteraction, updater: updater,
-            onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+            onOpenDashboard: {}, onInspectSession: { _ in },
             onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
         )
         _ = SettingsWindowView(

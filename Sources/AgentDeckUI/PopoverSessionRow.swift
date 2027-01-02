@@ -19,16 +19,12 @@ struct PopoverSessionRow: View {
     var harnessLabelWidth: CGFloat? = nil
     let emphasized: Bool
     let focused: Bool
-    let drawerOpen: Bool
-    let canSendCommand: Bool
     let onOpenSession: () -> Void
-    let onToggleQuickCommands: () -> Void
     let onInspect: () -> Void
     let onToggleFavorite: () -> Void
     var onPinSessionAnchor: () -> Void = {}
 
     @State private var hovered = false
-    @State private var cmdHovered = false
 
     private var session: DeckSession { item.session }
     private var anchorLabels: [String] { item.anchorLabels }
@@ -38,57 +34,27 @@ struct PopoverSessionRow: View {
         DeckSessionSignal(session: session, mutedTextColor: DeckPalette.textTertiary)
     }
 
-    private var showQuickCommandTrigger: Bool {
-        canSendCommand && (hovered || focused || drawerOpen)
-    }
-
     private var signalDotColor: Color { signal.dotColor }
     private var statusText: String { signal.compactLabel }
     private var statusTextColor: Color { signal.textColor }
 
     var body: some View {
-        HStack(spacing: 7) {
-            Button(action: onOpenSession) {
-                HStack(spacing: 8) {
-                    harnessIndicator
+        Button(action: onOpenSession) {
+            HStack(spacing: 8) {
+                harnessIndicator
 
-                    rowContent
-                }
-                .contentShape(Rectangle())
+                rowContent
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier(DeckAccessibilityID.popoverSessionRow(session.id))
-            .accessibilityValue(focused ? "已选中" : "未选中")
-            .help(
-                session.host.supportsJump
-                    ? item.sessionHelp
-                    : "\(item.sessionHelp) · 仅可查看状态"
-            )
-
-            if showQuickCommandTrigger {
-                DeckIconButton(
-                    accessibilityLabel: drawerOpen
-                        ? "收起「\(session.title)」快捷命令"
-                        : "向「\(session.title)」发送快捷命令",
-                    help: drawerOpen ? "收起快捷命令（Esc）" : "发送快捷命令（⌘K）",
-                    focusCornerRadius: 6,
-                    onHoverChanged: { cmdHovered = $0 },
-                    action: onToggleQuickCommands
-                ) {
-                    Image(systemName: drawerOpen ? "chevron.up" : "paperplane")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle((drawerOpen || cmdHovered) ? DeckPalette.accent : DeckPalette.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .background(
-                            (drawerOpen || cmdHovered)
-                                ? DeckPalette.accentSoft
-                                : (scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)),
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        )
-                }
-                .transition(.opacity)
-            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(DeckAccessibilityID.popoverSessionRow(session.id))
+        .accessibilityValue(focused ? "已选中" : "未选中")
+        .help(
+            session.host.supportsJump
+                ? item.sessionHelp
+                : "\(item.sessionHelp) · 仅可查看状态"
+        )
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
         .background(
@@ -123,9 +89,6 @@ struct PopoverSessionRow: View {
                 Button("在 \(session.host.shortLabel) 中打开", action: onOpenSession)
             } else {
                 Button("\(session.host.displayName) 仅可查看状态", action: {}).disabled(true)
-            }
-            if canSendCommand {
-                Button("发送快捷命令…", action: onToggleQuickCommands)
             }
             Button("在控制台查看", action: onInspect)
             Divider()

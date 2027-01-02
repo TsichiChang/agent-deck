@@ -275,7 +275,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
         package let openWelcome: () -> Void
         package let openQuickSwitcher: () -> Void
         package let inspectSession: (DeckSession) -> Void
-        package let prepareCommand: (DeckSession, String) -> Void
         package let openSettings: (SettingsPane?, String?) -> Void
         package let openUpdates: (Bool) -> Void
         package let quit: () -> Void
@@ -285,7 +284,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
             openWelcome: @escaping () -> Void = {},
             openQuickSwitcher: @escaping () -> Void,
             inspectSession: @escaping (DeckSession) -> Void,
-            prepareCommand: @escaping (DeckSession, String) -> Void,
             openSettings: @escaping (SettingsPane?, String?) -> Void,
             openUpdates: @escaping (Bool) -> Void,
             quit: @escaping () -> Void
@@ -294,7 +292,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
             self.openWelcome = openWelcome
             self.openQuickSwitcher = openQuickSwitcher
             self.inspectSession = inspectSession
-            self.prepareCommand = prepareCommand
             self.openSettings = openSettings
             self.openUpdates = openUpdates
             self.quit = quit
@@ -548,10 +545,6 @@ package final class MenuBarController: NSObject, DisplaySurface {
                 self?.closePanel()
                 self?.actions.inspectSession(session)
             },
-            onPrepareCommand: { [weak self] session, prompt in
-                self?.closePanel()
-                self?.actions.prepareCommand(session, prompt)
-            },
             onOpenSettings: { [weak self] pane, entryID in
                 self?.closePanel()
                 self?.actions.openSettings(pane, entryID)
@@ -655,21 +648,17 @@ package final class MenuBarController: NSObject, DisplaySurface {
                 if event.type == .keyDown {
                     // Never hijack keystrokes destined for Dashboard or Settings when the popover is pinned.
                     guard let panel = self.panelHost.panel, event.window === panel else { return event }
-                    let isEditingText = (panel.firstResponder is NSTextView)
                     let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-                    // Escape: layered dismissal (drawer -> filter -> popover)
+                    // Escape: layered dismissal (filter -> popover)
                     if event.keyCode == 53 {
-                        if isEditingText {
-                            panel.makeFirstResponder(nil)
-                        }
                         if !self.interaction.handleEscape() {
                             self.closePanel()
                         }
                         return nil
                     }
 
-                    // Command shortcuts always work (even while editing)
+                    // Command shortcuts
                     if mods.contains(.command) {
                         switch event.charactersIgnoringModifiers?.lowercased() {
                         case ",":
@@ -689,24 +678,9 @@ package final class MenuBarController: NSObject, DisplaySurface {
                         case "p":
                             self.interaction.isPinned.toggle()
                             return nil
-                        case "k":
-                            if let target = self.interaction.focusedSession(in: self.store),
-                               self.store.canSendHostAction(to: target) {
-                                self.interaction.toggleQuickCommands(for: target.id)
-                                return nil
-                            }
                         default:
                             if event.keyCode == 36 || event.keyCode == 76 { // Cmd+Return
-                                if isEditingText,
-                                   let sessionID = self.interaction.quickCommandSessionID,
-                                   let session = self.interaction.snapshot.sessions.first(where: { $0.id == sessionID }) {
-                                    let prompt = self.interaction.quickPromptText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !prompt.isEmpty {
-                                        self.closePanel()
-                                        self.actions.prepareCommand(session, prompt)
-                                        return nil
-                                    }
-                                } else if let target = self.interaction.focusedSession(in: self.store) {
+                                if let target = self.interaction.focusedSession(in: self.store) {
                                     self.closePanel()
                                     self.actions.inspectSession(target)
                                     return nil
@@ -715,8 +689,8 @@ package final class MenuBarController: NSObject, DisplaySurface {
                         }
                     }
 
-                    // Navigation shortcuts only when NOT actively typing in the quick-prompt field
-                    if !isEditingText && !mods.contains(.command) && !mods.contains(.option) {
+                    // Navigation shortcuts
+                    if !mods.contains(.command) && !mods.contains(.option) {
                         switch event.keyCode {
                         case 125: // Down Arrow
                             self.interaction.moveFocus(by: 1, store: self.store)
@@ -732,14 +706,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
                             }
                         case 48: // Tab cycles filter pills
                             self.interaction.filter = self.interaction.filter.next
-                            self.interaction.quickCommandSessionID = nil
                             return nil
-                        case 49: // Space toggles quick commands on focused T3 session
-                            if let target = self.interaction.focusedSession(in: self.store),
-                               self.store.canSendHostAction(to: target) {
-                                self.interaction.toggleQuickCommands(for: target.id)
-                                return nil
-                            }
                         default:
                             if mods.contains(.control), let ch = event.charactersIgnoringModifiers?.lowercased() {
                                 if ch == "n" {

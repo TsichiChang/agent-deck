@@ -21,7 +21,7 @@ final class MacLightTrialComponentTests: XCTestCase {
         let menu = MenuBarController(
             store: settings.store, permissions: settings.permissions, updater: settings.updater,
             actions: .init(
-                openDashboard: {}, openQuickSwitcher: {}, inspectSession: { _ in }, prepareCommand: { _, _ in },
+                openDashboard: {}, openQuickSwitcher: {}, inspectSession: { _ in },
                 openSettings: { _, _ in }, openUpdates: { _ in }, quit: {}
             ),
             lightBar: fixture.controller

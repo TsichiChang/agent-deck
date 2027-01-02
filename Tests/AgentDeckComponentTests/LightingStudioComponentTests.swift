@@ -461,7 +461,6 @@ final class LightingStudioComponentTests: XCTestCase {
                 updater: updater,
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}

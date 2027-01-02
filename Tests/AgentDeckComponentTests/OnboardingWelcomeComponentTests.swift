@@ -1064,7 +1064,6 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
                 updater: OnboardingSettingsTestFactories.makeInertUpdater(),
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
