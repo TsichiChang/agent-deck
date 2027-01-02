@@ -87,18 +87,6 @@ public enum DeckAccessibilityID {
     public static let dashboardInspectorWorkspacePath = "dashboard.inspector.workspacePath"
     public static let dashboardInspectorCalloutDetail = "dashboard.inspector.calloutDetail"
 
-    public static let inspectorDraftEditor = "dashboard.inspector.draftEditor"
-    public static let inspectorDraftTargetHint = "dashboard.inspector.draftTargetHint"
-    public static let inspectorClearDraftButton = "dashboard.inspector.clearDraftButton"
-    public static let inspectorSendButton = "dashboard.inspector.sendButton"
-
-    public static let confirmationSheet = "confirmation.sheet"
-    public static let confirmationTargetProject = "confirmation.targetProject"
-    public static let confirmationTargetTitle = "confirmation.targetTitle"
-    public static let confirmationPrompt = "confirmation.prompt"
-    public static let confirmationCancelButton = "confirmation.cancelButton"
-    public static let confirmationConfirmButton = "confirmation.confirmButton"
-
     public static let dashboardToastMessage = "dashboard.toast.message"
     public static let dashboardToastRetryButton = "dashboard.toast.retryButton"
     public static let dashboardToastDismissButton = "dashboard.toast.dismissButton"

@@ -125,16 +125,14 @@
               "harness": "dsh",
               "displayState": "idle",
               "hostKind": "observer",
-              "supportsJump": false,
-              "supportsHostActions": false
+              "supportsJump": false
             },
             {
               "sessionId": "dsh-desktop:shared-sess-01",
               "harness": "dsh-desktop",
               "displayState": "idle",
               "hostKind": "observer",
-              "supportsJump": false,
-              "supportsHostActions": false
+              "supportsJump": false
             }
           ]
         }

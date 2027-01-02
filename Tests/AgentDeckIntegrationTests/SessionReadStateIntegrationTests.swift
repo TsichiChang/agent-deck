@@ -410,7 +410,6 @@ final class SessionReadStateIntegrationTests: XCTestCase {
             let lostAt = "2026-12-21T07:02:00Z"
             restarted.ingestSnapshot(.init(capturedAt: lostAt, sessions: []))
             XCTAssertFalse(restarted.sessions.contains(where: \.isAlive))
-            XCTAssertFalse(restarted.canUseQuickCommandsOnSelection)
             restarted.flushPersistence()
             var lost = SessionMonitorTestSupport.aggregate(id: id, harness: .codex, state: .stale, reason: "process_lost",
                                              cwd: "/tmp/alpha", title: "Private task", updatedAt: lostAt,
@@ -471,7 +470,6 @@ final class SessionReadStateIntegrationTests: XCTestCase {
         reopened.ingestSnapshot(.init(capturedAt: "2026-12-21T19:00:00Z", sessions: []))
         reopened.flushPersistence()
         XCTAssertFalse(reopened.sessions.contains(where: \.isAlive))
-        XCTAssertFalse(reopened.canUseQuickCommandsOnSelection)
         let records = local.loadRecords()
         let noon = try XCTUnwrap(DeckSession.parseISO8601("2026-12-21T19:00:00Z"))
         let saved = try XCTUnwrap(records["t3:t3-fork"]?.pendingResult(at: noon))
@@ -1625,7 +1623,6 @@ final class SessionReadStateIntegrationTests: XCTestCase {
         XCTAssertEqual(store.surfaceSnapshot.unseenFinishedCount, 0)
         XCTAssertNil(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).lightBar)
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .idle)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         store.ingestSnapshot(completed)
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertTrue(alerts.isEmpty)
@@ -2141,7 +2138,6 @@ extension SessionReadStateIntegrationTests {
         await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(store.attentionQueue.map(\.id), ["t3:t3-top-claude"])
         XCTAssertEqual(store.dashboardSurface.items.map(\.id), ["t3:t3-top-claude"])
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         store.flushPersistence()
 
         try visit("invalid")
@@ -2283,7 +2279,6 @@ extension SessionReadStateIntegrationTests {
         try execute("UPDATE inbox_items SET read_at=1797836401000", at: paths.desktopDBPath)
         await SessionMonitorTestSupport.waitUntil { store.finishedCount == 0 }
         XCTAssertEqual(store.sessions.map(\.id), [error.sessionId])
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: store.preferences.lighting), .error)
         store.flushPersistence()
         var alerts = [String]()

@@ -11,41 +11,18 @@ import Foundation
 public final class DeckPreferencesSlice: ObservableObject {
     @Published public private(set) var preferences: DeckPreferences
 
-    // Only failed fields are kept. They must never become the source for a Host Action.
-    package struct UnsavedCommand {
-        package var title: String?
-        package var prompt: String?
-        package var message: String
-    }
     package enum Editor { case macMenuBar, made90, sessionColors }
     enum WriteSource: Equatable {
-        case background, command(UUID), resetCommands, hotkey(DeckHotkeyTarget), editor(Editor)
+        case background, hotkey(DeckHotkeyTarget), editor(Editor)
     }
 
     @Published package private(set) var rejectedEdits: [Editor: String] = [:]
     @Published package internal(set) var backgroundWriteFailure: String?
-    @Published package private(set) var unsavedCommands: [UUID: UnsavedCommand] = [:]
 
     /// Track the rejected value and the corresponding banner together, including retries.
     func recordEdit(_ edit: PreferenceEdit, failure: String?) -> WriteSource? {
         let source: WriteSource
         switch edit {
-        case .resetCommands, .applyProfile:
-            if failure == nil { unsavedCommands.removeAll() }
-            source = .resetCommands
-        case .commandTitle(let id, let text), .commandPrompt(let id, let text):
-            guard preferences.commands.contains(where: { $0.id == id }) else { return nil }
-            if failure != nil || unsavedCommands[id] != nil {
-                var draft = unsavedCommands[id] ?? UnsavedCommand(message: "")
-                if let failure { draft.message = failure }
-                if case .commandTitle = edit {
-                    draft.title = failure == nil ? nil : text
-                } else {
-                    draft.prompt = failure == nil ? nil : text
-                }
-                unsavedCommands[id] = draft.title == nil && draft.prompt == nil ? nil : draft
-            }
-            source = .command(id)
         case .setHotkey(let target, _, _):
             source = .hotkey(target)
         case .sessionColor, .syncKeyColors, .resetColors:
@@ -123,67 +100,11 @@ public final class DeckPreferencesSlice: ObservableObject {
     }
 }
 
-/// Read-only slice for `CommandGate` draft/send confirmation state and recent dispatched actions.
-@MainActor
-public final class CommandGateSlice: ObservableObject {
-    @Published public private(set) var intent: ActionIntent?
-    @Published public private(set) var isSending: Bool
-    @Published public private(set) var enabledActionHosts: Set<DeckHostKind>
-    @Published public private(set) var canUseQuickCommandsOnSelection: Bool
-    @Published public private(set) var recentActions: [CommandActionRecord]
-    @Published public private(set) var lastDeliveredAction: ActionIntent?
-
-    init(
-        intent: ActionIntent? = nil,
-        isSending: Bool = false,
-        enabledActionHosts: Set<DeckHostKind> = [],
-        canUseQuickCommandsOnSelection: Bool = false,
-        recentActions: [CommandActionRecord] = [],
-        lastDeliveredAction: ActionIntent? = nil
-    ) {
-        self.intent = intent
-        self.isSending = isSending
-        self.enabledActionHosts = enabledActionHosts
-        self.canUseQuickCommandsOnSelection = canUseQuickCommandsOnSelection
-        self.recentActions = recentActions
-        self.lastDeliveredAction = lastDeliveredAction
-    }
-
-    func update(
-        intent: ActionIntent?,
-        isSending: Bool,
-        enabledActionHosts: Set<DeckHostKind>,
-        canUseQuickCommandsOnSelection: Bool,
-        recentActions: [CommandActionRecord],
-        lastDeliveredAction: ActionIntent? = nil
-    ) {
-        if self.intent?.id != intent?.id {
-            self.intent = intent
-        }
-        if self.isSending != isSending {
-            self.isSending = isSending
-        }
-        if self.enabledActionHosts != enabledActionHosts {
-            self.enabledActionHosts = enabledActionHosts
-        }
-        if self.canUseQuickCommandsOnSelection != canUseQuickCommandsOnSelection {
-            self.canUseQuickCommandsOnSelection = canUseQuickCommandsOnSelection
-        }
-        if self.recentActions != recentActions {
-            self.recentActions = recentActions
-        }
-        if self.lastDeliveredAction?.id != lastDeliveredAction?.id {
-            self.lastDeliveredAction = lastDeliveredAction
-        }
-    }
-}
-
 /// Read-only slice for transient user-facing banner, hotkey, and ambient hardware feedback strings.
 @MainActor
 public final class FeedbackBannerSlice: ObservableObject {
     @Published public private(set) var message: String?
     @Published public internal(set) var retrySessionID: String?
-    @Published public internal(set) var retryActionIntent: ActionIntent?
     @Published public private(set) var hotkeyMessage: String?
     @Published public internal(set) var hotkeyRegistrationFailure: String?
     @Published public private(set) var ambientMessage: String
@@ -200,7 +121,6 @@ public final class FeedbackBannerSlice: ObservableObject {
 
     func update(message: String?) {
         if retrySessionID != nil { retrySessionID = nil }
-        if retryActionIntent != nil { retryActionIntent = nil }
         if self.message != message {
             self.message = message
         }

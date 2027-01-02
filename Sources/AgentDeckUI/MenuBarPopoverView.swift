@@ -21,14 +21,7 @@ public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
     public let tapAction: TapAction
 
     public init(preferences: DeckPreferences, isT3Enabled: Bool, registrationFailure: String? = nil) {
-        let count = preferences.configuredShortcuts(includeT3: isT3Enabled).count { target, _ in
-            switch target {
-            case .attentionQueue, .quickSwitcher, .toggleDashboard, .anchor, .t3Sidebar:
-                return true
-            case .t3HostCommand:
-                return false
-            }
-        }
+        let count = preferences.configuredShortcuts(includeT3: isT3Enabled).count
         self.configuredBindingCount = count
         self.tapAction = count == 0 ? .openHotkeySettings : .toggleGlobalHotkeys(nextEnabled: !preferences.globalHotkeys)
         let action = preferences.globalHotkeys ? "关闭全局快捷键" : "开启全局快捷键"
@@ -319,7 +312,7 @@ struct MenuBarPopoverView: View {
                     icon: "arrow.clockwise",
                     help: refreshTooltip
                 ) {
-                    store.input(.refresh)
+                    store.refresh()
                 }
             }
         }
@@ -542,7 +535,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Button("重试") { store.input(.refresh) }
+                    Button("重试") { store.refresh() }
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                         .buttonStyle(.plain)
@@ -733,7 +726,7 @@ struct MenuBarPopoverView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 7) {
-                Button("刷新") { store.input(.refresh) }
+                Button("刷新") { store.refresh() }
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 Button(presentation.primaryButtonTitle) { onOpenSettings(presentation.primaryButtonTarget, nil) }
                     .buttonStyle(DeckProminentButtonStyle(compact: true))

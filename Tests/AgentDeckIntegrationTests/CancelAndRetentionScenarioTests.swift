@@ -368,7 +368,6 @@ final class CancelAndRetentionScenarioTests: XCTestCase {
         for retained in store.sessions {
             XCTAssertTrue(retained.isRetainedReminder)
             XCTAssertFalse(retained.isMonitoringAvailable)
-            XCTAssertFalse(store.canSendHostAction(to: retained))
         }
 
         // Accepting retained 待验收 removes its reminder & card immediately

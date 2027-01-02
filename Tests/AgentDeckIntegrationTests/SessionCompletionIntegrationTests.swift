@@ -62,10 +62,8 @@ final class SessionCompletionIntegrationTests: XCTestCase {
         XCTAssertEqual(menu.unknown, 0)
         XCTAssertEqual(menu.lightBar?.rule, preferences.menuBarLighting.rule(for: .finished))
         XCTAssertEqual(store.surfaceSnapshot.ambientActivity.highestPriority(in: preferences.lighting), .finished)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
 
         store.acknowledgeSession(pending)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         for row in [nil, lost, scan, done] {
             if let row { ingest(row) }
             let accepted = try XCTUnwrap(store.dashboardSurface.items.first?.session)

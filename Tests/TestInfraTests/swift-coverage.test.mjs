@@ -172,7 +172,7 @@ test('classifies core business vs pure layout, generated code, dependencies, and
     moduleId: 'AgentDeckUI-business',
     moduleName: 'AgentDeckUI (business)',
   })
-  assert.deepEqual(classifySwiftFile('Sources/AgentDeckUI/CommandConfirmationPanelController.swift', scopeConfig), {
+  assert.deepEqual(classifySwiftFile('Sources/AgentDeckUI/SettingsWindowController.swift', scopeConfig), {
     category: 'core_business',
     moduleId: 'AgentDeckUI-business',
     moduleName: 'AgentDeckUI (business)',

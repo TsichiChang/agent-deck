@@ -435,7 +435,7 @@ private enum CodexNativeL2Replay {
                let target = store.sessions.first(where: { $0.id == targetID }),
                target.isStale {
                 store.selectSession(target.id, acknowledge: false)
-                quickCommandsAllowedWhenStale = store.canUseQuickCommandsOnSelection
+                quickCommandsAllowedWhenStale = target.isMonitoringAvailable
             }
 
             lightingPriorityByStep[step.stepId] = store.surfaceSnapshot.ambientActivity

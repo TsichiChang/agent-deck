@@ -716,7 +716,6 @@ public enum DeckHotkeyTarget: Hashable, Sendable, Identifiable {
     case toggleDashboard
     case anchor(UUID)
     case t3Sidebar(digit: Int)
-    case t3HostCommand(UUID)
 
     public var id: String {
         switch self {
@@ -725,13 +724,12 @@ public enum DeckHotkeyTarget: Hashable, Sendable, Identifiable {
         case .toggleDashboard: "toggle-dashboard"
         case .anchor(let id): "anchor:\(id.uuidString)"
         case .t3Sidebar(digit: let digit): "t3-sidebar:\(digit)"
-        case .t3HostCommand(let id): "t3-command:\(id.uuidString)"
         }
     }
 
     public var requiresT3Integration: Bool {
         switch self {
-        case .t3Sidebar, .t3HostCommand:
+        case .t3Sidebar:
             true
         case .attentionQueue, .quickSwitcher, .toggleDashboard, .anchor:
             false
@@ -747,7 +745,6 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
     public var quickSwitcher: HotkeyShortcut?
     public var toggleDashboard: HotkeyShortcut?
     public var t3Sidebar: [Int: HotkeyShortcut]
-    public var t3Commands: [UUID: HotkeyShortcut]
 
     public var attentionQueueIndicatorKey: DeckKeyCode? {
         get { attentionQueueIndicatorMode.explicitKey }
@@ -767,7 +764,6 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
         case quickSwitcher
         case toggleDashboard
         case t3Sidebar
-        case t3Commands
     }
 
     public init(
@@ -776,8 +772,7 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
         attentionQueueIndicatorMode: DeckKeyIndicatorMode? = nil,
         quickSwitcher: HotkeyShortcut? = nil,
         toggleDashboard: HotkeyShortcut? = nil,
-        t3Sidebar: [Int: HotkeyShortcut] = [:],
-        t3Commands: [UUID: HotkeyShortcut] = [:]
+        t3Sidebar: [Int: HotkeyShortcut] = [:]
     ) {
         self.attentionQueue = attentionQueue
         if let attentionQueueIndicatorMode {
@@ -790,7 +785,6 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
         self.quickSwitcher = quickSwitcher
         self.toggleDashboard = toggleDashboard
         self.t3Sidebar = t3Sidebar.filter { (1...9).contains($0.key) }
-        self.t3Commands = t3Commands
     }
 
     public init(from decoder: Decoder) throws {
@@ -816,15 +810,6 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
             }
         }
         t3Sidebar = parsedSidebar
-
-        let rawCommands = try container.decodeIfPresent([String: HotkeyShortcut].self, forKey: .t3Commands) ?? [:]
-        var parsedCommands: [UUID: HotkeyShortcut] = [:]
-        for (rawID, shortcut) in rawCommands {
-            if let id = UUID(uuidString: rawID) {
-                parsedCommands[id] = shortcut
-            }
-        }
-        t3Commands = parsedCommands
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -847,12 +832,6 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
             encodedSidebar[String(digit)] = shortcut
         }
         try container.encode(encodedSidebar, forKey: .t3Sidebar)
-
-        var encodedCommands: [String: HotkeyShortcut] = [:]
-        for (id, shortcut) in t3Commands {
-            encodedCommands[id.uuidString] = shortcut
-        }
-        try container.encode(encodedCommands, forKey: .t3Commands)
     }
 
     public var isEmpty: Bool {
@@ -860,7 +839,6 @@ public struct DeckHotkeyBindings: Codable, Equatable, Sendable {
             && quickSwitcher == nil
             && toggleDashboard == nil
             && t3Sidebar.isEmpty
-            && t3Commands.isEmpty
     }
 
     public var hasAnyT3SidebarShortcut: Bool {

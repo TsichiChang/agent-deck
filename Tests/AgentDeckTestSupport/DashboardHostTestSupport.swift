@@ -672,40 +672,6 @@ package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Send
     package func snapshotOpenedWorkspaces() -> [(path: String, host: DeckHostKind)] { lock.withLock { openedWorkspaces } }
 }
 
-package final class RecordingHostActionPerformer: HostActionPerforming, @unchecked Sendable {
-    package let hostKind: DeckHostKind
-    private let lock = NSLock()
-    private var _isAvailable: Bool
-    private var performedIntents: [ActionIntent] = []
-
-    package init(hostKind: DeckHostKind = .t3, isAvailable: Bool = true) {
-        self.hostKind = hostKind
-        self._isAvailable = isAvailable
-    }
-
-    package var isActionAvailable: Bool {
-        lock.withLock { _isAvailable }
-    }
-
-    package func setAvailable(_ value: Bool) {
-        lock.withLock { _isAvailable = value }
-    }
-
-    package func snapshotPerformedIntents() -> [ActionIntent] {
-        lock.withLock { performedIntents }
-    }
-
-    package func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt {
-        lock.withLock { performedIntents.append(intent) }
-        let targetID: String?
-        switch intent.target {
-        case .existing(let sessionID, _, _): targetID = sessionID
-        case .new: targetID = "t3-created-\(intent.id.uuidString.prefix(6))"
-        }
-        return HostActionReceipt(hostKind: hostKind, targetSessionId: targetID, delivery: "dispatched")
-    }
-}
-
 package final class RecordingMonitorStream: AgentMonitorStreaming, @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: AsyncStream<AgentMonitorStreamEvent>.Continuation?

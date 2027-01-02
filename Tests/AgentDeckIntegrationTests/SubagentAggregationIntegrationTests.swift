@@ -576,7 +576,7 @@ final class SubagentAggregationIntegrationTests: XCTestCase {
             store.ingestSnapshot(.init(capturedAt: child.updatedAt, sessions: [lost, child]))
             XCTAssertEqual(store.sessions.map(\.id), ["t3:t3-main"])
             XCTAssertEqual(store.selection?.displayState, state)
-            XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+            XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
             XCTAssertEqual(store.finishedCount, 0)
         }
         XCTAssertEqual(store.selection?.stateSince, done.updatedAt)

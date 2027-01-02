@@ -165,7 +165,7 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
         store.ingestSnapshot(.init(capturedAt: done.updatedAt, sessions: [done]))
         store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
         store.selectSession("t3:fork", acknowledge: false)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
         XCTAssertEqual(store.attentionQueue.map(\.stateSince), [done.updatedAt])
         XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
 
@@ -189,9 +189,7 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
         XCTAssertEqual(store.finishedCount, 0)
         XCTAssertTrue(store.attentionQueue.isEmpty)
         XCTAssertEqual(store.surfaceSnapshot.macroState, .idle)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
-        store.input(.command(0))
-        XCTAssertNil(store.intent)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
     }
 
     @MainActor
@@ -310,13 +308,11 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
 
         XCTAssertTrue(backend.simulatePress(f16))
         await DashboardHostTestHelpers.waitUntil { router.openedWorkspaces.count == 1 }
-        XCTAssertNil(store.intent)
         XCTAssertEqual(router.openedWorkspaces[0].path, T3Paths.normalizePath(repoEmptyT3.path))
         XCTAssertEqual(router.openedWorkspaces[0].host, .t3)
 
         XCTAssertTrue(backend.simulatePress(f17))
         await DashboardHostTestHelpers.waitUntil { router.openedWorkspaces.count == 2 }
-        XCTAssertNil(store.intent)
         XCTAssertEqual(router.openedWorkspaces[1].path, T3Paths.normalizePath(repoEmptyCodex.path))
         XCTAssertEqual(router.openedWorkspaces[1].host, .codexDesktop)
 
@@ -327,7 +323,7 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission() async throws {
+    func testT3SidebarCmd1To9KeyCodesForwardingAndDynamicAccessibilityPermission() async throws {
         let expectedCodes: [Int: CGKeyCode] = [
             1: 0x12, 2: 0x13, 3: 0x14, 4: 0x15, 5: 0x17,
             6: 0x16, 7: 0x1A, 8: 0x1C, 9: 0x19
@@ -353,18 +349,13 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
         let store = DeckStore(t3Host: t3Host, persistence: prefStore, defaultProject: nil, hostResolver: resolver, hostRouter: router)
         let backend = FakeHotkeyPlatformBackend()
         let hotkeyCenter = HotkeyCenter(store: store, backend: backend)
-        var presentedConfirmations: [ActionIntent] = []
-        hotkeyCenter.onPresentCommandConfirmation = { presentedConfirmations.append($0) }
 
         let deniedSnap = DeckPermissionSnapshot(accessibility: .denied, notifications: .denied)
         let reqInitial = DeckPermissionRequirement.evaluate(snapshot: deniedSnap, preferences: store.preferences, t3DetectedAvailable: store.t3Availability.isAvailable)
         XCTAssertEqual(reqInitial.first { $0.kind == .accessibility }?.neededByCurrentConfig, false)
 
         let f19 = try XCTUnwrap(HotkeyShortcut.functionKey(19))
-        let f20 = try XCTUnwrap(HotkeyShortcut.functionKey(20))
-        let firstCommand = try XCTUnwrap(store.preferences.commands.first)
         XCTAssertEqual(hotkeyCenter.bind(f19, to: .t3Sidebar(digit: 8)), .bound(f19))
-        XCTAssertEqual(hotkeyCenter.bind(f20, to: .t3HostCommand(firstCommand.id)), .bound(f20))
 
         let reqWithT3Sidebar = DeckPermissionRequirement.evaluate(snapshot: deniedSnap, preferences: store.preferences, t3DetectedAvailable: store.t3Availability.isAvailable)
         XCTAssertEqual(reqWithT3Sidebar.first { $0.kind == .accessibility }?.neededByCurrentConfig, true)
@@ -384,26 +375,15 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
         XCTAssertEqual(t3System.postedKeyCodes, [CGKeyCode(kVK_ANSI_8)])
         t3System.accessibilityTrusted = true
 
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-21T11:20:00.000Z",
-            sessions: [Self.makeAggregate(id: "claude:t3-live", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: "/tmp/t3-ws")]
-        ))
-        XCTAssertTrue(backend.simulatePress(f20))
-        XCTAssertEqual(presentedConfirmations.count, 1)
-        XCTAssertEqual(store.intent?.prompt, firstCommand.prompt)
-        store.cancelIntent()
-
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
         hotkeyCenter.sync()
         XCTAssertFalse(backend.registeredCombos.contains(f19.combo))
-        XCTAssertFalse(backend.registeredCombos.contains(f20.combo))
         let reqT3Disabled = DeckPermissionRequirement.evaluate(snapshot: deniedSnap, preferences: store.preferences, t3DetectedAvailable: store.t3Availability.isAvailable)
         XCTAssertEqual(reqT3Disabled.first { $0.kind == .accessibility }?.neededByCurrentConfig, false)
 
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
         hotkeyCenter.sync()
         XCTAssertTrue(backend.registeredCombos.contains(f19.combo))
-        XCTAssertTrue(backend.registeredCombos.contains(f20.combo))
     }
 
     @MainActor
@@ -748,67 +728,7 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
         XCTAssertEqual(backend.removeMonitorCount, removeBefore)
     }
 
-    // MARK: - Wave 3 Domain Core Integration (HostActionCoordinator & DeckNotificationService)
-
-    @MainActor
-    func testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks() async throws {
-        let project = DeckProject(path: "/tmp/ws-action")
-        let t3Session = DeckSession(
-            sessionId: "claude:t3-1", state: .working, title: "claude:t3-1",
-            cwd: project.path, workspaceRoot: project.path, project: project,
-            updatedAt: "2026-12-25T10:00:00.000Z",
-            host: .t3(.init(threadId: "thr-1", workspaceRoot: project.path, environmentId: "env-42"))
-        )
-        let performer = StubActionPerformer(hostKind: .t3, isActionAvailable: true, returnedTargetSessionId: "thr-updated-9")
-        let router = RecordingT3JumpRouter()
-        let coordinator = HostActionCoordinator(actionPerformers: [performer], hostRouter: router)
-
-        var willChangeCount = 0
-        var didChangeCount = 0
-        coordinator.onWillChange = { willChangeCount += 1 }
-        coordinator.onDidChange = { didChangeCount += 1 }
-
-        let prefs = DeckPreferences(projects: [project])
-        let enabledHosts = coordinator.enabledActionHosts(preferences: prefs, isT3Enabled: true)
-        XCTAssertEqual(enabledHosts, [.t3])
-        XCTAssertTrue(coordinator.canSendHostAction(to: t3Session, preferences: prefs, isT3Enabled: true))
-        XCTAssertEqual(
-            coordinator.resolveShortcutTarget(selection: nil, attentionQueue: [], sessions: [t3Session], preferences: prefs, isT3Enabled: true)?.id,
-            t3Session.id
-        )
-
-        XCTAssertThrowsError(try coordinator.prepareSend(selection: t3Session, prompt: "   ", enabledActionHosts: enabledHosts))
-        XCTAssertEqual(willChangeCount, 0)
-        XCTAssertEqual(didChangeCount, 0)
-
-        XCTAssertFalse(coordinator.cancel())
-        XCTAssertEqual(willChangeCount, 0)
-
-        try coordinator.prepareSend(selection: t3Session, prompt: "Run unit tests", enabledActionHosts: enabledHosts)
-        let pending = try XCTUnwrap(coordinator.intent)
-        XCTAssertEqual(willChangeCount, 1)
-        XCTAssertEqual(didChangeCount, 1)
-
-        var messages: [String] = []
-        let context = HostActionCoordinator.ExecutionContext(
-            sessions: [t3Session], allProjects: [project], preferences: prefs,
-            t3Availability: .unavailable, isT3Enabled: true
-        )
-        let task = coordinator.confirm(pending, contextProvider: { context }, onMessage: { messages.append($0) })
-        XCTAssertTrue(coordinator.isSending)
-        XCTAssertNil(coordinator.intent)
-        XCTAssertNil(coordinator.confirm(pending, contextProvider: { context }, onMessage: { messages.append($0) }))
-
-        await task?.value
-        XCTAssertFalse(coordinator.isSending)
-        XCTAssertEqual(performer.receivedPrompts, ["Run unit tests"])
-        XCTAssertEqual(coordinator.recentActions.count, 1)
-        XCTAssertEqual(coordinator.recentActions.first?.succeeded, true)
-        XCTAssertEqual(messages, ["操作已发送。"])
-        XCTAssertEqual(router.t3Jumps.count, 1)
-        XCTAssertEqual(router.t3Jumps.first?.threadId, "thr-updated-9")
-        XCTAssertEqual(router.t3Jumps.first?.environmentId, "env-42")
-    }
+    // MARK: - Wave 3 Domain Core Integration (DeckNotificationService)
 
     @MainActor
     func testDeckNotificationServiceForcesPermissionRefreshAndDropsStaleAuthCallbacks() async {
@@ -1017,96 +937,6 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation() throws {
-        let navigationKey = try XCTUnwrap(HotkeyShortcut.functionKey(13))
-        for t3Enabled in [false, true] {
-            for globalEnabled in [false, true] {
-                var preferences = DeckPreferences(projects: [])
-                preferences.t3IntegrationEnabled = t3Enabled
-                preferences.globalHotkeys = globalEnabled
-                preferences.hotkeyBindings.quickSwitcher = navigationKey
-                let store = DeckStore(
-                    t3Host: .noop(availability: .available()),
-                    persistence: InMemoryPreferenceStore(initial: preferences),
-                    defaultProject: nil,
-                    readStateStore: InMemorySessionReadStateStore(),
-                    made90PresenceProbe: .constant(false)
-                )
-                let backend = FakeHotkeyPlatformBackend()
-                let center = HotkeyCenter(store: store, backend: backend)
-                store.preferencesChanged = { [weak center] in center?.sync() }
-                center.sync()
-                let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
-                let navigation = globalEnabled ? [navigationKey.combo] : []
-                for number in [14, 15] {
-                    let key = try XCTUnwrap(HotkeyShortcut.functionKey(number))
-                    center.beginRecording(for: target)
-                    XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: key.keyCode, specialFunctionNumber: number)))
-                    XCTAssertEqual(store.preferences.shortcut(for: target), key)
-                    XCTAssertEqual(store.preferences.globalHotkeys, globalEnabled)
-                    XCTAssertEqual(store.isT3Enabled, t3Enabled)
-                    let expected = navigation + (globalEnabled && t3Enabled ? [key.combo] : [])
-                    XCTAssertEqual(Set(backend.registeredCombos), Set(expected))
-                    XCTAssertNil(store.intent)
-                }
-                center.beginRecording(for: target)
-                XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: UInt16(kVK_Delete))))
-                XCTAssertNil(store.preferences.shortcut(for: target))
-                XCTAssertEqual(store.preferences.globalHotkeys, globalEnabled)
-                XCTAssertEqual(backend.registeredCombos, navigation)
-                XCTAssertNil(store.intent)
-            }
-        }
-    }
-
-    @MainActor
-    func testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey() throws {
-        var preferences = DeckPreferences(projects: [])
-        preferences.t3IntegrationEnabled = false
-        let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
-        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        let f15 = try XCTUnwrap(HotkeyShortcut.functionKey(15))
-        preferences.hotkeyBindings.t3Commands[preferences.commands[0].id] = f13
-        preferences.hotkeyBindings.t3Commands[preferences.commands[1].id] = f14
-        let store = DeckStore(
-            t3Host: .noop(availability: .unavailable),
-            persistence: InMemoryPreferenceStore(initial: preferences),
-            defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
-        )
-        let backend = FakeHotkeyPlatformBackend(symbolicHotKeys: [.init(keyCode: f15.keyCode, carbonModifiers: 0)])
-        let center = HotkeyCenter(store: store, backend: backend)
-        store.preferencesChanged = { [weak center] in center?.sync() }
-        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[1].id)
-        let cmdQ = HotkeyShortcut(keyCode: UInt16(kVK_ANSI_Q), modifiers: .command)
-        let cmdTab = HotkeyShortcut(keyCode: UInt16(kVK_Tab), modifiers: .command)
-        for (key, reason) in [(f13, "C1"), (f15, "系统快捷键"), (cmdQ, "菜单"), (cmdTab, "系统快捷键")] {
-            center.beginRecording(for: target)
-            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: key.keyCode, modifierFlags: key.modifiers)))
-            let message = try XCTUnwrap(center.issuesByTarget[target]?.message)
-            XCTAssertTrue(message.contains(key.displayString), message)
-            XCTAssertTrue(message.contains(reason), message)
-            XCTAssertTrue(message.contains("更换"), message)
-            XCTAssertEqual(store.preferences.shortcut(for: target), f14)
-            XCTAssertFalse(store.preferences.globalHotkeys)
-            XCTAssertTrue(backend.registeredCombos.isEmpty)
-            XCTAssertNil(store.intent)
-        }
-
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
-        XCTAssertTrue(store.edit(.hotkeys(true)))
-        let f16 = try XCTUnwrap(HotkeyShortcut.functionKey(16))
-        backend.stubStatus(OSStatus(-1), for: f16.combo)
-        center.beginRecording(for: target)
-        XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: f16.keyCode)))
-        let failure = try XCTUnwrap(center.issuesByTarget[target]?.message)
-        XCTAssertTrue(failure.contains("F16") && failure.contains("更换"), failure)
-        XCTAssertEqual(store.preferences.shortcut(for: target), f14)
-        XCTAssertEqual(Set(backend.registeredCombos), [f13.combo, f14.combo])
-        XCTAssertNil(store.intent)
-    }
-
-    @MainActor
     func testRecordingFirstShortcutOnAnchorOrGlobalTargetAutoEnablesGlobalHotkeysWithExplicitFeedback() throws {
         let anchor = DeckAnchor(label: "Core", target: .workspace(path: "/tmp/core-repo", preferredHost: .t3))
         var initialPrefs = DeckPreferences(projects: [])
@@ -1231,26 +1061,6 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
             reason: reason, cwd: cwd, title: title ?? id,
             updatedAt: updatedAt, blockerSummary: blockerSummary
         )
-    }
-}
-
-private final class StubActionPerformer: HostActionPerforming, @unchecked Sendable {
-    let hostKind: DeckHostKind
-    let isActionAvailable: Bool
-    let returnedTargetSessionId: String?
-    private let lock = NSLock()
-    private var prompts: [String] = []
-    var receivedPrompts: [String] { lock.withLock { prompts } }
-
-    init(hostKind: DeckHostKind, isActionAvailable: Bool, returnedTargetSessionId: String?) {
-        self.hostKind = hostKind
-        self.isActionAvailable = isActionAvailable
-        self.returnedTargetSessionId = returnedTargetSessionId
-    }
-
-    func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt {
-        lock.withLock { prompts.append(intent.prompt) }
-        return HostActionReceipt(hostKind: hostKind, targetSessionId: returnedTargetSessionId, delivery: "dispatched")
     }
 }
 

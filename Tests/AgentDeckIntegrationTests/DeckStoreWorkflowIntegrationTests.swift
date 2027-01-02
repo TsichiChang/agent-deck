@@ -119,31 +119,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         return dir
     }
 
-    @MainActor
-    private func commandStore(in dir: URL, performer: RecordingHostActionPerformer) -> DeckStore {
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: PreferenceStore(url: dir.appendingPathComponent("preferences.json"), writeMode: .asynchronous),
-            defaultProject: dir.path,
-            hostResolver: StaticMapHostResolver(hosts: [
-                "claude:alpha": .t3(.init(threadId: "thread-A", workspaceRoot: dir.path)),
-                "codex:beta": .t3(.init(threadId: "thread-B", workspaceRoot: dir.path))
-            ]),
-            hostRouter: RecordingInteractiveHostRouter(),
-            readStateStore: InMemorySessionReadStateStore(),
-            actionPerformers: [performer]
-        )
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:10:00.000Z",
-            sessions: [
-                DashboardHostTestHelpers.aggregate(id: "claude:alpha", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: dir.path, title: "Alpha"),
-                DashboardHostTestHelpers.aggregate(id: "codex:beta", harness: TestHarnessFixtures.codex, state: .working, cwd: dir.path, title: "Beta")
-            ]
-        ))
-        store.selectSession("claude:alpha", acknowledge: false)
-        return store
-    }
-
     // MARK: - 1. Slice & Surface Reactivity Parity (from InteractiveFunctionalTests)
 
     @MainActor
@@ -162,7 +137,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
 
         let stream = RecordingMonitorStream()
         let router = RecordingInteractiveHostRouter()
-        let performer = RecordingHostActionPerformer(hostKind: .t3, isAvailable: true)
         let t3System = MutableT3SystemBackend(appBundleURL: fakeT3App)
         let t3Host = T3HostAdapter(
             homeDirectory: dir.path, environment: [:],
@@ -191,20 +165,19 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
             monitor: stream, t3Host: t3Host,
             persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [projA, projB])),
             defaultProject: nil, hostResolver: resolver, hostRouter: router,
-            readStateStore: InMemorySessionReadStateStore(), actionPerformers: [performer]
+            readStateStore: InMemorySessionReadStateStore()
         )
 
         let popover = PopoverInteractionModel()
         store.registerSurface(popover)
         let switcher = QuickSwitcherModel(store: store)
 
-        var prefsCount = 0; var gateCount = 0; var bannerCount = 0; var monitorCount = 0
+        var prefsCount = 0; var bannerCount = 0; var monitorCount = 0
         var dashCount = 0; var popoverCount = 0; var switcherCount = 0
         var ambientStatusCount = 0; var ambientFrameCount = 0
         var cancellables: Set<AnyCancellable> = []
 
         store.preferencesSlice.objectWillChange.sink { _ in prefsCount += 1 }.store(in: &cancellables)
-        store.commandGateSlice.objectWillChange.sink { _ in gateCount += 1 }.store(in: &cancellables)
         store.feedbackBannerSlice.objectWillChange.sink { _ in bannerCount += 1 }.store(in: &cancellables)
         store.monitorStatusSlice.objectWillChange.sink { _ in monitorCount += 1 }.store(in: &cancellables)
         store.dashboardSurface.objectWillChange.sink { _ in dashCount += 1 }.store(in: &cancellables)
@@ -214,7 +187,7 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         store.ambientLive.frame.objectWillChange.sink { _ in ambientFrameCount += 1 }.store(in: &cancellables)
 
         func resetCounts() {
-            prefsCount = 0; gateCount = 0; bannerCount = 0; monitorCount = 0
+            prefsCount = 0; bannerCount = 0; monitorCount = 0
             dashCount = 0; popoverCount = 0; switcherCount = 0
             ambientStatusCount = 0; ambientFrameCount = 0
         }
@@ -245,8 +218,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(switcherCount, 0)
         XCTAssertNotNil(store.monitorStatusSlice.lastRefresh)
         XCTAssertGreaterThan(monitorCount, 0)
-        XCTAssertTrue(store.commandGateSlice.canUseQuickCommandsOnSelection)
-        XCTAssertGreaterThan(gateCount, 0)
         XCTAssertEqual(prefsCount, 0)
         XCTAssertEqual(bannerCount, 0)
         resetCounts()
@@ -254,8 +225,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         store.filter = projB.id
         XCTAssertGreaterThan(dashCount, 0)
         XCTAssertEqual(store.dashboardSurface.visibleSessions.map(\.id), ["codex:b1"])
-        XCTAssertFalse(store.commandGateSlice.canUseQuickCommandsOnSelection)
-        XCTAssertGreaterThan(gateCount, 0)
         XCTAssertEqual(prefsCount, 0)
         XCTAssertEqual(bannerCount, 0)
         XCTAssertEqual(monitorCount, 0)
@@ -278,7 +247,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
 
         XCTAssertTrue(store.edit(.notifications(true)))
         XCTAssertGreaterThan(prefsCount, 0)
-        XCTAssertEqual(gateCount, 0)
         XCTAssertEqual(bannerCount, 0)
         XCTAssertEqual(monitorCount, 0)
         resetCounts()
@@ -299,31 +267,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         XCTAssertEqual(switcher.results.first(where: { $0.id == "t3:t3-a1" })?.matchingAnchors.map(\.label), ["AlphaPin"])
         resetCounts()
 
-        store.selectSession("t3:t3-a1", acknowledge: false)
-        resetCounts()
-        store.prepareSend("Run smoke check")
-        XCTAssertNotNil(store.commandGateSlice.intent)
-        XCTAssertGreaterThan(gateCount, 0)
-        XCTAssertEqual(prefsCount, 0)
-        XCTAssertEqual(monitorCount, 0)
-        resetCounts()
-
-        store.cancelIntent()
-        XCTAssertNil(store.commandGateSlice.intent)
-        XCTAssertGreaterThan(gateCount, 0)
-        resetCounts()
-
-        store.prepareSend("Execute verified check")
-        let pending = try XCTUnwrap(store.commandGateSlice.intent)
-        store.confirm(pending)
-        await DashboardHostTestHelpers.waitUntil { !store.commandGateSlice.isSending && !store.commandGateSlice.recentActions.isEmpty }
-        XCTAssertEqual(performer.snapshotPerformedIntents().count, 1)
-        XCTAssertEqual(store.commandGateSlice.recentActions.first?.succeeded, true)
-        XCTAssertEqual(store.feedbackBannerSlice.message, "操作已发送。")
-        XCTAssertGreaterThan(gateCount, 0)
-        XCTAssertGreaterThan(bannerCount, 0)
-        resetCounts()
-
         store.message = "Banner A"
         XCTAssertEqual(store.feedbackBannerSlice.message, "Banner A")
         store.hotkeyMessage = "Hotkey B"
@@ -332,7 +275,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         XCTAssertEqual(store.feedbackBannerSlice.ambientMessage, "Ambient C")
         XCTAssertGreaterThanOrEqual(bannerCount, 3)
         XCTAssertEqual(prefsCount, 0)
-        XCTAssertEqual(gateCount, 0)
         XCTAssertEqual(monitorCount, 0)
         resetCounts()
 
@@ -347,26 +289,19 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         resetCounts()
 
         store.hostFilter = .t3
-        store.prepareSend("Should cancel on T3 disable")
-        XCTAssertNotNil(store.commandGateSlice.intent)
         resetCounts()
 
         try FileManager.default.removeItem(at: fakeT3App)
-        performer.setAvailable(false)
         await store.refreshT3AvailabilityAsync()
         XCTAssertFalse(store.preferencesSlice.t3Available)
         XCTAssertFalse(store.preferencesSlice.isT3Enabled)
         XCTAssertFalse(store.preferencesSlice.availableHosts.contains(.t3))
-        XCTAssertNil(store.commandGateSlice.intent)
-        XCTAssertFalse(store.commandGateSlice.enabledActionHosts.contains(.t3))
         XCTAssertNil(store.dashboardSurface.hostFilter)
         XCTAssertGreaterThan(prefsCount, 0)
-        XCTAssertGreaterThan(gateCount, 0)
         XCTAssertGreaterThan(dashCount, 0)
         resetCounts()
 
         try FileManager.default.createDirectory(at: fakeT3App, withIntermediateDirectories: true)
-        performer.setAvailable(true)
         await store.refreshT3AvailabilityAsync()
         XCTAssertTrue(store.preferencesSlice.t3Available)
         XCTAssertTrue(store.preferencesSlice.isT3Enabled)
@@ -673,209 +608,7 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         XCTAssertEqual(store.activateNextAttentionSession()?.id, "claude:q0-urgent")
     }
 
-    // MARK: - 4. Command Shortcuts, Profile Changes, Offline Acceptance & Dispatch Cancellation
-
-    @MainActor
-    func testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges() throws {
-        let dir = try makeTempDir(prefix: "command-profiles")
-        let url = dir.appendingPathComponent("preferences.json")
-        let ids = (1...7).map { _ in UUID().uuidString }
-        let commands = ids.enumerated().map { index, id in
-            ["id": id, "title": index == 1 ? "运行测试" : "检查差异", "prompt": "Original C\(index + 1)"]
-        }
-        let legacy: [String: Any] = [
-            "commands": commands,
-            "globalHotkeys": true,
-            "hotkeyBindings": ["t3Commands": [
-                ids[0]: ["keyCode": 105, "modifiers": 0],
-                ids[1]: ["keyCode": 107, "modifiers": 0],
-                ids[6]: ["keyCode": 90, "modifiers": 0]
-            ]],
-            "profiles": [["name": "Diff", "commands": Array(commands.reversed())]]
-        ]
-        try JSONSerialization.data(withJSONObject: legacy).write(to: url)
-        let persistence = PreferenceStore(url: url, writeMode: .asynchronous)
-        let store = DeckStore(t3Host: .noop(availability: .available()), persistence: persistence, defaultProject: nil)
-        let backend = FakeHotkeyPlatformBackend()
-        let hotkeys = HotkeyCenter(store: store, backend: backend)
-        store.preferencesChanged = { [weak hotkeys] in hotkeys?.sync() }
-        hotkeys.sync()
-
-        func checkPositions(_ prefs: DeckPreferences, line: UInt = #line) {
-            let labels = prefs.commands.map { prefs.shortcut(for: .t3HostCommand($0.id))?.displayString }
-            XCTAssertEqual(labels, ["F13", "F14", nil, nil, nil, nil, "F20"], line: line)
-        }
-        checkPositions(store.preferences)
-        let diff = try XCTUnwrap(store.preferences.profiles.first)
-        XCTAssertTrue(store.edit(.saveProfile("Tests")))
-        let tests = try XCTUnwrap(store.preferences.profiles.last)
-        checkPositions(store.preferences)
-        let c2 = store.preferences.commands[1]
-        XCTAssertTrue(store.edit(.commandTitle(c2.id, "检查差异")))
-        XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Updated tests")))
-        XCTAssertEqual(store.preferences.profiles.last?.commands[1].prompt, "Original C2")
-        XCTAssertTrue(store.edit(.updateProfile(tests.id)))
-        checkPositions(store.preferences)
-
-        let lateEdit = PreferenceEdit.commandPrompt(c2.id, "Late autosave")
-        XCTAssertTrue(store.edit(.applyProfile(diff.id)))
-        XCTAssertFalse(store.edit(lateEdit))
-        checkPositions(store.preferences)
-        XCTAssertEqual(store.preferences.commands[1].prompt, "Original C6")
-        XCTAssertTrue(store.edit(.applyProfile(tests.id)))
-        XCTAssertEqual(store.preferences.commands[1].prompt, "Updated tests")
-        checkPositions(store.preferences)
-
-        XCTAssertTrue(store.edit(.applyLightingPreset(.focus)))
-        XCTAssertTrue(store.edit(.applyProfile(tests.id)))
-        checkPositions(store.preferences)
-        XCTAssertNil(store.intent)
-        XCTAssertEqual(backend.registeredCombos.count, 3)
-        persistence.flush()
-        let reloaded = PreferenceStore(url: url).load(defaultProject: nil)
-        XCTAssertNil(reloaded.warning)
-        checkPositions(reloaded.value)
-        XCTAssertEqual(reloaded.value.commands[1].prompt, "Updated tests")
-    }
-
-    @MainActor
-    func testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes() async throws {
-        let dir = try makeTempDir(prefix: "accepted-offline")
-        let performer = RecordingHostActionPerformer()
-        let router = RecordingInteractiveHostRouter()
-        let id = "claude:alpha"
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: PreferenceStore(url: dir.appendingPathComponent("preferences.json")),
-            defaultProject: dir.path,
-            hostResolver: ThreadTrackingHostResolver { _, _ in
-                ResolvedSnapshotHosts(
-                    hostsBySessionID: [id: .t3(.init(threadId: "thread-A", workspaceRoot: dir.path))],
-                    persistentHostSessionIDs: [id]
-                )
-            },
-            hostRouter: router, readStateStore: InMemorySessionReadStateStore(), actionPerformers: [performer]
-        )
-        let completed = DashboardHostTestHelpers.aggregate(id: id, harness: TestHarnessFixtures.claude, state: .finished, reason: "turn_completed", cwd: dir.path, title: "Alpha")
-        let live = MonitorSnapshot(capturedAt: completed.updatedAt, sessions: [completed])
-        let command = try XCTUnwrap(store.preferences.commands.first)
-        for reason in ["process_lost", "exited"] {
-            store.ingestSnapshot(live)
-            store.acknowledgeSession(id)
-            store.input(.command(0))
-            let draft = try XCTUnwrap(store.intent)
-            var lost = DashboardHostTestHelpers.aggregate(
-                id: id, harness: TestHarnessFixtures.claude, state: reason == "exited" ? .finished : .stale,
-                lifecycle: reason == "exited" ? .ended : .alive, reason: reason, cwd: dir.path, title: "Alpha",
-                updatedAt: "2026-12-21T07:02:00Z"
-            )
-            store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
-            let target = try XCTUnwrap(store.selection)
-            XCTAssertEqual(target.displayState, .finished)
-            XCTAssertEqual(target.stateSince, completed.updatedAt)
-            XCTAssertFalse(store.commandGateSlice.canUseQuickCommandsOnSelection)
-            store.confirm(draft)
-            await DashboardHostTestHelpers.waitUntil { !store.isSending }
-            XCTAssertNil(store.intent)
-            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-            let outcome = await store.jumpSilently(to: target)
-            XCTAssertTrue(outcome.didJump)
-            XCTAssertEqual(router.snapshotJumpedSessionIDs().last, "t3:thread-A")
-            store.prepareSend(to: target, prompt: command.prompt)
-            XCTAssertNil(store.intent)
-            XCTAssertFalse(store.triggerT3HostCommandShortcut(id: command.id))
-            XCTAssertNil(store.intent)
-            lost.archived = true
-            store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
-            XCTAssertTrue(store.sessions.isEmpty)
-            XCTAssertTrue(store.attentionQueue.isEmpty)
-        }
-
-        store.ingestSnapshot(live)
-        XCTAssertTrue(store.commandGateSlice.canUseQuickCommandsOnSelection)
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: command.id))
-        store.confirm(try XCTUnwrap(store.intent))
-        await DashboardHostTestHelpers.waitUntil { !store.isSending }
-        XCTAssertEqual(performer.snapshotPerformedIntents().map(\.prompt), [command.prompt])
-    }
-
-    @MainActor
-    func testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend() async throws {
-        let dir = try makeTempDir(prefix: "command-dispatch")
-        let performer = RecordingHostActionPerformer()
-        let store = commandStore(in: dir, performer: performer)
-        store.input(.command(0))
-        store.confirm(try XCTUnwrap(store.intent))
-        let lost = DashboardHostTestHelpers.aggregate(id: "claude:alpha", harness: TestHarnessFixtures.claude, state: .stale, reason: "process_lost", cwd: dir.path, title: "Alpha")
-        store.ingestSnapshot(.init(capturedAt: lost.updatedAt, sessions: [lost]))
-        await DashboardHostTestHelpers.waitUntil { !store.isSending }
-        XCTAssertFalse(store.isSending)
-        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-    }
-
-    @MainActor
-    func testF14ConfirmsCurrentC2AfterProfileResetAndRestart() async throws {
-        let dir = try makeTempDir(prefix: "command-restart")
-        let performer = RecordingHostActionPerformer()
-        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        do {
-            let store = commandStore(in: dir, performer: performer)
-            let backend = FakeHotkeyPlatformBackend()
-            let hotkeys = HotkeyCenter(store: store, backend: backend)
-            store.preferencesChanged = { [weak hotkeys] in hotkeys?.sync() }
-            let c2 = store.preferences.commands[1]
-            XCTAssertTrue(store.edit(.commandTitle(c2.id, "检查差异")))
-            XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Check the latest diff.")))
-            XCTAssertTrue(store.edit(.saveProfile("Diff")))
-            let diff = try XCTUnwrap(store.preferences.profiles.first)
-            XCTAssertTrue(store.edit(.commandTitle(c2.id, "运行测试")))
-            XCTAssertTrue(store.edit(.commandPrompt(c2.id, "Run tests.")))
-            XCTAssertTrue(store.edit(.hotkeys(true)))
-            XCTAssertEqual(hotkeys.bind(f14, to: .t3HostCommand(c2.id)), .bound(f14))
-            XCTAssertTrue(store.edit(.applyProfile(diff.id)))
-            XCTAssertNil(store.intent)
-
-            var presented: [ActionIntent] = []
-            hotkeys.onPresentCommandConfirmation = { presented.append($0) }
-            XCTAssertTrue(backend.simulatePress(f14))
-            let intent = try XCTUnwrap(presented.first)
-            XCTAssertEqual(intent.title, "发送给：Alpha")
-            XCTAssertEqual(intent.prompt, "Check the latest diff.")
-            store.cancelIntent()
-            store.confirm(intent)
-            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-
-            XCTAssertTrue(store.edit(.resetCommands))
-            XCTAssertNil(store.intent)
-            XCTAssertEqual(backend.registeredCombos, [f14.combo])
-            store.flushPersistence()
-        }
-
-        let store = commandStore(in: dir, performer: performer)
-        let backend = FakeHotkeyPlatformBackend()
-        let hotkeys = HotkeyCenter(store: store, backend: backend)
-        hotkeys.sync()
-        XCTAssertNil(store.preferences.shortcut(for: .t3HostCommand(store.preferences.commands[2].id)))
-        XCTAssertTrue(backend.simulatePress(f14))
-        let intent = try XCTUnwrap(store.intent)
-        XCTAssertEqual(intent.title, "发送给：Alpha")
-        XCTAssertEqual(intent.prompt, "Run the project's relevant existing tests and report the results.")
-        store.selectSession("codex:beta")
-        store.confirm(intent)
-        store.confirm(intent)
-        await DashboardHostTestHelpers.waitUntil { !store.isSending }
-        let sent = performer.snapshotPerformedIntents()
-        XCTAssertEqual(sent.map(\.prompt), [intent.prompt])
-        guard case let .existing(threadID, _, _) = sent.first?.target else { return XCTFail("Missing target") }
-        XCTAssertEqual(threadID, "thread-A")
-
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-25T12:11:00.000Z", sessions: []))
-        XCTAssertTrue(backend.simulatePress(f14))
-        XCTAssertNil(store.intent)
-        XCTAssertEqual(performer.snapshotPerformedIntents().count, 1)
-    }
-
-    // MARK: - 5. Session Color Edits & Draft Editors Persistence Round-Trip
+    // MARK: - 4. Session Color Edits & Draft Editors Persistence Round-Trip
 
     @MainActor
     func testSessionColorEditsUseTheCurrentSyncModeAndPreserveTheIndependentPalette() throws {
@@ -965,23 +698,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         XCTAssertEqual(store.preferences.menuBarLighting.brightness, 0.68, accuracy: 0.001)
         XCTAssertEqual(store.preferences.menuBarLighting.urgentTransitionSeconds, 0.26, accuracy: 0.001)
 
-        let firstCmd = try XCTUnwrap(store.preferences.commands.first)
-        struct CommandDraft: Equatable { var title: String; var prompt: String }
-        var cmdCommits = 0
-        let cmdDraft = DebouncedPreferenceDraft<CommandDraft>(
-            initialValue: CommandDraft(title: firstCmd.title, prompt: firstCmd.prompt),
-            debounceInterval: .seconds(5),
-            onCommit: { updated in
-                cmdCommits += 1
-                _ = store.edit(.commandTitle(firstCmd.id, updated.title))
-                _ = store.edit(.commandPrompt(firstCmd.id, updated.prompt))
-            }
-        )
-        cmdDraft.stage { $0.title = "Deep Review" }
-        cmdDraft.stage { $0.prompt = "Audit edge cases and regression parity." }
-        XCTAssertTrue(cmdDraft.flush())
-        XCTAssertEqual(cmdCommits, 1)
-
         let anchor = DeckAnchor(
             label: "Numpad1Anchor", target: .workspace(path: dir.path, preferredHost: .t3),
             shortcut: try XCTUnwrap(HotkeyShortcut.functionKey(13)), indicatorKeyMode: .explicit(.numpad1)
@@ -998,8 +714,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         XCTAssertNil(reloadedAsync.warning)
         XCTAssertEqual(reloadedAsync.value.lighting, store.preferences.lighting)
         XCTAssertEqual(reloadedAsync.value.menuBarLighting, store.preferences.menuBarLighting)
-        XCTAssertEqual(reloadedAsync.value.commands.first?.title, "Deep Review")
-        XCTAssertEqual(reloadedAsync.value.commands.first?.prompt, "Audit edge cases and regression parity.")
         XCTAssertEqual(reloadedAsync.value.anchors.first?.indicatorKeyMode, .explicit(.numpad1))
         XCTAssertEqual(reloadedAsync.value.hotkeyBindings.attentionQueueIndicatorMode, .explicit(.f12))
 
@@ -1568,12 +1282,11 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         ))
 
         var storeBroadChanges = 0; var preferencesSliceChanges = 0
-        var commandGateSliceChanges = 0; var feedbackBannerSliceChanges = 0
+        var feedbackBannerSliceChanges = 0
         var cancellables: Set<AnyCancellable> = []
 
         store.objectWillChange.sink { _ in storeBroadChanges += 1 }.store(in: &cancellables)
         store.preferencesSlice.objectWillChange.sink { _ in preferencesSliceChanges += 1 }.store(in: &cancellables)
-        store.commandGateSlice.objectWillChange.sink { _ in commandGateSliceChanges += 1 }.store(in: &cancellables)
         store.feedbackBannerSlice.objectWillChange.sink { _ in feedbackBannerSliceChanges += 1 }.store(in: &cancellables)
 
         for tick in 1...5 {
@@ -1589,16 +1302,11 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
 
         XCTAssertGreaterThan(storeBroadChanges, 0)
         XCTAssertEqual(preferencesSliceChanges, 0)
-        XCTAssertEqual(commandGateSliceChanges, 0)
         XCTAssertEqual(feedbackBannerSliceChanges, 0)
 
         let toggledHotkeys = !store.preferencesSlice.preferences.globalHotkeys
         XCTAssertTrue(store.edit(.hotkeys(toggledHotkeys)))
         XCTAssertGreaterThan(preferencesSliceChanges, 0)
-        XCTAssertEqual(commandGateSliceChanges, 0)
         XCTAssertEqual(feedbackBannerSliceChanges, 0)
-
-        store.prepareNew(project: project, prompt: "Verify narrow slice")
-        XCTAssertGreaterThan(commandGateSliceChanges, 0)
     }
 }

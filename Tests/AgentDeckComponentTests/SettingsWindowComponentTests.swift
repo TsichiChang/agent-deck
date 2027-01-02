@@ -195,8 +195,6 @@ final class SettingsWindowComponentTests: XCTestCase {
         var prefs = DeckPreferences(projects: [])
         prefs.t3IntegrationEnabled = false
         prefs.globalHotkeys = false
-        let legacyCommandID = prefs.commands[0].id
-        prefs.hotkeyBindings.t3Commands[legacyCommandID] = .functionKey(14)
 
         let fixture = MacMenuBarSettingsFixture(
             persistence: InMemoryPreferenceStore(initial: prefs),
@@ -1632,113 +1630,5 @@ final class SettingsWindowComponentTests: XCTestCase {
             }
             XCTAssertFalse(fixture.store.preferences.menuBarLightEnabled)
         }
-    }
-
-    // MARK: - Command Confirmation Panel Regression
-
-    func testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside() async throws {
-        final class SpyT3SystemBackend: T3SystemBackend, @unchecked Sendable {
-            private let lock = NSLock()
-            private var prompts: [String] = []
-            var performedPrompts: [String] { lock.withLock { prompts } }
-            func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? { nil }
-            func isExecutableFile(atPath path: String) -> Bool { true }
-            func runCLI(
-                executable: String,
-                arguments: [String],
-                stdinData: Data?,
-                timeout: TimeInterval,
-                gracePeriod: TimeInterval
-            ) async throws -> SubprocessOutput {
-                let prompt = String(decoding: stdinData ?? Data(), as: UTF8.self)
-                lock.withLock { prompts.append(prompt) }
-                return SubprocessOutput(
-                    exitCode: 0,
-                    stdout: Data(#"{"threadId":"t3-thr-1","delivery":"sent"}"#.utf8)
-                )
-            }
-            @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
-            @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
-            @MainActor func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool { true }
-        }
-
-        let sandbox = try makeTempDir(prefix: "cr-confirm")
-        defer { try? FileManager.default.removeItem(at: sandbox) }
-
-        let t3Spy = SpyT3SystemBackend()
-        let resolver = LayeredStaticHostResolver(hostBySessionID: [
-            "claude:t3-1": .t3(.init(threadId: "t3-thr-1", workspaceRoot: sandbox.path, environmentId: "env-1"))
-        ])
-        let store = DeckStore(
-            t3Host: .noop(availability: .available(), system: t3Spy),
-            persistence: PreferenceStore(url: sandbox.appendingPathComponent("preferences.json")),
-            defaultProject: sandbox.path,
-            hostResolver: resolver,
-            hostRouter: RecordingHostRouter(),
-            readStateStore: InMemorySessionReadStateStore(),
-            made90PresenceProbe: .constant(false)
-        )
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-21T11:00:00.000Z",
-            sessions: [
-                MonitorFixtureFactory.aggregate(
-                    id: "claude:t3-1",
-                    harness: .claude,
-                    state: .working,
-                    cwd: sandbox.path,
-                    workspaceRoot: sandbox.path,
-                    title: "claude:t3-1"
-                )
-            ]
-        ))
-
-        let cmd0 = store.preferences.commands[0]
-        let cmd1 = store.preferences.commands[1]
-
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd0.id))
-        let firstIntent = try XCTUnwrap(store.intent)
-        XCTAssertEqual(firstIntent.prompt, cmd0.prompt)
-
-        XCTAssertFalse(
-            store.triggerT3HostCommandShortcut(id: cmd1.id),
-            "triggerT3HostCommandShortcut must return false when an older ActionIntent is already awaiting confirmation"
-        )
-        XCTAssertEqual(store.intent?.id, firstIntent.id)
-
-        let (defaults, suite) = OnboardingSettingsTestFactories.makeIsolatedUserDefaults(prefix: "org.agentdeck.tests.confirm")
-        defer {
-            defaults.removePersistentDomain(forName: suite)
-            UserDefaults.standard.removePersistentDomain(forName: suite)
-        }
-        let panelController = CommandConfirmationPanelController(
-            store: store,
-            userDefaults: defaults,
-            monitorBackend: InteractiveDismissBackend()
-        )
-        panelController.present(intent: firstIntent)
-        XCTAssertTrue(panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Escape), modifiers: []))
-        XCTAssertNil(store.intent)
-
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd0.id))
-        panelController.present(intent: try XCTUnwrap(store.intent))
-        XCTAssertTrue(
-            panelController.handleOutsideClick(
-                atScreenPoint: NSPoint(x: -99_999, y: -99_999),
-                panelFrame: NSRect(x: 100, y: 100, width: 500, height: 360)
-            )
-        )
-        XCTAssertNil(store.intent)
-
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: cmd1.id))
-        let secondIntent = try XCTUnwrap(store.intent)
-        panelController.present(intent: secondIntent)
-        XCTAssertFalse(panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Return), modifiers: []))
-        XCTAssertNotNil(store.intent)
-        XCTAssertTrue(panelController.handleKeyEquivalent(keyCode: UInt16(kVK_Return), modifiers: [.command]))
-        await LayeredTestWait.waitUntil(timeout: .seconds(2)) {
-            t3Spy.performedPrompts == [cmd1.prompt]
-        }
-        XCTAssertEqual(secondIntent.prompt, cmd1.prompt)
-        XCTAssertEqual(t3Spy.performedPrompts, [cmd1.prompt])
     }
 }

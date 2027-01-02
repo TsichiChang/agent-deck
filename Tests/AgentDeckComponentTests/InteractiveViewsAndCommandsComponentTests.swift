@@ -34,30 +34,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         return dir
     }
 
-    private func commandStore(in dir: URL, performer: RecordingHostActionPerformer) -> DeckStore {
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: PreferenceStore(url: dir.appendingPathComponent("preferences.json"), writeMode: .asynchronous),
-            defaultProject: dir.path,
-            hostResolver: StaticMapHostResolver(hosts: [
-                "claude:alpha": .t3(.init(threadId: "thread-A", workspaceRoot: dir.path)),
-                "codex:beta": .t3(.init(threadId: "thread-B", workspaceRoot: dir.path))
-            ]),
-            hostRouter: RecordingInteractiveHostRouter(),
-            readStateStore: InMemorySessionReadStateStore(),
-            actionPerformers: [performer]
-        )
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:10:00.000Z",
-            sessions: [
-                DashboardHostTestHelpers.aggregate(id: "claude:alpha", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: dir.path, title: "Alpha"),
-                DashboardHostTestHelpers.aggregate(id: "codex:beta", harness: TestHarnessFixtures.codex, state: .working, cwd: dir.path, title: "Beta")
-            ]
-        ))
-        store.selectSession("claude:alpha", acknowledge: false)
-        return store
-    }
-
     // MARK: - 1. Primary Views Layout & Live Reactivity (8 tests)
 
     func testAllPrimarySwiftUIViewsHostAndPumpLayoutAcrossStateTransitions() throws {
@@ -653,81 +629,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "t3:t3-p1")
     }
 
-    func testQuickCommandPrepareAndConfirmationPanelFullLifecycle() async throws {
-        ensureHeadlessTestAppPolicy()
-        let dir = try makeTempDir(prefix: "e2e-j3-confirm")
-        let repo = dir.appendingPathComponent("confirm-ws", isDirectory: true)
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-        let project = DeckProject(path: repo.path)
-
-        let router = RecordingInteractiveHostRouter()
-        let performer = RecordingHostActionPerformer(hostKind: .t3, isAvailable: true)
-        let resolver = ThreadTrackingHostResolver { [repo] snapshot, _ in
-            var map: [String: DeckHost] = [:]
-            for agg in snapshot.sessions {
-                map[agg.sessionId] = .t3(T3ThreadIdentity(threadId: "t3-thread-1", workspaceRoot: repo.path, environmentId: "env-1"))
-            }
-            return ResolvedSnapshotHosts(hostsBySessionID: map)
-        }
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [project])),
-            defaultProject: nil, hostResolver: resolver, hostRouter: router,
-            readStateStore: InMemorySessionReadStateStore(), actionPerformers: [performer]
-        )
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:10:00.000Z",
-            sessions: [DashboardHostTestHelpers.aggregate(id: "claude:t3-1", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: repo.path, title: "Confirm Target")]
-        ))
-
-        let backend = InteractiveDismissBackend()
-        let ownPID: pid_t = 4444
-        let controller = CommandConfirmationPanelController(store: store, monitorBackend: backend, currentProcessIdentifier: { ownPID })
-
-        store.prepareSend("Check test status")
-        let intent1 = try XCTUnwrap(store.commandGateSlice.intent)
-        controller.present(intent: intent1)
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertTrue(controller.handleKeyEquivalent(keyCode: UInt16(kVK_Escape), modifiers: []))
-        XCTAssertFalse(controller.isVisible)
-        XCTAssertNil(store.commandGateSlice.intent)
-        XCTAssertEqual(backend.totalActiveCount, 0)
-
-        store.prepareSend("Ship verified patch")
-        let intent2 = try XCTUnwrap(store.commandGateSlice.intent)
-        controller.present(intent: intent2)
-        XCTAssertTrue(controller.handleKeyEquivalent(keyCode: UInt16(kVK_Return), modifiers: [.command]))
-        XCTAssertFalse(controller.isVisible)
-        await DashboardHostTestHelpers.waitUntil { !store.commandGateSlice.isSending && !store.commandGateSlice.recentActions.isEmpty }
-        XCTAssertEqual(performer.snapshotPerformedIntents().map(\.prompt), ["Ship verified patch"])
-        XCTAssertEqual(router.snapshotJumpedT3Threads(), ["t3-thread-1"])
-        XCTAssertEqual(store.commandGateSlice.recentActions.first?.succeeded, true)
-
-        store.prepareSend("Cancel on switch")
-        let intent3 = try XCTUnwrap(store.commandGateSlice.intent)
-        controller.present(intent: intent3)
-        backend.fireWorkspaceActivation(pid: ownPID)
-        await Task.yield()
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertNotNil(store.commandGateSlice.intent)
-
-        backend.fireWorkspaceActivation(pid: 8888)
-        await Task.yield()
-        XCTAssertFalse(controller.isVisible)
-        XCTAssertNil(store.commandGateSlice.intent)
-        XCTAssertEqual(backend.totalActiveCount, 0)
-
-        store.prepareSend("Cancel on outside click")
-        let intent4 = try XCTUnwrap(store.commandGateSlice.intent)
-        controller.present(intent: intent4)
-        let panelFrame = NSRect(x: 400, y: 400, width: 500, height: 360)
-        XCTAssertFalse(controller.handleOutsideClick(atScreenPoint: NSPoint(x: 450, y: 450), panelFrame: panelFrame))
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertTrue(controller.handleOutsideClick(atScreenPoint: NSPoint(x: 50, y: 50), panelFrame: panelFrame))
-        XCTAssertFalse(controller.isVisible)
-        XCTAssertNil(store.commandGateSlice.intent)
-    }
-
     func testQuickSwitcherEndToEndSearchNavJumpReopenAndEscDismiss() async throws {
         ensureHeadlessTestAppPolicy()
         let dir = try makeTempDir(prefix: "e2e-j4-qs")
@@ -826,26 +727,5 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Escape), windowNumber: qsPanel.windowNumber))
         XCTAssertFalse(controller.isVisible)
         XCTAssertEqual(backend.totalActiveCount, 0)
-    }
-
-    // MARK: - 3. Command Targets, Confirmation Sheets & Command Settings Editing
-
-    func testCancelledShortcutPanelCannotConfirmANewerDashboardCommand() async throws {
-        ensureHeadlessTestAppPolicy()
-        let dir = try makeTempDir(prefix: "command-panel")
-        let performer = RecordingHostActionPerformer()
-        let store = commandStore(in: dir, performer: performer)
-        let panel = CommandConfirmationPanelController(store: store, monitorBackend: InteractiveDismissBackend())
-        XCTAssertTrue(store.triggerT3HostCommandShortcut(id: store.preferences.commands[1].id))
-        panel.present(intent: try XCTUnwrap(store.intent))
-        panel.cancelPending()
-
-        store.selectSession("codex:beta")
-        store.input(.command(0))
-        let pending = try XCTUnwrap(store.intent)
-        panel.confirmAndSend()
-        await DashboardHostTestHelpers.waitUntil { !store.isSending }
-        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-        XCTAssertEqual(store.intent?.id, pending.id)
     }
 }
