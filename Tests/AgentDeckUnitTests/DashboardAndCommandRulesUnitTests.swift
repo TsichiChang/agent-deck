@@ -396,108 +396,6 @@ final class DashboardAndCommandRulesUnitTests: XCTestCase {
         }
     }
 
-    @MainActor
-    func testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries() {
-        let t3Session = DeckSession(
-            sessionId: "claude:t3-1",
-            harness: TestHarnessFixtures.claude,
-            state: .working,
-            title: "T3 活跃任务",
-            cwd: "/tmp/repo",
-            host: .t3(T3ThreadIdentity(threadId: "thr-1", workspaceRoot: "/tmp/repo"))
-        )
-        let vscodeSession = DeckSession(
-            sessionId: "codex:vscode-1",
-            harness: TestHarnessFixtures.codex,
-            state: .working,
-            title: "VS Code 任务",
-            cwd: "/tmp/repo",
-            host: .vscode(workspacePath: "/tmp/repo")
-        )
-        let terminalSession = DeckSession(
-            sessionId: "pi:901:term-1",
-            harness: TestHarnessFixtures.pi,
-            state: .idle,
-            title: "Terminal 只读任务",
-            cwd: "/tmp/repo",
-            host: .statusOnly(kind: .terminalApp, terminalName: "Terminal", bundleId: "com.apple.Terminal")
-        )
-
-        let ui = DeckViewState()
-        XCTAssertFalse(ui.isHostActionDeckExpanded)
-
-        let disabledMode = HostActionDeckPresentationMode.resolve(
-            canCreateNewT3Session: false,
-            isNewMode: false,
-            selectedSession: t3Session,
-            canUseQuickCommandsOnSelectedSession: false,
-            isExpanded: true
-        )
-        XCTAssertEqual(disabledMode, .hidden)
-        XCTAssertFalse(disabledMode.isVisible)
-        XCTAssertFalse(disabledMode.showsCommandPads)
-        XCTAssertFalse(disabledMode.allowsExpandToggle)
-
-        let collapsedMode = HostActionDeckPresentationMode.resolve(
-            canCreateNewT3Session: true,
-            isNewMode: false,
-            selectedSession: t3Session,
-            canUseQuickCommandsOnSelectedSession: true,
-            isExpanded: false
-        )
-        XCTAssertEqual(collapsedMode, .collapsed)
-        XCTAssertTrue(collapsedMode.isVisible)
-        XCTAssertTrue(collapsedMode.allowsExpandToggle)
-        XCTAssertFalse(collapsedMode.showsCommandPads)
-
-        let expandedMode = HostActionDeckPresentationMode.resolve(
-            canCreateNewT3Session: true,
-            isNewMode: false,
-            selectedSession: t3Session,
-            canUseQuickCommandsOnSelectedSession: true,
-            isExpanded: true
-        )
-        XCTAssertEqual(expandedMode, .expanded)
-        XCTAssertTrue(expandedMode.isVisible)
-        XCTAssertTrue(expandedMode.allowsExpandToggle)
-        XCTAssertTrue(expandedMode.showsCommandPads)
-
-        let vscodeMode = HostActionDeckPresentationMode.resolve(
-            canCreateNewT3Session: true,
-            isNewMode: false,
-            selectedSession: vscodeSession,
-            canUseQuickCommandsOnSelectedSession: false,
-            isExpanded: true
-        )
-        XCTAssertTrue(vscodeMode.isVisible)
-        XCTAssertFalse(vscodeMode.allowsExpandToggle)
-        XCTAssertFalse(vscodeMode.showsCommandPads)
-        if case .readOnlyUnavailable(let reason) = vscodeMode {
-            XCTAssertTrue(reason.contains(vscodeSession.host.displayName))
-            XCTAssertTrue(reason.contains("跳转"))
-            XCTAssertFalse(reason.contains("仅支持查看状态"))
-        } else {
-            XCTFail("Expected readOnlyUnavailable mode for jumpable non-T3 session")
-        }
-
-        let terminalMode = HostActionDeckPresentationMode.resolve(
-            canCreateNewT3Session: true,
-            isNewMode: false,
-            selectedSession: terminalSession,
-            canUseQuickCommandsOnSelectedSession: false,
-            isExpanded: true
-        )
-        XCTAssertTrue(terminalMode.isVisible)
-        XCTAssertFalse(terminalMode.allowsExpandToggle)
-        XCTAssertFalse(terminalMode.showsCommandPads)
-        if case .readOnlyUnavailable(let reason) = terminalMode {
-            XCTAssertTrue(reason.contains(terminalSession.host.displayName))
-            XCTAssertTrue(reason.contains("仅支持查看状态"))
-        } else {
-            XCTFail("Expected readOnlyUnavailable mode for status-only non-T3 session")
-        }
-    }
-
     func testWindowDefaultSizeAndInspectorPrimaryActionHierarchy() {
         XCTAssertEqual(DeckWindowLayout.defaultContentSize, NSSize(width: 1040, height: 660))
         XCTAssertEqual(DeckWindowLayout.minimumContentSize.width, 900)
@@ -529,38 +427,19 @@ final class DashboardAndCommandRulesUnitTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            SessionInspectorPrimaryAction.resolve(
-                newMode: false, canCreateNewT3Session: true,
-                selectedSession: t3Session, canUseQuickCommandsOnSelectedSession: true, prompt: ""
-            ),
+            SessionInspectorPrimaryAction.resolve(selectedSession: t3Session),
             .openInHost
         )
         XCTAssertEqual(
-            SessionInspectorPrimaryAction.resolve(
-                newMode: false, canCreateNewT3Session: true,
-                selectedSession: t3Session, canUseQuickCommandsOnSelectedSession: true, prompt: "Run unit tests"
-            ),
-            .sendPrompt
-        )
-        XCTAssertEqual(
-            SessionInspectorPrimaryAction.resolve(
-                newMode: true, canCreateNewT3Session: true,
-                selectedSession: t3Session, canUseQuickCommandsOnSelectedSession: true, prompt: ""
-            ),
-            .createSession
-        )
-        XCTAssertEqual(
-            SessionInspectorPrimaryAction.resolve(
-                newMode: false, canCreateNewT3Session: true,
-                selectedSession: vscodeSession, canUseQuickCommandsOnSelectedSession: false, prompt: "Leftover text"
-            ),
+            SessionInspectorPrimaryAction.resolve(selectedSession: vscodeSession),
             .openInHost
         )
         XCTAssertEqual(
-            SessionInspectorPrimaryAction.resolve(
-                newMode: false, canCreateNewT3Session: true,
-                selectedSession: terminalSession, canUseQuickCommandsOnSelectedSession: false, prompt: ""
-            ),
+            SessionInspectorPrimaryAction.resolve(selectedSession: terminalSession),
+            .none
+        )
+        XCTAssertEqual(
+            SessionInspectorPrimaryAction.resolve(selectedSession: nil),
             .none
         )
     }

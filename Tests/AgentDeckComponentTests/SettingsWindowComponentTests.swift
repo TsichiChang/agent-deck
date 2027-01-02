@@ -465,73 +465,6 @@ final class SettingsWindowComponentTests: XCTestCase {
         XCTAssertFalse(searchField.acceptsFirstResponder)
     }
 
-    func testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft() throws {
-        let project = DeckProject(path: "/tmp/command-edit")
-        let id = "claude:command-edit"
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [project])),
-            defaultProject: nil,
-            hostResolver: LayeredStaticHostResolver(hostBySessionID: [
-                id: .t3(T3ThreadIdentity(threadId: "edit", workspaceRoot: project.path))
-            ]),
-            hostRouter: NoopHostRouter(),
-            readStateStore: InMemorySessionReadStateStore(),
-            made90PresenceProbe: .constant(false)
-        )
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T08:00:00.000Z", sessions: [
-            MonitorFixtureFactory.aggregate(id: id, harness: .claude, state: .working, cwd: project.path, title: "当前会话")
-        ]))
-        store.filter = project.id
-        store.selectSession(id, acknowledge: false)
-        let permissions = makePermissions(accessibility: .granted, notifications: .granted)
-        let settings = SettingsWindowController(
-            store: store,
-            permissions: permissions,
-            hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()),
-            harnessOnboarding: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
-            updater: OnboardingSettingsTestFactories.makeInertUpdater(),
-            screenInventory: ScreenInventoryMonitor(),
-            loginManager: LaunchAtLoginManager(statusProvider: { .notRegistered }),
-            frameAutosaveName: "",
-            presentWindow: OnboardingSettingsTestFactories.offscreenSettingsWindowPresenter
-        )
-        let host = OffscreenViewHost(rootView: DeckView(
-            store: store,
-            permissions: permissions,
-            onOpenSettings: { settings.open(pane: $0) }
-        ))
-        defer { settings.close(); host.teardown() }
-        let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable })
-        editor.insertText("保留草稿", replacementRange: NSRange(location: 0, length: 0))
-        host.pumpLayout()
-
-        func press(_ label: String) throws {
-            let button = try XCTUnwrap(host.findControl(exactLabel: label, role: .button))
-            XCTAssertTrue(button.accessibilityPerformPress())
-            host.pumpLayout()
-        }
-        try press("编辑快捷命令")
-        let window = try XCTUnwrap(settings.settingsWindow)
-        XCTAssertTrue(window.isVisible)
-        XCTAssertFalse(NSApplication.shared.isActive)
-        XCTAssertEqual(window.alphaValue, 0)
-        XCTAssertEqual(settings.currentPane, .commands)
-
-        settings.open(pane: .general)
-        settings.navigation.searchQuery = "软件更新"
-        try press("展开快捷命令")
-        try press("编辑命令")
-        XCTAssertTrue(settings.settingsWindow === window)
-        XCTAssertEqual(settings.currentPane, .commands)
-        XCTAssertTrue(settings.navigation.searchQuery.isEmpty)
-        XCTAssertNotNil(host.findControl(exactLabel: "收起快捷命令", role: .button))
-        XCTAssertEqual(store.selectedID, "t3:edit")
-        XCTAssertEqual(store.filter, project.id)
-        XCTAssertTrue(host.allViews().compactMap { $0 as? NSTextView }.contains { $0.string == "保留草稿" })
-        XCTAssertNil(store.commandGateSlice.intent)
-    }
-
     func testMainToolbarAndPopoverSettingsButtonsAreNotHijackedWhenPermissionsMissing() throws {
         let dir = try makeTempDir(prefix: "settings-no-hijack")
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -550,13 +483,11 @@ final class SettingsWindowComponentTests: XCTestCase {
         XCTAssertEqual(summary.missingCount, 1, "Precondition: 1 missing permission must be active")
 
         let visibility = DeckWindowVisibility(isVisible: true)
-        let ui = DeckViewState()
         var deckOpenedPanes: [SettingsPane?] = []
 
         let deckHost = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: ui,
                 visibility: visibility,
                 permissions: permissions,
                 onOpenSettings: { pane in deckOpenedPanes.append(pane) }
@@ -734,7 +665,6 @@ final class SettingsWindowComponentTests: XCTestCase {
         let dashboard = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: DeckViewState(),
                 visibility: visibility,
                 permissions: permissions,
                 onOpenSettings: { controller.open(pane: $0) }

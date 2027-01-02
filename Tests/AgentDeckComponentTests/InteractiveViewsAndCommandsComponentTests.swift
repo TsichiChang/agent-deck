@@ -94,7 +94,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             defaultProject: nil, hostResolver: resolver, readStateStore: InMemorySessionReadStateStore()
         )
 
-        let ui = DeckViewState()
         let visibility = DeckWindowVisibility(isVisible: true)
         let permissions = DeckPermissionsMonitor(
             initialSnapshot: DeckPermissionSnapshot(accessibility: .denied, notifications: .notDetermined),
@@ -110,7 +109,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         store.registerSurface(popoverInteraction)
         let switcherModel = QuickSwitcherModel(store: store)
 
-        let deckHost = OffscreenViewHost(rootView: DeckView(store: store, ui: ui, visibility: visibility, permissions: permissions))
+        let deckHost = OffscreenViewHost(rootView: DeckView(store: store, visibility: visibility, permissions: permissions))
         defer { deckHost.teardown() }
 
         store.ingestSnapshot(MonitorSnapshot(
@@ -139,10 +138,9 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             XCTAssertEqual(store.selectedID, enabled ? "t3:t3-codex:ui-2" : "codex:ui-2")
         }
 
-        let dashHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
+        let dashHost = OffscreenViewHost(rootView: DashboardView(store: store))
         defer { dashHost.teardown() }
-        ui.newMode = true; dashHost.pumpLayout()
-        ui.newMode = false; dashHost.pumpLayout()
+        dashHost.pumpLayout()
 
         let commandsHost = OffscreenViewHost(rootView: CommandsView(store: store, hotkeyCenter: hotkeyCenter))
         defer { commandsHost.teardown() }
@@ -206,9 +204,8 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             persistence: InMemoryPreferenceStore(initial: prefs),
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
         )
-        let ui = DeckViewState()
         let size = NSSize(width: 960, height: 640)
-        let liveHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}).environment(\.deckWindowVisible, false), size: size)
+        let liveHost = OffscreenViewHost(rootView: DashboardView(store: store).environment(\.deckWindowVisible, false), size: size)
         defer { liveHost.teardown() }
 
         let before = liveHost.renderSnapshotData()
@@ -220,7 +217,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         ))
 
         let afterLive = liveHost.renderSnapshotData()
-        let freshHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}).environment(\.deckWindowVisible, false), size: size)
+        let freshHost = OffscreenViewHost(rootView: DashboardView(store: store).environment(\.deckWindowVisible, false), size: size)
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
@@ -839,27 +836,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertEqual(backend.totalActiveCount, 0)
     }
 
-    // MARK: - 3. Command Targets, Confirmation Sheets & Command Settings Editing (10 tests)
-
-    func testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack() throws {
-        let dir = try makeTempDir(prefix: "dashboard-missing-target")
-        let performer = RecordingHostActionPerformer()
-        let store = commandStore(in: dir, performer: performer)
-        let ui = DeckViewState()
-        ui.isHostActionDeckExpanded = true
-        let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
-        defer { dashboard.teardown() }
-        XCTAssertEqual(store.selection?.id, "t3:thread-A")
-        let oldButton = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-25T12:11:00.000Z", sessions: [
-            DashboardHostTestHelpers.aggregate(id: "codex:beta", harness: TestHarnessFixtures.codex, state: .working, cwd: dir.path, title: "Beta")
-        ]))
-        XCTAssertEqual(store.selection?.id, "t3:thread-B")
-        XCTAssertTrue(oldButton.accessibilityPerformPress())
-        XCTAssertNil(store.intent)
-        XCTAssertEqual(store.selection?.id, "t3:thread-B")
-        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-    }
+    // MARK: - 3. Command Targets, Confirmation Sheets & Command Settings Editing
 
     func testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears() throws {
         let dir = try makeTempDir(prefix: "command-missing-target")
@@ -897,76 +874,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         await DashboardHostTestHelpers.waitUntil { !store.isSending }
         XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
         XCTAssertEqual(store.intent?.id, pending.id)
-    }
-
-    func testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget() async throws {
-        let repo = DeckProject(path: try makeTempDir().path)
-        let performer = RecordingHostActionPerformer()
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [repo])),
-            defaultProject: nil,
-            hostResolver: StaticMapHostResolver(hosts: [
-                "claude:a": .t3(T3ThreadIdentity(threadId: "thread-a", workspaceRoot: repo.path)),
-                "codex:b": .t3(T3ThreadIdentity(threadId: "thread-b", workspaceRoot: repo.path))
-            ]),
-            hostRouter: RecordingInteractiveHostRouter(), readStateStore: InMemorySessionReadStateStore(),
-            actionPerformers: [performer], made90PresenceProbe: .constant(false)
-        )
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-29T08:00:00.000Z", sessions: [
-            DashboardHostTestHelpers.aggregate(id: "claude:a", harness: TestHarnessFixtures.claude, state: .working, cwd: repo.path, title: "控制台目标"),
-            DashboardHostTestHelpers.aggregate(id: "codex:b", harness: TestHarnessFixtures.codex, state: .working, cwd: repo.path, title: "菜单栏目标")
-        ]))
-        store.selectSession("t3:thread-a", acknowledge: false)
-        let ui = DeckViewState()
-        ui.isHostActionDeckExpanded = true
-        let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
-        let interaction = PopoverInteractionModel()
-        let menu = commandMenu(store: store, interaction: interaction)
-        let settings = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: HotkeyCenter(store: store)) })
-        defer { settings.teardown(); menu.teardown(); dashboard.teardown() }
-        let editor = try XCTUnwrap(settings.allViews().compactMap { $0 as? NSTextView }.first {
-            $0.string == DeckCommand.defaults[0].prompt
-        })
-        func edit(_ prompt: String) {
-            editor.insertText(prompt, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-            XCTAssertNil(store.commandGateSlice.intent)
-            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-        }
-        func inspectConfirmation(target: String, prompt: String, action: String) throws {
-            let intent = try XCTUnwrap(store.commandGateSlice.intent)
-            let sheet = OffscreenViewHost(rootView: ConfirmationSheet(
-                intent: intent, onCancel: store.cancelIntent, onConfirm: { store.confirm(intent) }
-            ))
-            defer { sheet.teardown() }
-            XCTAssertNotNil(sheet.findAccessibilityElement(exactLabel: target))
-            XCTAssertNotNil(sheet.findAccessibilityElement(exactLabel: prompt))
-            XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-            let button = try XCTUnwrap(sheet.findAccessibilityElements(role: .button, labelContains: action).first)
-            XCTAssertTrue(button.accessibilityPerformPress())
-        }
-
-        edit("核对当前改动")
-        let pad = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
-        XCTAssertTrue(pad.accessibilityPerformPress())
-        try inspectConfirmation(target: "控制台目标", prompt: "核对当前改动", action: "取消")
-        XCTAssertNil(store.commandGateSlice.intent)
-        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-
-        interaction.focusedSessionID = "t3:thread-b"
-        menu.pumpLayout()
-        let drawer = try XCTUnwrap(menu.findControl(exactLabel: "向「菜单栏目标」发送快捷命令", role: .button))
-        XCTAssertTrue(drawer.accessibilityPerformPress())
-        menu.pumpLayout()
-        let command = try XCTUnwrap(menu.findAccessibilityElement(exactLabel: "快捷命令 C1：代码审查", role: .button))
-        edit("只列出本次改动的风险")
-        XCTAssertTrue(command.accessibilityPerformPress())
-        try inspectConfirmation(target: "菜单栏目标", prompt: "只列出本次改动的风险", action: "确认发送")
-        await DashboardHostTestHelpers.waitUntil { !store.commandGateSlice.isSending }
-        let sent = performer.snapshotPerformedIntents()
-        XCTAssertEqual(sent.map(\.prompt), ["只列出本次改动的风险"])
-        guard case .existing(let id, _, _) = sent.first?.target else { return XCTFail("需要明确的目标会话") }
-        XCTAssertEqual(id, "thread-b")
     }
 
     func testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation() throws {

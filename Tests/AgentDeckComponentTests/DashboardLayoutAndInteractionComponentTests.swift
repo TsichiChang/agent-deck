@@ -138,15 +138,14 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         XCTAssertEqual(unspecifiedMeta.workspaceLabel, DeckProject.unspecifiedPath)
         XCTAssertEqual(unspecifiedMeta.hostLabel, "iTerm2")
 
-        let ui = DeckViewState()
         let metadataProbe = InspectorMetadataProbe()
         let inspectorHost = OffscreenViewHost(
             rootView: SessionInspectorPanel(
-                ui: ui, selectedItem: deduplicatedItem, hasVisibleItems: true,
-                projectFilter: nil, allProjects: [claudeSameDir.project],
-                canCreateNewT3Session: true, canUseQuickCommandsOnSelectedSession: true, isSending: false,
-                onToggleFavorite: { _ in }, onOpenSelection: {}, onAcknowledge: { _ in },
-                onOpenNewSessionInHost: { _ in }, onPrepareNew: { _, _ in }, onPrepareSend: { _, _ in }
+                selectedItem: deduplicatedItem,
+                hasVisibleItems: true,
+                onToggleFavorite: { _ in },
+                onOpenSelection: {},
+                onAcknowledge: { _ in }
             )
             .padding(16)
             .frame(width: 332)
@@ -178,12 +177,11 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         XCTAssertFalse(displayed.session.host.supportsJump)
         let host = OffscreenViewHost(
             rootView: SessionInspectorPanel(
-                ui: DeckViewState(), selectedItem: displayed, hasVisibleItems: true,
-                projectFilter: nil, allProjects: [], canCreateNewT3Session: false,
-                canUseQuickCommandsOnSelectedSession: false, isSending: false,
-                onToggleFavorite: { _ in }, onOpenSelection: {},
-                onAcknowledge: { store.acknowledgeSession($0) },
-                onOpenNewSessionInHost: { _ in }, onPrepareNew: { _, _ in }, onPrepareSend: { _, _ in }
+                selectedItem: displayed,
+                hasVisibleItems: true,
+                onToggleFavorite: { _ in },
+                onOpenSelection: {},
+                onAcknowledge: { store.acknowledgeSession($0) }
             ),
             size: NSSize(width: 332, height: 520), appearance: .aqua
         )
@@ -229,58 +227,6 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         XCTAssertNil(store.message)
     }
 
-    func testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces() throws {
-        let alpha = DeckProject(path: "/tmp/alpha")
-        let beta = DeckProject(path: "/tmp/beta")
-        let store = makeStore(hosts: [
-            "claude:1": .t3(T3ThreadIdentity(threadId: "a", workspaceRoot: alpha.path)),
-            "codex:2": .t3(T3ThreadIdentity(threadId: "b", workspaceRoot: beta.path))
-        ], projects: [alpha, beta])
-        let a = DashboardHostTestHelpers.aggregate(id: "claude:1", harness: TestHarnessFixtures.claude, state: .working, cwd: alpha.path, title: "登录")
-        let b = DashboardHostTestHelpers.aggregate(id: "codex:2", harness: TestHarnessFixtures.codex, state: .working, cwd: beta.path, title: "部署")
-        let both = MonitorSnapshot(capturedAt: baseTimestamp, sessions: [a, b])
-        store.ingestSnapshot(both)
-        store.selectSession("t3:a", acknowledge: false)
-        let ui = DeckViewState()
-        let host = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}), size: DeckWindowLayout.minimumContentSize)
-        defer { host.teardown() }
-        func editor() throws -> NSTextView {
-            host.pumpLayout()
-            return try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first { $0.isEditable })
-        }
-        func typeDraft(_ text: String) throws {
-            let view = try editor()
-            view.insertText(text, replacementRange: NSRange(location: 0, length: view.string.utf16.count))
-            XCTAssertEqual(try editor().string, text)
-        }
-        try typeDraft("检查 alpha 登录")
-        store.filter = beta.id
-        XCTAssertEqual(try editor().string, "")
-        try typeDraft("部署 beta")
-        store.selectSession("t3:a", acknowledge: false)
-        XCTAssertEqual(try editor().string, "检查 alpha 登录")
-        let send = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "发送指令").first)
-        XCTAssertTrue(send.accessibilityPerformPress())
-        XCTAssertEqual(store.intent?.prompt, "检查 alpha 登录")
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [b]))
-        XCTAssertEqual(store.intent?.title, "发送给：登录")
-        store.cancelIntent()
-        XCTAssertEqual(try editor().string, "部署 beta")
-        store.ingestSnapshot(both)
-        store.selectSession("t3:a", acknowledge: false)
-        XCTAssertEqual(try editor().string, "检查 alpha 登录")
-        ui.newMode = true
-        ui.newProject = alpha.id
-        XCTAssertEqual(try editor().string, "")
-        try typeDraft("新任务")
-        ui.newProject = beta.id
-        XCTAssertEqual(try editor().string, "")
-        ui.newProject = alpha.id
-        XCTAssertEqual(try editor().string, "新任务")
-        ui.newMode = false
-        XCTAssertEqual(try editor().string, "检查 alpha 登录")
-    }
-
     func testAttentionSeparatesJumpAndInspectEvenWhenFiltered() async throws {
         let router = RecordingHostRouter()
         let store = makeStore(hosts: ["codex:b": .vscode(workspacePath: "/tmp/b")], router: router)
@@ -288,7 +234,7 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         let editor = DashboardHostTestHelpers.aggregate(id: "codex:b", harness: TestHarnessFixtures.codex, state: .waitingInput, reason: "permission_approval", cwd: "/tmp/b", title: "编辑器")
         store.ingestSnapshot(MonitorSnapshot(capturedAt: baseTimestamp, sessions: [terminal, editor]))
         store.harnessFilter = TestHarnessFixtures.codex
-        let host = OffscreenViewHost(rootView: DashboardView(store: store, ui: DeckViewState(), editCommands: {}), size: DeckWindowLayout.minimumContentSize)
+        let host = OffscreenViewHost(rootView: DashboardView(store: store), size: DeckWindowLayout.minimumContentSize)
         defer { host.teardown() }
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "待处理 2"))
         let inspect = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "仅查看 (1)", role: .button))
@@ -351,8 +297,7 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 1)
 
         store.selectSession("codex:wait-jump", acknowledge: false)
-        let ui = DeckViewState()
-        let host = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}), size: NSSize(width: 1040, height: 740), appearance: .aqua)
+        let host = OffscreenViewHost(rootView: DashboardView(store: store), size: NSSize(width: 1040, height: 740), appearance: .aqua)
         defer { host.teardown() }
 
         func cardControl(sessionID: String) throws -> NSControl {
@@ -476,10 +421,9 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         let singleLineTextMaxHeight: CGFloat = 19
         let singleLineControlMaxHeight: CGFloat = 28
         for windowSize in [NSSize(width: 1040, height: 740), NSSize(width: 900, height: 640)] {
-            let ui = DeckViewState()
             let frameProbe = HarnessPillFrameProbe()
             let host = OffscreenViewHost(
-                rootView: DashboardView(store: store, ui: ui, editCommands: {})
+                rootView: DashboardView(store: store)
                     .onPreferenceChange(DashboardHarnessPillFramesKey.self) { frames in frameProbe.frames = frames },
                 size: windowSize, appearance: .aqua
             )
@@ -541,97 +485,6 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         }
     }
 
-    func testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching() throws {
-        let project = DeckProject(path: "/Users/dev/agent-deck")
-        let store = makeStore(
-            t3Available: true,
-            hosts: [
-                "claude:t3-1": .t3(T3ThreadIdentity(threadId: "t3-thr-1", workspaceRoot: project.path)),
-                "codex:vscode-1": .vscode(workspacePath: project.path),
-                "pi:901:term-1": .statusOnly(kind: .terminalApp, terminalName: "Terminal", bundleId: "com.apple.Terminal")
-            ],
-            projects: [project]
-        )
-
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-29T08:00:00.000Z",
-            sessions: [
-                DashboardHostTestHelpers.aggregate(id: "claude:t3-1", harness: TestHarnessFixtures.claude, state: .waitingInput, reason: "approval", cwd: project.path, title: "T3 核心开发会话", updatedAt: "2026-12-29T08:00:00.000Z"),
-                DashboardHostTestHelpers.aggregate(id: "codex:vscode-1", harness: TestHarnessFixtures.codex, state: .working, reason: "running", cwd: project.path, title: "VS Code 辅助会话", updatedAt: "2026-12-29T08:00:00.000Z"),
-                DashboardHostTestHelpers.aggregate(id: "pi:901:term-1", harness: TestHarnessFixtures.pi, state: .idle, reason: "idle", cwd: project.path, title: "Terminal 只读会话", updatedAt: "2026-12-29T08:00:00.000Z")
-            ]
-        ))
-        store.selectSession("t3:t3-thr-1", acknowledge: false)
-
-        let ui = DeckViewState()
-        let probe = DashboardLayoutMetricsProbe()
-        var editCommandsClicks = 0
-        let host = OffscreenViewHost(
-            rootView: DashboardView(store: store, ui: ui, editCommands: { editCommandsClicks += 1 })
-                .onPreferenceChange(DashboardLayoutMetricsKey.self) { metrics in probe.latest = metrics },
-            size: NSSize(width: 1040, height: 660), appearance: .aqua
-        )
-        defer { host.teardown() }
-
-        XCTAssertFalse(ui.isHostActionDeckExpanded)
-        let collapsedT3Stage = probe.latest.sessionStageFrame
-        let collapsedT3Deck = probe.latest.hostActionDeckFrame
-        XCTAssertGreaterThan(collapsedT3Stage.height, 140)
-        XCTAssertLessThanOrEqual(collapsedT3Deck.height, 52)
-        XCTAssertLessThan(collapsedT3Deck.height, collapsedT3Stage.height * 0.45)
-        XCTAssertTrue(host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty)
-        let expandBtn = try XCTUnwrap(host.findControl(exactLabel: HostActionDeckView.expandToggleLabel, role: .button))
-        XCTAssertGreaterThanOrEqual(expandBtn.bounds.height, DeckHitTarget.minimumSize)
-
-        for readOnlyID in ["codex:vscode-1", "pi:901:term-1"] {
-            store.selectSession(readOnlyID, acknowledge: false)
-            host.pumpLayout()
-            XCTAssertEqual(probe.latest.sessionStageFrame.minY, collapsedT3Stage.minY, accuracy: 0.5)
-            XCTAssertEqual(probe.latest.sessionStageFrame.height, collapsedT3Stage.height, accuracy: 0.5)
-            XCTAssertEqual(probe.latest.hostActionDeckFrame.height, collapsedT3Deck.height, accuracy: 0.5)
-            XCTAssertNil(host.findControl(exactLabel: HostActionDeckView.expandToggleLabel, role: .button))
-            XCTAssertTrue(host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty)
-        }
-
-        store.selectSession("t3:t3-thr-1", acknowledge: false)
-        host.pumpLayout()
-        XCTAssertEqual(probe.latest.sessionStageFrame.minY, collapsedT3Stage.minY, accuracy: 0.5)
-        XCTAssertEqual(probe.latest.sessionStageFrame.height, collapsedT3Stage.height, accuracy: 0.5)
-
-        let expandBtnAgain = try XCTUnwrap(host.findControl(exactLabel: HostActionDeckView.expandToggleLabel, role: .button))
-        XCTAssertTrue(expandBtnAgain.accessibilityPerformPress())
-        host.pumpLayout()
-        XCTAssertTrue(ui.isHostActionDeckExpanded)
-
-        let expandedDeck = probe.latest.hostActionDeckFrame
-        XCTAssertGreaterThan(expandedDeck.height, collapsedT3Deck.height + 60)
-        XCTAssertEqual(probe.latest.sessionStageFrame.minY, collapsedT3Stage.minY, accuracy: 0.5)
-        let firstPad = try XCTUnwrap(host.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
-        XCTAssertTrue(firstPad.accessibilityPerformPress())
-        host.pumpLayout()
-        XCTAssertNotNil(store.commandGateSlice.intent)
-        store.cancelIntent()
-        host.pumpLayout()
-
-        store.selectSession("codex:vscode-1", acknowledge: false)
-        host.pumpLayout()
-        XCTAssertEqual(probe.latest.sessionStageFrame.minY, collapsedT3Stage.minY, accuracy: 0.5)
-        XCTAssertEqual(probe.latest.sessionStageFrame.height, collapsedT3Stage.height, accuracy: 0.5)
-        XCTAssertTrue(host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty)
-
-        store.selectSession("t3:t3-thr-1", acknowledge: false)
-        host.pumpLayout()
-        let collapseBtn = try XCTUnwrap(host.findControl(exactLabel: HostActionDeckView.collapseToggleLabel, role: .button))
-        XCTAssertTrue(collapseBtn.accessibilityPerformPress())
-        host.pumpLayout()
-        XCTAssertFalse(ui.isHostActionDeckExpanded)
-        XCTAssertTrue(host.findControls(role: .button, labelContains: "快捷命令 C").isEmpty)
-
-        let editBtn = try XCTUnwrap(host.findControl(exactLabel: HostActionDeckView.editCommandsLabel, role: .button))
-        XCTAssertTrue(editBtn.accessibilityPerformPress())
-        XCTAssertEqual(editCommandsClicks, 1)
-    }
-
     func testInspectorFooterPinsSolidlyToBottomAcrossDefaultCompactAndMinimumWindowSizes() throws {
         let project = DeckProject(path: "/Users/dev/agent-deck")
         let store = makeStore(
@@ -660,20 +513,18 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         ]
 
         for windowSize in windowSizes {
-            let ui = DeckViewState()
             let probe = DashboardLayoutMetricsProbe()
             let host = OffscreenViewHost(
-                rootView: DashboardView(store: store, ui: ui, editCommands: {})
+                rootView: DashboardView(store: store)
                     .onPreferenceChange(DashboardLayoutMetricsKey.self) { metrics in probe.latest = metrics },
                 size: windowSize, appearance: .aqua
             )
             defer { host.teardown() }
 
             let scenarios: [(label: String, apply: () -> Void)] = [
-                ("T3 session", { ui.newMode = false; store.selectSession("claude:t3-1", acknowledge: false) }),
-                ("VS Code session", { ui.newMode = false; store.selectSession("codex:vscode-1", acknowledge: false) }),
-                ("Terminal status-only", { ui.newMode = false; store.selectSession("pi:901:term-1", acknowledge: false) }),
-                ("New T3 session mode", { ui.newMode = true })
+                ("T3 session", { store.selectSession("claude:t3-1", acknowledge: false) }),
+                ("VS Code session", { store.selectSession("codex:vscode-1", acknowledge: false) }),
+                ("Terminal status-only", { store.selectSession("pi:901:term-1", acknowledge: false) })
             ]
 
             for scenario in scenarios {
@@ -682,15 +533,13 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
 
                 let bounds = probe.latest.dashboardBounds
                 let footer = probe.latest.inspectorFooterFrame
-                let deck = probe.latest.hostActionDeckFrame
                 let stage = probe.latest.sessionStageFrame
 
                 XCTAssertGreaterThan(bounds.height, 0)
                 XCTAssertGreaterThan(footer.height, 30)
                 XCTAssertEqual(footer.maxY, bounds.maxY, accuracy: 2.0)
                 XCTAssertGreaterThan(footer.minY, bounds.minY + 120)
-                XCTAssertEqual(deck.maxY, bounds.maxY, accuracy: 2.0)
-                XCTAssertLessThan(stage.maxY, deck.minY + 1.0)
+                XCTAssertLessThanOrEqual(stage.maxY, bounds.maxY + 1.0)
             }
         }
     }
@@ -794,7 +643,7 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         ]))
 
         let host = OffscreenViewHost(
-            rootView: DashboardView(store: store, ui: DeckViewState(), editCommands: {}),
+            rootView: DashboardView(store: store),
             size: NSSize(width: 1040, height: 740)
         )
         defer { host.teardown() }
@@ -821,5 +670,161 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
             hostMenus.contains { $0.accessibilityLabel()?.contains("全部工作区") == true || ($0.accessibilityValue() as? String)?.contains("全部工作区") == true },
             "Workspace filter menu must not share dashboardHostFilter accessibility identifier"
         )
+    }
+
+    func testDashboardRendersReadOnlyObservationAndHostRoutingWithoutQuickCommandDockOrComposer() async throws {
+        let project = DeckProject(path: "/Users/dev/agent-deck")
+        let router = RecordingHostRouter()
+        let readStateStore = InMemorySessionReadStateStore()
+        let store = makeStore(
+            t3Available: true,
+            hosts: [
+                "claude:t3-err": .t3(T3ThreadIdentity(threadId: "t3-err", workspaceRoot: project.path)),
+                "codex:vscode-fin": .vscode(workspacePath: project.path),
+                "pi:901:term-ro": .statusOnly(kind: .terminalApp, terminalName: "Terminal", bundleId: "com.apple.Terminal")
+            ],
+            router: router,
+            readStateStore: readStateStore,
+            projects: [project]
+        )
+
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: baseTimestamp,
+            sessions: [
+                DashboardHostTestHelpers.aggregate(id: "claude:t3-err", harness: TestHarnessFixtures.claude, state: .error, reason: "tool_failed", cwd: project.path, title: "T3 异常任务", updatedAt: baseTimestamp),
+                DashboardHostTestHelpers.aggregate(id: "codex:vscode-fin", harness: TestHarnessFixtures.codex, state: .finished, reason: "turn_completed", cwd: project.path, title: "VS Code 待验收任务", updatedAt: baseTimestamp),
+                DashboardHostTestHelpers.aggregate(id: "pi:901:term-ro", harness: TestHarnessFixtures.pi, state: .idle, reason: "idle", cwd: project.path, title: "Terminal 只读任务", updatedAt: baseTimestamp)
+            ]
+        ))
+        store.selectSession("t3:t3-err", acknowledge: false)
+
+        let host = OffscreenViewHost(
+            rootView: DashboardView(store: store),
+            size: DeckWindowLayout.defaultContentSize,
+            appearance: .aqua
+        )
+        defer { host.teardown() }
+
+        // 1. No bottom quick-command dock or read-only placeholder bar across T3 and non-T3 sessions.
+        for sessionID in ["t3:t3-err", "codex:vscode-fin", "pi:901:term-ro"] {
+            store.selectSession(sessionID, acknowledge: false)
+            host.pumpLayout()
+
+            XCTAssertTrue(host.findControls(role: .button, labelContains: "快捷命令").isEmpty, "Unexpected quick-command control for \(sessionID)")
+            XCTAssertNil(host.findControl(exactLabel: "展开快捷命令", role: .button))
+            XCTAssertNil(host.findControl(exactLabel: "收起快捷命令", role: .button))
+            XCTAssertNil(host.findControl(exactLabel: "编辑快捷命令", role: .button))
+            XCTAssertTrue(host.findAccessibilityElements(labelContains: "仅支持跳转").isEmpty)
+
+            // 2. No inspector mode switcher, draft composer, or send buttons.
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: "当前会话", role: .button))
+            XCTAssertNil(host.findAccessibilityElement(exactLabel: "新建会话", role: .button))
+            XCTAssertTrue(host.allViews().compactMap { $0 as? NSTextView }.filter(\.isEditable).isEmpty, "Unexpected editable draft editor for \(sessionID)")
+            XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "发送指令").isEmpty)
+            XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "创建会话").isEmpty)
+        }
+
+        // 3. Pressing ⌘N does not switch into any new-session mode.
+        store.selectSession("t3:t3-err", acknowledge: false)
+        host.pumpLayout()
+        if let cmdN = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: .command,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: host.window.windowNumber,
+            context: nil,
+            characters: "n",
+            charactersIgnoringModifiers: "n",
+            isARepeat: false,
+            keyCode: 45
+        ) {
+            _ = host.window.performKeyEquivalent(with: cmdN)
+            host.pumpLayout()
+        }
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "目标工作区").isEmpty)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "在 T3 中打开工作区").isEmpty)
+
+        // 4. Preserved footer actions: "在 <Host> 中打开", "标为已读", "标为已验收", and status-only copy.
+        let openT3Button = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "在 T3 中打开", role: .button))
+        let markReadButton = try XCTUnwrap(host.findControl(exactLabel: "标为已读", role: .button))
+        XCTAssertTrue(markReadButton.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.errorCount, 0)
+
+        XCTAssertTrue(openT3Button.accessibilityPerformPress())
+        await DashboardHostTestHelpers.waitUntil(timeout: .seconds(2)) { router.jumpedSessionIDs.contains("t3:t3-err") }
+        XCTAssertEqual(router.jumpedSessionIDs, ["t3:t3-err"])
+
+        store.selectSession("codex:vscode-fin", acknowledge: false)
+        host.pumpLayout()
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "在 VS Code 中打开", role: .button))
+        let markAcceptedButton = try XCTUnwrap(host.findControl(exactLabel: "标为已验收", role: .button))
+        XCTAssertTrue(markAcceptedButton.accessibilityPerformPress())
+        host.pumpLayout()
+        XCTAssertEqual(store.finishedCount, 0)
+
+        store.selectSession("pi:901:term-ro", acknowledge: false)
+        host.pumpLayout()
+        XCTAssertFalse(host.findAccessibilityElements(labelContains: "Terminal 仅支持查看状态，请在原应用中打开。").isEmpty)
+    }
+
+    func testDeckViewIgnoresSendConfirmationAndSendRetryBannerWhilePreservingJumpRetry() async throws {
+        let project = DeckProject(path: "/Users/dev/agent-deck")
+        let router = RecordingHostRouter()
+        let store = makeStore(
+            t3Available: true,
+            hosts: ["claude:t3-1": .t3(T3ThreadIdentity(threadId: "t3-1", workspaceRoot: project.path))],
+            router: router,
+            projects: [project]
+        )
+        store.ingestSnapshot(MonitorSnapshot(
+            capturedAt: baseTimestamp,
+            sessions: [
+                DashboardHostTestHelpers.aggregate(id: "claude:t3-1", harness: TestHarnessFixtures.claude, state: .working, cwd: project.path, title: "T3 会话", updatedAt: baseTimestamp)
+            ]
+        ))
+        store.selectSession("t3:t3-1", acknowledge: false)
+
+        let host = OffscreenViewHost(
+            rootView: DeckView(
+                store: store,
+                permissions: DeckPermissionsMonitor(
+                    initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+                    signingStatus: .adHoc
+                )
+            ),
+            size: DeckWindowLayout.defaultContentSize
+        )
+        defer { host.teardown() }
+
+        // Even while CommandGate/retryActionIntent still exist prior to #129, DeckView renders neither confirmation sheet nor send-retry button.
+        store.prepareSend("Run tests")
+        host.pumpLayout()
+        XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "确认发送").isEmpty)
+        XCTAssertNil(host.window.attachedSheet)
+        store.cancelIntent()
+
+        store.message = "发送失败"
+        store.feedbackBannerSlice.retryActionIntent = ActionIntent(
+            hostKind: .t3,
+            target: .existing(sessionID: "t3-1", title: "T3 会话", project: project),
+            prompt: "Run tests"
+        )
+        host.pumpLayout()
+        XCTAssertNotNil(host.findAccessibilityElement(identifier: DeckAccessibilityID.dashboardToastMessage))
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "重试", role: .button))
+        XCTAssertNotNil(host.findControl(exactLabel: "关闭提示", role: .button))
+
+        // Jump failure retry remains wired and functional.
+        router.jumpResult = { .failed(host: .t3, message: "未能打开窗口") }
+        store.openSelection()
+        await DashboardHostTestHelpers.waitUntil { store.feedbackBannerSlice.retrySessionID != nil }
+        host.pumpLayout()
+        router.jumpResult = nil
+        let jumpRetryButton = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "重试", role: .button))
+        XCTAssertTrue(jumpRetryButton.accessibilityPerformPress())
+        await DashboardHostTestHelpers.waitUntil { store.feedbackBannerSlice.retrySessionID == nil }
+        XCTAssertEqual(router.jumpedSessionIDs, ["t3:t3-1", "t3:t3-1"])
     }
 }

@@ -557,13 +557,11 @@ final class VisualBaselineComponentTests: XCTestCase {
             try VisualBaselineTestClock.withFrozenClock(now: fixture.fixedDate) {
                 let (store, router) = fixture.makeIngestedStore()
                 store.selectSession(fixture.waitingID, acknowledge: false)
-                let ui = DeckViewState()
                 let defaults = VisualBaselineFixtures.makeIsolatedDefaults(appearance: choice)
 
                 let host = OffscreenViewHost(
                     rootView: DeckView(
                         store: store,
-                        ui: ui,
                         visibility: DeckWindowVisibility(isVisible: false),
                         permissions: DeckPermissionsMonitor(
                             initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
