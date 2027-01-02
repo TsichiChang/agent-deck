@@ -1,0 +1,541 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "claude-code-combined-approvals",
+  "title": "Claude Code combined Hook and independent scan replay with two concurrent approvals and provenance isolation",
+  "description": "Drives BOTH real Claude Code Hook (claude.js) and independent scan (claude/scan.js) against the same session claude:cc-combined-1, verifying unified session ownership, dual concurrent approval partial/full resolution (2 -> 1 -> 0 with 1 Attention Queue entry), delayed scan snapshot protection, and Hook-source provenance.",
+  "harness": "claude",
+  "entryMethod": "hook",
+  "secondaryEntryMethods": ["independent_scan"],
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "vscode",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:20:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "claude:cc-combined-1",
+      "instanceId": "claude:cc-combined-1",
+      "harness": "claude",
+      "title": "Claude Combined Approvals",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "claude-hook-replay",
+      "sourceKind": "hook",
+      "host": {
+        "kind": "vscode",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "claude:cc-combined-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: scan discovery + Hook start + two concurrent approvals (2 -> 1 -> 0) + delayed scan + Stop + idle scan + acknowledge",
+      "expectedOutcome": "accepted"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "combined-scan-discovers-session",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Independent scan discovers idle session with process fingerprint and harness version before any Hook fires",
+      "advanceMs": 0,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-combined-1",
+            "status": "idle",
+            "pid": 42001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Combined Approvals",
+            "statusUpdatedAt": "2026-12-21T09:20:00.000Z"
+          }
+        ],
+        "sessionRegistrations": [
+          {
+            "pid": 42001,
+            "sessionId": "cc-combined-1",
+            "procStart": "2026-12-21 09:15:00",
+            "version": "2.1.12",
+            "status": "idle",
+            "statusUpdatedAt": "2026-12-21T09:20:00.000Z"
+          }
+        ],
+        "fingerprints": {
+          "42001": {
+            "pid": 42001,
+            "started_at": "2026-12-21T09:15:00.000Z"
+          }
+        }
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "processPid": 42001,
+          "harnessVersion": "2.1.12"
+        },
+        "provenance": {
+          "sessionId": "claude:cc-combined-1",
+          "requiredEntries": ["independent_scan"],
+          "forbiddenEntries": ["hook"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "idle",
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "combined-hook-starts-turn-1",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Hook UserPromptSubmit merges onto the same session claude:cc-combined-1 and increments turnGeneration while retaining scan process metadata",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-combined-t1-start",
+          "connectionId": "conn:hook:combined:1",
+          "input": {
+            "hook_event_name": "UserPromptSubmit",
+            "session_id": "cc-combined-1",
+            "prompt_id": "turn-1",
+            "prompt": "Run tests and update README"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "processPid": 42001,
+          "harnessVersion": "2.1.12"
+        },
+        "provenance": {
+          "sessionId": "claude:cc-combined-1",
+          "requiredEntries": ["hook", "independent_scan"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "runningCount": 1,
+          "inAttentionQueue": false
+        }
+      }
+    },
+    {
+      "stepId": "combined-scan-busy-preserves-turn",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Independent scan polling busy keeps single session ownership and Hook turnGeneration",
+      "advanceMs": 1500,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-combined-1",
+            "status": "busy",
+            "pid": 42001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Combined Approvals",
+            "statusUpdatedAt": "2026-12-21T09:20:03.500Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-first-approval-requested",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Hook PermissionRequest #1 creates first named approval blocker",
+      "advanceMs": 1500,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-combined-perm-1",
+          "connectionId": "conn:hook:combined:2",
+          "input": {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "cc-combined-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-bash-1",
+            "tool_name": "Bash",
+            "tool_input": { "command": "swift test" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "pendingBlockerIds": ["tool:toolu-bash-1"]
+        },
+        "provenance": {
+          "sessionId": "claude:cc-combined-1",
+          "requiredEntries": ["hook", "independent_scan"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-two-approvals-pending",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Hook PermissionRequest #2 adds a second concurrent approval on the same session: pendingBlockerCount=2, Attention Queue still has 1 session",
+      "advanceMs": 1000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-combined-perm-2",
+          "connectionId": "conn:hook:combined:3",
+          "input": {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "cc-combined-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-write-2",
+            "tool_name": "Write",
+            "tool_input": { "file_path": "/Users/dev/agent-deck/README.md" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 2,
+          "pendingBlockerIds": ["tool:toolu-bash-1", "tool:toolu-write-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 2,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["claude:cc-combined-1"],
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-scan-during-dual-approvals",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Coarse independent scan waiting snapshot during two concurrent approvals preserves both Hook named blockers",
+      "advanceMs": 1000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-combined-1",
+            "status": "waiting",
+            "waitingFor": "permission prompt",
+            "pid": 42001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Combined Approvals",
+            "statusUpdatedAt": "2026-12-21T09:20:07.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 2,
+          "pendingBlockerIds": ["tool:toolu-bash-1", "tool:toolu-write-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 2,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-resolve-first-approval-leaves-second",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Resolving approval #1 removes ONLY tool:toolu-bash-1: pendingBlockerCount drops 2 -> 1, session stays waiting_input and remains 1 entry in Attention Queue",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-combined-resolve-1",
+          "connectionId": "conn:hook:combined:4",
+          "input": {
+            "hook_event_name": "PostToolUse",
+            "session_id": "cc-combined-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-bash-1",
+            "tool_name": "Bash",
+            "tool_input": { "command": "swift test" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "pendingBlockerIds": ["tool:toolu-write-2"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["claude:cc-combined-1"],
+          "pendingCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-resolve-last-approval-clears-waiting",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Resolving the last approval removes tool:toolu-write-2: pendingBlockerCount drops 1 -> 0 and clears waiting_input back to working",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-combined-resolve-2",
+          "connectionId": "conn:hook:combined:5",
+          "input": {
+            "hook_event_name": "PostToolUse",
+            "session_id": "cc-combined-1",
+            "prompt_id": "turn-1",
+            "tool_use_id": "toolu-write-2",
+            "tool_name": "Write",
+            "tool_input": { "file_path": "/Users/dev/agent-deck/README.md" }
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0,
+          "pendingBlockerIds": []
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-delayed-scan-waiting-ignored",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Delayed independent scan waiting snapshot (earlier statusUpdatedAt) cannot revert working back to waiting_input",
+      "advanceMs": 1000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-combined-1",
+            "status": "waiting",
+            "waitingFor": "permission prompt",
+            "pid": 42001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Combined Approvals",
+            "statusUpdatedAt": "2026-12-21T09:20:07.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-hook-turn-1-finished",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Hook Stop completes Turn 1 and raises a single pending acceptance reminder",
+      "advanceMs": 2000,
+      "claudeHookEvents": [
+        {
+          "eventId": "evt-combined-stop-1",
+          "connectionId": "conn:hook:combined:6",
+          "input": {
+            "hook_event_name": "Stop",
+            "session_id": "cc-combined-1",
+            "last_assistant_message": "Tests passed and README updated."
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "provenance": {
+          "sessionId": "claude:cc-combined-1",
+          "requiredEntries": ["hook", "independent_scan"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "combined-scan-idle-after-hook-finished-preserves-finished",
+      "turnId": "turn-1",
+      "checkLocation": "protocol_reduction",
+      "description": "Subsequent coarse idle poll from independent scan preserves Hook turn_completed and emits zero duplicate reminders",
+      "advanceMs": 2000,
+      "claudeScan": {
+        "rows": [
+          {
+            "kind": "interactive",
+            "sessionId": "cc-combined-1",
+            "status": "idle",
+            "pid": 42001,
+            "cwd": "/Users/dev/agent-deck",
+            "name": "Claude Combined Approvals",
+            "statusUpdatedAt": "2026-12-21T09:20:16.000Z"
+          }
+        ]
+      },
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "combined-user-acknowledges-finished",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 1 completion and clears Attention Queue",
+      "advanceMs": 1500,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "claude:cc-combined-1"
+      },
+      "expect": {
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "claude:cc-combined-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0
+        }
+      }
+    }
+  ]
+}

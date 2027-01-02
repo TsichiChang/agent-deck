@@ -1,0 +1,728 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "hermes-terminal-plugin-native",
+  "title": "Hermes interactive terminal plugin native lifecycle, clarify, long-wait no-guess, error, reconnect, and stale monitoring loss",
+  "description": "Drives the real bundled Vendor/agent-monitor/src/adapters/hermes.py plugin over a local UDS socket through idle, working, prolonged non-clarify tool wait (verifying unobservable permission approval is never guessed), explicit clarify question and answer, completion with duplicate events, post-completion disconnect/reconnect without duplicate reminders, interruption/cancellation, API error, and mid-turn monitoring loss (stale).",
+  "harness": "hermes",
+  "entryMethod": "plugin",
+  "entryPointId": "interactive_terminal_plugin",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "wezterm",
+    "workspacePath": "/Users/dev/hermes-project",
+    "paneId": "42",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-22T09:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "hermes:hm-native-1",
+      "instanceId": "hermes:hm-native-1",
+      "harness": "hermes",
+      "title": "Hermes Interactive Audit",
+      "cwd": "/Users/dev/hermes-project",
+      "workspaceRoot": "/Users/dev/hermes-project",
+      "adapterId": "hermes-interactive-plugin",
+      "sourceKind": "extension",
+      "host": {
+        "kind": "wezterm",
+        "workspacePath": "/Users/dev/hermes-project",
+        "paneId": "42",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "hm-t1",
+      "sessionId": "hermes:hm-native-1",
+      "turnGeneration": 1,
+      "label": "Turn 1: long non-clarify tool wait -> explicit clarify -> answered -> finished -> reconnect -> accepted",
+      "expectedOutcome": "accepted"
+    },
+    {
+      "turnId": "hm-t2",
+      "sessionId": "hermes:hm-native-1",
+      "turnGeneration": 2,
+      "label": "Turn 2: user interrupts agent loop -> idle without pending acceptance",
+      "expectedOutcome": "interrupted"
+    },
+    {
+      "turnId": "hm-t3",
+      "sessionId": "hermes:hm-native-1",
+      "turnGeneration": 3,
+      "label": "Turn 3: API error -> unread error alert -> acknowledged",
+      "expectedOutcome": "error_acknowledged"
+    },
+    {
+      "turnId": "hm-t4",
+      "sessionId": "hermes:hm-native-1",
+      "turnGeneration": 4,
+      "label": "Turn 4: mid-turn disconnect past grace -> stale without guessing completion or approval",
+      "expectedOutcome": "stale"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "session-start-idle",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Interactive Hermes plugin emits instance.started with approval_state blind spot; duplicate on_session_start is deduplicated",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-native-1",
+            "platform": "cli",
+            "model": "claude-sonnet-4",
+            "title": "Hermes Interactive Audit",
+            "cwd": "/Users/dev/hermes-project",
+            "workspace_root": "/Users/dev/hermes-project"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_start",
+          "args": {
+            "session_id": "hm-native-1",
+            "platform": "cli",
+            "model": "claude-sonnet-4",
+            "title": "Hermes Interactive Audit",
+            "cwd": "/Users/dev/hermes-project",
+            "workspace_root": "/Users/dev/hermes-project"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionCount": 1,
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0,
+          "pendingBlockerCount": 0,
+          "blindSpots": ["approval_state"]
+        },
+        "store": {
+          "sessionCount": 1,
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingBlockerCount": 0,
+          "blindSpots": ["approval_state"],
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-working",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "pre_llm_call begins Turn 1; duplicate pre_llm_call with same turn_id emits activity without bumping turnGeneration",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "platform": "cli",
+            "cwd": "/Users/dev/hermes-project"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "platform": "cli",
+            "cwd": "/Users/dev/hermes-project"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0,
+          "blindSpots": ["approval_state"]
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "runningCount": 1,
+          "pendingCount": 0,
+          "inAttentionQueue": false,
+          "blindSpots": ["approval_state"],
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "tool-long-wait-stays-working",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Non-clarify terminal tool waits 120s with live heartbeats; MUST stay working with approval_state blind spot and NEVER guess permission_approval",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "tool_name": "terminal",
+            "tool_call_id": "term-call-1",
+            "platform": "cli"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "tool_name": "terminal",
+            "tool_call_id": "term-call-1",
+            "platform": "cli"
+          }
+        },
+        {
+          "kind": "advance_with_heartbeats",
+          "durationMs": 120000,
+          "intervalMs": 20000
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "lifecycle": "alive",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0,
+          "blindSpots": ["approval_state"]
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "pendingBlockerCount": 0,
+          "runningCount": 1,
+          "pendingCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "blindSpots": ["approval_state"],
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "tool-completed-still-working",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Non-clarify tool finishes and Turn 1 remains working",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "post_tool_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "tool_name": "terminal",
+            "tool_call_id": "term-call-1",
+            "status": "ok",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "working",
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "clarify-requested-waiting-input",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Explicit clarify tool enters waiting_input (user_question); duplicate pre_tool_call with same tool_call_id produces zero duplicate reminders",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "tool_name": "clarify",
+            "tool_call_id": "clarify-1",
+            "platform": "cli",
+            "args": {
+              "questions": [
+                {
+                  "question": "Select deployment target?"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "pre_tool_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "tool_name": "clarify",
+            "tool_call_id": "clarify-1",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "user_question",
+          "pendingBlockerCount": 1,
+          "blindSpots": ["approval_state"]
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "attentionQueueIds": ["hermes:hm-native-1"],
+          "pendingCount": 1,
+          "runningCount": 0,
+          "notificationDelta": 1,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "clarify-answered-resumes-working",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Answering clarify question via post_tool_call resolves blocker and accurately restores working state",
+      "advanceMs": 4000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "post_tool_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "tool_name": "clarify",
+            "tool_call_id": "clarify-1",
+            "status": "ok",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-finished-pending",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "post_llm_call completes Turn 1; duplicate on_session_end(completed=true) does not duplicate turn.ended or notifications",
+      "advanceMs": 5000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "post_llm_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "platform": "cli"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_end",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t1",
+            "completed": true,
+            "failed": false,
+            "interrupted": false,
+            "turn_exit_reason": "completed",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "finished-disconnect-grace",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Plugin UDS socket drops; during reconnect grace period MonitorCore holds finished state",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "kind": "disconnect",
+          "allowReconnect": false
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "finished",
+          "rootState": "finished"
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "finished-disconnect-preserves-result",
+      "turnId": "hm-t1",
+      "checkLocation": "protocol_reduction",
+      "description": "Advancing past 5s reconnect grace marks protocol state stale (adapter_disconnected) while DeckStore ADR-0008 preserves confirmed finished result without re-notifying",
+      "advanceMs": 6000,
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected"
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "finished-reconnect-no-duplicate-reminder",
+      "turnId": "hm-t1",
+      "checkLocation": "adapter_translation",
+      "description": "Hermes plugin reconnects over UDS and sends full sync batch; live finished monitoring resumes with zero duplicate notifications",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "kind": "reconnect"
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "lifecycle": "alive"
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "finished",
+          "hasUnseenFinished": true,
+          "inAttentionQueue": true,
+          "finishedCount": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-accepted",
+      "turnId": "hm-t1",
+      "checkLocation": "host_action",
+      "description": "Jumping to WezTerm host confirms Turn 1 completion and clears Attention Queue",
+      "advanceMs": 1000,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "hermes:hm-native-1",
+        "receiptId": "receipt-hm-t1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "finished",
+          "hasUnseenFinished": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "jumpCountTotal": 1,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-2-interrupted-idle",
+      "turnId": "hm-t2",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 2 starts and is cancelled via agent_loop_stopped -> idle (user_interrupted), no pending acceptance or notification",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t2",
+            "platform": "cli"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "agent_loop_stopped",
+          "args": {
+            "session_id": "hm-native-1",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "user_interrupted",
+          "turnGeneration": 2
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "idle",
+          "turnGeneration": 2,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 2
+        }
+      }
+    },
+    {
+      "stepId": "turn-3-api-error",
+      "turnId": "hm-t3",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 3 fails with api_error via on_session_end(failed=true), raising unread error alert",
+      "advanceMs": 4000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t3",
+            "platform": "cli"
+          }
+        },
+        {
+          "kind": "hook",
+          "hook": "on_session_end",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t3",
+            "completed": false,
+            "failed": true,
+            "interrupted": false,
+            "turn_exit_reason": "api_error",
+            "platform": "cli"
+          }
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "error",
+          "rootState": "error",
+          "rootReason": "api_error",
+          "errorCode": "api_error",
+          "turnGeneration": 3
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "error",
+          "turnGeneration": 3,
+          "hasUnseenError": true,
+          "hasUnseenFinished": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "errorCount": 1,
+          "notificationDelta": 1,
+          "notificationCountTotal": 3
+        }
+      }
+    },
+    {
+      "stepId": "turn-3-error-acknowledged",
+      "turnId": "hm-t3",
+      "checkLocation": "host_action",
+      "description": "User acknowledges Turn 3 error, clearing unread error count and Attention Queue",
+      "advanceMs": 2000,
+      "hostAction": {
+        "kind": "acknowledge",
+        "sessionId": "hermes:hm-native-1"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "error",
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "errorCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 3
+        }
+      }
+    },
+    {
+      "stepId": "turn-4-working-disconnect",
+      "turnId": "hm-t4",
+      "checkLocation": "adapter_translation",
+      "description": "Turn 4 starts working and then loses UDS connection mid-turn",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "kind": "hook",
+          "hook": "pre_llm_call",
+          "args": {
+            "session_id": "hm-native-1",
+            "turn_id": "hm-t4",
+            "platform": "cli"
+          }
+        },
+        {
+          "kind": "disconnect",
+          "allowReconnect": false
+        }
+      ],
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "turnGeneration": 4
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "working",
+          "turnGeneration": 4,
+          "inAttentionQueue": false,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-4-working-lost-monitoring-stale",
+      "turnId": "hm-t4",
+      "checkLocation": "protocol_reduction",
+      "description": "Mid-turn disconnect past reconnect grace enters stale (unknown state) without guessing completion, error, or permission approval",
+      "advanceMs": 6000,
+      "expect": {
+        "protocol": {
+          "sessionId": "hermes:hm-native-1",
+          "aggregatedState": "stale",
+          "rootState": "stale",
+          "rootReason": "adapter_disconnected",
+          "turnGeneration": 4
+        },
+        "store": {
+          "sessionId": "hermes:hm-native-1",
+          "displayState": "stale",
+          "turnGeneration": 4,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "pendingCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 3
+        }
+      }
+    }
+  ]
+}

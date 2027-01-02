@@ -163,7 +163,8 @@ public final class HostActionCoordinator {
     public func confirm(
         _ pending: ActionIntent,
         contextProvider: @escaping @MainActor () -> ExecutionContext,
-        onMessage: @escaping @MainActor (String) -> Void
+        onMessage: @escaping @MainActor (String) -> Void,
+        onOutcome: (@MainActor (ActionIntent, Bool) -> Void)? = nil
     ) -> Task<Void, Never>? {
         let initialContext = contextProvider()
         let enabledHosts = enabledActionHosts(
@@ -201,6 +202,7 @@ public final class HostActionCoordinator {
             ))
             commitGate(failed)
             onMessage("操作未确认成功：未注册 \(confirmed.hostKind.displayName) 动作执行器。")
+            onOutcome?(confirmed, false)
             return nil
         }
 
@@ -241,6 +243,7 @@ public final class HostActionCoordinator {
                 ))
                 self.commitGate(recorded)
                 onMessage("操作已发送。")
+                onOutcome?(confirmed, true)
 
                 let latestContext = contextProvider()
                 if confirmed.hostKind == .t3 {
@@ -287,6 +290,7 @@ public final class HostActionCoordinator {
                 ))
                 self.commitGate(failed)
                 onMessage("操作未确认成功：\(error.localizedDescription)")
+                onOutcome?(confirmed, false)
             }
         }
     }

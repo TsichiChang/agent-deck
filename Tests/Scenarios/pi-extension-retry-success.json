@@ -1,0 +1,562 @@
+{
+  "schemaVersion": 1,
+  "scenarioId": "pi-extension-retry-success",
+  "title": "Pi extension native replay: idle -> working -> waiting_input -> agent_end during auto-retry -> final retry success without premature or duplicate notification",
+  "description": "Drives the bundled Vendor/agent-monitor Pi extension observer with sanitized native Pi events. Verifies task & turn identification, interactive prompt waiting_input (with unknown resolution no-guessing), non-premature agent_end during auto-retry, retry attempt 2 reusing the same turn, final settlement triggering exactly one completion reminder, duplicate signal non-notification, and host jump confirmation.",
+  "harness": "pi",
+  "entryMethod": "extension",
+  "countsTowardNativeCoverage": true,
+  "host": {
+    "kind": "tmux",
+    "paneId": "%42",
+    "workspacePath": "/Users/dev/agent-deck",
+    "supportsJump": true
+  },
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "checkLocations": [
+    "adapter_translation",
+    "protocol_reduction",
+    "host_action"
+  ],
+  "baseTime": "2026-12-21T09:00:00.000Z",
+  "initialSessions": [
+    {
+      "sessionId": "pi:42001:pi-sess-retry-ok",
+      "instanceId": "pi:42001:pi-sess-retry-ok",
+      "harness": "pi",
+      "title": "Pi Auto-Retry Success",
+      "cwd": "/Users/dev/agent-deck",
+      "workspaceRoot": "/Users/dev/agent-deck",
+      "adapterId": "pi-ext:42001:pi-sess-retry-ok",
+      "sourceKind": "extension",
+      "nativeObserver": {
+        "pid": 42001,
+        "nativeSessionId": "pi-sess-retry-ok",
+        "mode": "tui",
+        "hasUI": true,
+        "model": "claude-sonnet-4-5",
+        "processStartedAt": "2026-12-21T08:59:00.000Z",
+        "processShared": false
+      },
+      "host": {
+        "kind": "tmux",
+        "paneId": "%42",
+        "workspacePath": "/Users/dev/agent-deck",
+        "supportsJump": true
+      }
+    }
+  ],
+  "turns": [
+    {
+      "turnId": "turn-1",
+      "sessionId": "pi:42001:pi-sess-retry-ok",
+      "turnGeneration": 1,
+      "label": "Turn 1: interactive prompt -> attempt 1 agent_end error -> auto-retry -> attempt 2 success -> agent_settled",
+      "expectedOutcome": "finished_and_accepted_once"
+    }
+  ],
+  "steps": [
+    {
+      "stepId": "extension-session-start",
+      "turnId": null,
+      "checkLocation": "adapter_translation",
+      "description": "Pi extension emits session_start for idle TUI session, proving live extension entry and declaring expected blind spots",
+      "advanceMs": 0,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "session_start",
+            "reason": "startup",
+            "isIdle": true,
+            "hasPendingMessages": false
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "sourceKind": "extension",
+          "adapterIdPrefix": "pi-ext:",
+          "emittedTypes": [
+            "instance.started"
+          ],
+          "blindSpotsIncludes": [
+            "transient_retry",
+            "approval_state",
+            "user_question",
+            "subagent_topology",
+            "background_tasks"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "idle",
+          "rootState": "idle",
+          "rootReason": "initialized",
+          "lifecycle": "alive",
+          "turnGeneration": 0,
+          "blindSpotsIncludes": [
+            "transient_retry",
+            "approval_state",
+            "user_question"
+          ]
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "idle",
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "notificationDelta": 0,
+          "notificationCountTotal": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-agent-start",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Pi extension receives agent_start and opens Turn 1",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_start"
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "sourceKind": "extension",
+          "emittedTypes": [
+            "turn.started"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "inAttentionQueue": false,
+          "runningCount": 1,
+          "pendingCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-ui-prompt-waiting-input",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Pi TUI extension receives ui_prompt_start (confirm) and transitions to waiting_input",
+      "advanceMs": 1500,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "ui_prompt_start",
+            "kind": "confirm"
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedTypes": [
+            "hitl.requested"
+          ]
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "waiting_input",
+          "rootState": "waiting_input",
+          "rootReason": "permission_approval",
+          "pendingBlockerCount": 1,
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "waiting_input",
+          "pendingBlockerCount": 1,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "pendingCount": 1,
+          "runningCount": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-ui-prompt-closed-unknown-resolution",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Pi TUI extension receives ui_prompt_end; emits hitl.resolved with resolution=unknown (no guessing) and resumes working",
+      "advanceMs": 2000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "ui_prompt_end"
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedTypes": [
+            "hitl.resolved"
+          ],
+          "firstPayloadMatches": {
+            "resolution": "unknown"
+          }
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "pendingBlockerCount": 0,
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "working",
+          "pendingBlockerCount": 0,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "pendingCount": 0,
+          "runningCount": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-attempt-1-agent-end-no-premature-reminder",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Attempt 1 executes a tool and receives agent_end (transient error) before auto-retry; MUST NOT settle turn or trigger completion/error reminder",
+      "advanceMs": 3000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "tool_execution_start",
+            "toolCallId": "tc-retry-1",
+            "toolName": "bash"
+          }
+        },
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "tool_execution_end",
+            "toolCallId": "tc-retry-1",
+            "toolName": "bash"
+          }
+        },
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "error",
+                "content": []
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedTypes": [
+            "turn.activity",
+            "turn.activity"
+          ],
+          "sameTurnIdAsStep": "turn-1-agent-start"
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-auto-retry-start",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Auto-retry begins for Turn 1; state shows working/retrying with zero reminders",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "auto_retry_start",
+            "attempt": 1,
+            "delayMs": 2000
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedTypes": [
+            "retry.started"
+          ],
+          "firstPayloadMatches": {
+            "attempt": 1,
+            "backoff_ms": 2000
+          }
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "retrying",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "errorCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-attempt-2-reuses-same-turn-and-agent-end-waits-for-settle",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Retry attempt 2 starts via agent_start (reusing same turn_id without incrementing turnGeneration), auto_retry_end succeeds, and attempt 2 agent_end still waits for agent_settled",
+      "advanceMs": 2500,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_start"
+          }
+        },
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "auto_retry_end",
+            "attempt": 1,
+            "success": true
+          }
+        },
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "stop",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Sanitized retry attempt 2 summary: all checks passed."
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedTypes": [
+            "turn.activity",
+            "retry.ended"
+          ],
+          "sameTurnIdAsStep": "turn-1-agent-start"
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "working",
+          "rootState": "working",
+          "rootReason": "running",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "working",
+          "turnGeneration": 1,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "finishedCount": 0,
+          "runningCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-agent-settled-success",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Final agent_settled(aborted=false) settles Turn 1 as finished and emits exactly one completion reminder",
+      "advanceMs": 1000,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_settled",
+            "aborted": false
+          }
+        }
+      ],
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedTypes": [
+            "turn.ended"
+          ],
+          "sameTurnIdAsStep": "turn-1-agent-start"
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "errorCount": 0,
+          "runningCount": 0,
+          "notificationDelta": 1
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-duplicate-signals-do-not-renotify",
+      "turnId": "turn-1",
+      "checkLocation": "adapter_translation",
+      "description": "Duplicate agent_settled / agent_end native signals emit zero adapter frames and duplicate snapshot triggers zero extra notifications",
+      "advanceMs": 500,
+      "nativeEvents": [
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_end",
+            "messages": [
+              {
+                "role": "assistant",
+                "stopReason": "stop",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Duplicate trailing agent_end"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "event": {
+            "type": "agent_settled",
+            "aborted": false
+          }
+        }
+      ],
+      "duplicateSnapshot": true,
+      "expect": {
+        "adapter": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "emittedCount": 0,
+          "emittedTypes": []
+        },
+        "protocol": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "aggregatedState": "finished",
+          "rootState": "finished",
+          "rootReason": "turn_completed",
+          "turnGeneration": 1
+        },
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": true,
+          "hasUnseenError": false,
+          "inAttentionQueue": true,
+          "attentionQueueCount": 1,
+          "finishedCount": 1,
+          "notificationDelta": 0
+        }
+      }
+    },
+    {
+      "stepId": "turn-1-jump-and-confirm-clears-reminder",
+      "turnId": "turn-1",
+      "checkLocation": "host_action",
+      "description": "User jumps to Pi tmux host and confirms Turn 1 result, clearing Attention Queue",
+      "advanceMs": 1500,
+      "hostAction": {
+        "kind": "jump_and_confirm",
+        "sessionId": "pi:42001:pi-sess-retry-ok",
+        "receiptId": "receipt-pi-turn-1",
+        "outcome": "opened_session"
+      },
+      "expect": {
+        "store": {
+          "sessionId": "pi:42001:pi-sess-retry-ok",
+          "displayState": "finished",
+          "turnGeneration": 1,
+          "hasUnseenFinished": false,
+          "hasUnseenError": false,
+          "inAttentionQueue": false,
+          "attentionQueueCount": 0,
+          "finishedCount": 0,
+          "jumpCountTotal": 1,
+          "notificationDelta": 0
+        }
+      }
+    }
+  ]
+}

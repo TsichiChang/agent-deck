@@ -60,7 +60,8 @@ public enum NodeRuntimeResolver {
         bundledRuntimeDirectory: URL? = nil,
         homeDir: String = FileManager.default.homeDirectoryForCurrentUser.path,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        probeLoginShellPath: Bool = true
+        probeLoginShellPath: Bool = true,
+        includeSystemCandidates: Bool = true
     ) -> ResolvedNodeRuntime? {
         let fm = FileManager.default
         let minSupportedVersion = SemVer(major: 22, minor: 5, patch: 0)
@@ -150,22 +151,29 @@ public enum NodeRuntimeResolver {
 
         // Fallback path: probe user login shell PATH and system/version-manager Node installations.
         let shellPath = probeLoginShellPath ? probeUserShellPath(environment: environment) : nil
-        let mergedDirs = SubprocessRunner.defaultSearchDirectories(
-            homeDirectory: homeDir,
-            existingPATH: environment["PATH"],
-            additionalPATH: shellPath,
-            prependDefaults: false
-        )
+        let mergedDirs: [String] = includeSystemCandidates
+            ? SubprocessRunner.defaultSearchDirectories(
+                homeDirectory: homeDir,
+                existingPATH: environment["PATH"],
+                additionalPATH: shellPath,
+                prependDefaults: false
+            )
+            : (environment["PATH"] ?? "")
+                .split(separator: ":")
+                .map(String.init)
+                .filter { !$0.isEmpty }
 
         var rawCandidates = enumerateVersionManagerCandidates(homeDir: homeDir)
-        rawCandidates.append(contentsOf: [
-            "/opt/homebrew/opt/node@24/bin/node",
-            "/opt/homebrew/opt/node/bin/node",
-            "/opt/homebrew/bin/node",
-            "/opt/homebrew/opt/node@22/bin/node",
-            "/usr/local/opt/node@24/bin/node",
-            "/usr/local/bin/node"
-        ])
+        if includeSystemCandidates {
+            rawCandidates.append(contentsOf: [
+                "/opt/homebrew/opt/node@24/bin/node",
+                "/opt/homebrew/opt/node/bin/node",
+                "/opt/homebrew/bin/node",
+                "/opt/homebrew/opt/node@22/bin/node",
+                "/usr/local/opt/node@24/bin/node",
+                "/usr/local/bin/node"
+            ])
+        }
         for dir in mergedDirs {
             rawCandidates.append(URL(fileURLWithPath: dir).appendingPathComponent("node").path)
         }
@@ -362,7 +370,10 @@ public struct AgentMonitorRuntimeSync: Sendable {
             if fileManager.fileExists(atPath: candidate.appendingPathComponent("agentdeck-monitor-host.mjs").path) {
                 return candidate
             }
-            let parent = current.deletingLastPathComponent()
+            if current.path == "/" {
+                return nil
+            }
+            let parent = current.deletingLastPathComponent().standardizedFileURL
             if parent.path == current.path {
                 return nil
             }
@@ -677,6 +688,7 @@ public final class AgentMonitorRuntime: @unchecked Sendable {
         public var maxRestartBackoff: Duration
         public var enableT3AcpScan: Bool
         public var maxBufferedSnapshots: Int
+        public var onChildProcessChanged: (@Sendable (Int32?, String?) -> Void)?
 
         public init(
             socketPath: String? = nil,
@@ -685,7 +697,8 @@ public final class AgentMonitorRuntime: @unchecked Sendable {
             initialRestartBackoff: Duration = .milliseconds(500),
             maxRestartBackoff: Duration = .seconds(5),
             enableT3AcpScan: Bool = true,
-            maxBufferedSnapshots: Int = MonitorOptions.defaultMaxBufferedSnapshots
+            maxBufferedSnapshots: Int = MonitorOptions.defaultMaxBufferedSnapshots,
+            onChildProcessChanged: (@Sendable (Int32?, String?) -> Void)? = nil
         ) {
             self.socketPath = socketPath
             self.watchedHarnesses = watchedHarnesses
@@ -694,6 +707,7 @@ public final class AgentMonitorRuntime: @unchecked Sendable {
             self.maxRestartBackoff = maxRestartBackoff
             self.enableT3AcpScan = enableT3AcpScan
             self.maxBufferedSnapshots = max(1, maxBufferedSnapshots)
+            self.onChildProcessChanged = onChildProcessChanged
         }
     }
 
@@ -1097,13 +1111,14 @@ private final class MonitorSubscription: @unchecked Sendable {
             let reason: String
             do {
                 // Stop cannot observe a Process before run() has succeeded.
-                let launched = try lock.withLock {
-                    guard !stopped else { return false }
+                let launchedPID: Int32? = try lock.withLock {
+                    guard !stopped else { return nil }
                     try daemon.start()
                     child = daemon
-                    return true
+                    return daemon.pid
                 }
-                guard launched else { return }
+                guard let launchedPID else { return }
+                options.onChildProcessChanged?(launchedPID, prepared.node.executablePath)
                 let result = await daemon.waitForExit()
                 let daemonDiag = daemon.diagnostics
                 lock.withLock {
@@ -1112,6 +1127,7 @@ private final class MonitorSubscription: @unchecked Sendable {
                     completedDiagnostics.droppedSessionDecodeCount += daemonDiag.droppedSessionDecodeCount
                     completedDiagnostics.oversizedFrameCount += daemonDiag.oversizedFrameCount
                 }
+                options.onChildProcessChanged?(nil, nil)
                 if result.emittedSnapshot { backoff = options.initialRestartBackoff }
                 reason = result.reason
             } catch {

@@ -241,6 +241,7 @@ package struct DeckPermissionProbes: Sendable {
     private let coalescingInterval: TimeInterval
     private let now: () -> Date
     private let probes: DeckPermissionProbes
+    private let allowTCCReset: Bool
     private var lastRefreshStart: Date?
     private var refreshGeneration: UInt64 = 0
 
@@ -249,13 +250,15 @@ package struct DeckPermissionProbes: Sendable {
         signingStatus: DeckSigningStatus? = nil,
         coalescingInterval: TimeInterval = DeckPermissionsMonitor.defaultCoalescingInterval,
         now: @escaping () -> Date = Date.init,
-        probes: DeckPermissionProbes = .live
+        probes: DeckPermissionProbes = .live,
+        allowTCCReset: Bool = true
     ) {
         self.snapshot = initialSnapshot
         self.signingStatus = signingStatus ?? DeckSigningStatus.inspectCurrentProcess()
         self.coalescingInterval = coalescingInterval
         self.now = now
         self.probes = probes
+        self.allowTCCReset = allowTCCReset
     }
 
     package func evaluatedRequirements(
@@ -409,6 +412,10 @@ package struct DeckPermissionProbes: Sendable {
     /// Clears stale macOS TCC entries (e.g. from older ad-hoc CDHash builds) for this bundle ID
     /// using Apple's built-in `tccutil reset`, so fresh authorization binds cleanly.
     package func resetStaleTCCEntries() {
+        guard allowTCCReset else {
+            statusNote = "独立配置模式已禁用系统授权重置，避免影响日常实例。"
+            return
+        }
         guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else { return }
         Task.detached(priority: .userInitiated) {
             var failures: [String] = []

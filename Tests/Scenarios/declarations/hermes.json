@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "harness": "hermes",
+  "displayName": "Hermes",
+  "monitorProtocolVersion": "1.0",
+  "vendorMonitorCommit": "3df06e970eecd981a85c44679e4353ae334a83a5",
+  "adapterFiles": [
+    "Vendor/agent-monitor/src/adapters/hermes.py"
+  ],
+  "entryPoints": [
+    {
+      "entryPointId": "interactive_terminal_plugin",
+      "entryMethod": "plugin",
+      "title": "Hermes Interactive Terminal Plugin (hermes.py)",
+      "countsTowardNativeCoverage": true,
+      "adapterModule": "Vendor/agent-monitor/src/adapters/hermes.py",
+      "observableStates": {
+        "idle": {
+          "supported": true,
+          "signals": [
+            "on_session_start",
+            "agent_loop_stopped",
+            "on_session_end(interrupted=true)"
+          ],
+          "scenarioIds": [
+            "hermes-terminal-plugin-native"
+          ],
+          "verifiedSteps": [
+            "session-start-idle",
+            "turn-2-interrupted-idle"
+          ]
+        },
+        "working": {
+          "supported": true,
+          "signals": [
+            "pre_llm_call",
+            "pre_tool_call(non-clarify)",
+            "post_tool_call(clarify)"
+          ],
+          "scenarioIds": [
+            "hermes-terminal-plugin-native",
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "turn-1-working",
+            "tool-long-wait-stays-working",
+            "clarify-answered-resumes-working",
+            "subagent-delegated-attached-to-owner"
+          ]
+        },
+        "waiting_input": {
+          "supported": true,
+          "signals": [
+            "pre_tool_call(tool_name=clarify)"
+          ],
+          "scenarioIds": [
+            "hermes-terminal-plugin-native",
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "clarify-requested-waiting-input",
+            "subagent-clarify-elevates-owner"
+          ]
+        },
+        "finished": {
+          "supported": true,
+          "signals": [
+            "post_llm_call",
+            "on_session_end(completed=true)"
+          ],
+          "scenarioIds": [
+            "hermes-terminal-plugin-native",
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "turn-1-finished-pending",
+            "owner-turn-finished-no-subagent-card"
+          ]
+        },
+        "error": {
+          "supported": true,
+          "signals": [
+            "on_session_end(failed=true)"
+          ],
+          "scenarioIds": [
+            "hermes-terminal-plugin-native"
+          ],
+          "verifiedSteps": [
+            "turn-3-api-error"
+          ]
+        },
+        "stale": {
+          "supported": true,
+          "signals": [
+            "uds_disconnect_past_reconnect_grace",
+            "heartbeat_lease_expired"
+          ],
+          "scenarioIds": [
+            "hermes-terminal-plugin-native"
+          ],
+          "verifiedSteps": [
+            "finished-disconnect-preserves-result",
+            "turn-4-working-lost-monitoring-stale"
+          ]
+        }
+      },
+      "unobservableSignals": {
+        "approval_state": {
+          "blindSpotCode": "approval_state",
+          "description": "Hermes interactive terminal plugin does not emit permission approval lifecycle hooks; permission approvals are unobservable.",
+          "noGuessRule": "Prolonged wait times during non-clarify tool execution MUST remain working with blind_spots containing approval_state and MUST NOT be guessed as waiting_input or permission_approval.",
+          "scenarioIds": [
+            "hermes-terminal-plugin-native"
+          ],
+          "verifiedSteps": [
+            "tool-long-wait-stays-working"
+          ]
+        }
+      },
+      "keyBoundaries": {
+        "clarify_wait_and_restore": {
+          "description": "Explicit clarify tool call enters waiting_input (user_question) and restores accurate working state once answered.",
+          "scenarioIds": [
+            "hermes-terminal-plugin-native",
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "clarify-requested-waiting-input",
+            "clarify-answered-resumes-working",
+            "subagent-clarify-elevates-owner",
+            "subagent-clarify-answered-restores-working"
+          ]
+        },
+        "long_wait_no_approval_guess": {
+          "description": "Prolonged wait on non-clarify tool execution with active heartbeats stays working and never guesses unobservable permission_approval.",
+          "scenarioIds": [
+            "hermes-terminal-plugin-native"
+          ],
+          "verifiedSteps": [
+            "tool-long-wait-stays-working"
+          ]
+        },
+        "subagent_delegation_and_blocking": {
+          "description": "Subagent delegation and return attach to the owning interactive Session; subagent clarify blocking elevates owning Session priority in Attention Queue and never produces an independent subagent completion card.",
+          "scenarioIds": [
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "subagent-delegated-attached-to-owner",
+            "subagent-clarify-elevates-owner",
+            "subagent-clarify-answered-restores-working",
+            "subagent-stopped-no-independent-card"
+          ]
+        },
+        "non_interactive_and_cron_filtered": {
+          "description": "Scheduled cron, gateway, kanban, worker, and non-interactive CLI invocations are filtered at register(ctx) and hook boundaries, producing zero user Sessions, Attention Queue entries, or notifications.",
+          "scenarioIds": [
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "non-interactive-and-cron-produce-zero-sessions"
+          ]
+        },
+        "duplicate_events_and_reconnect": {
+          "description": "Duplicate plugin hooks (session start, pre_llm_call, pre_tool_call, post_llm_call + on_session_end) and UDS reconnect full sync produce zero duplicate reminders or notifications.",
+          "scenarioIds": [
+            "hermes-terminal-plugin-native",
+            "hermes-clarify-subagent-non-interactive"
+          ],
+          "verifiedSteps": [
+            "clarify-requested-waiting-input",
+            "turn-1-finished-pending",
+            "finished-reconnect-no-duplicate-reminder",
+            "reconnect-sync-no-duplicate-reminders"
+          ]
+        },
+        "monitoring_loss_and_recovery": {
+          "description": "Loss of monitoring mid-turn transitions to stale without guessing completion or approval; post-completion disconnect preserves confirmed result (ADR-0008) and reconnect restores live monitoring without duplicate reminders.",
+          "scenarioIds": [
+            "hermes-terminal-plugin-native"
+          ],
+          "verifiedSteps": [
+            "finished-disconnect-preserves-result",
+            "finished-reconnect-no-duplicate-reminder",
+            "turn-4-working-lost-monitoring-stale"
+          ]
+        }
+      },
+      "scenarioIds": [
+        "hermes-terminal-plugin-native",
+        "hermes-clarify-subagent-non-interactive"
+      ],
+      "linkedTests": {
+        "node": [
+          "Tests/AgentMonitorTests/replay-hermes.test.mjs",
+          "Tests/AgentMonitorTests/scenario-replay.test.mjs"
+        ],
+        "swift": [
+          "Tests/AgentDeckIntegrationTests/HermesReplayIntegrationTests.swift"
+        ]
+      }
+    }
+  ]
+}

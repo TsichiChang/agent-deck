@@ -330,7 +330,10 @@ public struct HarnessCatalog: Equatable, Sendable {
             if fileManager.fileExists(atPath: candidate.appendingPathComponent("src/harnesses.json").path) {
                 return candidate
             }
-            let parent = current.deletingLastPathComponent()
+            if current.path == "/" {
+                return nil
+            }
+            let parent = current.deletingLastPathComponent().standardizedFileURL
             if parent.path == current.path {
                 return nil
             }

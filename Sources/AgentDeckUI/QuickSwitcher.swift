@@ -90,6 +90,7 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
     @Published public private(set) var selectedSessionID: String?
     @Published public private(set) var statusHint: String?
     @Published public private(set) var focusTrigger: Int = 0
+    @Published public private(set) var searchFocusRequestCount: Int = 0
 
     private var preferencesCancellable: AnyCancellable?
 
@@ -159,6 +160,11 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
         }
         selectedSessionID = Self.defaultSelectionID(in: results, preferJumpable: true)
         focusTrigger &+= 1
+        searchFocusRequestCount &+= 1
+    }
+
+    package func requestSearchFieldFocus() {
+        searchFocusRequestCount &+= 1
     }
 
     public func toggleScope() {
@@ -374,7 +380,8 @@ public final class QuickSwitcherModel: ObservableObject, DisplaySurface {
 @MainActor
 package final class QuickSwitcherPanelController: NSObject {
     package let model: QuickSwitcherModel
-    private let panelHost: FloatingPanelHost<NSHostingController<QuickSwitcherView>>
+    private let userDefaults: UserDefaults
+    private let panelHost: FloatingPanelHost<NSHostingController<AnyView>>
     private var layoutCancellable: AnyCancellable?
 
     var hasActiveLayoutObserver: Bool {
@@ -416,9 +423,10 @@ package final class QuickSwitcherPanelController: NSObject {
         panelHost.visibility
     }
 
-    package convenience init(store: DeckStore) {
+    package convenience init(store: DeckStore, userDefaults: UserDefaults = .standard) {
         self.init(
             store: store,
+            userDefaults: userDefaults,
             monitorBackend: LiveDismissMonitorBackend.shared,
             currentProcessIdentifier: { ProcessInfo.processInfo.processIdentifier }
         )
@@ -426,10 +434,12 @@ package final class QuickSwitcherPanelController: NSObject {
 
     init(
         store: DeckStore,
+        userDefaults: UserDefaults = .standard,
         monitorBackend: any DismissMonitorBackend = LiveDismissMonitorBackend.shared,
         currentProcessIdentifier: @escaping @Sendable () -> pid_t = { ProcessInfo.processInfo.processIdentifier }
     ) {
         self.model = QuickSwitcherModel(store: store)
+        self.userDefaults = userDefaults
         self.panelHost = FloatingPanelHost(
             configuration: .spotlightUtility,
             monitorBackend: monitorBackend,
@@ -463,6 +473,7 @@ package final class QuickSwitcherPanelController: NSObject {
         )
         // Show without calling NSApp.activate so the active Host app stays active underneath!
         panelHost.show(frame: centeredTopThirdFrame(size: size))
+        model.requestSearchFieldFocus()
         installLayoutObserver()
         installMonitors()
     }
@@ -473,7 +484,7 @@ package final class QuickSwitcherPanelController: NSObject {
     }
 
     private func ensurePanel() {
-        panelHost.ensurePanel(
+        let panel = panelHost.ensurePanel(
             initialRect: NSRect(
                 x: 0,
                 y: 0,
@@ -481,8 +492,10 @@ package final class QuickSwitcherPanelController: NSObject {
                 height: model.preferredPanelHeight
             )
         ) {
-            NSHostingController(rootView: makeView())
+            NSHostingController(rootView: AnyView(makeView().defaultAppStorage(userDefaults)))
         }
+        panel.title = "搜索会话"
+        panel.setAccessibilityIdentifier(DeckAccessibilityID.quickSwitcherPanel)
     }
 
     private func installLayoutObserver() {
@@ -505,7 +518,7 @@ package final class QuickSwitcherPanelController: NSObject {
         guard isVisible || panelHost.visibility.isVisible,
               let panel = panelHost.panel else { return }
         guard abs(panel.frame.height - targetHeight) > 0.5 else { return }
-        let visibleFrame = (panel.screen ?? FloatingPanelHost<NSHostingController<QuickSwitcherView>>.activeScreen())?.visibleFrame
+        let visibleFrame = (panel.screen ?? FloatingPanelHost<NSHostingController<AnyView>>.activeScreen())?.visibleFrame
         let nextFrame = Self.topAnchoredFrame(
             currentFrame: panel.frame,
             targetHeight: targetHeight,
@@ -545,7 +558,7 @@ package final class QuickSwitcherPanelController: NSObject {
     }
 
     private func centeredTopThirdFrame(size: NSSize) -> NSRect {
-        guard let screen = FloatingPanelHost<NSHostingController<QuickSwitcherView>>.activeScreen() else {
+        guard let screen = FloatingPanelHost<NSHostingController<AnyView>>.activeScreen() else {
             return NSRect(origin: .zero, size: size)
         }
         let visible = screen.visibleFrame
@@ -623,14 +636,39 @@ package final class QuickSwitcherPanelController: NSObject {
 
 // MARK: - Auto-Focusing AppKit Search TextField + Quick Switcher SwiftUI View
 
+@MainActor
+private final class AutoFocusingNSTextField: NSTextField {
+    var pendingFocus = false
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if pendingFocus, window != nil {
+            scheduleFocus()
+        }
+    }
+
+    func scheduleFocus() {
+        pendingFocus = true
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window else { return }
+            self.pendingFocus = false
+            window.makeFirstResponder(self)
+            if let editor = self.currentEditor() {
+                editor.selectedRange = NSRange(location: self.stringValue.utf16.count, length: 0)
+            }
+        }
+    }
+}
+
 private struct AutoFocusingSearchField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
-    let focusTrigger: Int
+    let focusRequestCount: Int
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: AutoFocusingSearchField
-        var lastFocusTrigger: Int = -1
+        var lastFocusRequestCount: Int = -1
 
         init(_ parent: AutoFocusingSearchField) {
             self.parent = parent
@@ -648,8 +686,8 @@ private struct AutoFocusingSearchField: NSViewRepresentable {
         Coordinator(self)
     }
 
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(frame: .zero)
+    func makeNSView(context: Context) -> AutoFocusingNSTextField {
+        let field = AutoFocusingNSTextField(frame: .zero)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -659,24 +697,21 @@ private struct AutoFocusingSearchField: NSViewRepresentable {
         field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
         field.cell?.wraps = false
+        field.identifier = NSUserInterfaceItemIdentifier(DeckAccessibilityID.quickSwitcherSearchField)
+        field.setAccessibilityIdentifier(DeckAccessibilityID.quickSwitcherSearchField)
+        field.setAccessibilityLabel("搜索会话")
         field.delegate = context.coordinator
         return field
     }
 
-    func updateNSView(_ nsView: NSTextField, context: Context) {
+    func updateNSView(_ nsView: AutoFocusingNSTextField, context: Context) {
         context.coordinator.parent = self
         if nsView.stringValue != text {
             nsView.stringValue = text
         }
-        if context.coordinator.lastFocusTrigger != focusTrigger {
-            context.coordinator.lastFocusTrigger = focusTrigger
-            DispatchQueue.main.async {
-                guard let window = nsView.window else { return }
-                window.makeFirstResponder(nsView)
-                if let editor = nsView.currentEditor() {
-                    editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
-                }
-            }
+        if context.coordinator.lastFocusRequestCount != focusRequestCount {
+            context.coordinator.lastFocusRequestCount = focusRequestCount
+            nsView.scheduleFocus()
         }
     }
 }
@@ -709,6 +744,7 @@ struct QuickSwitcherView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(DeckPalette.textPrimary)
                         .lineLimit(1)
+                        .accessibilityIdentifier(DeckAccessibilityID.quickSwitcherStatusHint)
                     Spacer()
                 }
                 .padding(.horizontal, 14)
@@ -742,7 +778,7 @@ struct QuickSwitcherView: View {
             AutoFocusingSearchField(
                 text: $model.query,
                 placeholder: "搜索会话、工作区或应用…",
-                focusTrigger: model.focusTrigger
+                focusRequestCount: model.searchFocusRequestCount
             )
             .frame(maxWidth: .infinity, minHeight: 24, maxHeight: 24)
 
@@ -905,6 +941,8 @@ struct QuickSwitcherView: View {
         }
         .buttonStyle(.plain)
         .help(item.projected.sessionHelp)
+        .accessibilityIdentifier(DeckAccessibilityID.quickSwitcherRow(session.id))
+        .accessibilityValue(selected ? "已选中" : "未选中")
     }
 
     private var footerHints: some View {
@@ -915,8 +953,10 @@ struct QuickSwitcherView: View {
             Spacer()
             Text("\(model.results.count) 个会话")
                 .monospacedDigit()
+                .accessibilityIdentifier(DeckAccessibilityID.quickSwitcherResultCount)
             Button("Esc 关闭", action: onClose)
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(DeckAccessibilityID.quickSwitcherCloseButton)
         }
         .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
         .foregroundStyle(DeckPalette.textTertiary)

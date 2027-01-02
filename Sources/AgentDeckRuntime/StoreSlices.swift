@@ -131,19 +131,22 @@ public final class CommandGateSlice: ObservableObject {
     @Published public private(set) var enabledActionHosts: Set<DeckHostKind>
     @Published public private(set) var canUseQuickCommandsOnSelection: Bool
     @Published public private(set) var recentActions: [CommandActionRecord]
+    @Published public private(set) var lastDeliveredAction: ActionIntent?
 
     init(
         intent: ActionIntent? = nil,
         isSending: Bool = false,
         enabledActionHosts: Set<DeckHostKind> = [],
         canUseQuickCommandsOnSelection: Bool = false,
-        recentActions: [CommandActionRecord] = []
+        recentActions: [CommandActionRecord] = [],
+        lastDeliveredAction: ActionIntent? = nil
     ) {
         self.intent = intent
         self.isSending = isSending
         self.enabledActionHosts = enabledActionHosts
         self.canUseQuickCommandsOnSelection = canUseQuickCommandsOnSelection
         self.recentActions = recentActions
+        self.lastDeliveredAction = lastDeliveredAction
     }
 
     func update(
@@ -151,7 +154,8 @@ public final class CommandGateSlice: ObservableObject {
         isSending: Bool,
         enabledActionHosts: Set<DeckHostKind>,
         canUseQuickCommandsOnSelection: Bool,
-        recentActions: [CommandActionRecord]
+        recentActions: [CommandActionRecord],
+        lastDeliveredAction: ActionIntent? = nil
     ) {
         if self.intent?.id != intent?.id {
             self.intent = intent
@@ -168,6 +172,9 @@ public final class CommandGateSlice: ObservableObject {
         if self.recentActions != recentActions {
             self.recentActions = recentActions
         }
+        if self.lastDeliveredAction?.id != lastDeliveredAction?.id {
+            self.lastDeliveredAction = lastDeliveredAction
+        }
     }
 }
 
@@ -176,6 +183,7 @@ public final class CommandGateSlice: ObservableObject {
 public final class FeedbackBannerSlice: ObservableObject {
     @Published public private(set) var message: String?
     @Published public internal(set) var retrySessionID: String?
+    @Published public internal(set) var retryActionIntent: ActionIntent?
     @Published public private(set) var hotkeyMessage: String?
     @Published public internal(set) var hotkeyRegistrationFailure: String?
     @Published public private(set) var ambientMessage: String
@@ -192,6 +200,7 @@ public final class FeedbackBannerSlice: ObservableObject {
 
     func update(message: String?) {
         if retrySessionID != nil { retrySessionID = nil }
+        if retryActionIntent != nil { retryActionIntent = nil }
         if self.message != message {
             self.message = message
         }

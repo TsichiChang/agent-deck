@@ -305,12 +305,13 @@ package final class MenuBarController: NSObject, DisplaySurface {
     private let permissions: DeckPermissionsMonitor
     private let updater: AppUpdater
     private let actions: Actions
+    private let userDefaults: UserDefaults
     private let statusItem: NSStatusItem
     private var firstCloseHint: NonActivatingFloatingPanel?
     private let lightBar: MenuBarLightController
     package var screenInventory: ScreenInventoryMonitor { lightBar.screenInventory }
     private let interaction = PopoverInteractionModel()
-    private let panelHost: FloatingPanelHost<TopAnchoredHostingController<MenuBarPopoverView>>
+    private let panelHost: FloatingPanelHost<TopAnchoredHostingController<AnyView>>
     private var lastSignature: MenuBarStatusSignature?
     private var panelOpenDate: Date = .distantPast
     private var panelAnimationToken = 0
@@ -324,13 +325,15 @@ package final class MenuBarController: NSObject, DisplaySurface {
         store: DeckStore,
         permissions: DeckPermissionsMonitor,
         updater: AppUpdater,
-        actions: Actions
+        actions: Actions,
+        userDefaults: UserDefaults = .standard
     ) {
         self.init(
             store: store,
             permissions: permissions,
             updater: updater,
             actions: actions,
+            userDefaults: userDefaults,
             monitorBackend: LiveDismissMonitorBackend.shared
         )
     }
@@ -340,6 +343,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         permissions: DeckPermissionsMonitor,
         updater: AppUpdater,
         actions: Actions,
+        userDefaults: UserDefaults = .standard,
         lightBar: MenuBarLightController = MenuBarLightController(),
         monitorBackend: any DismissMonitorBackend = LiveDismissMonitorBackend.shared
     ) {
@@ -347,6 +351,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
         self.permissions = permissions
         self.updater = updater
         self.actions = actions
+        self.userDefaults = userDefaults
         self.lightBar = lightBar
         self.panelHost = FloatingPanelHost(
             configuration: .menuBarPopover,
@@ -361,6 +366,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             button.target = self
             button.action = #selector(handleStatusItemClick(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.setAccessibilityIdentifier(DeckAccessibilityID.menuBarStatusItem)
         }
         lightBar.visibilityChanged = { [weak self] in self?.updateStatusItem(force: true) }
         screenInventory.trackSelection(in: store)
@@ -532,8 +538,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             interaction: interaction,
             updater: updater,
             onOpenDashboard: { [weak self] in
-                self?.closePanel()
-                self?.actions.openDashboard()
+                self?.openDashboardPreservingFocusedSession()
             },
             onOpenQuickSwitcher: { [weak self] in
                 self?.closePanel()
@@ -565,7 +570,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
             }
         )
 
-        let controller = TopAnchoredHostingController(rootView: rootView)
+        let controller = TopAnchoredHostingController(rootView: AnyView(rootView.defaultAppStorage(userDefaults)))
         controller.onLayoutSizeChange = { [weak self] newSize in
             self?.repositionPanelForSize(newSize)
         }
@@ -575,9 +580,12 @@ package final class MenuBarController: NSObject, DisplaySurface {
             height: max(220, min(680, initialSize.height))
         )
 
-        return panelHost.ensurePanel(initialRect: NSRect(origin: .zero, size: resolvedSize)) {
+        let panel = panelHost.ensurePanel(initialRect: NSRect(origin: .zero, size: resolvedSize)) {
             controller
         }
+        panel.title = "AgentDeck 菜单栏浮窗"
+        panel.setAccessibilityIdentifier(DeckAccessibilityID.menuBarPopoverPanel)
+        return panel
     }
 
     private func currentPreferredSize() -> NSSize {
@@ -672,8 +680,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
                             self.store.input(.refresh)
                             return nil
                         case "o":
-                            self.closePanel()
-                            self.actions.openDashboard()
+                            self.openDashboardPreservingFocusedSession()
                             return nil
                         case "q":
                             self.closePanel()
@@ -763,6 +770,20 @@ package final class MenuBarController: NSObject, DisplaySurface {
         )
     }
 
+    private func openDashboardPreservingFocusedSession() {
+        let focusedTarget: DeckSession? = if interaction.focusedSessionID != nil {
+            interaction.focusedSession(in: store)
+        } else {
+            nil
+        }
+        closePanel()
+        if let focusedTarget {
+            actions.inspectSession(focusedTarget)
+        } else {
+            actions.openDashboard()
+        }
+    }
+
     private func statusButtonExemptRects() -> [NSRect] {
         guard let button = statusItem.button, let window = button.window else { return [] }
         return [window.convertToScreen(button.convert(button.bounds, to: nil))]
@@ -793,7 +814,7 @@ package final class MenuBarController: NSObject, DisplaySurface {
 
         let appearanceRoot = NSMenuItem(title: "外观主题", action: nil, keyEquivalent: "")
         let appearanceSub = NSMenu()
-        let currentRaw = UserDefaults.standard.string(forKey: DeckAppearance.storageKey) ?? DeckAppearance.system.rawValue
+        let currentRaw = userDefaults.string(forKey: DeckAppearance.storageKey) ?? DeckAppearance.system.rawValue
         for mode in DeckAppearance.allCases {
             let item = NSMenuItem(title: mode.title, action: #selector(contextSelectAppearance(_:)), keyEquivalent: "")
             item.target = self
@@ -851,9 +872,14 @@ package final class MenuBarController: NSObject, DisplaySurface {
         interaction.isPinned.toggle()
         if interaction.isPinned && !isPanelVisible { openPanel() }
     }
+    func applyAppearance(_ mode: DeckAppearance) {
+        userDefaults.set(mode.rawValue, forKey: DeckAppearance.storageKey)
+    }
+
     @objc private func contextSelectAppearance(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String else { return }
-        UserDefaults.standard.set(raw, forKey: DeckAppearance.storageKey)
+        guard let raw = sender.representedObject as? String,
+              let mode = DeckAppearance(rawValue: raw) else { return }
+        applyAppearance(mode)
     }
     @objc private func contextCheckForUpdates() { actions.openUpdates(true) }
     @objc private func contextOpenSettings() { actions.openSettings(nil, nil) }

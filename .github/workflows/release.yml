@@ -1,5 +1,19 @@
 name: Release macOS App
 
+# Governed GitHub release pipeline with local Mac real-agent acceptance handoff (#120)
+# and dedicated human-skip approval Environment (#121).
+# - Runs mandatory full L1-L3 + Node gate and core P0 L4 UI automation before packaging.
+# - Injects version & build at build time (zero post-test Info.plist commits; tag points strictly to tested commit).
+# - Verifies formal signed ZIP & bundled Node parity via scripts/testing/verify-release-package.mjs.
+# - Uploads immutable candidate manifest + original ZIP and waits for matching local Mac real-agent acceptance report
+#   submitted via `node scripts/testing/claim-release-acceptance.mjs` (no persistent self-hosted runner required).
+# - Matched 15/15 passing acceptance bypasses approval cleanly; waiting/not_run/environment_blocked pauses at the
+#   dedicated `release-acceptance-skip-approval` GitHub Environment and verifies explicit human approval via
+#   scripts/testing/human-skip-approval.mjs (recording 人工跳过 & approver without inflating test pass counts).
+# - Never auto-continues on timeout/missing/environment_blocked; confirmed functional defects persist per ZIP SHA-256
+#   and ALWAYS block release regardless of human approval.
+# - Supports non-publishing `dry_run: true` drill input.
+
 on:
   workflow_dispatch:
     inputs:
@@ -17,57 +31,142 @@ on:
         required: false
         default: false
         type: boolean
+      dry_run:
+        description: "Non-publishing drill: verify build, package, acceptance, and publish SHA-256 without creating a GitHub Release or tag"
+        required: false
+        default: false
+        type: boolean
+      l4_runner:
+        description: "Runner kind for mandatory L4 P0 gate"
+        required: false
+        default: "github-hosted"
+        type: choice
+        options:
+          - github-hosted
+          - dedicated-mac
+      acceptance_wait_timeout_minutes:
+        description: "Minutes to wait for local Mac acceptance report before stopping as waiting_for_acceptance (never auto-continues)"
+        required: false
+        default: 30
+        type: number
+      acceptance_issue_number:
+        description: "Optional existing GitHub issue number for local acceptance report handoff (auto-created when omitted)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
+  issues: write
+  actions: read
+  deployments: read
 
 jobs:
-  release:
-    runs-on: macos-15
+  validate-release-inputs:
+    name: Validate Release Inputs & Tested Commit
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+      tag: ${{ steps.validate.outputs.tag }}
+      build: ${{ steps.validate.outputs.build }}
+      commit: ${{ steps.validate.outputs.commit }}
+      release_task_id: ${{ steps.validate.outputs.release_task_id }}
+      dry_run: ${{ steps.validate.outputs.dry_run }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: main
 
-      - name: Enforce main branch & validate version
-        id: version
+      - name: Validate branch, SemVer version, and tested commit
+        id: validate
         env:
           RAW_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
         run: |
-          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
-            echo "Releases must be dispatched from the main branch (got ${GITHUB_REF})." >&2
+          if [ "${DRY_RUN}" != "true" ] && [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Production releases must be dispatched from the main branch (got ${GITHUB_REF}). Use dry_run=true for branch drills." >&2
             exit 1
           fi
           VERSION="${RAW_VERSION#v}"
-          if ! printf '%s' "$VERSION" | /usr/bin/grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "Invalid version: $VERSION" >&2
+          if ! printf '%s' "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "Invalid SemVer version: $VERSION" >&2
             exit 1
           fi
           TAG="v${VERSION}"
-          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+          if [ "${DRY_RUN}" != "true" ] && git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
             echo "Tag ${TAG} already exists." >&2
             exit 1
           fi
-          CURRENT_PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
-          COMMIT_COUNT="$(git rev-list --count HEAD)"
-          if [ "$CURRENT_PLIST_VERSION" != "$VERSION" ]; then
-            BUILD_NUMBER="$((COMMIT_COUNT + 1))"
-          else
-            BUILD_NUMBER="$COMMIT_COUNT"
+          TESTED_COMMIT="$(git rev-parse HEAD)"
+          BUILD_NUMBER="$(git rev-list --count HEAD)"
+          RELEASE_TASK_ID="release-v${VERSION}-run-${GITHUB_RUN_ID}-attempt-${GITHUB_RUN_ATTEMPT}"
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "build=${BUILD_NUMBER}"
+            echo "commit=${TESTED_COMMIT}"
+            echo "release_task_id=${RELEASE_TASK_ID}"
+            echo "dry_run=${DRY_RUN}"
+          } >> "$GITHUB_OUTPUT"
+
+  pr-l1-l3-gate:
+    name: Mandatory Full L1-L3 & Node Gate
+    needs: [validate-release-inputs]
+    uses: ./.github/workflows/pr-tests.yml
+    with:
+      base_ref: origin/main
+      coverage_stage: observe
+
+  l4-p0-gate:
+    name: Mandatory Core P0 L4 UI Automation
+    needs: [validate-release-inputs]
+    uses: ./.github/workflows/l4-ui-automation.yml
+    with:
+      runner: ${{ inputs.l4_runner || 'github-hosted' }}
+      repeat: 1
+      probe_menubar: true
+      include_p1: false
+      ref: ${{ needs.validate-release-inputs.outputs.commit }}
+
+  build-and-verify-candidate:
+    name: Build, Sign & Verify Candidate ZIP
+    needs: [validate-release-inputs, pr-l1-l3-gate, l4-p0-gate]
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      AGENTDECK_DISALLOW_REAL_MODELS: "1"
+    outputs:
+      release_task_id: ${{ steps.manifest.outputs.release_task_id }}
+      artifact_name: ${{ steps.manifest.outputs.artifact_name }}
+      zip_filename: ${{ steps.manifest.outputs.zip_filename }}
+      zip_sha256: ${{ steps.manifest.outputs.zip_sha256 }}
+      manifest_sha256: ${{ steps.manifest.outputs.manifest_sha256 }}
+      source: ${{ steps.manifest.outputs.source }}
+      handoff_issue_number: ${{ steps.handoff.outputs.issue_number }}
+      bundled_node_version: ${{ steps.verify.outputs.bundled_node_version }}
+    steps:
+      - name: Enforce L4 P0 release gate output
+        env:
+          L4_CAN_PASS: ${{ needs.l4-p0-gate.outputs.can_pass_release_gate }}
+          L4_STATUS: ${{ needs.l4-p0-gate.outputs.overall_status }}
+        run: |
+          if [ "${L4_CAN_PASS}" != "true" ]; then
+            echo "Mandatory L4 P0 gate did not pass (can_pass_release_gate=${L4_CAN_PASS}, overall_status=${L4_STATUS})." >&2
+            exit 1
           fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "build=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.validate-release-inputs.outputs.commit }}
 
       - name: Setup standalone Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-
-      - name: Run tests
-        run: ./test.sh
 
       - name: Import signing certificate (optional)
         id: signing
@@ -94,55 +193,429 @@ jobs:
           rm -f "$CERT_PATH"
           echo "identity=${SIGN_IDENTITY:--}" >> "$GITHUB_OUTPUT"
 
-      - name: Build & sign AgentDeck.app
+      - name: Build & sign AgentDeck.app with build-time version injection
         env:
-          AGENTDECK_VERSION: ${{ steps.version.outputs.version }}
-          AGENTDECK_BUILD_NUMBER: ${{ steps.version.outputs.build }}
+          AGENTDECK_VERSION: ${{ needs.validate-release-inputs.outputs.version }}
+          AGENTDECK_BUILD_NUMBER: ${{ needs.validate-release-inputs.outputs.build }}
           AGENTDECK_CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
-          ./build.sh
+          ./build.sh --version "${AGENTDECK_VERSION}" --build "${AGENTDECK_BUILD_NUMBER}"
           /usr/bin/codesign --verify --deep --strict dist/AgentDeck.app
 
-      - name: Package release archive & checksums
+      - name: Package original candidate release ZIP & checksums
+        id: package
         env:
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.validate-release-inputs.outputs.tag }}
         run: |
           mkdir -p "dist/release/${TAG}"
           ZIP_NAME="AgentDeck-${TAG}-macos-arm64.zip"
-          /usr/bin/ditto -c -k --sequesterRsrc --keepParent dist/AgentDeck.app "dist/release/${TAG}/${ZIP_NAME}"
+          ZIP_PATH="dist/release/${TAG}/${ZIP_NAME}"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent dist/AgentDeck.app "${ZIP_PATH}"
           (cd "dist/release/${TAG}" && /usr/bin/shasum -a 256 "${ZIP_NAME}" > SHA256SUMS.txt)
           cat "dist/release/${TAG}/SHA256SUMS.txt"
+          ZIP_SHA256="$(awk '{print $1}' "dist/release/${TAG}/SHA256SUMS.txt")"
+          {
+            echo "zip_name=${ZIP_NAME}"
+            echo "zip_path=${ZIP_PATH}"
+            echo "zip_sha256=${ZIP_SHA256}"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Update Info.plist and push main before publishing
-        id: push_main
+      - name: Verify formal candidate ZIP & bundled Node parity
+        id: verify
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          BUILD_NUMBER: ${{ steps.version.outputs.build }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+          VERSION: ${{ needs.validate-release-inputs.outputs.version }}
+          BUILD_NUMBER: ${{ needs.validate-release-inputs.outputs.build }}
+          TESTED_COMMIT: ${{ needs.validate-release-inputs.outputs.commit }}
+          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
         run: |
-          CURRENT_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
-          CURRENT_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Info.plist)"
-          if [ "$CURRENT_VER" != "$VERSION" ] || [ "$CURRENT_BUILD" != "$BUILD_NUMBER" ]; then
-            /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" Info.plist
-            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" Info.plist
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add Info.plist
-            git commit -m "chore: release ${TAG}"
-            git push origin HEAD:main
-          fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          RUNNER_NODE_VERSION="$(node -v)"
+          node scripts/testing/verify-release-package.mjs \
+            --zip "${ZIP_PATH}" \
+            --sha256-file "dist/release/${TAG}/SHA256SUMS.txt" \
+            --commit "${TESTED_COMMIT}" \
+            --source "github-actions-run:${GITHUB_RUN_ID}" \
+            --expected-source "github-actions-run:${GITHUB_RUN_ID}" \
+            --expected-version "${VERSION}" \
+            --expected-build "${BUILD_NUMBER}" \
+            --expected-node-version "${RUNNER_NODE_VERSION}" \
+            --report-out "dist/release/${TAG}/release-package-verification.json"
+          echo "bundled_node_version=${RUNNER_NODE_VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release
+      - name: Prepare GitHub handoff issue for local Mac acceptance
+        id: handoff
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          RELEASE_SHA: ${{ steps.push_main.outputs.sha }}
+          EXISTING_ISSUE: ${{ inputs.acceptance_issue_number }}
+          DRY_RUN: ${{ needs.validate-release-inputs.outputs.dry_run }}
+          RELEASE_TASK_ID: ${{ needs.validate-release-inputs.outputs.release_task_id }}
+          TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+          VERSION: ${{ needs.validate-release-inputs.outputs.version }}
+          BUILD_NUMBER: ${{ needs.validate-release-inputs.outputs.build }}
+          TESTED_COMMIT: ${{ needs.validate-release-inputs.outputs.commit }}
+          ZIP_SHA256: ${{ steps.package.outputs.zip_sha256 }}
+        run: |
+          ISSUE_NUM="${EXISTING_ISSUE}"
+          if [ -z "${ISSUE_NUM}" ] && [ "${DRY_RUN}" != "true" ]; then
+            CLAIM_CMD="node scripts/testing/claim-release-acceptance.mjs --run-id ${GITHUB_RUN_ID} --task-id ${RELEASE_TASK_ID} --allow-real-models"
+            BODY=$(cat <<EOF
+          ## AgentDeck Release Candidate Local Acceptance Task
+
+          - **Release Task ID**: \`${RELEASE_TASK_ID}\`
+          - **Workflow Run**: \`${GITHUB_RUN_ID}\` (attempt \`${GITHUB_RUN_ATTEMPT}\`)
+          - **Version / Build**: \`${VERSION}\` (build \`${BUILD_NUMBER}\`, tag \`${TAG}\`)
+          - **Tested Commit**: \`${TESTED_COMMIT}\`
+          - **Candidate ZIP SHA-256**: \`${ZIP_SHA256}\`
+
+          Run on your local Mac to download, verify SHA-256, run isolated real-agent acceptance, and upload the sanitized report:
+
+          \`\`\`sh
+          ${CLAIM_CMD}
+          \`\`\`
+          EOF
+          )
+            ISSUE_URL="$(gh issue create --title "Release Acceptance ${TAG} (${RELEASE_TASK_ID})" --body "${BODY}")"
+            ISSUE_NUM="$(printf '%s' "${ISSUE_URL}" | awk -F'/' '{print $NF}')"
+          fi
+          echo "issue_number=${ISSUE_NUM}" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Candidate ZIP Ready for Local Mac Acceptance"
+            echo ""
+            echo "- **Release Task ID**: \`${RELEASE_TASK_ID}\`"
+            echo "- **Tested Commit**: \`${TESTED_COMMIT}\`"
+            echo "- **Version / Build**: \`${VERSION}\` (build \`${BUILD_NUMBER}\`)"
+            echo "- **Candidate ZIP SHA-256**: \`${ZIP_SHA256}\`"
+            echo "- **Dry Run**: \`${DRY_RUN}\`"
+            if [ -n "${ISSUE_NUM}" ]; then
+              echo "- **Handoff Issue**: #${ISSUE_NUM}"
+              echo ""
+              echo "\`\`\`sh"
+              echo "node scripts/testing/claim-release-acceptance.mjs --run-id ${GITHUB_RUN_ID} --task-id ${RELEASE_TASK_ID} --issue ${ISSUE_NUM} --allow-real-models"
+              echo "\`\`\`"
+            else
+              echo ""
+              echo "\`\`\`sh"
+              echo "node scripts/testing/claim-release-acceptance.mjs --run-id ${GITHUB_RUN_ID} --task-id ${RELEASE_TASK_ID} --allow-real-models"
+              echo "\`\`\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record immutable candidate manifest
+        id: manifest
+        env:
+          TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+          VERSION: ${{ needs.validate-release-inputs.outputs.version }}
+          BUILD_NUMBER: ${{ needs.validate-release-inputs.outputs.build }}
+          TESTED_COMMIT: ${{ needs.validate-release-inputs.outputs.commit }}
+          RELEASE_TASK_ID: ${{ needs.validate-release-inputs.outputs.release_task_id }}
+          DRY_RUN: ${{ needs.validate-release-inputs.outputs.dry_run }}
+          ZIP_PATH: ${{ steps.package.outputs.zip_path }}
+          BUNDLED_NODE: ${{ steps.verify.outputs.bundled_node_version }}
+          ISSUE_NUM: ${{ steps.handoff.outputs.issue_number }}
+        run: |
+          ARGS=(
+            scripts/testing/github-release-acceptance.mjs
+            create-manifest
+            --zip "${ZIP_PATH}"
+            --commit "${TESTED_COMMIT}"
+            --version "${VERSION}"
+            --build "${BUILD_NUMBER}"
+            --run-id "${GITHUB_RUN_ID}"
+            --attempt "${GITHUB_RUN_ATTEMPT}"
+            --task-id "${RELEASE_TASK_ID}"
+            --repo "${GITHUB_REPOSITORY}"
+            --source "github-actions-run:${GITHUB_RUN_ID}"
+            --bundled-node-version "${BUNDLED_NODE}"
+            --out "dist/release/${TAG}/candidate-manifest.json"
+          )
+          if [ -n "${ISSUE_NUM}" ]; then
+            ARGS+=(--handoff-issue "${ISSUE_NUM}")
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          node "${ARGS[@]}"
+
+      - name: Upload original candidate ZIP, SHA256SUMS, and immutable manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.manifest.outputs.artifact_name }}
+          retention-days: 14
+          path: |
+            dist/release/${{ needs.validate-release-inputs.outputs.tag }}/${{ steps.manifest.outputs.zip_filename }}
+            dist/release/${{ needs.validate-release-inputs.outputs.tag }}/SHA256SUMS.txt
+            dist/release/${{ needs.validate-release-inputs.outputs.tag }}/candidate-manifest.json
+            dist/release/${{ needs.validate-release-inputs.outputs.tag }}/release-package-verification.json
+
+  wait-and-evaluate-acceptance:
+    name: Wait & Evaluate Local Real-Agent Acceptance
+    needs: [validate-release-inputs, build-and-verify-candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      acceptance_status: ${{ steps.eval.outputs.acceptance_status }}
+      can_publish: ${{ steps.eval.outputs.can_publish }}
+      requires_approval: ${{ steps.eval.outputs.requires_approval }}
+      manual_skip_eligible: ${{ steps.eval.outputs.manual_skip_eligible }}
+      has_confirmed_functional_failure: ${{ steps.eval.outputs.has_confirmed_functional_failure }}
+      timed_out: ${{ steps.eval.outputs.timed_out }}
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release-inputs.outputs.commit }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download immutable candidate manifest artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-verify-candidate.outputs.artifact_name }}
+          path: .build/release-candidate
+
+      - name: Wait & evaluate matching local acceptance report
+        id: eval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_ISSUE: ${{ needs.build-and-verify-candidate.outputs.handoff_issue_number }}
+          WAIT_MINUTES: ${{ inputs.acceptance_wait_timeout_minutes || '30' }}
+        run: |
+          set +e
+          TIMEOUT_MS="$((WAIT_MINUTES * 60 * 1000))"
+          ARGS=(
+            scripts/testing/github-release-acceptance.mjs
+            wait-and-evaluate
+            --manifest .build/release-candidate/candidate-manifest.json
+            --timeout-ms "${TIMEOUT_MS}"
+            --poll-interval-ms 15000
+            --out .build/release-evaluation/evaluation.json
+            --defect-ledger-out .build/release-evaluation/defect-ledger.json
+          )
+          if [ -n "${HANDOFF_ISSUE}" ]; then
+            ARGS+=(--issue "${HANDOFF_ISSUE}" --repo "${GITHUB_REPOSITORY}")
+          fi
+          node "${ARGS[@]}"
+          EVAL_EXIT=$?
+          echo "eval_exit=${EVAL_EXIT}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload acceptance evaluation & defect ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-acceptance-evaluation-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            .build/release-evaluation/evaluation.json
+            .build/release-evaluation/defect-ledger.json
+
+      - name: Enforce local acceptance gate (never auto-continues on timeout)
+        env:
+          ACCEPTANCE_STATUS: ${{ steps.eval.outputs.acceptance_status }}
+          CAN_PUBLISH: ${{ steps.eval.outputs.can_publish }}
+          MANUAL_SKIP_ELIGIBLE: ${{ steps.eval.outputs.manual_skip_eligible }}
+          HAS_CONFIRMED_DEFECT: ${{ steps.eval.outputs.has_confirmed_functional_failure }}
+          EVAL_EXIT: ${{ steps.eval.outputs.eval_exit }}
+        run: |
+          if [ "${HAS_CONFIRMED_DEFECT}" = "true" ]; then
+            echo "Release permanently blocked by confirmed functional failure on this candidate ZIP (human-skip approval is forbidden)." >&2
+            exit "${EVAL_EXIT:-1}"
+          fi
+          if [ "${CAN_PUBLISH}" = "true" ] && [ "${ACCEPTANCE_STATUS}" = "accepted" ]; then
+            echo "Local real-agent acceptance verified (status=accepted, can_publish=true). Proceeding without extra approval."
+            exit 0
+          fi
+          if [ "${ACCEPTANCE_STATUS}" = "waiting_for_acceptance" ] && [ "${MANUAL_SKIP_ELIGIBLE}" = "true" ]; then
+            echo "Local real-agent acceptance is waiting (not_run/environment_blocked/timeout). Pausing for explicit human approval in GitHub Environment 'release-acceptance-skip-approval' (can_publish remains false)."
+            exit 0
+          fi
+          echo "Release blocked by local acceptance gate (status=${ACCEPTANCE_STATUS:-unknown}, can_publish=${CAN_PUBLISH:-false}, manual_skip_eligible=${MANUAL_SKIP_ELIGIBLE:-false}, exit=${EVAL_EXIT:-1})." >&2
+          exit "${EVAL_EXIT:-1}"
+
+  approve-acceptance-skip:
+    name: Human Approval to Skip Local Real-Agent Acceptance
+    needs: [validate-release-inputs, build-and-verify-candidate, wait-and-evaluate-acceptance]
+    if: ${{ needs.wait-and-evaluate-acceptance.outputs.acceptance_status == 'waiting_for_acceptance' && needs.wait-and-evaluate-acceptance.outputs.manual_skip_eligible == 'true' && needs.wait-and-evaluate-acceptance.outputs.has_confirmed_functional_failure != 'true' }}
+    environment: release-acceptance-skip-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      decision: ${{ steps.verify_approval.outputs.decision }}
+      decision_label: ${{ steps.verify_approval.outputs.decision_label }}
+      can_publish: ${{ steps.verify_approval.outputs.can_publish }}
+      approver: ${{ steps.verify_approval.outputs.approver }}
+      self_approved: ${{ steps.verify_approval.outputs.self_approved }}
+      approval_sha256: ${{ steps.verify_approval.outputs.approval_sha256 }}
+      passed_count: ${{ steps.verify_approval.outputs.passed_count }}
+      manual_skip_count: ${{ steps.verify_approval.outputs.manual_skip_count }}
+      has_confirmed_functional_failure: ${{ steps.verify_approval.outputs.has_confirmed_functional_failure }}
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release-inputs.outputs.commit }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download immutable candidate manifest artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-verify-candidate.outputs.artifact_name }}
+          path: .build/release-candidate
+
+      - name: Download acceptance evaluation & defect ledger artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-acceptance-evaluation-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          path: .build/release-evaluation
+
+      - name: Verify explicit human GitHub Environment deployment approval & candidate binding
+        id: verify_approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HANDOFF_ISSUE: ${{ needs.build-and-verify-candidate.outputs.handoff_issue_number }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor || github.actor }}
+        run: |
+          ARGS=(
+            scripts/testing/human-skip-approval.mjs
+            verify
+            --manifest .build/release-candidate/candidate-manifest.json
+            --evaluation .build/release-evaluation/evaluation.json
+            --defect-ledger .build/release-evaluation/defect-ledger.json
+            --environment release-acceptance-skip-approval
+            --run-id "${GITHUB_RUN_ID}"
+            --repo "${GITHUB_REPOSITORY}"
+            --triggering-actor "${TRIGGERING_ACTOR}"
+            --out .build/release-approval/human-skip-approval.json
+          )
+          if [ -n "${HANDOFF_ISSUE}" ]; then
+            ARGS+=(--issue "${HANDOFF_ISSUE}")
+          fi
+          node "${ARGS[@]}"
+
+      - name: Upload immutable human-skip approval audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-human-skip-approval-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: .build/release-approval/human-skip-approval.json
+
+  publish-release:
+    name: Verify Original ZIP & Publish GitHub Release
+    needs: [validate-release-inputs, build-and-verify-candidate, wait-and-evaluate-acceptance, approve-acceptance-skip]
+    if: ${{ !cancelled() && needs.validate-release-inputs.result == 'success' && needs.build-and-verify-candidate.result == 'success' && needs.wait-and-evaluate-acceptance.result == 'success' && needs.wait-and-evaluate-acceptance.outputs.has_confirmed_functional_failure != 'true' && ((needs.wait-and-evaluate-acceptance.outputs.acceptance_status == 'accepted' && needs.wait-and-evaluate-acceptance.outputs.can_publish == 'true' && needs.approve-acceptance-skip.result == 'skipped') || (needs.approve-acceptance-skip.result == 'success' && needs.approve-acceptance-skip.outputs.decision == 'manual_skip' && needs.approve-acceptance-skip.outputs.can_publish == 'true' && needs.approve-acceptance-skip.outputs.has_confirmed_functional_failure != 'true')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.validate-release-inputs.outputs.commit }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download exact original candidate ZIP artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-verify-candidate.outputs.artifact_name }}
+          path: .build/release-publish
+
+      - name: Download verified acceptance evaluation artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-acceptance-evaluation-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          path: .build/release-evaluation
+
+      - name: Download verified human-skip approval audit artifact (when manual_skip used)
+        if: ${{ needs.approve-acceptance-skip.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: release-human-skip-approval-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          path: .build/release-approval
+
+      - name: Re-verify original candidate ZIP SHA-256, approval binding, & tested commit before publishing
+        env:
+          ZIP_FILENAME: ${{ needs.build-and-verify-candidate.outputs.zip_filename }}
+          TESTED_COMMIT: ${{ needs.validate-release-inputs.outputs.commit }}
+          DRY_RUN: ${{ needs.validate-release-inputs.outputs.dry_run }}
+          APPROVAL_RESULT: ${{ needs.approve-acceptance-skip.result }}
+        run: |
+          ARGS=(
+            scripts/testing/github-release-acceptance.mjs
+            verify-publish
+            --manifest .build/release-publish/candidate-manifest.json
+            --evaluation .build/release-evaluation/evaluation.json
+            --defect-ledger .build/release-evaluation/defect-ledger.json
+            --zip ".build/release-publish/${ZIP_FILENAME}"
+            --target-commit "${TESTED_COMMIT}"
+            --out .build/release-publish/publish-verification.json
+          )
+          if [ "${APPROVAL_RESULT}" = "success" ]; then
+            ARGS+=(--approval .build/release-approval/human-skip-approval.json)
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          node "${ARGS[@]}"
+
+      - name: Upload pre-publish verification audit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-publish-verification-${{ needs.build-and-verify-candidate.outputs.release_task_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: .build/release-publish/publish-verification.json
+
+      - name: Create GitHub Release from exact verified ZIP & tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate-release-inputs.outputs.tag }}
+          TESTED_COMMIT: ${{ needs.validate-release-inputs.outputs.commit }}
+          ZIP_FILENAME: ${{ needs.build-and-verify-candidate.outputs.zip_filename }}
           IS_PRERELEASE: ${{ inputs.prerelease }}
           IS_DRAFT: ${{ inputs.draft }}
+          DRY_RUN: ${{ needs.validate-release-inputs.outputs.dry_run }}
+          APPROVAL_RESULT: ${{ needs.approve-acceptance-skip.result }}
+          APPROVAL_DECISION: ${{ needs.approve-acceptance-skip.outputs.decision }}
+          APPROVAL_LABEL: ${{ needs.approve-acceptance-skip.outputs.decision_label }}
+          APPROVER: ${{ needs.approve-acceptance-skip.outputs.approver }}
+          PASSED_COUNT: ${{ needs.approve-acceptance-skip.outputs.passed_count }}
+          MANUAL_SKIP_COUNT: ${{ needs.approve-acceptance-skip.outputs.manual_skip_count }}
         run: |
-          ARGS=(release create "$TAG" "dist/release/${TAG}/AgentDeck-${TAG}-macos-arm64.zip" "dist/release/${TAG}/SHA256SUMS.txt" --title "AgentDeck ${TAG}" --target "${RELEASE_SHA}" --generate-notes)
-          if [ "$IS_PRERELEASE" = "true" ] || printf '%s' "$TAG" | /usr/bin/grep -q '-'; then
+          if [ "${APPROVAL_RESULT}" = "success" ] && [ "${APPROVAL_DECISION}" = "manual_skip" ]; then
+            {
+              echo "## Release Acceptance Audit: ${APPROVAL_LABEL:-人工跳过}"
+              echo ""
+              echo "- **Decision**: \`manual_skip\` (**人工跳过**)"
+              echo "- **Approver**: \`${APPROVER}\`"
+              echo "- **Real-Agent Acceptance Counts**: passed=\`${PASSED_COUNT:-0}\`, manual_skip=\`${MANUAL_SKIP_COUNT:-0}\` (人工跳过不计入测试通过数)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "Non-publishing drill (dry_run=true): verified exact original ZIP (${ZIP_FILENAME}) and tested commit (${TESTED_COMMIT}) for tag ${TAG}. Skipping gh release create."
+            exit 0
+          fi
+          ARGS=(
+            release create "$TAG"
+            ".build/release-publish/${ZIP_FILENAME}"
+            ".build/release-publish/SHA256SUMS.txt"
+            --title "AgentDeck ${TAG}"
+            --target "${TESTED_COMMIT}"
+            --generate-notes
+          )
+          if [ "$IS_PRERELEASE" = "true" ] || printf '%s' "$TAG" | grep -q '-'; then
             ARGS+=(--prerelease)
           fi
           if [ "$IS_DRAFT" = "true" ]; then

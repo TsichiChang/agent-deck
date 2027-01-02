@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 public final class CommandConfirmationPanelController: NSObject {
     private let store: DeckStore
+    private let userDefaults: UserDefaults
     private let panelHost: FloatingPanelHost<NSHostingController<AnyView>>
     nonisolated(unsafe) private var intentCancellable: AnyCancellable?
     private var activeIntent: ActionIntent?
@@ -31,16 +32,18 @@ public final class CommandConfirmationPanelController: NSObject {
         panelHost.dismissMonitors.isActive
     }
 
-    public convenience init(store: DeckStore) {
-        self.init(store: store, monitorBackend: LiveDismissMonitorBackend.shared)
+    public convenience init(store: DeckStore, userDefaults: UserDefaults = .standard) {
+        self.init(store: store, userDefaults: userDefaults, monitorBackend: LiveDismissMonitorBackend.shared)
     }
 
     init(
         store: DeckStore,
+        userDefaults: UserDefaults = .standard,
         monitorBackend: any DismissMonitorBackend,
         currentProcessIdentifier: @escaping @Sendable () -> pid_t = { ProcessInfo.processInfo.processIdentifier }
     ) {
         self.store = store
+        self.userDefaults = userDefaults
         self.panelHost = FloatingPanelHost(
             configuration: .spotlightUtility,
             monitorBackend: monitorBackend,
@@ -74,7 +77,7 @@ public final class CommandConfirmationPanelController: NSObject {
             }
         )
 
-        panelHost.contentViewController?.rootView = AnyView(sheet)
+        panelHost.contentViewController?.rootView = AnyView(sheet.defaultAppStorage(userDefaults))
         panelHost.contentViewController?.view.layoutSubtreeIfNeeded()
         let fitting = panelHost.contentViewController?.view.fittingSize ?? NSSize(width: 500, height: 360)
         let size = NSSize(width: max(500, fitting.width), height: max(300, fitting.height))
@@ -237,6 +240,7 @@ struct ConfirmationSheet: View {
     let intent: ActionIntent
     let onCancel: () -> Void
     let onConfirm: () -> Void
+    @State private var didSubmit = false
 
     private var isNewSession: Bool {
         if case .new = intent.target { return true }
@@ -290,6 +294,7 @@ struct ConfirmationSheet: View {
                 Text(targetProjectName)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(DeckPalette.textPrimary)
+                    .accessibilityIdentifier(DeckAccessibilityID.confirmationTargetProject)
                 if let title = targetSessionTitle, title != targetProjectName {
                     Text("/")
                         .foregroundStyle(DeckPalette.textTertiary)
@@ -297,6 +302,7 @@ struct ConfirmationSheet: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
+                        .accessibilityIdentifier(DeckAccessibilityID.confirmationTargetTitle)
                 }
                 Spacer()
             }
@@ -316,6 +322,8 @@ struct ConfirmationSheet: View {
                         .foregroundStyle(DeckPalette.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
+                        .accessibilityLabel(intent.prompt)
+                        .accessibilityIdentifier(DeckAccessibilityID.confirmationPrompt)
                         .padding(12)
                 }
                 .frame(minHeight: 110, maxHeight: 230)
@@ -341,8 +349,11 @@ struct ConfirmationSheet: View {
                 Button("取消", action: onCancel)
                     .buttonStyle(DeckSecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier(DeckAccessibilityID.confirmationCancelButton)
 
                 Button {
+                    guard !didSubmit else { return }
+                    didSubmit = true
                     onConfirm()
                 } label: {
                     HStack(spacing: 6) {
@@ -355,11 +366,15 @@ struct ConfirmationSheet: View {
                     }
                 }
                 .buttonStyle(DeckProminentButtonStyle(tint: DeckPalette.accentFill))
+                .disabled(didSubmit)
                 .keyboardShortcut(.return, modifiers: .command)
+                .accessibilityIdentifier(DeckAccessibilityID.confirmationConfirmButton)
             }
         }
         .padding(22)
         .frame(width: 500)
         .background(DeckPalette.surface)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(DeckAccessibilityID.confirmationSheet)
     }
 }

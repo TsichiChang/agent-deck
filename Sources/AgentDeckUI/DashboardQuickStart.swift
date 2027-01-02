@@ -67,6 +67,7 @@ struct DashboardQuickStart: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(DeckPalette.textSecondary)
         }
+        .accessibilityIdentifier(DeckAccessibilityID.dashboardQuickStartDismissButton)
     }
 
     private func actions(compact: Bool) -> some View {

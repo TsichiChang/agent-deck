@@ -49,6 +49,7 @@ public final class AppUpdater: ObservableObject {
     public let bundleIdentifier: String
     public let bundleURL: URL
     public let architecture: UpdateArchitecture
+    public let isDisabled: Bool
 
     @Published public private(set) var state: AppUpdateState = .idle
     @Published public private(set) var lastCheckedAt: Date?
@@ -102,6 +103,7 @@ public final class AppUpdater: ObservableObject {
         transport: any AppUpdateTransport,
         installer: any AppUpdateInstaller,
         defaults: UserDefaults = .standard,
+        isDisabled: Bool = false,
         checkIntervalSeconds: TimeInterval = 6 * 3600,
         initialDelaySeconds: TimeInterval = 12,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -115,6 +117,7 @@ public final class AppUpdater: ObservableObject {
         self.bundleIdentifier = bundleIdentifier
         self.bundleURL = bundleURL
         self.architecture = architecture
+        self.isDisabled = isDisabled
         self.transport = transport
         self.installer = installer
         self.defaults = defaults
@@ -155,7 +158,40 @@ public final class AppUpdater: ObservableObject {
         )
     }
 
+    /// Creates a permanently disabled updater for `--profile <dir>` runs so automatic or manual
+    /// checks never perform network requests, mutate `UserDefaults.standard`, or touch update caches.
+    public static func disabled(
+        bundle: Bundle = .main,
+        defaults: UserDefaults = .standard
+    ) -> AppUpdater {
+        let info = bundle.infoDictionary ?? [:]
+        let rawVersion = (info["CFBundleShortVersionString"] as? String) ?? "0.1.0"
+        let version = AppVersion(parsing: rawVersion) ?? AppVersion(major: 0, minor: 1, patch: 0)
+        let build = (info["CFBundleVersion"] as? String) ?? "1"
+        let bundleID = bundle.bundleIdentifier ?? defaultBundleIdentifier
+
+        return AppUpdater(
+            repository: defaultRepository,
+            currentVersion: version,
+            currentBuildNumber: build,
+            bundleIdentifier: bundleID,
+            bundleURL: bundle.bundleURL,
+            transport: DisabledAppUpdateTransport(),
+            installer: DisabledAppUpdateInstaller(),
+            defaults: defaults,
+            isDisabled: true,
+            onTerminateForInstall: {},
+            openExternalURL: { _ in }
+        )
+    }
+
     public func setAutomaticChecksEnabled(_ enabled: Bool) {
+        if isDisabled {
+            autoCheckEnabled = false
+            autoCheckTask?.cancel()
+            autoCheckTask = nil
+            return
+        }
         guard autoCheckEnabled != enabled || (enabled && autoCheckTask == nil) else { return }
         autoCheckEnabled = enabled
         autoCheckTask?.cancel()
@@ -185,6 +221,12 @@ public final class AppUpdater: ObservableObject {
     }
 
     public func checkForUpdates(manual: Bool = true) async {
+        if isDisabled {
+            if manual {
+                state = .failed(message: "独立配置模式已禁用自动更新检查。", releaseURL: nil)
+            }
+            return
+        }
         guard !isBusy else { return }
         guard let apiURL = latestReleaseAPIURL else {
             if manual {
@@ -254,6 +296,10 @@ public final class AppUpdater: ObservableObject {
     }
 
     public func downloadAndInstallUpdate() async {
+        if isDisabled {
+            state = .failed(message: "独立配置模式已禁用更新安装。", releaseURL: nil)
+            return
+        }
         guard case .available(let update) = state else { return }
 
         switch GitHubReleaseParser.resolveInstallTarget(bundleURL: bundleURL) {
@@ -367,5 +413,48 @@ public final class AppUpdater: ObservableObject {
     private func clearSkippedVersion() {
         skippedVersion = nil
         defaults.removeObject(forKey: Self.skippedVersionDefaultsKey)
+    }
+}
+
+private struct DisabledUpdateError: LocalizedError, Sendable {
+    let message: String
+    var errorDescription: String? { message }
+}
+
+private struct DisabledAppUpdateTransport: AppUpdateTransport {
+    func fetch(url: URL, accept: String?, ifNoneMatch: String?) async throws -> AppUpdateHTTPResponse {
+        throw DisabledUpdateError(message: "独立配置模式已禁用更新网络请求。")
+    }
+
+    func download(
+        url: URL,
+        to destinationURL: URL,
+        onProgress: @escaping @Sendable (Double?) -> Void
+    ) async throws -> Int {
+        throw DisabledUpdateError(message: "独立配置模式已禁用更新下载。")
+    }
+}
+
+private struct DisabledAppUpdateInstaller: AppUpdateInstaller {
+    func stagingDirectory() throws -> URL {
+        throw DisabledUpdateError(message: "独立配置模式已禁用更新安装。")
+    }
+
+    func extractAndValidate(
+        archiveURL: URL,
+        stagingRootURL: URL,
+        expectedVersion: AppVersion,
+        expectedBundleID: String
+    ) async throws -> StagedAppUpdate {
+        throw DisabledUpdateError(message: "独立配置模式已禁用更新安装。")
+    }
+
+    func scheduleReplacementAndRelaunch(
+        stagedAppURL: URL,
+        targetAppURL: URL,
+        stagingRootURL: URL,
+        currentPID: Int32
+    ) throws {
+        throw DisabledUpdateError(message: "独立配置模式已禁用更新安装。")
     }
 }

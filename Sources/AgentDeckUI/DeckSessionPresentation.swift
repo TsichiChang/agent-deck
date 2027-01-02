@@ -5,7 +5,16 @@ import SwiftUI
 
 // MARK: - Timestamp Formatter
 
-@MainActor enum DeckTimeFormatter {
+@MainActor package enum DeckTimeFormatter {
+    package static var referenceDateOverride: Date?
+    package static var timeZoneOverride: TimeZone? {
+        didSet {
+            let tz = timeZoneOverride ?? .current
+            clockFormatter.timeZone = tz
+            dayClockFormatter.timeZone = tz
+        }
+    }
+
     private static let clockFormatter: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
@@ -22,9 +31,10 @@ import SwiftUI
         DeckSession.parseISO8601(raw)
     }
 
-    static func compact(_ raw: String?, now: Date = Date()) -> String {
+    package static func compact(_ raw: String?, now: Date? = nil) -> String {
+        let effectiveNow = now ?? referenceDateOverride ?? Date()
         guard let date = parse(raw) else { return raw ?? "—" }
-        let delta = max(0, now.timeIntervalSince(date))
+        let delta = max(0, effectiveNow.timeIntervalSince(date))
         let clock = clockFormatter.string(from: date)
         if delta < 60 { return "刚刚 · \(clock)" }
         if delta < 3600 { return "\(Int(delta / 60)) 分钟前 · \(clock)" }
@@ -33,9 +43,10 @@ import SwiftUI
         return dayClockFormatter.string(from: date)
     }
 
-    static func shortRelative(_ raw: String?, now: Date = Date()) -> String? {
+    package static func shortRelative(_ raw: String?, now: Date? = nil) -> String? {
+        let effectiveNow = now ?? referenceDateOverride ?? Date()
         guard let date = parse(raw) else { return nil }
-        let delta = max(0, now.timeIntervalSince(date))
+        let delta = max(0, effectiveNow.timeIntervalSince(date))
         if delta < 60 { return "刚刚" }
         if delta < 3600 { return "\(Int(delta / 60))m" }
         if delta < 86_400 { return "\(Int(delta / 3600))h" }

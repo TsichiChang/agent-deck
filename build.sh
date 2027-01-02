@@ -193,7 +193,7 @@ for h in hints:
     for part in re.split(r'[^a-z0-9]+', h):
         if len(part) >= 4:
             tokens.add(part)
-        # Also match 4+ char prefix/suffix alpha runs (e.g. ziqizhang -> zhang)
+        # Also match 4+ char prefix/suffix alpha runs (e.g. exampledev -> dev)
         for sub in re.findall(r'[a-z]{4,}', part):
             tokens.add(sub)
             if len(sub) >= 8:

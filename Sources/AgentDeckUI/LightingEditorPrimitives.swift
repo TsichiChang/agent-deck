@@ -473,6 +473,7 @@ struct LightingSliderRow: View {
     var readoutWeight: Font.Weight = .semibold
     var readoutColor: Color = DeckPalette.textPrimary
     var spacing: CGFloat = 10
+    var readoutAccessibilityIdentifier: String? = nil
     let onCommit: () -> Void
 
     var body: some View {
@@ -489,6 +490,7 @@ struct LightingSliderRow: View {
                 .font(.system(size: readoutFontSize, weight: readoutWeight, design: .monospaced))
                 .foregroundStyle(readoutColor)
                 .frame(width: readoutWidth, alignment: .trailing)
+                .accessibilityIdentifier(readoutAccessibilityIdentifier ?? "")
         }
     }
 }

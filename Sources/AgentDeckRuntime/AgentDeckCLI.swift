@@ -117,8 +117,34 @@ public enum Made90AmbientCheck {
 }
 
 public enum AgentDeckCLI {
+    public struct LaunchOptions: Equatable, Sendable {
+        public let projectPath: String?
+        public let profileDirectory: URL?
+
+        public init(projectPath: String? = nil, profileDirectory: URL? = nil) {
+            self.projectPath = projectPath
+            self.profileDirectory = profileDirectory
+        }
+
+        public var isIsolatedProfile: Bool {
+            profileDirectory != nil
+        }
+
+        public func resolvedProjectPath(
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) -> String? {
+            if let projectPath, !projectPath.isEmpty {
+                return projectPath
+            }
+            if let env = environment["AGENTDECK_PROJECT"], !env.isEmpty {
+                return env
+            }
+            return nil
+        }
+    }
+
     public enum Action: Equatable, Sendable {
-        case launchApp
+        case launchApp(LaunchOptions)
         case ambientCheck(Made90AmbientCheck.Options)
         case made90Doctor
         case listHID
@@ -128,7 +154,7 @@ public enum AgentDeckCLI {
     public static func parseAction(arguments: [String]) -> Action {
         let userArgs = Array(arguments.dropFirst())
         if userArgs.isEmpty {
-            return .launchApp
+            return .launchApp(LaunchOptions())
         }
 
         if userArgs.contains("--made90-ambient-check") {
@@ -146,25 +172,47 @@ public enum AgentDeckCLI {
             return .listHID
         }
 
-        // Allow GUI launch flags (--project <path> and macOS Finder/AppKit single-dash system flags),
+        // Allow GUI launch flags (--project <path>, --profile <dir>, and macOS Finder/AppKit single-dash system flags),
         // while rejecting any unknown or retired `--*` CLI flags so headless invocations never enter NSApplication.run().
+        var projectPath: String?
+        var profileDirectory: URL?
         var index = 0
         while index < userArgs.count {
             let arg = userArgs[index]
             if arg == "--project" {
-                guard index + 1 < userArgs.count, !userArgs[index + 1].hasPrefix("--") else {
-                    return .invalidUsage("Usage: AgentDeck [--project <project-path>]")
+                guard projectPath == nil,
+                      index + 1 < userArgs.count,
+                      !userArgs[index + 1].hasPrefix("--") else {
+                    return .invalidUsage("Usage: AgentDeck [--project <project-path>] [--profile <profile-dir>]")
                 }
+                let rawProject = userArgs[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !rawProject.isEmpty else {
+                    return .invalidUsage("Usage: AgentDeck [--project <project-path>] [--profile <profile-dir>]")
+                }
+                projectPath = rawProject
+                index += 2
+            } else if arg == "--profile" {
+                guard profileDirectory == nil,
+                      index + 1 < userArgs.count,
+                      !userArgs[index + 1].hasPrefix("--") else {
+                    return .invalidUsage("Usage: AgentDeck [--project <project-path>] [--profile <profile-dir>]")
+                }
+                let rawProfile = userArgs[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !rawProfile.isEmpty else {
+                    return .invalidUsage("Usage: AgentDeck [--project <project-path>] [--profile <profile-dir>]")
+                }
+                let expanded = (rawProfile as NSString).expandingTildeInPath
+                profileDirectory = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
                 index += 2
             } else if arg.hasPrefix("--") {
                 return .invalidUsage(
-                    "Unknown or retired option: \(arg)\nSupported CLI flags: --made90-doctor | --list-hid | --made90-ambient-check [--seconds 1...20] | --project <path>"
+                    "Unknown or retired option: \(arg)\nSupported CLI flags: --made90-doctor | --list-hid | --made90-ambient-check [--seconds 1...20] | --project <path> | --profile <dir>"
                 )
             } else {
                 index += 1
             }
         }
-        return .launchApp
+        return .launchApp(LaunchOptions(projectPath: projectPath, profileDirectory: profileDirectory))
     }
 
     public static func diagnoseMade90JSON() throws -> Data {

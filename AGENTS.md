@@ -16,6 +16,8 @@ Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `doc
 
 Local build (`./build.sh`), tests (`./test.sh`), CLI hardware/runtime diagnostics, `Vendor/agent-monitor/` sync, local `Made90Lighting` linking, and GitHub Release workflow (`./scripts/release.sh`, `.github/workflows/release.yml`). See `docs/development.md`.
 
+When fixing a bug, first add or extend a regression test and verify that it fails for the reported reason. After the fix, rerun that test and the related tests. Keep the regression case in the suite.
+
 Additional technical references under `docs/`:
 - Runtime & T3/agent-monitor integration: `docs/agent-runtime-integration.md`
 - DSH Web & Desktop integration: `docs/dsh-integration-research.md`

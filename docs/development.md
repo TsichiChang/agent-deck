@@ -42,8 +42,32 @@ xcrun actool --compile "$PWD/dist/icon" --platform macosx --target-device mac \
 ## 验证与命令行诊断
 
 ```sh
-# 运行全量 Swift XCTest 与 agent-monitor Node 集成测试
+# 运行全量分层测试（L1/L2/L3 + Node 测试；执行前先写入 .build/test-results/manifest.json）
 ./test.sh
+
+# 按层或按场景单独运行
+./test.sh --layer L1
+./test.sh --layer L2
+./test.sh --layer L3
+./test.sh --layer node
+./test.sh --scenario dashboard-status-summary
+
+# 按 Git 变更选择相关测试（不自动启动 L4，仅列出建议命令；不确定时保守回退至完整 L1–L3 + Node；局部选测不产生完整通过证明）
+./test.sh affected
+./test.sh affected --base origin/main --dry-run
+
+# L3 视觉基准：正常验证绝不覆写已提交基准；仅显式生成候选图供人工审阅，再经人工批准升级正式基准
+./test.sh --layer L3 --filter VisualBaselineComponentTests
+./test.sh --layer L3 --generate-visual-candidates
+node scripts/testing/promote-visual-baselines.mjs --approved-by "<human-reviewer>" --note "Reviewed visual diff"
+
+# 仅列出本提交的可执行用例清单（展开 Node 动态参数，不执行用例体）
+./test.sh --list
+./test.sh --list --json --manifest-out .build/test-results/manifest.json
+
+# 与已提交基线比对增删改名，或比较两份清单文件
+./test.sh --diff-baseline
+./test.sh --diff docs/testing/test-inventory-baseline.json --json
 
 # 单独运行内置监控守护进程、CLI 扫描、慢速读取与父进程退出测试
 node --test Tests/AgentMonitorTests/*.test.mjs
@@ -107,16 +131,41 @@ MADE90 硬件协议与研究文档见：
 
 ## 发布新版与自动更新链路
 
-发布遵循**先同步并推送 `main`，再打 tag 并发布 GitHub Release** 的顺序，保证 `main` 始终最新：
+发布遵循**在已通过检查的提交上单次构建签名并打包、使用与包内一致版本的 Node 完成正式包检查与本机真实验收、复核绑定与 SHA-256 后直接上传已验收原包**的顺序。构建时通过 `./build.sh --version ... --build ...` 注入版本号和构建号，不在测试后额外修改或提交 `Info.plist`，确保发布标签与候选包指向同一已测提交：
 
 ```sh
-# 本地一键发布（检查 main 同步 -> ./test.sh -> 更新 Info.plist -> 本机证书签名构建打包 -> push main -> 打 tag 推送 -> 发布 GitHub Release -> 安装本机）
+# 本地一键正式发布（完整 L1-L3 -> 核心 P0 L4 -> 单次构建签名打包 -> 同版本 Node 正式包检查 -> 本机真实多 Agent 验收 -> 复核任务/提交/版本/构建号/ZIP SHA-256 -> push main -> 打 tag 推送 -> 上传原包发布）
 ./scripts/release.sh v0.2.1 --install
 
-# 仅本地试构建、签名校验、打包 .zip 与 SHA256SUMS.txt（不提交、不推送、不发布）
-./scripts/release.sh v0.2.1 --dry-run
+# 不推送标签、不创建公开发行版的完整正式发布演练（拒绝 --skip-tests 与 GitHub 人工跳过，输出结构化判定报告）
+./scripts/release.sh v0.2.1 --drill --verdict-out .build/test-results/local-release-verdict.json
+
+# 仅本地试构建、签名校验、打包 .zip 与 SHA256SUMS.txt（不提交、不推送、不发布；--skip-tests 仅限 --dry-run）
+./scripts/release.sh v0.2.1 --dry-run --skip-tests
+
+# 隔离验收待发布签名 ZIP（校验来源/SHA-256、签名、版本、资源、内置 Node 一致性、零测试入口及独立 --profile 启停）
+node scripts/testing/verify-release-package.mjs \
+  --zip dist/release/v0.2.1/AgentDeck-v0.2.1-macos-arm64.zip \
+  --sha256-file dist/release/v0.2.1/SHA256SUMS.txt \
+  --commit "$(git rev-parse HEAD)" \
+  --source local-dry-run \
+  --expected-version 0.2.1 \
+  --expected-build 233 \
+  --report-out .build/test-results/release-verify.json
+
+# 本机真实验收流程（零成本隔离自检；真实模型调用必须显式传入 --allow-real-models 与预算上限）
+node scripts/testing/run-real-acceptance.mjs \
+  --zip dist/release/v0.2.1/AgentDeck-v0.2.1-macos-arm64.zip \
+  --sha256-file dist/release/v0.2.1/SHA256SUMS.txt \
+  --commit "$(git rev-parse HEAD)" \
+  --source local-dry-run \
+  --expected-version 0.2.1 \
+  --expected-build 233 \
+  --safe-self-check \
+  --report-out .build/test-results/real-acceptance.json \
+  --html-out .build/test-results/real-acceptance.html
 ```
 
-也可在 GitHub Actions 手动触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（`workflow_dispatch`，仅允许从 `main` 触发，构建校验通过后自动更新 `Info.plist` 并 push 回 `main`，再创建 Release）。
+也可在 GitHub Actions 手动触发 [`.github/workflows/release.yml`](../.github/workflows/release.yml)（`workflow_dispatch`，正式发布仅允许从 `main` 触发，支持 `dry_run` 非发布演练）：工作流先运行完整 L1–L3 / Node 门禁与核心 P0 L4 交互测试，再在构建时注入版本号与构建号（不再在测试后向 `main` 提交或推送 `Info.plist`，发布标签严格指向通过测试的原提交），打包并校验签名 ZIP 后挂起等待本机通过 `node scripts/testing/claim-release-acceptance.mjs` 领取验收并回传与该 ZIP SHA-256 绑定的真实 Agent 验收报告；未完成真实验收或环境受阻时不会自动放行，仅在独立的 `release-acceptance-skip-approval` GitHub Environment 中经人工显式审批后才可记录「人工跳过」并继续发布（已确认功能缺陷仍永久阻止该包发布）。
 
 应用内自动更新由 [`Sources/AgentDeckRuntime/AppUpdater.swift`](../Sources/AgentDeckRuntime/AppUpdater.swift) 负责，覆盖 ETag 条件检查、GitHub 官方域名白名单、流式 SHA-256 校验、`ditto` 解压 + `CFBundleIdentifier` / 版本号 / `codesign --verify --deep --strict` 验证及退出后原子替换回滚。

@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "language": "swift",
+  "targets": {
+    "coreBusinessPct": 90,
+    "newBusinessPct": 85
+  },
+  "defaultBaseRef": "origin/main",
+  "excludePatterns": [
+    "Tests/**"
+  ],
+  "generatedPatterns": [
+    "**/*.generated.swift",
+    "**/Generated/**",
+    ".build/**/DerivedSources/**",
+    ".build/**/*.derived/**",
+    ".build/out/**"
+  ],
+  "dependencyPatterns": [
+    ".build/checkouts/**",
+    "SourcePackages/checkouts/**",
+    ".build/SourcePackages/checkouts/**"
+  ],
+  "coreBusinessModules": [
+    {
+      "id": "AgentDeckDomain",
+      "name": "AgentDeckDomain",
+      "description": "Domain models, session state engine, preferences, hotkeys, and host/monitor rules",
+      "directories": [
+        "Sources/AgentDeckDomain"
+      ]
+    },
+    {
+      "id": "AgentDeckRuntime",
+      "name": "AgentDeckRuntime",
+      "description": "Monitoring daemon, host routing/resolution, persistence, setup, notifications, updater, and profile isolation",
+      "directories": [
+        "Sources/AgentDeckRuntime"
+      ]
+    },
+    {
+      "id": "AgentDeckUI-business",
+      "name": "AgentDeckUI (business)",
+      "description": "UI business rules: search/ranking, send confirmation, top-bar telemetry, popover/settings/display/lighting/onboarding state models",
+      "files": [
+        "Sources/AgentDeckUI/ColdStartOnboardingPresentation.swift",
+        "Sources/AgentDeckUI/CommandConfirmationPanelController.swift",
+        "Sources/AgentDeckUI/DeckAppDelegate.swift",
+        "Sources/AgentDeckUI/DeckSessionPresentation.swift",
+        "Sources/AgentDeckUI/DeckView.swift",
+        "Sources/AgentDeckUI/LightingStudioModels.swift",
+        "Sources/AgentDeckUI/MenuBarController.swift",
+        "Sources/AgentDeckUI/MenuBarLight.swift",
+        "Sources/AgentDeckUI/PopoverInteractionModel.swift",
+        "Sources/AgentDeckUI/QuickSwitcher.swift",
+        "Sources/AgentDeckUI/ScreenDisplayIdentity.swift",
+        "Sources/AgentDeckUI/ScreenDisplaySelection.swift",
+        "Sources/AgentDeckUI/ScreenFullScreenWindow.swift",
+        "Sources/AgentDeckUI/ScreenInventoryMonitor.swift",
+        "Sources/AgentDeckUI/SessionInspectorPanel.swift",
+        "Sources/AgentDeckUI/SettingsWindowController.swift"
+      ]
+    },
+    {
+      "id": "AgentDeck",
+      "name": "AgentDeck",
+      "description": "App startup, CLI dispatch, preferences sync, and lifecycle/monitoring entry wiring",
+      "directories": [
+        "Sources/AgentDeck"
+      ]
+    }
+  ],
+  "pureLayoutDirectories": [
+    "Sources/AgentDeckUI"
+  ]
+}

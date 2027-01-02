@@ -355,6 +355,7 @@ struct DashboardView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize(horizontal: true, vertical: false)
+        .accessibilityIdentifier(DeckAccessibilityID.dashboardWorkspaceFilter)
     }
 
     private var hostFilterMenu: some View {
@@ -410,6 +411,7 @@ struct DashboardView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize(horizontal: true, vertical: false)
+        .accessibilityIdentifier(DeckAccessibilityID.dashboardHostFilter)
     }
 
     private var harnessFilterBar: some View {
@@ -458,6 +460,7 @@ struct DashboardView: View {
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 .fixedSize(horizontal: true, vertical: false)
                 .help("在 \(jumpCount) 条可跳转的待处理会话中依次打开")
+                .accessibilityIdentifier(DeckAccessibilityID.dashboardAttentionJumpButton)
             }
             if inspectCount > 0 {
                 Button("仅查看 (\(inspectCount))") {
@@ -487,6 +490,7 @@ struct DashboardView: View {
         .fixedSize(horizontal: true, vertical: false)
         .help("按置顶、待处理与工作中优先级重新排列")
         .accessibilityLabel("按优先级排序")
+        .accessibilityIdentifier(DeckAccessibilityID.dashboardSortButton)
     }
 
     private func harnessFilterPill(id: String, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -649,6 +653,7 @@ struct DashboardView: View {
             Text(presentation.title)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(DeckPalette.textPrimary)
+                .accessibilityIdentifier(DeckAccessibilityID.dashboardEmptyBanner)
             Text(showChecklistHelp ? "按上方「快速开始」完成接入，再启动会话。" : presentation.subtitle)
                 .font(.system(size: 12.5))
                 .foregroundStyle(DeckPalette.textSecondary)

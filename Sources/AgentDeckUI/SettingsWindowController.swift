@@ -290,12 +290,22 @@ final class LaunchAtLoginManager: ObservableObject {
     }
 
     private let statusProvider: () -> SMAppService.Status
+    private let mutationEnabled: Bool
 
-    init(statusProvider: @escaping () -> SMAppService.Status = { SMAppService.mainApp.status }) {
+    init(
+        statusProvider: @escaping () -> SMAppService.Status = { SMAppService.mainApp.status },
+        mutationEnabled: Bool = true
+    ) {
         self.statusProvider = statusProvider
+        self.mutationEnabled = mutationEnabled
     }
 
     func refresh() {
+        guard mutationEnabled else {
+            if isEnabled { isEnabled = false }
+            if requiresApproval { requiresApproval = false }
+            return
+        }
         let status = statusProvider()
         let nextEnabled: Bool
         let nextRequiresApproval: Bool
@@ -320,6 +330,12 @@ final class LaunchAtLoginManager: ObservableObject {
     }
 
     func setEnabled(_ enabled: Bool) {
+        guard mutationEnabled else {
+            isEnabled = false
+            requiresApproval = false
+            registrationError = "独立配置模式已禁用登录项修改。"
+            return
+        }
         registrationError = nil
         do {
             if enabled {
@@ -335,6 +351,7 @@ final class LaunchAtLoginManager: ObservableObject {
     }
 
     func openLoginItemsSettings() {
+        guard mutationEnabled else { return }
         SMAppService.openSystemSettingsLoginItems()
     }
 }
@@ -355,6 +372,8 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let onOpenQuickSwitcher: () -> Void
     private var appDidBecomeActiveCancellable: AnyCancellable?
     private let frameAutosaveName: String
+    private let userDefaults: UserDefaults
+    private let presentWindow: (NSWindow) -> Void
     private var window: NSWindow?
     package var onVisibilityChanged: ((Bool) -> Void)?
 
@@ -368,6 +387,9 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         harnessOnboarding: HarnessOnboardingController,
         updater: AppUpdater,
         screenInventory: ScreenInventoryMonitor,
+        userDefaults: UserDefaults = .standard,
+        frameAutosaveName: String = "AgentDeckSettingsWindow",
+        loginItemMutationEnabled: Bool = true,
         onOpenQuickSwitcher: @escaping () -> Void = {}
     ) {
         self.init(
@@ -378,8 +400,10 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
             updater: updater,
             screenInventory: screenInventory,
             navigation: SettingsNavigationState(),
-            loginManager: LaunchAtLoginManager(),
+            loginManager: LaunchAtLoginManager(mutationEnabled: loginItemMutationEnabled),
             notificationCenter: .default,
+            frameAutosaveName: frameAutosaveName,
+            userDefaults: userDefaults,
             onOpenQuickSwitcher: onOpenQuickSwitcher
         )
     }
@@ -395,7 +419,9 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         loginManager: LaunchAtLoginManager,
         notificationCenter: NotificationCenter = .default,
         frameAutosaveName: String = "AgentDeckSettingsWindow",
-        onOpenQuickSwitcher: @escaping () -> Void = {}
+        userDefaults: UserDefaults = .standard,
+        onOpenQuickSwitcher: @escaping () -> Void = {},
+        presentWindow: ((NSWindow) -> Void)? = nil
     ) {
         self.store = store
         self.permissions = permissions
@@ -406,7 +432,12 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.navigation = navigation
         self.loginManager = loginManager
         self.frameAutosaveName = frameAutosaveName
+        self.userDefaults = userDefaults
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
+        self.presentWindow = presentWindow ?? { window in
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         super.init()
         appDidBecomeActiveCancellable = notificationCenter
             .publisher(for: NSApplication.didBecomeActiveNotification)
@@ -436,8 +467,9 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         permissions.refresh()
         loginManager.refresh()
         Task { await harnessOnboarding.refresh() }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
+        if let window {
+            presentWindow(window)
+        }
         syncVisibility()
     }
 
@@ -445,7 +477,7 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.close()
     }
 
-    private func ensureWindow() {
+    func ensureWindow() {
         guard window == nil else { return }
         let rootView = SettingsWindowView(
             store: store,
@@ -461,11 +493,12 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         )
         // The sidebar leaves space for the window buttons. Keep the title bar inside
         // the SwiftUI layout so its height isn't added to the 560 pt minimum.
-        let hosting = NSHostingController(rootView: rootView)
+        let hosting = NSHostingController(rootView: rootView.defaultAppStorage(userDefaults))
         hosting.safeAreaRegions = []
         let win = NSWindow(contentViewController: hosting)
         win.delegate = self
         win.title = "AgentDeck 设置"
+        win.setAccessibilityIdentifier(DeckAccessibilityID.settingsWindow)
         win.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         win.titlebarAppearsTransparent = true
         win.titleVisibility = .hidden
@@ -476,7 +509,9 @@ package final class SettingsWindowController: NSObject, NSWindowDelegate {
         win.minSize = NSSize(width: 740, height: 560)
         win.maxSize = NSSize(width: 1120, height: 880)
         win.isReleasedWhenClosed = false
-        win.setFrameAutosaveName(frameAutosaveName)
+        if !frameAutosaveName.isEmpty {
+            win.setFrameAutosaveName(frameAutosaveName)
+        }
         if win.frame.origin == .zero {
             win.center()
         }

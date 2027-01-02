@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "approvedAt": "2027-01-02T00:37:46.082Z",
+      "approvedBy": "TsichiChang",
+      "note": "Human-approved 6 macos-27 L3 visual baselines during Spec #70 review",
+      "osProfileKey": "27",
+      "directory": ".",
+      "environment": {
+        "animationsDisabled": true,
+        "architecture": "arm64",
+        "backingScale": 2,
+        "colorSpace": "sRGB",
+        "localeIdentifier": "zh_CN",
+        "osMajorVersion": 27,
+        "osName": "macOS",
+        "referenceTimestamp": "2026-12-21T07:00:00.000Z",
+        "timeZoneIdentifier": "UTC"
+      },
+      "promoted": [
+        {
+          "id": "dashboard.dark",
+          "file": "dashboard.dark.png",
+          "status": "unchanged",
+          "previousSha256": "c7fc8aef4c72c171efa78f462a9c74765014f4e6f61cdf4fd931b63dbeed74ba",
+          "newSha256": "c7fc8aef4c72c171efa78f462a9c74765014f4e6f61cdf4fd931b63dbeed74ba",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "dashboard.light",
+          "file": "dashboard.light.png",
+          "status": "unchanged",
+          "previousSha256": "79fdbee7c9f0dded738062b29abaa19cfa501c15e63a31ebe64dc9d43fc729d2",
+          "newSha256": "79fdbee7c9f0dded738062b29abaa19cfa501c15e63a31ebe64dc9d43fc729d2",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "popover.dark",
+          "file": "popover.dark.png",
+          "status": "unchanged",
+          "previousSha256": "f3fe334eaeb0c9f23a4a1e78674340e3a9d886e30c1dfbdc2e90fb753199e2c3",
+          "newSha256": "f3fe334eaeb0c9f23a4a1e78674340e3a9d886e30c1dfbdc2e90fb753199e2c3",
+          "changedPixels": 0,
+          "totalPixels": 812160
+        },
+        {
+          "id": "popover.light",
+          "file": "popover.light.png",
+          "status": "unchanged",
+          "previousSha256": "f797e627ce7a94241746f410963cb7a6e78fbe23471bdb9b51a258f7bc9f92f7",
+          "newSha256": "f797e627ce7a94241746f410963cb7a6e78fbe23471bdb9b51a258f7bc9f92f7",
+          "changedPixels": 0,
+          "totalPixels": 812160
+        },
+        {
+          "id": "settings.dark",
+          "file": "settings.dark.png",
+          "status": "unchanged",
+          "previousSha256": "8b5346e5e042c65b4976875a5f67153476a50d3bde03a97d2e0c92fc8e776d58",
+          "newSha256": "8b5346e5e042c65b4976875a5f67153476a50d3bde03a97d2e0c92fc8e776d58",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        },
+        {
+          "id": "settings.light",
+          "file": "settings.light.png",
+          "status": "unchanged",
+          "previousSha256": "cd1ffc0b525695ce2b6c1d47c9f5fbd8c85d10d75016e7f4e6da334938252a3f",
+          "newSha256": "cd1ffc0b525695ce2b6c1d47c9f5fbd8c85d10d75016e7f4e6da334938252a3f",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        }
+      ]
+    },
+    {
+      "approvedAt": "2027-01-02T05:41:42.476Z",
+      "approvedBy": "TsichiChang",
+      "note": "Human-approved 6 macos-26 L3 visual baselines for GitHub Actions macos-26 runner",
+      "osProfileKey": "26",
+      "directory": "macos-26",
+      "environment": {
+        "animationsDisabled": true,
+        "architecture": "arm64",
+        "backingScale": 2,
+        "colorSpace": "sRGB",
+        "localeIdentifier": "zh_CN",
+        "osMajorVersion": 26,
+        "osName": "macOS",
+        "referenceTimestamp": "2026-12-21T07:00:00.000Z",
+        "timeZoneIdentifier": "UTC"
+      },
+      "promoted": [
+        {
+          "id": "dashboard.dark",
+          "file": "macos-26/dashboard.dark.png",
+          "status": "new",
+          "previousSha256": null,
+          "newSha256": "a1add694361c98967d5d73895d410b9b91dd716e294493e12bee6a886be7180a",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "dashboard.light",
+          "file": "macos-26/dashboard.light.png",
+          "status": "new",
+          "previousSha256": null,
+          "newSha256": "911057b19aa3df34d6ff9264ca2f0d810df8a478132f07fb03f5ca22177b71ff",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "popover.dark",
+          "file": "macos-26/popover.dark.png",
+          "status": "new",
+          "previousSha256": null,
+          "newSha256": "24bbad2e69285cf087d08c1d98d50e7d9796c760e6bea7cd007c29446c79a34d",
+          "changedPixels": 0,
+          "totalPixels": 812160
+        },
+        {
+          "id": "popover.light",
+          "file": "macos-26/popover.light.png",
+          "status": "new",
+          "previousSha256": null,
+          "newSha256": "79af92eed239dc7243e1436e2fcfe68759062d080484307ac97fc6b13c2b1568",
+          "changedPixels": 0,
+          "totalPixels": 812160
+        },
+        {
+          "id": "settings.dark",
+          "file": "macos-26/settings.dark.png",
+          "status": "new",
+          "previousSha256": null,
+          "newSha256": "15f4b085372c24c7b27f578153d4a0987904de982066b0730862ac103b44e355",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        },
+        {
+          "id": "settings.light",
+          "file": "macos-26/settings.light.png",
+          "status": "new",
+          "previousSha256": null,
+          "newSha256": "7e7c78250f6b8382f6f66c716025124297b7e5aada0803360438122ffba2e0b6",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        }
+      ]
+    },
+    {
+      "approvedAt": "2027-01-02T06:05:28.737Z",
+      "approvedBy": "TsichiChang",
+      "note": "Align macos-26 dashboard & settings baselines with AppleKeyboardUIMode=2 (matching approved macos-27 baselines)",
+      "osProfileKey": "26",
+      "directory": "macos-26",
+      "environment": {
+        "animationsDisabled": true,
+        "architecture": "arm64",
+        "backingScale": 2,
+        "colorSpace": "sRGB",
+        "localeIdentifier": "zh_CN",
+        "osMajorVersion": 26,
+        "osName": "macOS",
+        "referenceTimestamp": "2026-12-21T07:00:00.000Z",
+        "timeZoneIdentifier": "UTC"
+      },
+      "promoted": [
+        {
+          "id": "dashboard.dark",
+          "file": "macos-26/dashboard.dark.png",
+          "status": "changed",
+          "previousSha256": null,
+          "newSha256": "356ff0e81c7f6142aa89925bd1755651de39b9fd0579d8dda1f77166de3bf38e",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "dashboard.light",
+          "file": "macos-26/dashboard.light.png",
+          "status": "changed",
+          "previousSha256": null,
+          "newSha256": "f34b130fe49e747329031b86ff72b7cbbaab9738a7c435648384e3ce25abbd5f",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "settings.dark",
+          "file": "macos-26/settings.dark.png",
+          "status": "changed",
+          "previousSha256": null,
+          "newSha256": "965e381915f8c8babfeecb2f6d8ecaf1989a33c0fd2cbfb36e12b02de447a84b",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        },
+        {
+          "id": "settings.light",
+          "file": "macos-26/settings.light.png",
+          "status": "changed",
+          "previousSha256": null,
+          "newSha256": "ff65a9577077e917f8d5540062a23164fca9f163d324a7001fc524dcb002ddfe",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        }
+      ]
+    }
+  ]
+}

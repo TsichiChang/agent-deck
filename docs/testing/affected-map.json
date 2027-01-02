@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "description": "Declarative path-to-test impact map for ./test.sh affected. Unknown files, cross-module primitives, and shared config conservatively fall back to full L1-L3 + Node suites. L4 workflows are listed as explicit recommendations and never auto-launched.",
+  "fullDailyScope": {
+    "layers": ["L1", "L2", "L3", "node"],
+    "suites": ["all"]
+  },
+  "l4Workflows": {
+    "first-launch-onboarding": {
+      "id": "first-launch-onboarding",
+      "priority": "P0",
+      "title": "First launch welcome onboarding to interactive Dashboard",
+      "command": "./test.sh --layer L4 --filter FirstLaunchOnboardingUITests",
+      "filter": "FirstLaunchOnboardingUITests"
+    },
+    "quick-switcher-jump-retry": {
+      "id": "quick-switcher-jump-retry",
+      "priority": "P0",
+      "title": "Quick Switcher keyboard search, jump failure, and retry",
+      "command": "./test.sh --layer L4 --filter QuickSwitcher",
+      "filter": "QuickSwitcher"
+    },
+    "command-draft-confirm-cancel": {
+      "id": "command-draft-confirm-cancel",
+      "priority": "P0",
+      "title": "Cross-session command draft persistence and confirm/cancel send",
+      "command": "./test.sh --layer L4 --filter DraftsAndSendUITests",
+      "filter": "DraftsAndSendUITests"
+    },
+    "settings-modify-restart": {
+      "id": "settings-modify-restart",
+      "priority": "P0",
+      "title": "Modify settings and verify persistence across isolated app restart",
+      "command": "./test.sh --layer L4 --filter SettingsModifyRestartUITests",
+      "filter": "SettingsModifyRestartUITests"
+    },
+    "menubar-popover-to-dashboard": {
+      "id": "menubar-popover-to-dashboard",
+      "priority": "P1",
+      "title": "Open Dashboard console from Menu Bar Popover",
+      "command": "./test.sh --layer L4 --filter MenuBarPopover",
+      "filter": "MenuBarPopover"
+    },
+    "lighting-preset-switch-restore": {
+      "id": "lighting-preset-switch-restore",
+      "priority": "P1",
+      "title": "Switch lighting preset and restore defaults",
+      "command": "./test.sh --layer L4 --filter Lighting",
+      "filter": "Lighting"
+    }
+  },
+  "fallbackRules": [
+    {
+      "id": "build-and-package-config",
+      "description": "SwiftPM package manifest, build script, test entrypoint, or release/CI config changed",
+      "patterns": [
+        "Package.swift",
+        "Package.resolved",
+        "Info.plist",
+        "build.sh",
+        "test.sh",
+        "scripts/release.sh",
+        ".github/**"
+      ],
+      "reason": "Cross-module build, package, or CI entrypoint configuration changed; running complete L1-L3 + Node suites."
+    },
+    {
+      "id": "test-infrastructure",
+      "description": "Unified test runner, inventory, coverage, or impact selector infrastructure changed",
+      "patterns": [
+        "scripts/testing/**",
+        "docs/testing/affected-map.json",
+        "docs/testing/migration-ledger.json",
+        "Tests/AgentDeckTestSupport/**",
+        "Tests/AgentDeckTestObserverHook/**"
+      ],
+      "reason": "Shared test infrastructure or test doubles changed; running complete L1-L3 + Node suites."
+    },
+    {
+      "id": "app-bootstrap-and-core-primitives",
+      "description": "Executable wiring, shared core domain primitives, preferences, or central store changed",
+      "patterns": [
+        "Sources/AgentDeck/**",
+        "Sources/AgentDeckDomain/DomainPrimitives.swift",
+        "Sources/AgentDeckDomain/Models.swift",
+        "Sources/AgentDeckDomain/Preferences.swift",
+        "Sources/AgentDeckDomain/SessionStateEngine.swift",
+        "Sources/AgentDeckDomain/DeckHarness.swift",
+        "Sources/AgentDeckRuntime/DeckStore.swift",
+        "Sources/AgentDeckRuntime/StoreSlices.swift",
+        "Sources/AgentDeckUI/DeckAppDelegate.swift",
+        "Sources/AgentDeckUI/DeckTokens.swift",
+        "Sources/AgentDeckUI/DeckControls.swift",
+        "Sources/AgentDeckUI/DeckAccessibilityID.swift",
+        "Sources/AgentDeckUI/DeckBrand.swift",
+        "Sources/AgentDeckUI/DeckAppKitBridges.swift"
+      ],
+      "reason": "Cross-module core state, preferences, or shared UI foundation changed; cannot safely narrow scope, running complete L1-L3 + Node suites.",
+      "recommendedL4": [
+        "first-launch-onboarding",
+        "quick-switcher-jump-retry",
+        "command-draft-confirm-cancel",
+        "settings-modify-restart"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "monitor-adapters",
+      "description": "Embedded agent-monitor adapters, scanners, setup RPC, and native event tests",
+      "patterns": [
+        "Vendor/agent-monitor/**",
+        "Tests/AgentMonitorTests/**"
+      ],
+      "layers": ["node", "L2"],
+      "suites": ["node:agent-monitor", "swift:AgentDeckIntegrationTests"],
+      "suiteFilters": {
+        "node:agent-monitor": {
+          "fullSuite": true
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": [
+            "Monitor|Adapter|Codex|Session|Subagent|T3|Hermes|OpenClaw|DSH|DashboardStatusSummary"
+          ],
+          "fallbackToFullSuite": true
+        }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "monitor-runtime",
+      "description": "Swift monitor daemon, metadata recovery, and observation domain models",
+      "patterns": [
+        "Sources/AgentDeckDomain/MonitorModels.swift",
+        "Sources/AgentDeckDomain/SessionReadRecord.swift",
+        "Sources/AgentDeckDomain/HostCompletionEvidence.swift",
+        "Sources/AgentDeckRuntime/MonitorDaemon.swift",
+        "Sources/AgentDeckRuntime/AgentMonitorRuntime.swift",
+        "Sources/AgentDeckRuntime/AgentMonitorSetup.swift",
+        "Sources/AgentDeckRuntime/CodexTurnMetadata.swift",
+        "Sources/AgentDeckRuntime/CodexReminderMetadata.swift",
+        "Sources/AgentDeckRuntime/T3SQLiteStore.swift",
+        "Sources/AgentDeckRuntime/SysctlProcessInspector.swift",
+        "Sources/AgentDeckRuntime/SubprocessRunner.swift"
+      ],
+      "layers": ["L1", "L2", "node"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "node:agent-monitor"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Monitor|Session|Codex|T3|Subagent|Reminder|ReadState|Cancellation|DashboardStatusSummary"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Monitor|Session|Codex|T3|Subagent|Reminder|ReadState|Cancellation|DashboardStatusSummary"],
+          "fallbackToFullSuite": true
+        },
+        "node:agent-monitor": {
+          "fullSuite": true
+        }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "host-routing-and-actions",
+      "description": "Host routing, adapters, attention queue, anchors, and command gate",
+      "patterns": [
+        "Sources/AgentDeckDomain/HostModels.swift",
+        "Sources/AgentDeckDomain/CommandGate.swift",
+        "Sources/AgentDeckDomain/AttentionQueueNavigator.swift",
+        "Sources/AgentDeckRuntime/HostRouter.swift",
+        "Sources/AgentDeckRuntime/HostResolver.swift",
+        "Sources/AgentDeckRuntime/HostActionCoordinator.swift",
+        "Sources/AgentDeckRuntime/T3HostAdapter.swift",
+        "Sources/AgentDeckRuntime/T3ActionClient.swift",
+        "Sources/AgentDeckRuntime/T3AvailabilityProbe.swift",
+        "Sources/AgentDeckRuntime/T3ShortcutForwarder.swift",
+        "Sources/AgentDeckRuntime/CodexDesktopHostAdapter.swift",
+        "Sources/AgentDeckRuntime/WorkspaceHostProbe.swift",
+        "Sources/AgentDeckRuntime/AnchorCoordinator.swift",
+        "Sources/AgentDeckRuntime/MacAppActivation.swift"
+      ],
+      "layers": ["L1", "L2"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"],
+          "fallbackToFullSuite": true
+        }
+      },
+      "recommendedL4": ["quick-switcher-jump-retry", "command-draft-confirm-cancel"]
+    },
+    {
+      "id": "settings-ui",
+      "description": "Settings panels, permissions, notifications, and profile isolation UI",
+      "patterns": [
+        "Sources/AgentDeckUI/*Settings*.swift",
+        "Sources/AgentDeckUI/Settings*.swift",
+        "Sources/AgentDeckRuntime/DeckPermissions.swift",
+        "Sources/AgentDeckRuntime/DeckNotificationService.swift",
+        "Sources/AgentDeckRuntime/ProfileIsolation.swift",
+        "Sources/AgentDeckRuntime/AgentDeckCLI.swift"
+      ],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Settings|Permission|Notification|Profile"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Settings|Permission|Notification|Profile"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["Settings|MacMenuBarSettings|Permission|Notification|Profile"]
+        }
+      },
+      "recommendedL4": ["settings-modify-restart"]
+    },
+    {
+      "id": "dashboard-ui",
+      "description": "Dashboard console views, session cards, inspector panel, and surface model",
+      "patterns": [
+        "Sources/AgentDeckUI/Dashboard*.swift",
+        "Sources/AgentDeckUI/DeckView.swift",
+        "Sources/AgentDeckUI/SessionDeckCard.swift",
+        "Sources/AgentDeckUI/SessionInspectorPanel.swift",
+        "Sources/AgentDeckUI/DeckSessionPresentation.swift",
+        "Sources/AgentDeckRuntime/DashboardSurfaceModel.swift"
+      ],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
+      "scenarios": ["dashboard-status-summary"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Dashboard|DisplayCopy"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Dashboard"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["Dashboard"]
+        }
+      },
+      "recommendedL4": ["first-launch-onboarding", "menubar-popover-to-dashboard"]
+    },
+    {
+      "id": "popover-ui",
+      "description": "Menu bar controller, popover views, and floating panel host",
+      "patterns": [
+        "Sources/AgentDeckUI/MenuBarController.swift",
+        "Sources/AgentDeckUI/MenuBarPopoverView.swift",
+        "Sources/AgentDeckUI/Popover*.swift",
+        "Sources/AgentDeckUI/FloatingPanelHost.swift"
+      ],
+      "layers": ["L1", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Popover|MenuBar|DashboardStatusSummary"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["Popover|MenuBar"]
+        }
+      },
+      "recommendedL4": ["menubar-popover-to-dashboard"]
+    },
+    {
+      "id": "quick-switcher-and-hotkeys",
+      "description": "Quick Switcher panel, hotkey models, key codes, and global hotkey center",
+      "patterns": [
+        "Sources/AgentDeckUI/QuickSwitcher.swift",
+        "Sources/AgentDeckDomain/HotkeyModels.swift",
+        "Sources/AgentDeckDomain/DeckKeyCode.swift",
+        "Sources/AgentDeckRuntime/HotkeyCenter.swift"
+      ],
+      "layers": ["L1", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["QuickSwitcher|Hotkey|KeyCode"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["QuickSwitcher|Hotkey"]
+        }
+      },
+      "recommendedL4": ["quick-switcher-jump-retry"]
+    },
+    {
+      "id": "commands-and-confirmation",
+      "description": "Quick command drawer, command confirmation panel, and host action deck",
+      "patterns": [
+        "Sources/AgentDeckUI/CommandsView.swift",
+        "Sources/AgentDeckUI/CommandConfirmationPanelController.swift",
+        "Sources/AgentDeckUI/QuickCommandDrawerView.swift",
+        "Sources/AgentDeckUI/HostActionDeckView.swift"
+      ],
+      "layers": ["L2", "L3"],
+      "suites": ["swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Command|HostAction|Interactive"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["Command|HostAction"]
+        }
+      },
+      "recommendedL4": ["command-draft-confirm-cancel"]
+    },
+    {
+      "id": "onboarding-ui",
+      "description": "Welcome onboarding, cold start guidance, and harness setup preview",
+      "patterns": [
+        "Sources/AgentDeckUI/OnboardingWelcomeView.swift",
+        "Sources/AgentDeckUI/ColdStartOnboardingPresentation.swift",
+        "Sources/AgentDeckUI/HarnessSetupPreviewSheet.swift",
+        "Sources/AgentDeckRuntime/OnboardingCoordinator.swift",
+        "Sources/AgentDeckRuntime/HarnessOnboardingProjection.swift"
+      ],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Onboarding"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Onboarding"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["Onboarding"]
+        }
+      },
+      "recommendedL4": ["first-launch-onboarding"]
+    },
+    {
+      "id": "lighting-and-display",
+      "description": "Mac top light bar, multi-display selection, MADE90 lighting, and Lighting Studio",
+      "patterns": [
+        "Sources/AgentDeckDomain/LightingConfig.swift",
+        "Sources/AgentDeckDomain/AmbientActivity.swift",
+        "Sources/AgentDeckDomain/DisplaySurface.swift",
+        "Sources/AgentDeckRuntime/AmbientLiveState.swift",
+        "Sources/AgentDeckRuntime/Made90*.swift",
+        "Sources/AgentDeckUI/AmbientLightBarView.swift",
+        "Sources/AgentDeckUI/Lighting*.swift",
+        "Sources/AgentDeckUI/MacMenuBarLightStudioContent.swift",
+        "Sources/AgentDeckUI/Made90*.swift",
+        "Sources/AgentDeckUI/MenuBarLight.swift",
+        "Sources/AgentDeckUI/Screen*.swift"
+      ],
+      "layers": ["L1", "L2", "L3"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["Light|Ambient|Screen|Display|Made90"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["Light|Ambient|Screen|Display|Made90"]
+        },
+        "swift:AgentDeckComponentTests": {
+          "regexes": ["Light|Ambient|Screen|Display|Made90"]
+        }
+      },
+      "recommendedL4": ["lighting-preset-switch-restore"]
+    },
+    {
+      "id": "app-updater",
+      "description": "In-app auto-updater, release parser, and version checks",
+      "patterns": [
+        "Sources/AgentDeckRuntime/AppUpdater.swift",
+        "Sources/AgentDeckRuntime/AppUpdateTransport.swift",
+        "Sources/AgentDeckRuntime/AppVersion.swift",
+        "Sources/AgentDeckRuntime/GitHubReleaseParser.swift",
+        "Sources/AgentDeckRuntime/MacOSAppUpdateInstaller.swift"
+      ],
+      "layers": ["L1", "L2"],
+      "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": {
+          "regexes": ["AppUpdater|Release|Version"]
+        },
+        "swift:AgentDeckIntegrationTests": {
+          "regexes": ["AppUpdater|Release"]
+        }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "l1-unit-tests",
+      "description": "Direct L1 unit test changes",
+      "patterns": ["Tests/AgentDeckUnitTests/**"],
+      "layers": ["L1"],
+      "suites": ["swift:AgentDeckUnitTests"],
+      "suiteFilters": {
+        "swift:AgentDeckUnitTests": { "fullSuite": true }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "l2-integration-tests",
+      "description": "Direct L2 integration test changes",
+      "patterns": ["Tests/AgentDeckIntegrationTests/**"],
+      "layers": ["L2"],
+      "suites": ["swift:AgentDeckIntegrationTests"],
+      "suiteFilters": {
+        "swift:AgentDeckIntegrationTests": { "fullSuite": true }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "l3-component-tests",
+      "description": "Direct L3 component test changes",
+      "patterns": ["Tests/AgentDeckComponentTests/**"],
+      "layers": ["L3"],
+      "suites": ["swift:AgentDeckComponentTests"],
+      "suiteFilters": {
+        "swift:AgentDeckComponentTests": { "fullSuite": true }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "test-infra-tests",
+      "description": "Node test-infra unit and contract tests",
+      "patterns": ["Tests/TestInfraTests/**"],
+      "layers": ["node"],
+      "suites": ["node:test-infra"],
+      "suiteFilters": {
+        "node:test-infra": { "fullSuite": true }
+      },
+      "recommendedL4": []
+    },
+    {
+      "id": "l4-uitest-project",
+      "description": "L4 XCUITest suite or isolated AgentDeckTestApp changes (recommends explicit L4 runs without auto-launching)",
+      "patterns": ["UITests/**"],
+      "layers": ["node"],
+      "suites": ["node:test-infra"],
+      "suiteFilters": {
+        "node:test-infra": {
+          "regexes": ["test-l4-runner|L4|l4|UITest"]
+        }
+      },
+      "recommendedL4": [
+        "first-launch-onboarding",
+        "quick-switcher-jump-retry",
+        "command-draft-confirm-cancel",
+        "settings-modify-restart",
+        "menubar-popover-to-dashboard",
+        "lighting-preset-switch-restore"
+      ]
+    }
+  ]
+}
