@@ -165,7 +165,7 @@ test('Slice 2: auditFiveCoverageCategories verifies 100% coverage across all 5 S
     assert.ok(typeof cat.reproduceCommand === 'string' && cat.reproduceCommand.length > 0)
   }
 
-  // With an L4 report containing 3 passed + 1 failed P0 workflow, p0InteractiveWorkflows reports covered=4 (100%) and passedInRun=3 (75%) separately!
+  // With an L4 report containing 2 passed + 1 failed P0 workflow, p0InteractiveWorkflows reports covered=3 (100%) and passedInRun=2 (66.67%) separately!
   const auditWithPartialL4 = await auditFiveCoverageCategories({
     cwd: repoRoot,
     skipBuild: true,
@@ -173,17 +173,16 @@ test('Slice 2: auditFiveCoverageCategories verifies 100% coverage across all 5 S
       requiredP0Workflows: [
         { id: 'first-launch-onboarding', status: 'passed', stable: true },
         { id: 'quick-switcher-keyboard', status: 'passed', stable: true },
-        { id: 'drafts-and-send', status: 'passed', stable: true },
         { id: 'settings-modify-restart', status: 'failed', stable: false },
       ],
     },
   })
   const p0 = auditWithPartialL4.categories.p0InteractiveWorkflows
-  assert.equal(p0.total, 4)
-  assert.equal(p0.covered, 4)
+  assert.equal(p0.total, 3)
+  assert.equal(p0.covered, 3)
   assert.equal(p0.coveragePct, 100)
-  assert.equal(p0.passedInRun, 3)
-  assert.equal(p0.passedPct, 75)
+  assert.equal(p0.passedInRun, 2)
+  assert.equal(p0.passedPct, 66.67)
 })
 
 test('Slice 3: auditLanguageBusinessCoverage reports Swift and Node separately against 90%/85% targets and explicitly lists uncollected modules', async () => {
