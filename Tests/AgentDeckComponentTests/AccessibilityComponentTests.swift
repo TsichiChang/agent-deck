@@ -416,7 +416,6 @@ final class AccessibilityComponentTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let ui = DeckViewState()
         let visibility = DeckWindowVisibility(isVisible: true)
         let permissions = DeckPermissionsMonitor(
             initialSnapshot: DeckPermissionSnapshot(accessibility: .denied, notifications: .notDetermined),
@@ -431,7 +430,6 @@ final class AccessibilityComponentTests: XCTestCase {
         let deckHost = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: ui,
                 visibility: visibility,
                 permissions: permissions
             ),

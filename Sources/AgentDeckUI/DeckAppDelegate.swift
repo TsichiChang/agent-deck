@@ -172,7 +172,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
     }
 
     private let dependencies: DeckAppRuntimeDependencies
-    private let deckUI = DeckViewState()
     private let permissions: DeckPermissionsMonitor
     private let windowVisibility = DeckWindowVisibility(isVisible: false)
     private let ambient: (any DeckAmbientControlling)?
@@ -247,7 +246,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             rootView: DeckView(
                 store: store,
                 onboarding: onboarding,
-                ui: deckUI,
                 visibility: windowVisibility,
                 permissions: permissions,
                 onOpenQuickSwitcher: { [weak self] in self?.session?.quickSwitcher.show() },
@@ -299,12 +297,10 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
                 inspectSession: { [weak self] targetSession in
                     guard let self, let appSession = self.session else { return }
                     appSession.store.selectSession(targetSession.id, acknowledge: false)
-                    self.deckUI.newMode = false
                     self.openMainWindow()
                 },
                 prepareCommand: { [weak self] targetSession, prompt in
                     guard let self, let appSession = self.session else { return }
-                    self.deckUI.newMode = false
                     appSession.store.prepareSend(to: targetSession, prompt: prompt)
                     self.openMainWindow()
                 },
@@ -367,7 +363,6 @@ public final class DeckAppDelegate: NSObject, NSApplicationDelegate, NSWindowDel
             self?.toggleDashboard()
         }
         hotkeyCenter.onInspectAttention = { [weak self] in
-            self?.deckUI.newMode = false
             self?.openMainWindow()
         }
         hotkeyCenter.onPresentCommandConfirmation = { [weak self] intent in
