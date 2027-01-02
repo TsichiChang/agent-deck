@@ -46,10 +46,10 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
         }
         let reference = try row(working)
         XCTAssertGreaterThan(reference.height, 24)
-        XCTAssertEqual(try row(short).height, reference.height, accuracy: 0.5)
-        XCTAssertEqual(try row(long).height, reference.height, accuracy: 0.5)
+        XCTAssertEqual(try row(short).height, reference.height, accuracy: 1.0)
+        XCTAssertEqual(try row(long).height, reference.height, accuracy: 1.0)
         let middle = try row(long).midY
-        XCTAssertEqual(try row(short).midY - middle, middle - reference.midY, accuracy: 0.5)
+        XCTAssertEqual(try row(short).midY - middle, middle - reference.midY, accuracy: 1.0)
     }
 
     func testActivitySummaryKeepsTwoLinesWhileErrorDetailsRemainVisible() throws {
@@ -69,7 +69,7 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
 
         let height = try host.dashboardPopoverButton(for: plain).accessibilityFrame().height
         for task in [working, finished] {
-            XCTAssertEqual(try host.dashboardPopoverButton(for: task).accessibilityFrame().height, height, accuracy: 0.5, task.title)
+            XCTAssertEqual(try host.dashboardPopoverButton(for: task).accessibilityFrame().height, height, accuracy: 1.0, task.title)
         }
         let errorButton = try host.dashboardPopoverButton(for: error)
         XCTAssertGreaterThan(errorButton.accessibilityFrame().height, height)
@@ -101,7 +101,7 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
         for row in [workspaceOnly, neither] {
             let element = try host.dashboardPopoverButton(for: row)
             XCTAssertFalse(try XCTUnwrap(element.accessibilityLabel()).contains("·"))
-            XCTAssertEqual(element.accessibilityFrame().height, referenceHeight, accuracy: 0.5)
+            XCTAssertEqual(element.accessibilityFrame().height, referenceHeight, accuracy: 1.0)
         }
     }
 

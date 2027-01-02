@@ -437,7 +437,8 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
     func testEscapeLeavesEachStepFromTheWindowKeyboardPath() throws {
         let flow = OnboardingCoordinator(
             store: makeStore(),
-            harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: []))
+            harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
+            reduceTransparency: { false }
         )
         for step in OnboardingCoordinator.Step.allCases {
             flow.showStep(step)
@@ -775,7 +776,8 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
         let flow = OnboardingCoordinator(
             store: store,
             harnesses: HarnessOnboardingController(service: service),
-            bundleURL: URL(fileURLWithPath: "/Applications/AgentDeck.app")
+            bundleURL: URL(fileURLWithPath: "/Applications/AgentDeck.app"),
+            reduceTransparency: { false }
         )
         await flow.prepare { .bundledDefault }
         let host = try makeDeckHost(store: store, flow: flow)
@@ -820,7 +822,8 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
                 let flow = OnboardingCoordinator(
                     store: store,
                     harnesses: HarnessOnboardingController(service: service),
-                    bundleURL: URL(fileURLWithPath: "/Volumes/Deck/AgentDeck.app")
+                    bundleURL: URL(fileURLWithPath: "/Volumes/Deck/AgentDeck.app"),
+                    reduceTransparency: { false }
                 )
                 await flow.prepare { .bundledDefault }
                 flow.skipWelcome()
@@ -902,7 +905,8 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
                     store: store,
                     harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
                     bundleURL: URL(fileURLWithPath: "/Applications/AgentDeck.app"),
-                    completionDuration: .seconds(1)
+                    completionDuration: .seconds(1),
+                    reduceTransparency: { false }
                 )
                 await flow.prepare { .bundledDefault }
                 flow.skipWelcome()

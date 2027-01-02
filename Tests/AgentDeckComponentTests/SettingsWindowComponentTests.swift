@@ -362,7 +362,10 @@ final class SettingsWindowComponentTests: XCTestCase {
         XCTAssertNotEqual(NSApplication.shared.activationPolicy(), .regular)
         XCTAssertFalse(NSApplication.shared.isActive)
         XCTAssertEqual(window.alphaValue, 0)
-        XCTAssertEqual(window.frame.size, NSSize(width: 960, height: 720))
+        let maxVisibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 720
+        let expectedHeight = min(720, floor(maxVisibleHeight))
+        XCTAssertEqual(window.frame.size.width, 960, accuracy: 1)
+        XCTAssertEqual(window.frame.size.height, expectedHeight, accuracy: 1)
         XCTAssertEqual(window.minSize, NSSize(width: 740, height: 560))
         XCTAssertEqual(controller.currentPane, .general)
         window.setContentSize(NSSize(width: 820, height: 640))
@@ -1704,10 +1707,13 @@ final class SettingsWindowComponentTests: XCTestCase {
     func testMacTrialRendersTheChosenAnimationWhileDesktopStripIsOff() throws {
         let fixture = MacMenuBarSettingsFixture()
         fixture.navigation.navigate(to: .macMenuBar, highlight: SettingsSearchID.menuBarLightRules)
-        let host = fixture.host()
+        let inventory = ScreenInventoryMonitor(readEnvironment: {
+            ScreenEnvironment(displays: ScreenDisplayIdentity.connectedDisplays(), reduceTransparency: false, reduceMotion: false)
+        })
+        let host = fixture.host(screenInventory: inventory)
         defer { host.teardown() }
         host.pumpLayout(duration: 0.3)
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = false
         for key in [AmbientStateKey.working, .error] {
             let label = "预览「\(key.title)」灯效"
             let button = try XCTUnwrap(host.findAccessibilityElement(exactLabel: label, role: .button))

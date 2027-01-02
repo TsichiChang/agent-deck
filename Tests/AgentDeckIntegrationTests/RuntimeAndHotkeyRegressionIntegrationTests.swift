@@ -65,7 +65,8 @@ final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
                 bundledRuntimeDirectory: sourceBundleDir,
                 homeDir: fakeHome.path,
                 environment: ["PATH": "/usr/bin:/bin"],
-                probeLoginShellPath: false
+                probeLoginShellPath: false,
+                includeSystemCandidates: false
             )
         )
         XCTAssertEqual(

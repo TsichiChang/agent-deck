@@ -60,7 +60,8 @@ public enum NodeRuntimeResolver {
         bundledRuntimeDirectory: URL? = nil,
         homeDir: String = FileManager.default.homeDirectoryForCurrentUser.path,
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        probeLoginShellPath: Bool = true
+        probeLoginShellPath: Bool = true,
+        includeSystemCandidates: Bool = true
     ) -> ResolvedNodeRuntime? {
         let fm = FileManager.default
         let minSupportedVersion = SemVer(major: 22, minor: 5, patch: 0)
@@ -150,22 +151,29 @@ public enum NodeRuntimeResolver {
 
         // Fallback path: probe user login shell PATH and system/version-manager Node installations.
         let shellPath = probeLoginShellPath ? probeUserShellPath(environment: environment) : nil
-        let mergedDirs = SubprocessRunner.defaultSearchDirectories(
-            homeDirectory: homeDir,
-            existingPATH: environment["PATH"],
-            additionalPATH: shellPath,
-            prependDefaults: false
-        )
+        let mergedDirs: [String] = includeSystemCandidates
+            ? SubprocessRunner.defaultSearchDirectories(
+                homeDirectory: homeDir,
+                existingPATH: environment["PATH"],
+                additionalPATH: shellPath,
+                prependDefaults: false
+            )
+            : (environment["PATH"] ?? "")
+                .split(separator: ":")
+                .map(String.init)
+                .filter { !$0.isEmpty }
 
         var rawCandidates = enumerateVersionManagerCandidates(homeDir: homeDir)
-        rawCandidates.append(contentsOf: [
-            "/opt/homebrew/opt/node@24/bin/node",
-            "/opt/homebrew/opt/node/bin/node",
-            "/opt/homebrew/bin/node",
-            "/opt/homebrew/opt/node@22/bin/node",
-            "/usr/local/opt/node@24/bin/node",
-            "/usr/local/bin/node"
-        ])
+        if includeSystemCandidates {
+            rawCandidates.append(contentsOf: [
+                "/opt/homebrew/opt/node@24/bin/node",
+                "/opt/homebrew/opt/node/bin/node",
+                "/opt/homebrew/bin/node",
+                "/opt/homebrew/opt/node@22/bin/node",
+                "/usr/local/opt/node@24/bin/node",
+                "/usr/local/bin/node"
+            ])
+        }
         for dir in mergedDirs {
             rawCandidates.append(URL(fileURLWithPath: dir).appendingPathComponent("node").path)
         }

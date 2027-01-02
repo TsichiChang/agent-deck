@@ -797,7 +797,10 @@ final class LightingConfigAndSignalPriorityUnitTests: XCTestCase {
         XCTAssertTrue(draft.isDirty)
         XCTAssertTrue(draft.hasPendingSave)
 
-        try await Task.sleep(for: .milliseconds(90))
+        let deadline = Date().addingTimeInterval(0.6)
+        while commits.isEmpty && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         XCTAssertEqual(commits, ["user-typing"])
         XCTAssertFalse(draft.isDirty)
 

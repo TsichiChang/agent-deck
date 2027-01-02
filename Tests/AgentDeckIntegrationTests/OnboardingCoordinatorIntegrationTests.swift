@@ -203,7 +203,8 @@ final class OnboardingCoordinatorIntegrationTests: XCTestCase {
         let flow = OnboardingCoordinator(
             store: store,
             harnesses: HarnessOnboardingController(service: stub),
-            bundleURL: URL(fileURLWithPath: "/Volumes/Deck/AgentDeck.app")
+            bundleURL: URL(fileURLWithPath: "/Volumes/Deck/AgentDeck.app"),
+            reduceTransparency: { false }
         )
         flow.skipWelcome()
         XCTAssertEqual(flow.quickStart, .hidden)
@@ -250,7 +251,8 @@ final class OnboardingCoordinatorIntegrationTests: XCTestCase {
                 harnesses: HarnessOnboardingController(service: StubSetupService(initialHarnesses: [])),
                 bundleURL: URL(fileURLWithPath: path),
                 homeURL: URL(fileURLWithPath: "/Users/test"),
-                completionDuration: .milliseconds(30)
+                completionDuration: .milliseconds(30),
+                reduceTransparency: { false }
             )
             XCTAssertEqual(flow.installation, expected, path)
             await flow.prepare { .bundledDefault }

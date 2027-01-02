@@ -64,6 +64,7 @@ jobs:
         run: |
           sw_vers || true
           swift --version || true
+          defaults write NSGlobalDomain AppleKeyboardUIMode -int 2 || true
 
       - name: Resolve coverage diff base ref
         id: base

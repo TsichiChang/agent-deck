@@ -149,14 +149,69 @@ package struct OffscreenAccessibilityElement {
 
     @discardableResult
     package func accessibilityPerformPress() -> Bool {
+        let pressed: Bool
         if let proto = object as? any NSAccessibilityProtocol {
-            return proto.accessibilityPerformPress()
+            pressed = proto.accessibilityPerformPress()
+        } else {
+            pressed = invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
         }
-        return invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        if pressed {
+            return true
+        }
+        if accessibilityRole() == .menuButton {
+            if let proto = object as? any NSAccessibilityProtocol {
+                if proto.accessibilityPerformShowMenu() { return true }
+            } else if invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformShowMenu)) {
+                return true
+            }
+            if performLegacyAction(.showMenu) {
+                return true
+            }
+        }
+        return false
     }
 
     package func accessibilityPerformIncrement() -> Bool {
-        invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformIncrement))
+        let incremented: Bool
+        if let proto = object as? any NSAccessibilityProtocol {
+            incremented = proto.accessibilityPerformIncrement()
+        } else {
+            incremented = invokeBool(#selector(NSAccessibilityProtocol.accessibilityPerformIncrement))
+        }
+        if incremented {
+            return true
+        }
+        guard accessibilityRole() == .slider else {
+            return false
+        }
+        if let slider = object as? NSSlider,
+           let cell = slider.cell,
+           cell.accessibilityPerformIncrement() {
+            return true
+        }
+        if performLegacyAction(.increment) {
+            return true
+        }
+        for child in accessibilityChildren() {
+            if OffscreenAccessibilityElement(object: child).accessibilityPerformIncrement() {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func performLegacyAction(_ action: NSAccessibility.Action) -> Bool {
+        guard let nsObject = object as? NSObject else { return false }
+        let namesSelector = NSSelectorFromString("accessibilityActionNames")
+        let performSelector = NSSelectorFromString("accessibilityPerformAction:")
+        guard nsObject.responds(to: namesSelector),
+              nsObject.responds(to: performSelector),
+              let names = nsObject.perform(namesSelector)?.takeUnretainedValue() as? [String],
+              names.contains(action.rawValue) else {
+            return false
+        }
+        _ = nsObject.perform(performSelector, with: action.rawValue)
+        return true
     }
 
     private func invokeObject(_ selector: Selector) -> AnyObject? {

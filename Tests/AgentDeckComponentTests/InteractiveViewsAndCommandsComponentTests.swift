@@ -375,7 +375,10 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
         )
         let size = NSSize(width: 720, height: 800)
-        let makeView = { MacMenuBarLightStudioContent(store: store, screenInventory: ScreenInventoryMonitor()).environment(\.deckWindowVisible, false) }
+        let inventory = ScreenInventoryMonitor(readEnvironment: {
+            ScreenEnvironment(displays: ScreenDisplayIdentity.connectedDisplays(), reduceTransparency: false, reduceMotion: false)
+        })
+        let makeView = { MacMenuBarLightStudioContent(store: store, screenInventory: inventory).environment(\.deckWindowVisible, false) }
 
         let liveHost = OffscreenViewHost(rootView: makeView(), size: size)
         defer { liveHost.teardown() }
@@ -1100,6 +1103,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         try original.write(to: url)
         let retry = try XCTUnwrap(reopened.findAccessibilityElement(exactLabel: "重试保存 C2", role: .button))
         XCTAssertTrue(retry.accessibilityPerformPress())
+        store.flushPersistence()
         reopened.pumpLayout()
         let saved = persistence.load(defaultProject: nil).value.commands[1]
         XCTAssertEqual(saved.title, "新名称")
@@ -1117,9 +1121,9 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(), made90PresenceProbe: .constant(false)
         )
         let center = HotkeyCenter(store: store)
+        try Data("blocked".utf8).write(to: dir)
         let host = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
         defer { host.teardown() }
-        try Data("blocked".utf8).write(to: dir)
         let editor = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextView }.first {
             $0.string == DeckCommand.defaults[0].prompt
         })

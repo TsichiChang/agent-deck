@@ -515,7 +515,8 @@ final class MonitorStreamAndSetupIntegrationTests: XCTestCase {
             NodeRuntimeResolver.resolve(
                 homeDir: fakeHome.path,
                 environment: ["PATH": ephemeralMultishellNode.deletingLastPathComponent().path],
-                probeLoginShellPath: false
+                probeLoginShellPath: false,
+                includeSystemCandidates: false
             )
         )
         XCTAssertFalse(resolved.executablePath.contains("fnm_multishells"))
