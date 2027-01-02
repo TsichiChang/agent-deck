@@ -185,12 +185,18 @@ package struct OffscreenAccessibilityElement {
         guard accessibilityRole() == .slider else {
             return false
         }
+        // On macOS 26, SwiftUI's slider AccessibilityNode may apply the increment asynchronously
+        // while still returning false; let one run-loop turn flush the updated binding value
+        // before deciding whether a fallback increment is actually needed.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
         if !Self.accessibilityValuesEqual(beforeValue, accessibilityValue()) {
             return true
         }
         if let slider = object as? NSSlider,
            let cell = slider.cell {
-            if cell.accessibilityPerformIncrement() || !Self.accessibilityValuesEqual(beforeValue, accessibilityValue()) {
+            let cellIncremented = cell.accessibilityPerformIncrement()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            if cellIncremented || !Self.accessibilityValuesEqual(beforeValue, accessibilityValue()) {
                 return true
             }
         }
