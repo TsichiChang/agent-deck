@@ -172,6 +172,7 @@ package struct OffscreenAccessibilityElement {
     }
 
     package func accessibilityPerformIncrement() -> Bool {
+        let beforeValue = accessibilityValue()
         let incremented: Bool
         if let proto = object as? any NSAccessibilityProtocol {
             incremented = proto.accessibilityPerformIncrement()
@@ -184,10 +185,14 @@ package struct OffscreenAccessibilityElement {
         guard accessibilityRole() == .slider else {
             return false
         }
-        if let slider = object as? NSSlider,
-           let cell = slider.cell,
-           cell.accessibilityPerformIncrement() {
+        if !Self.accessibilityValuesEqual(beforeValue, accessibilityValue()) {
             return true
+        }
+        if let slider = object as? NSSlider,
+           let cell = slider.cell {
+            if cell.accessibilityPerformIncrement() || !Self.accessibilityValuesEqual(beforeValue, accessibilityValue()) {
+                return true
+            }
         }
         if performLegacyAction(.increment) {
             return true
@@ -198,6 +203,21 @@ package struct OffscreenAccessibilityElement {
             }
         }
         return false
+    }
+
+    private static func accessibilityValuesEqual(_ lhs: Any?, _ rhs: Any?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil):
+            return true
+        case let (l as NSNumber, r as NSNumber):
+            return abs(l.doubleValue - r.doubleValue) < 1e-9
+        case let (l as String, r as String):
+            return l == r
+        case let (l as NSObject, r as NSObject):
+            return l.isEqual(r)
+        default:
+            return false
+        }
     }
 
     private func performLegacyAction(_ action: NSAccessibility.Action) -> Bool {

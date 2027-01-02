@@ -107,7 +107,10 @@ final class MacMenuBarSettingsComponentTests: XCTestCase {
     func testReselectingHighlightedSearchResultScrollsToItAgain() throws {
         let fixture = MacMenuBarSettingsFixture()
         fixture.navigation.searchQuery = "多屏"
-        let host = fixture.host()
+        let inventory = ScreenInventoryMonitor(readEnvironment: {
+            ScreenEnvironment(displays: ScreenDisplayIdentity.connectedDisplays(), reduceTransparency: false, reduceMotion: false)
+        })
+        let host = fixture.host(screenInventory: inventory)
         defer { host.teardown() }
         let result = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "顶部灯带显示屏幕").first)
         XCTAssertTrue(result.accessibilityPerformPress())

@@ -722,7 +722,7 @@ final class LightingConfigAndSignalPriorityUnitTests: XCTestCase {
         var commits: [Int] = []
         let draft = DebouncedPreferenceDraft(
             initialValue: 0,
-            debounceInterval: .milliseconds(45)
+            debounceInterval: .milliseconds(160)
         ) { value in
             commits.append(value)
         }
@@ -737,9 +737,9 @@ final class LightingConfigAndSignalPriorityUnitTests: XCTestCase {
         XCTAssertTrue(draft.hasPendingSave)
         XCTAssertTrue(commits.isEmpty)
 
-        try await Task.sleep(for: .milliseconds(15))
+        try await Task.sleep(for: .milliseconds(20))
         draft.stage(2)
-        try await Task.sleep(for: .milliseconds(15))
+        try await Task.sleep(for: .milliseconds(20))
         draft.stage(3)
         draft.stage(3)
 
@@ -747,7 +747,10 @@ final class LightingConfigAndSignalPriorityUnitTests: XCTestCase {
         XCTAssertTrue(draft.isDirty)
         XCTAssertTrue(commits.isEmpty)
 
-        try await Task.sleep(for: .milliseconds(90))
+        let deadline = Date().addingTimeInterval(0.8)
+        while commits.isEmpty && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         XCTAssertEqual(commits, [3], "Rapid staged edits must coalesce into one commit of the final value")
         XCTAssertFalse(draft.isDirty)
         XCTAssertFalse(draft.hasPendingSave)

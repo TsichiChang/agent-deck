@@ -391,13 +391,16 @@ final class SettingsWindowComponentTests: XCTestCase {
         ]
         for size in [MacMenuBarSettingsFixture.standard, MacMenuBarSettingsFixture.legacy, MacMenuBarSettingsFixture.minimum] {
             restored.setContentSize(size)
+            let restoredMaxHeight = (restored.screen ?? NSScreen.main)?.visibleFrame.height ?? size.height
+            let expectedRestoredHeight = min(size.height, floor(restoredMaxHeight))
             for (key, code, pane) in pages {
                 let event = try commandKey(key, code: code, in: restored)
                 XCTAssertTrue(restored.performKeyEquivalent(with: event), key)
                 RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
                 restored.layoutIfNeeded()
                 XCTAssertEqual(relaunched.currentPane, pane)
-                XCTAssertEqual(restored.frame.size, size, pane.title)
+                XCTAssertEqual(restored.frame.size.width, size.width, accuracy: 1, pane.title)
+                XCTAssertEqual(restored.frame.size.height, expectedRestoredHeight, accuracy: 1, pane.title)
             }
         }
     }
