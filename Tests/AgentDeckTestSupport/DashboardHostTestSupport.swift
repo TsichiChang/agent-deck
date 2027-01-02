@@ -1053,7 +1053,7 @@ package func makeDashboardPopoverHost(
                 signingStatus: .adHoc
             ),
             interaction: interaction, updater: AppUpdater.live(onTerminateForInstall: {}),
-            onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+            onOpenDashboard: {}, onInspectSession: { _ in },
             onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
         )
         .frame(width: size.width, height: size.height)

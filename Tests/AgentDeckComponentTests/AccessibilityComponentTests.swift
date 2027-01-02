@@ -379,16 +379,13 @@ final class AccessibilityComponentTests: XCTestCase {
         XCTAssertEqual(cardOpened, 1)
         XCTAssertEqual(cardSelected, 0)
 
-        var toggledQuickCmd = 0
+        var rowOpened = 0
         let rowHost = OffscreenViewHost(
             rootView: PopoverSessionRow(
                 item: item,
                 emphasized: true,
                 focused: true,
-                drawerOpen: false,
-                canSendCommand: true,
-                onOpenSession: {},
-                onToggleQuickCommands: { toggledQuickCmd += 1 },
+                onOpenSession: { rowOpened += 1 },
                 onInspect: {},
                 onToggleFavorite: {}
             )
@@ -399,13 +396,14 @@ final class AccessibilityComponentTests: XCTestCase {
         )
         defer { rowHost.teardown() }
 
-        let quickCmdBtn = try XCTUnwrap(
-            rowHost.findControl(exactLabel: "向「验证热区与标签」发送快捷命令", role: .button)
+        XCTAssertTrue(rowHost.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
+        let rowBtn = try XCTUnwrap(
+            rowHost.findAccessibilityElement(identifier: DeckAccessibilityID.popoverSessionRow(session.id), role: .button)
         )
-        XCTAssertGreaterThanOrEqual(quickCmdBtn.bounds.width, DeckHitTarget.minimumSize)
-        XCTAssertGreaterThanOrEqual(quickCmdBtn.bounds.height, DeckHitTarget.minimumSize)
-        XCTAssertTrue(quickCmdBtn.accessibilityPerformPress())
-        XCTAssertEqual(toggledQuickCmd, 1)
+        XCTAssertGreaterThanOrEqual(rowBtn.accessibilityFrame().width, DeckHitTarget.minimumSize)
+        XCTAssertGreaterThanOrEqual(rowBtn.accessibilityFrame().height, DeckHitTarget.minimumSize)
+        XCTAssertTrue(rowBtn.accessibilityPerformPress())
+        XCTAssertEqual(rowOpened, 1)
     }
 
     func testToastSearchAndQuickSwitcherCloseButtonsMeet24x24HitTargets() throws {
@@ -590,7 +588,6 @@ final class AccessibilityComponentTests: XCTestCase {
                 updater: updater,
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
@@ -609,56 +606,5 @@ final class AccessibilityComponentTests: XCTestCase {
         XCTAssertTrue(dismissBtn.accessibilityPerformPress())
         popoverHost.pumpLayout()
         XCTAssertFalse(updater.hasUnignoredUpdate)
-
-        @MainActor final class PromptBox: ObservableObject {
-            @Published var text = "继续执行测试"
-        }
-        struct DrawerHarness: View {
-            @ObservedObject var box: PromptBox
-            let session: DeckSession
-            let onSend: (String) -> Void
-            var body: some View {
-                QuickCommandDrawerView(
-                    session: session,
-                    commands: { DeckCommand.defaults },
-                    promptText: $box.text,
-                    disabled: false,
-                    onSelectCommand: onSend,
-                    onInspectInDeck: {}
-                )
-                .padding(12)
-                .frame(width: 350)
-            }
-        }
-
-        let project = DeckProject(path: "/Users/dev/agent-deck")
-        let session = DeckSession(
-            sessionId: "claude:drawer-1",
-            harness: .claude,
-            state: .working,
-            reason: "running",
-            title: "测试抽屉发送",
-            cwd: project.path,
-            workspaceRoot: project.path,
-            project: project,
-            updatedAt: "2026-12-21T07:00:00.000Z",
-            host: .t3(T3ThreadIdentity(threadId: "t3-drawer-1", projectId: "proj-1", workspaceRoot: project.path))
-        )
-        var sentPrompt: String?
-        let promptBox = PromptBox()
-        let drawerHost = OffscreenViewHost(
-            rootView: DrawerHarness(box: promptBox, session: session, onSend: { sentPrompt = $0 }),
-            size: NSSize(width: 380, height: 150),
-            appearance: .darkAqua
-        )
-        defer { drawerHost.teardown() }
-
-        let sendBtn = try XCTUnwrap(
-            drawerHost.findControl(exactLabel: "发送自定义指令", role: .button)
-        )
-        XCTAssertGreaterThanOrEqual(sendBtn.bounds.width, DeckHitTarget.minimumSize)
-        XCTAssertGreaterThanOrEqual(sendBtn.bounds.height, DeckHitTarget.minimumSize)
-        XCTAssertTrue(sendBtn.accessibilityPerformPress())
-        XCTAssertEqual(sentPrompt, "继续执行测试")
     }
 }

@@ -40,8 +40,6 @@ public final class PopoverInteractionModel: ObservableObject, DisplaySurface {
         didSet { if oldValue != selectedHostKind { cachedPartition = nil } }
     }
     @Published public var focusedSessionID: String? = nil
-    @Published public var quickCommandSessionID: String? = nil
-    @Published public var quickPromptText: String = ""
     @Published public var isPinned: Bool = false
 
     private struct CachedPartition {
@@ -74,42 +72,18 @@ public final class PopoverInteractionModel: ObservableObject, DisplaySurface {
            !snapshot.sessions.contains(where: { $0.id == focused }) {
             focusedSessionID = nil
         }
-        if let cmdID = quickCommandSessionID,
-           !snapshot.sessions.contains(where: { $0.id == cmdID }) {
-            quickCommandSessionID = nil
-            quickPromptText = ""
-        }
     }
 
     public func resetTransientOnClose() {
-        quickCommandSessionID = nil
-        quickPromptText = ""
         focusedSessionID = nil
     }
 
     public func toggleFilter(_ target: PopoverFilter) {
         filter = (filter == target) ? .all : target
-        quickCommandSessionID = nil
-    }
-
-    public func toggleQuickCommands(for sessionID: String) {
-        if quickCommandSessionID == sessionID {
-            quickCommandSessionID = nil
-            quickPromptText = ""
-        } else {
-            focusedSessionID = sessionID
-            quickCommandSessionID = sessionID
-            quickPromptText = ""
-        }
     }
 
     /// Returns `true` if Escape cleared an inner state; `false` if the popover should dismiss.
     public func handleEscape() -> Bool {
-        if quickCommandSessionID != nil {
-            quickCommandSessionID = nil
-            quickPromptText = ""
-            return true
-        }
         if filter != .all || selectedProjectID != nil || selectedHostKind != nil {
             filter = .all
             selectedProjectID = nil

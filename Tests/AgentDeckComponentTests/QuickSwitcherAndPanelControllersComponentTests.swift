@@ -383,79 +383,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertFalse(clearedMsg.contains("原有绑定已保留"))
     }
 
-    func testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey() throws {
-        var preferences = DeckPreferences(projects: [])
-        preferences.t3IntegrationEnabled = false
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: preferences), defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
-        )
-        let backend = FakeHotkeyPlatformBackend()
-        let center = HotkeyCenter(store: store, backend: backend)
-        store.preferencesChanged = { [weak center] in center?.sync() }
-        let host = OffscreenViewHost(
-            rootView: MenuBarPopoverView(
-                store: store, visibility: DeckWindowVisibility(isVisible: true),
-                permissions: DeckPermissionsMonitor(initialSnapshot: .init(accessibility: .granted, notifications: .granted), signingStatus: .adHoc),
-                interaction: PopoverInteractionModel(), updater: AppUpdater.live(onTerminateForInstall: {}),
-                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
-                onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
-            ),
-            size: NSSize(width: 376, height: 520)
-        )
-        defer { host.teardown() }
-        func check(_ expected: String) {
-            host.pumpLayout()
-            let labels = host.findAccessibilityElements(role: .button, labelContains: "快捷键，").compactMap { $0.accessibilityLabel() }
-            XCTAssertTrue(labels.contains { $0.contains(expected) }, "应显示「\(expected)」，实际为 \(labels)")
-        }
-        check("尚未录制")
-        let key = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
-        XCTAssertEqual(center.bind(key, to: target), .bound(key))
-        check("已保存，开启 T3 和全局快捷键后生效")
-        XCTAssertTrue(store.edit(.hotkeys(true)))
-        check("已保存，开启 T3 后生效")
-        backend.symbolicHotKeys = [.init(keyCode: key.keyCode, carbonModifiers: 0)]
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
-        check("注册失败，该快捷键（F14）已被 macOS 系统快捷键占用")
-        XCTAssertTrue(backend.registeredCombos.isEmpty)
-        backend.symbolicHotKeys = []
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: key.combo)
-        center.sync()
-        check("注册失败，其他应用正在使用 F14，请换一个快捷键")
-        backend.clearStubbedStatuses()
-        center.sync()
-        check("已开启，共 1 条绑定")
-
-        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
-        defer { cards.teardown() }
-        let replacement = try XCTUnwrap(HotkeyShortcut.functionKey(16))
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: replacement.combo)
-        func replaceKey() {
-            center.beginRecording(for: target)
-            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: replacement.keyCode)))
-            cards.pumpLayout()
-            XCTAssertEqual(store.preferences.shortcut(for: target), key)
-            XCTAssertFalse(cards.findAccessibilityElements(labelContains: "其他应用正在使用 F16").isEmpty)
-        }
-        replaceKey()
-        XCTAssertEqual(backend.registeredCombos, [key.combo])
-        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "F14 仍生效").isEmpty)
-        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "注册失败").isEmpty)
-        check("已开启，共 1 条绑定")
-
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: key.combo)
-        replaceKey()
-        XCTAssertTrue(backend.registeredCombos.isEmpty)
-        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "注册失败，其他应用正在使用 F14").isEmpty)
-        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "仍生效").isEmpty)
-        check("注册失败，其他应用正在使用 F14")
-        XCTAssertEqual(center.bind(nil, to: target), .unbound)
-        check("尚未录制")
-    }
-
     func testMenuBarPopoverHotkeysTileRoutesToWorkspacesSettingsWhenZeroBindingsAndTogglesWhenBound() throws {
         var prefs = DeckPreferences(projects: [])
         prefs.globalHotkeys = false
@@ -472,6 +399,23 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(zeroOn.tapAction, .openHotkeySettings)
 
         let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        let commandID = try XCTUnwrap(prefs.commands.first?.id)
+        prefs.hotkeyBindings.t3Commands[commandID] = f14
+
+        // Retired command bindings must never count toward popover navigation shortcuts or show pending command state.
+        let commandOnlyT3Disabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
+        XCTAssertEqual(commandOnlyT3Disabled.configuredBindingCount, 0)
+        XCTAssertFalse(commandOnlyT3Disabled.isActive)
+        XCTAssertEqual(commandOnlyT3Disabled.subtitle, "未录制")
+        XCTAssertEqual(commandOnlyT3Disabled.tapAction, .openHotkeySettings)
+
+        let commandOnlyT3Enabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: true)
+        XCTAssertEqual(commandOnlyT3Enabled.configuredBindingCount, 0)
+        XCTAssertFalse(commandOnlyT3Enabled.isActive)
+        XCTAssertEqual(commandOnlyT3Enabled.subtitle, "未录制")
+        XCTAssertEqual(commandOnlyT3Enabled.tapAction, .openHotkeySettings)
+
         prefs.hotkeyBindings.t3Sidebar[1] = f13
         let t3OnlyDisabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
         XCTAssertEqual(t3OnlyDisabled.configuredBindingCount, 0)
@@ -481,6 +425,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(t3OnlyEnabled.configuredBindingCount, 1)
         XCTAssertTrue(t3OnlyEnabled.isActive)
         XCTAssertEqual(t3OnlyEnabled.subtitle, "已开启")
+        XCTAssertEqual(t3OnlyEnabled.accessibilityLabel, "快捷键，已开启，共 1 条绑定")
         XCTAssertEqual(t3OnlyEnabled.tapAction, .toggleGlobalHotkeys(nextEnabled: false))
 
         prefs.globalHotkeys = false
@@ -509,7 +454,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
             rootView: MenuBarPopoverView(
                 store: store, visibility: visibility, permissions: permissions,
                 interaction: interaction, updater: updater,
-                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onOpenDashboard: {}, onInspectSession: { _ in },
                 onOpenSettings: { pane, entryID in openedEntries.append((pane, entryID)) },
                 onDismissIfUnpinned: {}, onQuit: {}
             ),

@@ -527,7 +527,6 @@ final class SettingsWindowComponentTests: XCTestCase {
                 updater: updater,
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { pane, _ in popoverOpenedPanes.append(pane) },
                 onDismissIfUnpinned: {},
                 onQuit: {}
@@ -692,7 +691,6 @@ final class SettingsWindowComponentTests: XCTestCase {
                 updater: updater,
                 onOpenDashboard: { XCTFail("不应打开控制台") },
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { controller.open(pane: $0, highlight: $1) },
                 onDismissIfUnpinned: {},
                 onQuit: {}
