@@ -1,4 +1,79 @@
 {
   "schemaVersion": 1,
-  "entries": []
+  "entries": [
+    {
+      "approvedAt": "2027-01-02T00:37:46.082Z",
+      "approvedBy": "TsichiChang",
+      "note": "Human-approved 6 macos-27 L3 visual baselines during Spec #70 review",
+      "osProfileKey": "27",
+      "directory": ".",
+      "environment": {
+        "animationsDisabled": true,
+        "architecture": "arm64",
+        "backingScale": 2,
+        "colorSpace": "sRGB",
+        "localeIdentifier": "zh_CN",
+        "osMajorVersion": 27,
+        "osName": "macOS",
+        "referenceTimestamp": "2026-12-21T07:00:00.000Z",
+        "timeZoneIdentifier": "UTC"
+      },
+      "promoted": [
+        {
+          "id": "dashboard.dark",
+          "file": "dashboard.dark.png",
+          "status": "unchanged",
+          "previousSha256": "c7fc8aef4c72c171efa78f462a9c74765014f4e6f61cdf4fd931b63dbeed74ba",
+          "newSha256": "c7fc8aef4c72c171efa78f462a9c74765014f4e6f61cdf4fd931b63dbeed74ba",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "dashboard.light",
+          "file": "dashboard.light.png",
+          "status": "unchanged",
+          "previousSha256": "79fdbee7c9f0dded738062b29abaa19cfa501c15e63a31ebe64dc9d43fc729d2",
+          "newSha256": "79fdbee7c9f0dded738062b29abaa19cfa501c15e63a31ebe64dc9d43fc729d2",
+          "changedPixels": 0,
+          "totalPixels": 3078400
+        },
+        {
+          "id": "popover.dark",
+          "file": "popover.dark.png",
+          "status": "unchanged",
+          "previousSha256": "f3fe334eaeb0c9f23a4a1e78674340e3a9d886e30c1dfbdc2e90fb753199e2c3",
+          "newSha256": "f3fe334eaeb0c9f23a4a1e78674340e3a9d886e30c1dfbdc2e90fb753199e2c3",
+          "changedPixels": 0,
+          "totalPixels": 812160
+        },
+        {
+          "id": "popover.light",
+          "file": "popover.light.png",
+          "status": "unchanged",
+          "previousSha256": "f797e627ce7a94241746f410963cb7a6e78fbe23471bdb9b51a258f7bc9f92f7",
+          "newSha256": "f797e627ce7a94241746f410963cb7a6e78fbe23471bdb9b51a258f7bc9f92f7",
+          "changedPixels": 0,
+          "totalPixels": 812160
+        },
+        {
+          "id": "settings.dark",
+          "file": "settings.dark.png",
+          "status": "unchanged",
+          "previousSha256": "8b5346e5e042c65b4976875a5f67153476a50d3bde03a97d2e0c92fc8e776d58",
+          "newSha256": "8b5346e5e042c65b4976875a5f67153476a50d3bde03a97d2e0c92fc8e776d58",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        },
+        {
+          "id": "settings.light",
+          "file": "settings.light.png",
+          "status": "unchanged",
+          "previousSha256": "cd1ffc0b525695ce2b6c1d47c9f5fbd8c85d10d75016e7f4e6da334938252a3f",
+          "newSha256": "cd1ffc0b525695ce2b6c1d47c9f5fbd8c85d10d75016e7f4e6da334938252a3f",
+          "changedPixels": 0,
+          "totalPixels": 1872000
+        }
+      ]
+    }
+  ]
 }

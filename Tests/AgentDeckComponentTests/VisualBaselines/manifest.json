@@ -11,9 +11,9 @@
     "referenceTimestamp": "2026-12-21T07:00:00.000Z",
     "timeZoneIdentifier": "UTC"
   },
-  "approvedBy": "pending-human-review",
-  "approvedAt": "2027-01-01T10:32:46.482Z",
-  "note": "Initial deterministic visual baseline set for #99; awaiting human visual review and sign-off via scripts/testing/promote-visual-baselines.mjs --approved-by <human>.",
+  "approvedBy": "TsichiChang",
+  "approvedAt": "2027-01-02T00:37:46.082Z",
+  "note": "Human-approved 6 macos-27 L3 visual baselines during Spec #70 review",
   "baselines": [
     {
       "id": "dashboard.dark",
@@ -114,9 +114,9 @@
         "timeZoneIdentifier": "UTC"
       },
       "directory": ".",
-      "approvedBy": "pending-human-review",
-      "approvedAt": "2027-01-01T10:32:46.482Z",
-      "note": "Initial deterministic visual baseline set for #99; awaiting human visual review and sign-off via scripts/testing/promote-visual-baselines.mjs --approved-by <human>.",
+      "approvedBy": "TsichiChang",
+      "approvedAt": "2027-01-02T00:37:46.082Z",
+      "note": "Human-approved 6 macos-27 L3 visual baselines during Spec #70 review",
       "baselines": [
         {
           "id": "dashboard.dark",
