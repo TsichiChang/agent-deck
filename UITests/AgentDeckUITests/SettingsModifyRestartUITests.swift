@@ -317,12 +317,45 @@ final class SettingsModifyRestartUITests: L4UITestCase {
         searchResult.click()
 
         let targetToggle = settingsWindow.descendants(matching: .any)[hideInFullScreenToggleID]
-        return waitForElement(
+        waitForElement(
             targetToggle,
             scenario: scenario,
             step: "\(stepPrefix)-locate-target-switch",
             expected: "Selecting search result navigates to Mac Top Light pane and exposes switch '\(hideInFullScreenToggleID)'"
         )
+
+        // Ensure the switch is hittable inside the Settings window and its frame has settled
+        // across consecutive polls after SettingsView's async scrollTo animation before clicking.
+        var previousFrame: CGRect?
+        waitForCondition(
+            scenario: scenario,
+            step: "\(stepPrefix)-wait-target-switch-settled",
+            expected: "Switch '\(hideInFullScreenToggleID)' is hittable and stationary inside Settings window",
+            pollInterval: 0.1,
+            describeActual: {
+                "exists=\(targetToggle.exists), isHittable=\(targetToggle.isHittable), toggleFrame=\(targetToggle.frame), windowFrame=\(settingsWindow.frame)"
+            }
+        ) {
+            guard targetToggle.exists, targetToggle.isHittable else {
+                previousFrame = nil
+                return false
+            }
+            let currentFrame = targetToggle.frame
+            guard !currentFrame.isEmpty, settingsWindow.frame.contains(currentFrame) else {
+                previousFrame = nil
+                return false
+            }
+            defer { previousFrame = currentFrame }
+            guard let lastFrame = previousFrame else {
+                return false
+            }
+            return abs(lastFrame.minX - currentFrame.minX) < 0.5
+                && abs(lastFrame.minY - currentFrame.minY) < 0.5
+                && abs(lastFrame.width - currentFrame.width) < 0.5
+                && abs(lastFrame.height - currentFrame.height) < 0.5
+        }
+
+        return targetToggle
     }
 
     private func switchBoolValue(_ element: XCUIElement) -> Bool? {
