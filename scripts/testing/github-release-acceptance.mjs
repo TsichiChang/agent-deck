@@ -1182,22 +1182,27 @@ async function readOptionalJsonFile(filePath, fallback = null) {
   }
 }
 
-function fetchIssueCommentsViaGh({ issueNumber, repo = null, ghBin = 'gh' }) {
+export function parsePaginatedGhJson(stdout) {
+  const trimmed = String(stdout ?? '').trim()
+  if (!trimmed) return []
+  const parsed = JSON.parse(trimmed)
+  if (!Array.isArray(parsed)) return []
+  return parsed.every(item => Array.isArray(item)) ? parsed.flat() : parsed
+}
+
+export function fetchIssueCommentsViaGh({ issueNumber, repo = null, ghBin = 'gh' }) {
   if (!issueNumber) return []
   const targetRepo = repo ?? process.env.GITHUB_REPOSITORY ?? null
   const apiPath = targetRepo
     ? `repos/${targetRepo}/issues/${issueNumber}/comments`
     : `repos/{owner}/{repo}/issues/${issueNumber}/comments`
-  const res = spawnSync(ghBin, ['api', '--paginate', apiPath], { encoding: 'utf8' })
+  const res = spawnSync(ghBin, ['api', '--paginate', '--slurp', apiPath], { encoding: 'utf8' })
   if (res.status !== 0) {
     throw new Error(
       `Failed to fetch handoff issue #${issueNumber} comments via gh api (${res.status}): ${(res.stderr || res.stdout || '').trim()}`,
     )
   }
-  const stdout = (res.stdout || '').trim()
-  if (!stdout) return []
-  const parsed = JSON.parse(stdout)
-  return Array.isArray(parsed) ? parsed : []
+  return parsePaginatedGhJson(res.stdout)
 }
 
 function printCliHelp() {

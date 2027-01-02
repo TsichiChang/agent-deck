@@ -335,20 +335,70 @@ print(json.dumps({"trusted": True, "extraMenuBarItemCount": extra_count, "axWind
   }
 }
 
-async function inspectLiveAppUI({ pid, appPath, exec }) {
+function enclosingAppBundleFromExecutable(execPath) {
+  if (typeof execPath !== 'string' || !execPath.trim()) return null
+  const match = execPath.trim().match(/^(.*\.app)\/Contents\/MacOS\/[^/]+$/)
+  return match ? match[1] : null
+}
+
+function activationPolicyToApplicationType(policy) {
+  if (policy === 0) return 'Foreground'
+  if (policy === 1) return 'UIElement'
+  if (policy === 2) return 'BackgroundOnly'
+  return null
+}
+
+function parseJxaJsonOutput(stdout, stderr) {
+  const candidates = []
+  const out = String(stdout ?? '').trim()
+  const err = String(stderr ?? '').trim()
+  if (out) candidates.push(out)
+  if (err) candidates.push(err)
+
+  for (const text of candidates) {
+    try {
+      return { ok: true, value: JSON.parse(text), error: null }
+    } catch {
+      // Fall through to line-by-line scan in case macOS frameworks emitted warning lines to stderr.
+    }
+  }
+
+  for (const text of candidates) {
+    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i]
+      if (!line.startsWith('{') && !line.startsWith('[')) continue
+      try {
+        return { ok: true, value: JSON.parse(line), error: null }
+      } catch {
+        // Keep scanning upward for the JSON payload line.
+      }
+    }
+  }
+
+  const rawSample = (err || out || '').slice(0, 200)
+  return {
+    ok: false,
+    value: null,
+    error: rawSample ? `Failed to parse CGWindowList output: ${rawSample}` : 'Empty CGWindowList output',
+  }
+}
+
+export async function inspectLiveAppUI({ pid, appPath, exec }) {
   const cleanEnv = buildIsolatedAppEnv(process.env)
   const lsRes = exec('/usr/bin/lsappinfo', ['info', '-only', 'pid,bundlepath,name,ApplicationType', '-app', String(pid)], {
     env: cleanEnv,
     timeoutMs: 4000,
   })
   const lsOutput = `${lsRes.stdout}\n${lsRes.stderr}`.trim()
-  const bundleMatch = lsOutput.match(/bundle path="([^"]+)"/)
-  const appTypeMatch = lsOutput.match(/type="([^"]+)"/)
-  const registeredBundlePath = bundleMatch ? await safeRealpath(bundleMatch[1]) : null
-  const applicationType = appTypeMatch ? appTypeMatch[1] : null
+  const bundleMatch = lsOutput.match(/bundle path\s*=\s*"([^"]+)"/)
+  const appTypeMatch = lsOutput.match(/type\s*=\s*"([^"]+)"/)
+  const lsBundlePath = bundleMatch ? await safeRealpath(bundleMatch[1]) : null
+  const lsApplicationType = appTypeMatch ? appTypeMatch[1] : null
   const normalizedExpectedApp = await safeRealpath(appPath)
 
   const jxa = `
+ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 ObjC.import("Foundation");
 const targetPid = ${Number(pid)};
@@ -361,7 +411,13 @@ const owned = windows.filter(w => Number(w.kCGWindowOwnerPID) === targetPid).map
   width: Number(w.kCGWindowBounds && w.kCGWindowBounds.Width || 0),
   height: Number(w.kCGWindowBounds && w.kCGWindowBounds.Height || 0),
 }));
-console.log(JSON.stringify(owned));
+const runningApp = $.NSRunningApplication.runningApplicationWithProcessIdentifier(targetPid);
+const appInfo = (runningApp && !runningApp.isNil()) ? {
+  bundlePath: (runningApp.bundleURL && !runningApp.bundleURL.isNil()) ? ObjC.unwrap(runningApp.bundleURL.path) : null,
+  executablePath: (runningApp.executableURL && !runningApp.executableURL.isNil()) ? ObjC.unwrap(runningApp.executableURL.path) : null,
+  activationPolicy: Number(runningApp.activationPolicy),
+} : null;
+console.log(JSON.stringify({ windows: owned, app: appInfo }));
 `
   const cgRes = exec('/usr/bin/osascript', ['-l', 'JavaScript', '-e', jxa], {
     env: cleanEnv,
@@ -369,17 +425,44 @@ console.log(JSON.stringify(owned));
   })
 
   let ownedWindows = []
+  let jxaApp = null
   let cgError = null
   const cgText = (cgRes.stderr || cgRes.stdout || '').trim()
   if (cgRes.error || cgRes.status !== 0) {
     cgError = cgRes.error?.message || cgText || `osascript exit ${cgRes.status}`
   } else {
-    try {
-      ownedWindows = JSON.parse(cgText)
-    } catch (error) {
-      cgError = `Failed to parse CGWindowList output: ${error.message}`
+    const parsedRes = parseJxaJsonOutput(cgRes.stdout, cgRes.stderr)
+    if (!parsedRes.ok) {
+      cgError = parsedRes.error
+    } else if (Array.isArray(parsedRes.value)) {
+      ownedWindows = parsedRes.value
+    } else if (parsedRes.value && typeof parsedRes.value === 'object' && Array.isArray(parsedRes.value.windows)) {
+      ownedWindows = parsedRes.value.windows
+      jxaApp = parsedRes.value.app && typeof parsedRes.value.app === 'object' ? parsedRes.value.app : null
+    } else {
+      cgError = 'Unexpected CGWindowList output shape'
     }
   }
+
+  let registeredBundlePath = lsBundlePath
+  let bundleSource = lsBundlePath ? 'lsappinfo' : null
+  if (registeredBundlePath === null && jxaApp) {
+    const rawNsBundle = jxaApp.bundlePath || enclosingAppBundleFromExecutable(jxaApp.executablePath)
+    if (rawNsBundle) {
+      registeredBundlePath = await safeRealpath(rawNsBundle)
+      bundleSource = 'NSRunningApplication'
+    }
+  }
+  if (registeredBundlePath === null) {
+    const osExecPath = getProcessExecutablePath(pid, exec)
+    const rawOsBundle = enclosingAppBundleFromExecutable(osExecPath)
+    if (rawOsBundle) {
+      registeredBundlePath = await safeRealpath(rawOsBundle)
+      bundleSource = 'proc_pidpath'
+    }
+  }
+
+  const applicationType = lsApplicationType ?? activationPolicyToApplicationType(jxaApp?.activationPolicy)
 
   const ax = probeAccessibilityUI(pid, exec)
   const hasCGStatusWindow = ownedWindows.some(w => w.layer === 25 && w.width > 0 && w.height > 0)
@@ -419,6 +502,7 @@ console.log(JSON.stringify(owned));
     ok,
     pid,
     registeredBundlePath,
+    bundleSource,
     applicationType,
     axTrusted: ax.trusted,
     extraMenuBarItemCount: ax.extraMenuBarItemCount,
@@ -1727,7 +1811,7 @@ export async function verifyReleasePackage(options = {}, deps = {}) {
       const exitedInTime = await waitForChildExit(appChild, appExitState, shutdownTimeoutMs)
 
       // Allow brief kernel/FS settle for child teardown.
-      const settleDeadline = Date.now() + 800
+      const settleDeadline = Date.now() + Math.min(shutdownTimeoutMs, 2500)
       while (Date.now() < settleDeadline) {
         const childGone = !monitorPid || !isProcessAlive(monitorPid)
         const sockGone = !(await pathExists(socketPath))

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -19,6 +19,7 @@ import {
   createConfirmedDefectRecord,
   evaluateGithubReleaseAcceptance,
   extractHandoffRecordsFromComments,
+  fetchIssueCommentsViaGh,
   formatReportCommentBody,
   mergeDefectLedger,
   sanitizeHandoffReport,
@@ -26,6 +27,8 @@ import {
   verifyPublishArtifactIntegrity,
   waitForGithubReleaseAcceptance,
 } from '../../scripts/testing/github-release-acceptance.mjs'
+
+import { fetchWorkflowRunApprovalsViaGh } from '../../scripts/testing/human-skip-approval.mjs'
 
 const SAMPLE_COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678'
 const SAMPLE_ZIP_SHA256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
@@ -992,4 +995,32 @@ test('Slice 8: evaluator rejects forged reports missing toolVersions, incomplete
   const leakyDecision = evaluateGithubReleaseAcceptance({ manifest, report: leakyReport })
   assert.equal(leakyDecision.canPublish, false)
   assert.equal(leakyDecision.status, RELEASE_ACCEPTANCE_STATUSES.REJECTED_MISMATCH)
+})
+
+test('fetchIssueCommentsViaGh and fetchWorkflowRunApprovalsViaGh pass --slurp and flatten multi-page gh api --paginate output', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ad-gh-paginate-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const fakeGh = join(dir, 'gh')
+  await writeFile(
+    fakeGh,
+    `#!/bin/sh
+has_slurp=0
+for arg in "$@"; do
+  if [ "$arg" = "--slurp" ]; then has_slurp=1; fi
+done
+if [ "$has_slurp" -eq 1 ]; then
+  printf '[[{"id":1},{"id":2}],[{"id":3}]]\\n'
+else
+  printf '[{"id":1},{"id":2}][{"id":3}]\\n'
+fi
+`,
+    'utf8',
+  )
+  await chmod(fakeGh, 0o755)
+
+  const comments = fetchIssueCommentsViaGh({ issueNumber: 134, repo: 'TsichiChang/agent-deck', ghBin: fakeGh })
+  assert.deepEqual(comments.map(c => c.id), [1, 2, 3])
+
+  const approvals = fetchWorkflowRunApprovalsViaGh({ runId: '53301647363', repo: 'TsichiChang/agent-deck', ghBin: fakeGh })
+  assert.deepEqual(approvals.map(a => a.id), [1, 2, 3])
 })

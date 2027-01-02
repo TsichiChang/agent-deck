@@ -10,6 +10,7 @@ import {
   REQUIRED_MONITOR_FILES,
   STRIPPED_ENV_VARS,
   buildIsolatedAppEnv,
+  inspectLiveAppUI,
   verifyReleasePackage,
 } from '../../scripts/testing/release-package-verifier.mjs'
 
@@ -1148,4 +1149,195 @@ test('verify-release-package CLI exits 1 on verification failure and still write
   const fileReport = JSON.parse(await readFile(reportOut, 'utf8'))
   assert.equal(fileReport.ok, false)
   assert.equal(fileReport.failedStep, 'verify_info_plist')
+})
+
+// --- Regression Tests: inspectLiveAppUI LaunchServices fallback on macOS 26 CI ---
+
+test('inspectLiveAppUI falls back to NSRunningApplication bundleURL when lsappinfo returns null on CI', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ad-ui-probe-nsapp-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const appPath = join(dir, 'AgentDeck.app')
+  await mkdir(join(appPath, 'Contents/MacOS'), { recursive: true })
+
+  const exec = (cmd, args) => {
+    if (cmd === '/usr/bin/lsappinfo') {
+      return { status: 0, stdout: '', stderr: '' }
+    }
+    if (cmd === '/usr/bin/osascript') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          windows: [{ layer: 0, name: 'AgentDeck', onscreen: true, width: 1024, height: 686 }],
+          app: {
+            bundlePath: appPath,
+            executablePath: join(appPath, 'Contents/MacOS/AgentDeck'),
+            activationPolicy: 1,
+          },
+        }),
+        stderr: '',
+      }
+    }
+    if (cmd === '/usr/bin/python3') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ trusted: true, extraMenuBarItemCount: 1, axWindowCount: 1 }),
+        stderr: '',
+      }
+    }
+    return { status: 1, stdout: '', stderr: `unexpected command ${cmd} ${args.join(' ')}` }
+  }
+
+  const result = await inspectLiveAppUI({ pid: 6285, appPath, exec })
+  assert.equal(result.ok, true, result.reason ?? '')
+  assert.equal(result.applicationType, 'UIElement')
+  assert.equal(result.hasMenuBarStatusItem, true)
+  assert.equal(result.hasDashboardWindow, true)
+})
+
+test('inspectLiveAppUI falls back to OS process executable enclosing bundle when both lsappinfo and NSRunningApplication return null', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ad-ui-probe-ps-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const appPath = join(dir, 'AgentDeck.app')
+  const execPath = join(appPath, 'Contents/MacOS/AgentDeck')
+  await mkdir(join(appPath, 'Contents/MacOS'), { recursive: true })
+  await writeFile(execPath, '')
+
+  const exec = (cmd, args = []) => {
+    if (cmd === '/usr/bin/lsappinfo') {
+      return { status: 0, stdout: '', stderr: '' }
+    }
+    if (cmd === '/usr/bin/osascript') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          windows: [{ layer: 0, name: 'AgentDeck', onscreen: true, width: 1024, height: 686 }],
+          app: null,
+        }),
+        stderr: '',
+      }
+    }
+    if (cmd === '/usr/bin/python3') {
+      const script = args[1] ?? ''
+      if (script.includes('proc_pidpath')) {
+        return { status: 0, stdout: execPath, stderr: '' }
+      }
+      return {
+        status: 0,
+        stdout: JSON.stringify({ trusted: true, extraMenuBarItemCount: 1, axWindowCount: 1 }),
+        stderr: '',
+      }
+    }
+    return { status: 1, stdout: '', stderr: '' }
+  }
+
+  const result = await inspectLiveAppUI({ pid: 6285, appPath, exec })
+  assert.equal(result.ok, true, result.reason ?? '')
+  assert.equal(result.bundleSource, 'proc_pidpath')
+  assert.equal(result.hasMenuBarStatusItem, true)
+  assert.equal(result.hasDashboardWindow, true)
+})
+
+test('inspectLiveAppUI still rejects mismatched bundle paths from lsappinfo or NSRunningApplication', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ad-ui-probe-mismatch-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const expectedApp = join(dir, 'Extracted/AgentDeck.app')
+  const wrongApp = join(dir, 'Applications/AgentDeck.app')
+  await mkdir(join(expectedApp, 'Contents/MacOS'), { recursive: true })
+  await mkdir(join(wrongApp, 'Contents/MacOS'), { recursive: true })
+
+  // Case 1: lsappinfo reports wrong bundle path — fallback must NEVER override it.
+  const wrongLsExec = (cmd, args = []) => {
+    if (cmd === '/usr/bin/lsappinfo') {
+      return { status: 0, stdout: `bundle path="${wrongApp}"\ntype="UIElement"\n`, stderr: '' }
+    }
+    if (cmd === '/usr/bin/osascript') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          windows: [{ layer: 0, name: 'AgentDeck', onscreen: true, width: 1024, height: 686 }],
+          app: { bundlePath: expectedApp, executablePath: join(expectedApp, 'Contents/MacOS/AgentDeck'), activationPolicy: 1 },
+        }),
+        stderr: '',
+      }
+    }
+    if (cmd === '/usr/bin/python3') {
+      const script = args[1] ?? ''
+      if (script.includes('proc_pidpath')) {
+        return { status: 0, stdout: join(expectedApp, 'Contents/MacOS/AgentDeck'), stderr: '' }
+      }
+      return { status: 0, stdout: JSON.stringify({ trusted: true, extraMenuBarItemCount: 1, axWindowCount: 1 }), stderr: '' }
+    }
+    return { status: 1, stdout: '', stderr: '' }
+  }
+  const res1 = await inspectLiveAppUI({ pid: 6285, appPath: expectedApp, exec: wrongLsExec })
+  assert.equal(res1.ok, false)
+  assert.match(res1.reason, /does not match/)
+
+  // Case 2: lsappinfo is null, NSRunningApplication reports wrong bundle path — must still reject.
+  const wrongNsExec = (cmd, args = []) => {
+    if (cmd === '/usr/bin/lsappinfo') return { status: 0, stdout: '', stderr: '' }
+    if (cmd === '/usr/bin/osascript') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          windows: [{ layer: 0, name: 'AgentDeck', onscreen: true, width: 1024, height: 686 }],
+          app: { bundlePath: wrongApp, executablePath: join(wrongApp, 'Contents/MacOS/AgentDeck'), activationPolicy: 1 },
+        }),
+        stderr: '',
+      }
+    }
+    if (cmd === '/usr/bin/python3') {
+      const script = args[1] ?? ''
+      if (script.includes('proc_pidpath')) {
+        return { status: 0, stdout: join(expectedApp, 'Contents/MacOS/AgentDeck'), stderr: '' }
+      }
+      return { status: 0, stdout: JSON.stringify({ trusted: true, extraMenuBarItemCount: 1, axWindowCount: 1 }), stderr: '' }
+    }
+    return { status: 1, stdout: '', stderr: '' }
+  }
+  const res2 = await inspectLiveAppUI({ pid: 6285, appPath: expectedApp, exec: wrongNsExec })
+  assert.equal(res2.ok, false)
+  assert.match(res2.reason, /does not match/)
+})
+
+test('inspectLiveAppUI tolerates macOS framework warning lines on osascript stderr alongside JSON output', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ad-ui-probe-stderr-noise-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const appPath = join(dir, 'AgentDeck.app')
+  await mkdir(join(appPath, 'Contents/MacOS'), { recursive: true })
+
+  const payload = JSON.stringify({
+    windows: [{ layer: 0, name: 'AgentDeck', onscreen: true, width: 1024, height: 686 }],
+    app: {
+      bundlePath: appPath,
+      executablePath: join(appPath, 'Contents/MacOS/AgentDeck'),
+      activationPolicy: 1,
+    },
+  })
+
+  const exec = (cmd) => {
+    if (cmd === '/usr/bin/lsappinfo') {
+      return { status: 0, stdout: '', stderr: '' }
+    }
+    if (cmd === '/usr/bin/osascript') {
+      return {
+        status: 0,
+        stdout: '',
+        stderr: `objc[6285]: Class Foo is implemented in both /System/Library/A and /System/Library/B.\n${payload}\n`,
+      }
+    }
+    if (cmd === '/usr/bin/python3') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ trusted: true, extraMenuBarItemCount: 1, axWindowCount: 1 }),
+        stderr: '',
+      }
+    }
+    return { status: 1, stdout: '', stderr: '' }
+  }
+
+  const result = await inspectLiveAppUI({ pid: 6285, appPath, exec })
+  assert.equal(result.ok, true, result.reason ?? '')
+  assert.equal(result.bundleSource, 'NSRunningApplication')
+  assert.equal(result.hasDashboardWindow, true)
 })
