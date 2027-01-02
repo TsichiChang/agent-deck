@@ -417,7 +417,6 @@ package enum SessionMonitorPopoverSupport {
                 updater: AppUpdater.live(onTerminateForInstall: {}),
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}

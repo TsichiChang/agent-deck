@@ -213,7 +213,7 @@ final class MacMenuBarSettingsComponentTests: XCTestCase {
                 store: store, visibility: DeckWindowVisibility(isVisible: true),
                 permissions: fixture.permissions, interaction: interaction, updater: fixture.updater,
                 onOpenDashboard: { XCTFail("Unexpected dashboard") },
-                onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onInspectSession: { _ in },
                 onOpenSettings: { settings.open(pane: $0, highlight: $1) },
                 onDismissIfUnpinned: {}, onQuit: {}
             ),

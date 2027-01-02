@@ -299,7 +299,7 @@ final class MenuBarPopoverToDashboardSeamTests: XCTestCase {
         let focusHint = try XCTUnwrap(
             popoverHost.findAccessibilityElement(identifier: DeckAccessibilityID.popoverFocusHint, role: .staticText)
         )
-        XCTAssertTrue(try XCTUnwrap(focusHint.accessibilityLabel()).contains("打开会话"))
+        XCTAssertEqual(focusHint.accessibilityLabel(), "↩ 打开会话 · Esc 返回")
 
         // Dashboard card & inspector leaf IDs reflect exact canonical selection (Twin B).
         store.selectSession(sameTitleBID, acknowledge: false)
@@ -477,7 +477,6 @@ final class MenuBarPopoverToDashboardSeamTests: XCTestCase {
                     inspectedSessionIDs.append(target.id)
                     store.selectSession(target.id, acknowledge: false)
                 },
-                prepareCommand: { _, _ in },
                 openSettings: { _, _ in },
                 openUpdates: { _ in },
                 quit: {}

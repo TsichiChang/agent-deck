@@ -590,7 +590,6 @@ final class MacLightPlaybackAndFullScreenIntegrationTests: XCTestCase {
                 openDashboard: {},
                 openQuickSwitcher: {},
                 inspectSession: { _ in },
-                prepareCommand: { _, _ in },
                 openSettings: { _, _ in },
                 openUpdates: { _ in },
                 quit: {}

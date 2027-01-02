@@ -309,6 +309,23 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(zeroOn.tapAction, .openHotkeySettings)
 
         let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
+        let commandID = try XCTUnwrap(prefs.commands.first?.id)
+        prefs.hotkeyBindings.t3Commands[commandID] = f14
+
+        // Retired command bindings must never count toward popover navigation shortcuts or show pending command state.
+        let commandOnlyT3Disabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
+        XCTAssertEqual(commandOnlyT3Disabled.configuredBindingCount, 0)
+        XCTAssertFalse(commandOnlyT3Disabled.isActive)
+        XCTAssertEqual(commandOnlyT3Disabled.subtitle, "未录制")
+        XCTAssertEqual(commandOnlyT3Disabled.tapAction, .openHotkeySettings)
+
+        let commandOnlyT3Enabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: true)
+        XCTAssertEqual(commandOnlyT3Enabled.configuredBindingCount, 0)
+        XCTAssertFalse(commandOnlyT3Enabled.isActive)
+        XCTAssertEqual(commandOnlyT3Enabled.subtitle, "未录制")
+        XCTAssertEqual(commandOnlyT3Enabled.tapAction, .openHotkeySettings)
+
         prefs.hotkeyBindings.t3Sidebar[1] = f13
         let t3OnlyDisabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
         XCTAssertEqual(t3OnlyDisabled.configuredBindingCount, 0)
@@ -318,6 +335,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(t3OnlyEnabled.configuredBindingCount, 1)
         XCTAssertTrue(t3OnlyEnabled.isActive)
         XCTAssertEqual(t3OnlyEnabled.subtitle, "已开启")
+        XCTAssertEqual(t3OnlyEnabled.accessibilityLabel, "快捷键，已开启，共 1 条绑定")
         XCTAssertEqual(t3OnlyEnabled.tapAction, .toggleGlobalHotkeys(nextEnabled: false))
 
         prefs.globalHotkeys = false
@@ -346,7 +364,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
             rootView: MenuBarPopoverView(
                 store: store, visibility: visibility, permissions: permissions,
                 interaction: interaction, updater: updater,
-                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onOpenDashboard: {}, onInspectSession: { _ in },
                 onOpenSettings: { pane, entryID in openedEntries.append((pane, entryID)) },
                 onDismissIfUnpinned: {}, onQuit: {}
             ),

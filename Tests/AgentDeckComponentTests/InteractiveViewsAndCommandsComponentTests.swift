@@ -58,18 +58,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         return store
     }
 
-    private func commandMenu(store: DeckStore, interaction: PopoverInteractionModel) -> OffscreenViewHost<MenuBarPopoverView> {
-        store.registerSurface(interaction)
-        return OffscreenViewHost(rootView: MenuBarPopoverView(
-            store: store, visibility: DeckWindowVisibility(isVisible: true),
-            permissions: DeckPermissionsMonitor(initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted), signingStatus: .adHoc),
-            interaction: interaction, updater: AppUpdater.live(onTerminateForInstall: {}),
-            onOpenDashboard: {}, onInspectSession: { _ in },
-            onPrepareCommand: store.prepareSend(to:prompt:),
-            onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
-        ))
-    }
-
     // MARK: - 1. Primary Views Layout & Live Reactivity (8 tests)
 
     func testAllPrimarySwiftUIViewsHostAndPumpLayoutAcrossStateTransitions() throws {
@@ -152,13 +140,13 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             rootView: MenuBarPopoverView(
                 store: store, visibility: visibility, permissions: permissions,
                 interaction: popoverInteraction, updater: updater,
-                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onOpenDashboard: {}, onInspectSession: { _ in },
                 onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
             ),
             size: NSSize(width: 396, height: 640)
         )
         defer { popoverHost.teardown() }
-        popoverInteraction.toggleQuickCommands(for: "claude:ui-1"); popoverHost.pumpLayout()
+        popoverInteraction.focusedSessionID = "claude:ui-1"; popoverHost.pumpLayout()
         popoverInteraction.filter = .attention; popoverHost.pumpLayout()
         popoverInteraction.filter = .all; popoverHost.pumpLayout()
 
@@ -584,14 +572,13 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             probes: DeckPermissionProbes(checkAccessibility: { true }, hasBundleIdentifier: { true }, checkNotifications: { $0(.granted) })
         )
         let updater = AppUpdater.live(onTerminateForInstall: {})
-        var preparedCommands: [(String, String)] = []
+        var inspectedSessionIDs: [String] = []
         var visibilityLog: [Bool] = []
 
         let menuBar = MenuBarController(
             store: store, permissions: permissions, updater: updater,
             actions: .init(
-                openDashboard: {}, openQuickSwitcher: {}, inspectSession: { _ in },
-                prepareCommand: { session, prompt in preparedCommands.append((session.id, prompt)) },
+                openDashboard: {}, openQuickSwitcher: {}, inspectSession: { inspectedSessionIDs.append($0.id) },
                 openSettings: { _, _ in }, openUpdates: { _ in }, quit: {}
             ),
             monitorBackend: backend
@@ -620,8 +607,9 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_DownArrow), windowNumber: popoverPanel.windowNumber))
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_UpArrow), windowNumber: popoverPanel.windowNumber))
 
-        XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_ANSI_K), modifiers: [.command], characters: "k", windowNumber: popoverPanel.windowNumber))
-        XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Escape), windowNumber: popoverPanel.windowNumber))
+        // ⌘K and Space must no longer be intercepted or open a quick-command drawer.
+        XCTAssertNotNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_ANSI_K), modifiers: [.command], characters: "k", windowNumber: popoverPanel.windowNumber))
+        XCTAssertNotNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Space), characters: " ", windowNumber: popoverPanel.windowNumber))
         XCTAssertTrue(menuBar.isPanelVisible)
 
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Tab), windowNumber: popoverPanel.windowNumber))
@@ -638,6 +626,15 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
 
         menuBar.openPanel()
         XCTAssertTrue(menuBar.isPanelVisible)
+        XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_DownArrow), windowNumber: popoverPanel.windowNumber))
+        XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Return), modifiers: [.command], windowNumber: popoverPanel.windowNumber))
+        XCTAssertFalse(menuBar.isPanelVisible)
+        XCTAssertEqual(inspectedSessionIDs, ["t3:t3-p1"])
+
+        menuBar.openPanel()
+        XCTAssertTrue(menuBar.isPanelVisible)
+        XCTAssertNotNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_ANSI_K), modifiers: [.command], characters: "k", windowNumber: popoverPanel.windowNumber))
+        XCTAssertNotNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Space), characters: " ", windowNumber: popoverPanel.windowNumber))
         XCTAssertNil(backend.fireLocalKeyDown(keyCode: UInt16(kVK_Escape), windowNumber: popoverPanel.windowNumber))
         XCTAssertFalse(menuBar.isPanelVisible)
         XCTAssertEqual(backend.totalActiveCount, 0)
@@ -654,7 +651,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "codex:p2")
         standaloneInteraction.moveFocus(by: -1, store: store)
         XCTAssertEqual(standaloneInteraction.focusedSession(in: store)?.id, "t3:t3-p1")
-        XCTAssertTrue(preparedCommands.isEmpty)
     }
 
     func testQuickCommandPrepareAndConfirmationPanelFullLifecycle() async throws {
@@ -833,25 +829,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
     }
 
     // MARK: - 3. Command Targets, Confirmation Sheets & Command Settings Editing
-
-    func testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears() throws {
-        let dir = try makeTempDir(prefix: "command-missing-target")
-        let performer = RecordingHostActionPerformer()
-        let store = commandStore(in: dir, performer: performer)
-        let interaction = PopoverInteractionModel()
-        interaction.toggleQuickCommands(for: "t3:thread-B")
-        let menu = commandMenu(store: store, interaction: interaction)
-        defer { menu.teardown() }
-        let button = try XCTUnwrap(menu.findAccessibilityElement(exactLabel: "快捷命令 C2：运行测试", role: .button))
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:11:00.000Z",
-            sessions: [DashboardHostTestHelpers.aggregate(id: "claude:alpha", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: dir.path, title: "Alpha")]
-        ))
-        XCTAssertEqual(store.selection?.id, "t3:thread-A")
-        XCTAssertTrue(button.accessibilityPerformPress())
-        XCTAssertNil(store.intent)
-        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-    }
 
     func testCancelledShortcutPanelCannotConfirmANewerDashboardCommand() async throws {
         ensureHeadlessTestAppPolicy()
