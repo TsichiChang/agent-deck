@@ -416,7 +416,7 @@ test('eligibility: missing/partial L1-L3, flaky/incomplete L4, incomplete packag
       fixture.inputs.l4GateReport.overallStatus = 'flaky'
       fixture.inputs.l4GateReport.canPassReleaseGate = false
       fixture.inputs.l4GateReport.exitCode = 1
-      fixture.inputs.l4GateReport.flakyCases = [{ caseId: 'xcuitest:AgentDeckUITests/DraftsAndSendUITests/testDrafts' }]
+      fixture.inputs.l4GateReport.flakyCases = [{ caseId: 'xcuitest:AgentDeckUITests/SettingsModifyRestartUITests/testSettingsSearchModifyAndPersistAcrossRestart' }]
       fixture.inputs.l4GateReport.requiredP0Workflows[2].status = 'flaky'
       fixture.inputs.l4GateReport.requiredP0Workflows[2].stable = false
 
