@@ -539,20 +539,12 @@ package struct SessionMonitorMacLightFixture {
     }
 
     package let store: DeckStore
-    package let navigation = SettingsNavigationState()
-    package let permissions = DeckPermissionsMonitor(
-        initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
-        signingStatus: .adHoc,
-        probes: DeckPermissionProbes(
-            checkAccessibility: { true },
-            hasBundleIdentifier: { true },
-            checkNotifications: { $0(.granted) }
-        )
-    )
+    package let navigation: SettingsNavigationState
+    package let permissions: DeckPermissionsMonitor
     package let hotkeys: HotkeyCenter
-    package let login = LaunchAtLoginManager(statusProvider: { .notRegistered })
-    package let onboarding = HarnessOnboardingController(service: EmptySetupService())
-    package let updater = AppUpdater.live(onTerminateForInstall: {})
+    package let login: LaunchAtLoginManager
+    package let onboarding: HarnessOnboardingController
+    package let updater: AppUpdater
     package let screens: Screens
     package let inventory: ScreenInventoryMonitor
     package let controller: MenuBarLightController
@@ -563,7 +555,21 @@ package struct SessionMonitorMacLightFixture {
             throw XCTSkip("需要一块不会覆盖真实屏幕的测试区域")
         }
         self.store = store
+        let navigation = SettingsNavigationState()
+        self.navigation = navigation
+        self.permissions = DeckPermissionsMonitor(
+            initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+            signingStatus: .adHoc,
+            probes: DeckPermissionProbes(
+                checkAccessibility: { true },
+                hasBundleIdentifier: { true },
+                checkNotifications: { $0(.granted) }
+            )
+        )
         self.hotkeys = HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend())
+        self.login = LaunchAtLoginManager(statusProvider: { .notRegistered })
+        self.onboarding = HarnessOnboardingController(service: EmptySetupService())
+        self.updater = AppUpdater.live(onTerminateForInstall: {})
         let screens = Screens()
         self.screens = screens
         self.inventory = screens.makeInventory()

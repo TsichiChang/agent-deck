@@ -442,20 +442,12 @@ package struct MacMenuBarSettingsFixture {
     package static let minimum = NSSize(width: 740, height: 560)
 
     package let store: DeckStore
-    package let navigation = SettingsNavigationState()
-    package let permissions = DeckPermissionsMonitor(
-        initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
-        signingStatus: .adHoc,
-        probes: DeckPermissionProbes(
-            checkAccessibility: { true },
-            hasBundleIdentifier: { true },
-            checkNotifications: { $0(.granted) }
-        )
-    )
+    package let navigation: SettingsNavigationState
+    package let permissions: DeckPermissionsMonitor
     package let hotkeys: HotkeyCenter
-    package let login = LaunchAtLoginManager(statusProvider: { .notRegistered })
-    package let onboarding = HarnessOnboardingController(service: EmptyHarnessSetupService())
-    package let updater = AppUpdater.live(onTerminateForInstall: {})
+    package let login: LaunchAtLoginManager
+    package let onboarding: HarnessOnboardingController
+    package let updater: AppUpdater
 
     package init(
         persistence: any PreferenceStoring = InMemoryPreferenceStore(),
@@ -472,7 +464,20 @@ package struct MacMenuBarSettingsFixture {
 
     package init(store: DeckStore, backend: any HotkeyPlatformBackend = NoopHotkeyPlatformBackend()) {
         self.store = store
-        hotkeys = HotkeyCenter(store: store, backend: backend)
+        self.navigation = SettingsNavigationState()
+        self.permissions = DeckPermissionsMonitor(
+            initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
+            signingStatus: .adHoc,
+            probes: DeckPermissionProbes(
+                checkAccessibility: { true },
+                hasBundleIdentifier: { true },
+                checkNotifications: { $0(.granted) }
+            )
+        )
+        self.hotkeys = HotkeyCenter(store: store, backend: backend)
+        self.login = LaunchAtLoginManager(statusProvider: { .notRegistered })
+        self.onboarding = HarnessOnboardingController(service: EmptyHarnessSetupService())
+        self.updater = AppUpdater.live(onTerminateForInstall: {})
     }
 
     package func host(
