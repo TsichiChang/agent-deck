@@ -167,14 +167,6 @@ struct L4LaunchConfigPayload: Encodable {
         var delayMilliseconds: Int? = nil
     }
 
-    struct MockHostActionRule: Encodable {
-        var kind: String
-        var sessionID: String?
-        var shouldFail: Bool
-        var errorMessage: String?
-        var delayMilliseconds: Int? = nil
-    }
-
     var runID: String
     var profileDirectory: String
     var recordedRequestsPath: String
@@ -185,7 +177,6 @@ struct L4LaunchConfigPayload: Encodable {
     var made90Detected: Bool
     var detectedHarnesses: [String] = []
     var jumpRules: [MockHostJumpRule] = []
-    var actionRules: [MockHostActionRule] = []
 }
 
 struct L4RecordedRequest: Decodable, Equatable {
@@ -252,7 +243,6 @@ class L4UITestCase: XCTestCase {
         presetSnapshot: L4MonitorSnapshotPayload? = nil,
         presetHosts: [String: L4LaunchConfigPayload.MockHostSpec]? = nil,
         jumpRules: [L4LaunchConfigPayload.MockHostJumpRule] = [],
-        actionRules: [L4LaunchConfigPayload.MockHostActionRule] = [],
         initialPreferencesJSON: Data? = nil
     ) throws -> L4IsolatedRun {
         let runID = "l4-\(UUID().uuidString.lowercased().prefix(12))"
@@ -281,8 +271,7 @@ class L4UITestCase: XCTestCase {
             presetHosts: presetHosts,
             t3Available: t3Available,
             made90Detected: made90Detected,
-            jumpRules: jumpRules,
-            actionRules: actionRules
+            jumpRules: jumpRules
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

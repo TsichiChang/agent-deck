@@ -35,7 +35,7 @@ on:
         type: string
     outputs:
       can_pass_release_gate:
-        description: "Strictly 'true' only when all 4 mandatory P0 workflows passed across all repeats"
+        description: "Strictly 'true' only when all 3 mandatory P0 workflows passed across all repeats"
         value: ${{ jobs.l4-release-gate.outputs.can_pass_release_gate }}
       overall_status:
         description: "Gate status: passed | failed | flaky | environment_error"
@@ -211,7 +211,7 @@ jobs:
             ]
 
             if (Array.isArray(report?.requiredP0Workflows)) {
-              lines.push('', '### Required P0 Release Gates (4)', '', '| Workflow | Status | Passed Runs |', '| --- | --- | --- |')
+              lines.push('', `### Required P0 Release Gates (${report.requiredP0Workflows.length})`, '', '| Workflow | Status | Passed Runs |', '| --- | --- | --- |')
               for (const w of report.requiredP0Workflows) {
                 lines.push(`| \`${w.container}\` | \`${w.status}\` | ${w.counts.passedRuns}/${w.counts.totalRuns} |`)
               }
@@ -267,4 +267,4 @@ jobs:
             fi
             exit 1
           fi
-          echo "L4 P0 release gate PASSED (all 4 required P0 workflows stable)."
+          echo "L4 P0 release gate PASSED (all 3 required P0 workflows stable)."

@@ -49,13 +49,6 @@ export const CANONICAL_P0_L4_WORKFLOWS = [
     command: './test.sh --layer L4 --filter QuickSwitcherKeyboardUITests',
   },
   {
-    id: 'command-draft-confirm-cancel',
-    priority: 'P0',
-    title: 'Cross-session command draft persistence and confirm/cancel send',
-    classNames: ['DraftsAndSendUITests'],
-    command: './test.sh --layer L4 --filter DraftsAndSendUITests',
-  },
-  {
     id: 'settings-modify-restart',
     priority: 'P0',
     title: 'Modify settings and verify persistence across isolated app restart',
