@@ -191,6 +191,8 @@ extension View {
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(active ? DeckPalette.accent.opacity(0.65) : .clear, lineWidth: 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             )
             .background(
                 ZStack {
