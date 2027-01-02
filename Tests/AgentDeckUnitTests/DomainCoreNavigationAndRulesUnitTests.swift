@@ -334,6 +334,11 @@ final class DomainCoreNavigationAndRulesUnitTests: XCTestCase {
             startingFrom: emptyRoot.appendingPathComponent("Nowhere.swift").path
         )
         XCTAssertTrue(emptyCatalog.definitions.isEmpty)
+        XCTAssertNil(HarnessCatalog.locateBundledRuntimeDirectory(
+            environment: [:],
+            bundleResourceURL: nil,
+            startingFrom: "/"
+        ))
 
         XCTAssertNotNil(HarnessCatalog.bundledDefault[DeckHarness(rawValue: "claude")!])
         XCTAssertNotNil(HarnessCatalog.bundledDefault[DeckHarness(rawValue: "codex")!])

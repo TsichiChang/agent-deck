@@ -138,6 +138,7 @@ export function classifySwiftFile(relPath, scopeConfig) {
   const generatedPatterns = [
     ...(scopeConfig.generatedPatterns ?? []),
     '.build/**/DerivedSources/**',
+    '.build/**/*.derived/**',
     '.build/out/**',
   ]
   if (matchesAnyPattern(norm, generatedPatterns)) {

@@ -13,6 +13,7 @@
     "**/*.generated.swift",
     "**/Generated/**",
     ".build/**/DerivedSources/**",
+    ".build/**/*.derived/**",
     ".build/out/**"
   ],
   "dependencyPatterns": [

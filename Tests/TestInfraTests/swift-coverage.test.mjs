@@ -667,6 +667,12 @@ test('classifies Sources/AgentDeckUI/DeckAppDelegate.swift as core_business (Age
   assert.equal(classification.moduleId, 'AgentDeckUI-business')
 })
 
+test('classifies SwiftPM .build/*.derived/runner.swift as generated, not pure_layout', async () => {
+  const scope = await loadSwiftCoverageScope(join(repoRoot, 'docs/testing/swift-coverage-scope.json'))
+  const classification = classifySwiftFile('.build/arm64-apple-macosx/debug/AgentDeckPackageTests.derived/runner.swift', scope)
+  assert.equal(classification.category, 'generated')
+})
+
 
 
 

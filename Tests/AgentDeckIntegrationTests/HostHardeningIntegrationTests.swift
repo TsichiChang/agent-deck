@@ -346,6 +346,7 @@ final class HostHardeningIntegrationTests: XCTestCase {
         try FileManager.default.createDirectory(at: emptySandbox, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: emptySandbox) }
         XCTAssertNil(AgentMonitorRuntimeSync.findVendorRuntimeDirectory(startingFrom: emptySandbox.appendingPathComponent("File.swift").path))
+        XCTAssertNil(AgentMonitorRuntimeSync.findVendorRuntimeDirectory(startingFrom: "/"))
     }
 
     func testNodeRuntimeResolverShortCircuitsOverrideAndBundledNodeWithoutShellOrVersionManagerProbes() throws {

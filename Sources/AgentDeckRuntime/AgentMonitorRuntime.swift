@@ -362,7 +362,10 @@ public struct AgentMonitorRuntimeSync: Sendable {
             if fileManager.fileExists(atPath: candidate.appendingPathComponent("agentdeck-monitor-host.mjs").path) {
                 return candidate
             }
-            let parent = current.deletingLastPathComponent()
+            if current.path == "/" {
+                return nil
+            }
+            let parent = current.deletingLastPathComponent().standardizedFileURL
             if parent.path == current.path {
                 return nil
             }
