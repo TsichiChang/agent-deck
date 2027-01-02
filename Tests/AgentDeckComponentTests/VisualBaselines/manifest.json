@@ -115,8 +115,8 @@
       },
       "directory": "macos-26",
       "approvedBy": "TsichiChang",
-      "approvedAt": "2027-01-02T05:41:42.476Z",
-      "note": "Human-approved 6 macos-26 L3 visual baselines for GitHub Actions macos-26 runner",
+      "approvedAt": "2027-01-02T06:05:28.737Z",
+      "note": "Align macos-26 dashboard & settings baselines with AppleKeyboardUIMode=2 (matching approved macos-27 baselines)",
       "baselines": [
         {
           "id": "dashboard.dark",
@@ -129,7 +129,7 @@
           "pixelHeight": 1480,
           "backingScale": 2,
           "appearance": "dark",
-          "sha256": "a1add694361c98967d5d73895d410b9b91dd716e294493e12bee6a886be7180a",
+          "sha256": "356ff0e81c7f6142aa89925bd1755651de39b9fd0579d8dda1f77166de3bf38e",
           "description": "Dashboard with long session titles, multi-request waiting badge (question+approval), unread error, pending acceptance, and working session (dark)"
         },
         {
@@ -143,7 +143,7 @@
           "pixelHeight": 1480,
           "backingScale": 2,
           "appearance": "light",
-          "sha256": "911057b19aa3df34d6ff9264ca2f0d810df8a478132f07fb03f5ca22177b71ff",
+          "sha256": "f34b130fe49e747329031b86ff72b7cbbaab9738a7c435648384e3ce25abbd5f",
           "description": "Dashboard with long session titles, multi-request waiting badge (question+approval), unread error, pending acceptance, and working session (light)"
         },
         {
@@ -185,7 +185,7 @@
           "pixelHeight": 1200,
           "backingScale": 2,
           "appearance": "dark",
-          "sha256": "15f4b085372c24c7b27f578153d4a0987904de982066b0730862ac103b44e355",
+          "sha256": "965e381915f8c8babfeecb2f6d8ecaf1989a33c0fd2cbfb36e12b02de447a84b",
           "description": "Settings window showing General pane (appearance cards, session colors, menu bar style) with active sidebar search results (dark)"
         },
         {
@@ -199,7 +199,7 @@
           "pixelHeight": 1200,
           "backingScale": 2,
           "appearance": "light",
-          "sha256": "7e7c78250f6b8382f6f66c716025124297b7e5aada0803360438122ffba2e0b6",
+          "sha256": "ff65a9577077e917f8d5540062a23164fca9f163d324a7001fc524dcb002ddfe",
           "description": "Settings window showing General pane (appearance cards, session colors, menu bar style) with active sidebar search results (light)"
         }
       ]
