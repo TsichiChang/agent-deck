@@ -225,10 +225,6 @@ package final class FakeHotkeyPlatformBackend: HotkeyPlatformBackend {
         stubbedStatuses[combo] = status
     }
 
-    package func clearStubbedStatuses() {
-        stubbedStatuses.removeAll()
-    }
-
     package func registerHotKey(token: HotkeyRegistrationToken, keyCode: UInt16, carbonModifiers: UInt32) -> OSStatus {
         let combo = HotkeyKeyCombo(keyCode: keyCode, carbonModifiers: carbonModifiers)
         if let stubbed = stubbedStatuses[combo], stubbed != noErr {
@@ -622,13 +618,12 @@ package final class InteractiveDismissBackend: DismissMonitorBackend, @unchecked
     }
 }
 
-// MARK: - Additional #83 Shared Doubles (Interactive Host, Action Performer, Monitor, T3, MADE90)
+// MARK: - Additional #83 Shared Doubles (Interactive Host, Monitor, T3, MADE90)
 
 package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Sendable {
     private let lock = NSLock()
     private var failNextJump = false
     private var jumpedSessionIDs: [String] = []
-    private var jumpedT3Threads: [String] = []
     private var openedWorkspaces: [(path: String, host: DeckHostKind)] = []
 
     package init() {}
@@ -654,8 +649,7 @@ package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Send
         fallbackWorkspacePath: String?,
         t3Enabled: Bool
     ) async -> HostJumpOutcome {
-        lock.withLock { jumpedT3Threads.append(threadId) }
-        return .jumped(host: .t3, detail: threadId)
+        .jumped(host: .t3, detail: threadId)
     }
 
     package func openNewSessionInHost(
@@ -668,7 +662,6 @@ package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Send
     }
 
     package func snapshotJumpedSessionIDs() -> [String] { lock.withLock { jumpedSessionIDs } }
-    package func snapshotJumpedT3Threads() -> [String] { lock.withLock { jumpedT3Threads } }
     package func snapshotOpenedWorkspaces() -> [(path: String, host: DeckHostKind)] { lock.withLock { openedWorkspaces } }
 }
 
@@ -738,10 +731,6 @@ package final class MutableT3SystemBackend: T3SystemBackend, @unchecked Sendable
 
     package init(appBundleURL: URL?) {
         self.appBundleURL = appBundleURL
-    }
-
-    package func setAppBundleURL(_ url: URL?) {
-        lock.withLock { appBundleURL = url }
     }
 
     package func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? {

@@ -63,6 +63,6 @@ AgentDeck 只在本机保存定位原宿主、会话、分支及执行轮次所�
 
 用户请求打开原会话时，AgentDeck 沿用宿主跳转协议。T3 使用原宿主会话标识，Codex App 使用原生会话标识。由宿主决定是否恢复运行。AgentDeck 不直接调用 `thread/resume`、占用写锁、接管审批或自动发起新一轮任务。
 
-失去监控期间，用户仍可查看详情、跳转或手动处理提醒。界面和全局快捷键均不能向该会话发送**快捷命令**。打开历史记录或处理提醒不会恢复发送资格。监控恢复后，再按原有规则判断能否发送。
+失去监控期间，用户仍可查看详情、跳转或手动处理提醒（详见 [ADR-0011](0011-read-only-observation-and-host-routing-only.md)，AgentDeck 已彻底移除消息发送与快捷命令能力）。
 
 相关规格见 [#42](https://github.com/TsichiChang/agent-deck/issues/42)、[独立保留提醒 #52](https://github.com/TsichiChang/agent-deck/issues/52) 和 [同步宿主操作 #53](https://github.com/TsichiChang/agent-deck/issues/53)。

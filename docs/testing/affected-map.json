@@ -152,7 +152,7 @@
       "recommendedL4": []
     },
     {
-      "id": "host-routing-and-actions",
+      "id": "host-routing-and-navigation",
       "description": "Host routing, adapters, attention queue, and anchors",
       "patterns": [
         "Sources/AgentDeckDomain/HostModels.swift",

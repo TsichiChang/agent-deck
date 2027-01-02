@@ -512,7 +512,7 @@ final class AccessibilityComponentTests: XCTestCase {
         XCTAssertNil(navigation.inlineNotice)
     }
 
-    func testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets() async throws {
+    func testPopoverUpdateDismissMeets24x24HitTarget() async throws {
         final class FakeUpdateTransport: AppUpdateTransport, @unchecked Sendable {
             let releaseJSON: Data
             init(releaseJSON: Data) { self.releaseJSON = releaseJSON }

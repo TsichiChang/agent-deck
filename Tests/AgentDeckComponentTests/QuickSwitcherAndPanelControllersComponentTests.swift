@@ -54,7 +54,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         )
     }
 
-    // MARK: - Quick Switcher & Hotkey UX Components (from QuickSwitcherAndHotkeyUXTests, 8 tests)
+    // MARK: - Quick Switcher & Hotkey UX Components (from QuickSwitcherAndHotkeyUXTests, 5 tests)
 
     func testQuickSwitcherAdaptiveHeightStaysCompactForOneToThreeSessionsAndCapsAt428() throws {
         ensureHeadlessTestAppPolicy()
@@ -377,7 +377,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(openedEntries.count, 1)
     }
 
-    // MARK: - Panel Host & Controllers (from Wave2UIPanelsTests, 4 tests)
+    // MARK: - Panel Host & Controllers (from Wave2UIPanelsTests, 3 tests)
 
     func testFloatingPanelHostNonActivatingInvariantsAndVisibilityTracking() {
         ensureHeadlessTestAppPolicy()

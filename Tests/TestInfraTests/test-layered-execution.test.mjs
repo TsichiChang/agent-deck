@@ -265,14 +265,23 @@ test('live migration ledger matches discovered SwiftPM layered targets with zero
     assert.ok(batch.batchId && Number.isInteger(batch.ticket))
     for (const entry of batch.entries) {
       assert.ok(entry.scenarioId)
-      if (entry.status === 'migrated') {
+      if (entry.status === 'migrated' || entry.disposition === 'removed') {
         assert.equal(
           caseById.has(entry.legacyCaseId),
           false,
-          `Migrated legacy test still exists in AgentDeckTests: ${entry.legacyCaseId}`,
+          `Legacy test still exists in AgentDeckTests: ${entry.legacyCaseId}`,
         )
       }
-      assert.ok(Array.isArray(entry.newCases) && entry.newCases.length > 0)
+      if (entry.disposition === 'removed') {
+        assert.equal(entry.status, 'removed')
+        assert.ok(
+          typeof entry.rationale === 'string' && entry.rationale.trim().length > 0,
+          `Removed legacy entry must provide rationale: ${entry.legacyCaseId}`,
+        )
+        assert.deepEqual(entry.newCases, [])
+      } else {
+        assert.ok(Array.isArray(entry.newCases) && entry.newCases.length > 0)
+      }
       for (const nc of entry.newCases) {
         const discovered = caseById.get(nc.id)
         assert.ok(discovered, `Ledger new case missing from live manifest: ${nc.id}`)

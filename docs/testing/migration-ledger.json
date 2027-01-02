@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Complete consolidated migration ledger mapping all 703 legacy AgentDeckTests cases from the P1/P2 implementation baseline to layered L1/L2/L3 test targets (#81-#86). Legacy AgentDeckTests target removed in #86.",
+  "description": "Complete consolidated migration ledger mapping all 703 legacy AgentDeckTests cases from the P1/P2 implementation baseline to layered L1/L2/L3 test targets (#81-#86), updated in Spec #124 (#130, ADR-0011) to mark removed write-control cases as removed and align renamed targets.",
   "legacyTargetRemoved": true,
   "completedInTicket": 86,
   "foldedBatchFiles": [
@@ -1171,16 +1171,15 @@
         {
           "scenarioId": "CodexTurnRecoveryTests.testDisconnectedStreamConfirmsResultWithoutRestoringMonitoringOrSendingCommands",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#129/#130, ADR-0011): removed retired write-control command check while preserving disconnected-stream turn recovery and read-only non-restoring monitoring invariants.",
           "legacyCaseId": "swift:AgentDeckTests.CodexTurnRecoveryTests/testDisconnectedStreamConfirmsResultWithoutRestoringMonitoringOrSendingCommands",
           "legacySource": "Tests/AgentDeckTests/CodexTurnRecoveryTests.swift:306",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.CodexTurnRecoveryIntegrationTests/testDisconnectedStreamConfirmsResultWithoutRestoringMonitoringOrSendingCommands",
+              "id": "swift:AgentDeckIntegrationTests.CodexTurnRecoveryIntegrationTests/testDisconnectedStreamConfirmsResultWithoutRestoringMonitoring",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/CodexTurnRecoveryIntegrationTests.swift"
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -3398,16 +3397,15 @@
         {
           "scenarioId": "SessionReminderTests.testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#129/#130, ADR-0011): removed retired send-authorization check while preserving the invariant that delegated workers alone do not mark an absent parent session as monitoring-available.",
           "legacyCaseId": "swift:AgentDeckTests.SessionReminderTests/testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent",
           "legacySource": "Tests/AgentDeckTests/SessionReminderTests.swift:51",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.SessionReminderIntegrationTests/testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent",
+              "id": "swift:AgentDeckIntegrationTests.SessionReminderIntegrationTests/testOnlyDelegatedWorkersDoNotRestoreMonitoringAvailabilityForAbsentParent",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/SessionReminderIntegrationTests.swift"
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -3670,16 +3668,15 @@
         {
           "scenarioId": "SessionReminderTests.testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#129/#130, ADR-0011): removed retired send-eligibility check while preserving immediate per-card reminder removal, lighting updates, and restart persistence.",
           "legacyCaseId": "swift:AgentDeckTests.SessionReminderTests/testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending",
           "legacySource": "Tests/AgentDeckTests/SessionReminderTests.swift:574",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.SessionReminderIntegrationTests/testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending",
+              "id": "swift:AgentDeckIntegrationTests.SessionReminderIntegrationTests/testProcessingRemovesOnlyTheMatchingCardImmediately",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/SessionReminderIntegrationTests.swift"
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -4758,16 +4755,15 @@
         {
           "scenarioId": "Ticket3SeamsTests.testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#129/#130, ADR-0011): removed retired command-sending gate check while preserving accepted-result retention across disconnect and monitoring restoration on fresh snapshot.",
           "legacyCaseId": "swift:AgentDeckTests.Ticket3SeamsTests/testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending",
           "legacySource": "Tests/AgentDeckTests/Ticket3SeamsTests.swift:245",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.MonitorStreamAndSetupIntegrationTests/testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending",
+              "id": "swift:AgentDeckIntegrationTests.MonitorStreamAndSetupIntegrationTests/testDisconnectedStreamKeepsAcceptedResultAndRestoresMonitoringOnFreshSnapshot",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/MonitorStreamAndSetupIntegrationTests.swift"
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -5284,19 +5280,12 @@
         },
         {
           "scenarioId": "Wave2CoreHostTests.testHostActionPerformingProtocolSeamDecouplesDeckStoreFromConcreteT3HostAdapter",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): HostActionPerforming protocol and write-action dispatch pipeline were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.Wave2CoreHostTests/testHostActionPerformingProtocolSeamDecouplesDeckStoreFromConcreteT3HostAdapter",
           "legacySource": "Tests/AgentDeckTests/Wave2CoreHostTests.swift:586",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.CoreHostPipelineIntegrationTests/testHostActionPerformingProtocolSeamDecouplesDeckStoreFromConcreteT3HostAdapter",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/CoreHostPipelineIntegrationTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -5472,16 +5461,15 @@
         {
           "scenarioId": "Wave3HostAdaptersTests.testT3ActionClientAndShortcutForwarderComponents",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#129, ADR-0011): physically deleted T3ActionClient while preserving T3ShortcutForwarder component integration coverage.",
           "legacyCaseId": "swift:AgentDeckTests.Wave3HostAdaptersTests/testT3ActionClientAndShortcutForwarderComponents",
           "legacySource": "Tests/AgentDeckTests/Wave3HostAdaptersTests.swift:401",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.HostAdaptersIntegrationTests/testT3ActionClientAndShortcutForwarderComponents",
+              "id": "swift:AgentDeckIntegrationTests.HostAdaptersIntegrationTests/testT3ShortcutForwarderComponent",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/HostAdaptersIntegrationTests.swift"
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -5579,45 +5567,24 @@
           "scenarioId": "baselinetests-testCoreSessionBoardPreferencesCommandsAndT3Adapter",
           "status": "migrated",
           "disposition": "split",
-          "rationale": "Split legacy test into 4 focused layered cases (L1/L2) preserving all assertions.",
+          "rationale": "Split into L1 session-board/ambient-animation unit tests and L2 preference/profile migration integration test; the former CommandGate L1 split target and T3 send CLI subprocess check were removed under Spec #124 (#129, ADR-0011).",
           "legacyCaseId": "swift:AgentDeckTests.BaselineTests/testCoreSessionBoardPreferencesCommandsAndT3Adapter",
           "legacySource": "Tests/AgentDeckTests/BaselineTests.swift",
           "newCases": [
             {
               "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testSessionBoardOrderingFilteringAndStaleDeduplication",
               "layer": "L1",
-              "target": "AgentDeckUnitTests",
-              "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
-              "verifies": [
-                "SessionStateEngine ordering, prioritization, project filter reset, and stale deduplication rules"
-              ]
-            },
-            {
-              "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testCommandGateValidationSingleUseAndRemovalInvalidation",
-              "layer": "L1",
-              "target": "AgentDeckUnitTests",
-              "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
-              "verifies": [
-                "CommandGate status-only/disabled-host rejection, single-use confirmation token, and removed-session invalidation"
-              ]
+              "target": "AgentDeckUnitTests"
             },
             {
               "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testMade90AmbientAnimationRulesHexDateAndTimeFormatting",
               "layer": "L1",
-              "target": "AgentDeckUnitTests",
-              "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
-              "verifies": [
-                "MADE90 ambient animation/crossfade/burst rules, hex & ISO-8601 parsing, AmbientLiveState deduplication, and DeckTimeFormatter"
-              ]
+              "target": "AgentDeckUnitTests"
             },
             {
-              "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testPreferencesPersistenceProfilesLegacyMigrationAndT3CLISubprocess",
+              "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testPreferencesPersistenceProfilesAndLegacyMigration",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
-              "verifies": [
-                "PreferenceStore persistence/profiles/corrupt-file protection/legacy migration and T3HostAdapter CLI argv/stdin & cancellation SIGKILL"
-              ]
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -5724,22 +5691,12 @@
         },
         {
           "scenarioId": "dashboardconsistencyandlayouttests-testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125, ADR-0011): Dashboard per-session message draft state, composer, and new-session workspace draft mode were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.DashboardConsistencyAndLayoutTests/testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
           "legacySource": "Tests/AgentDeckTests/DashboardConsistencyAndLayoutTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of DashboardConsistencyAndLayoutTests.testDraftStaysWithSessionAcrossSelectionFilterRemovalAndNewWorkspaces in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -5864,102 +5821,52 @@
         },
         {
           "scenarioId": "dashboardrhythmandcommandstests-testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125/#127, ADR-0011): CommandsView and the C1-C7 quick-command editor were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions",
           "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "dashboardrhythmandcommandstests-testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): DeckCommand and resetCommands were physically deleted; silent backward-compatible decoding and stripping of legacy commands JSON is covered by SettingsSearchAndPreferencesUnitTests and SettingsAndCoreRuntimeIntegrationTests.",
           "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults",
           "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testCustomCommandsDecodeUntouchedAndResetCommandsRestoresFourCharChineseDefaults in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "dashboardrhythmandcommandstests-testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L1 (AgentDeckUnitTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): DeckCommand.defaults were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts",
           "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts",
-              "layer": "L1",
-              "target": "AgentDeckUnitTests",
-              "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testDefaultCommandsUseFourCharChineseTitlesAndConciseEnglishPrompts in L1 (AgentDeckUnitTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "dashboardrhythmandcommandstests-testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125, ADR-0011): HostActionDeckView bottom quick-command dock was physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching",
           "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.DashboardLayoutAndInteractionComponentTests/testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/DashboardLayoutAndInteractionComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testHostActionDeckCollapsesByDefaultExpandsOnToggleAndKeepsStageStableAcrossT3AndNonT3Switching in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "dashboardrhythmandcommandstests-testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L1 (AgentDeckUnitTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125, ADR-0011): HostActionDeckPresentationMode was physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.DashboardRhythmAndCommandsTests/testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries",
           "legacySource": "Tests/AgentDeckTests/DashboardRhythmAndCommandsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckUnitTests.DashboardAndCommandRulesUnitTests/testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries",
-              "layer": "L1",
-              "target": "AgentDeckUnitTests",
-              "file": "Tests/AgentDeckUnitTests/DashboardAndCommandRulesUnitTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of DashboardRhythmAndCommandsTests.testHostActionDeckPresentationModeEnforcesCollapseDefaultAndADR0002Boundaries in L1 (AgentDeckUnitTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -6655,22 +6562,12 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): write-command sending eligibility on accepted sessions was physically deleted; read-only jump behavior on accepted sessions remains covered by host routing and reminder tests.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testAcceptedSessionCanJumpButCannotReceiveCommandsUntilMonitoringResumes in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -6695,102 +6592,52 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testBackgroundCommandWriteFailureOffersRetryWithLatestValues",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): CommandsView command-card editing and command preference write-failure retry were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testBackgroundCommandWriteFailureOffersRetryWithLatestValues",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testBackgroundCommandWriteFailureOffersRetryWithLatestValues",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testBackgroundCommandWriteFailureOffersRetryWithLatestValues in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testCancelledShortcutPanelCannotConfirmANewerDashboardCommand",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): CommandConfirmationPanelController and command confirmation lifecycle were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testCancelledShortcutPanelCannotConfirmANewerDashboardCommand",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testCancelledShortcutPanelCannotConfirmANewerDashboardCommand",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testCancelledShortcutPanelCannotConfirmANewerDashboardCommand in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127, ADR-0011): CommandsView and quick-command draft persistence were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testCommandEditsSurviveImmediatePaneSwitchAndWindowCloseWithoutT3 in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): CommandsView, command reset, and profile command snapshots were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testCommandResetAndProfileSwitchReplaceActiveEditsWithoutSending in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125/#129, ADR-0011): Dashboard HostActionDeck quick-command buttons and command dispatch were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -6815,22 +6662,12 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125/#126/#127/#129, ADR-0011): quick-command editing, popover drawer, and send confirmation were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testEditedCommandsRequireConfirmationForTheDashboardOrMenuBarTarget in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -6855,22 +6692,12 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testF14ConfirmsCurrentC2AfterProfileResetAndRestart",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): t3HostCommand global hotkeys, C1-C7 commands, and profile command snapshots were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testF14ConfirmsCurrentC2AfterProfileResetAndRestart",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testF14ConfirmsCurrentC2AfterProfileResetAndRestart",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testF14ConfirmsCurrentC2AfterProfileResetAndRestart in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7015,22 +6842,12 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): hotkeyBindings.t3Commands and DeckProfile.commands were physically deleted; silent decoding and stripping of legacy keys is tested separately.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testLegacyCommandShortcutsFollowPositionsAcrossProfileChanges in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7055,22 +6872,12 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): CommandGate confirmation and HostActionCoordinator send dispatch were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testLostMonitoringBetweenConfirmationAndDispatchCancelsTheSend in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7135,62 +6942,32 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#126/#129, ADR-0011): Menu Bar Popover quick-command drawer and prepareCommand callback were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): CommandsView shortcut recording and command confirmation were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testOfflineCommandCardsRecordThroughRestartAndOnlyRegisteredKeyRequestsConfirmation in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testQuickCommandPrepareAndConfirmationPanelFullLifecycle",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): CommandConfirmationPanelController and quick-command prepare/confirm lifecycle were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testQuickCommandPrepareAndConfirmationPanelFullLifecycle",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testQuickCommandPrepareAndConfirmationPanelFullLifecycle",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testQuickCommandPrepareAndConfirmationPanelFullLifecycle in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7255,42 +7032,22 @@
         },
         {
           "scenarioId": "interactivefunctionaltests-testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): CommandsView edit buffer and rejected command write retry were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testRejectedCommandEditsSurviveReopeningAndRetryOnlyTheCurrentInput in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "interactivefunctionaltests-testRejectedResetAndStaleRetryCannotReplaceNewCommands",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): resetCommands and CommandsView retry state were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.InteractiveFunctionalTests/testRejectedResetAndStaleRetryCannotReplaceNewCommands",
           "legacySource": "Tests/AgentDeckTests/InteractiveFunctionalTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.InteractiveViewsAndCommandsComponentTests/testRejectedResetAndStaleRetryCannotReplaceNewCommands",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/InteractiveViewsAndCommandsComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of InteractiveFunctionalTests.testRejectedResetAndStaleRetryCannotReplaceNewCommands in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7586,42 +7343,22 @@
         },
         {
           "scenarioId": "quickswitcherandhotkeyuxtests-testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): CommandsView command shortcut cards and pendingCommandMessage were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure",
           "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "quickswitcherandhotkeyuxtests-testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): t3HostCommand hotkey target and command conflict paths were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey",
           "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testCommandConflictsIdentifyKeyAndRemedyWithoutReplacingSavedKey in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7686,22 +7423,12 @@
         },
         {
           "scenarioId": "quickswitcherandhotkeyuxtests-testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#126/#129, ADR-0011): Popover pending-command hotkey summary and t3HostCommand registration were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey",
           "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7806,42 +7533,22 @@
         },
         {
           "scenarioId": "quickswitcherandhotkeyuxtests-testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): t3HostCommand hotkey recording, replacement, and clearing were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation",
           "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testRecordingReplacingAndClearingCommandPreservesBothSwitchesAndPausedNavigation in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "quickswitcherandhotkeyuxtests-testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127/#129, ADR-0011): CommandsView command-hotkey binding UI was physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.QuickSwitcherAndHotkeyUXTests/testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess",
           "legacySource": "Tests/AgentDeckTests/QuickSwitcherAndHotkeyUXTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of QuickSwitcherAndHotkeyUXTests.testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -7886,22 +7593,12 @@
         },
         {
           "scenarioId": "ticket5seamstests-testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): HostActionCoordinator, T3ActionClient, and send/start-with-prompt action gating were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.Ticket5SeamsTests/testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3",
           "legacySource": "Tests/AgentDeckTests/Ticket5SeamsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.HostRoutingAndResolverIntegrationTests/testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/HostRoutingAndResolverIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of Ticket5SeamsTests.testHostActionConvergenceAutoJumpsOnConfirmedT3StartAndSendAndGatesHostActionsForNonT3OrDisabledT3 in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -8187,19 +7884,15 @@
         {
           "scenarioId": "ticket6seamstests-testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#129, ADR-0011): physically deleted CommandGate and HostAction write checks while preserving T3 sidebar Cmd+1..9 forwarding and dynamic Accessibility permission coverage.",
           "legacyCaseId": "swift:AgentDeckTests.Ticket6SeamsTests/testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission",
           "legacySource": "Tests/AgentDeckTests/Ticket6SeamsTests.swift",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission",
+              "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testT3SidebarCmd1To9KeyCodesForwardingAndDynamicAccessibilityPermission",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of Ticket6SeamsTests.testT3SidebarCmd1To9KeyCodesForwardingHostActionCommandGateAndDynamicAccessibilityPermission in L2 (AgentDeckIntegrationTests)"
-              ]
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -8226,22 +7919,12 @@
         },
         {
           "scenarioId": "wave2uipanelstests-testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): CommandConfirmationPanelController was physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.Wave2UIPanelsTests/testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation",
           "legacySource": "Tests/AgentDeckTests/Wave2UIPanelsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of Wave2UIPanelsTests.testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -8446,22 +8129,12 @@
         },
         {
           "scenarioId": "wave3domaincoretests-testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): HostActionCoordinator, ActionIntent, and CommandGate were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.Wave3DomainCoreTests/testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks",
           "legacySource": "Tests/AgentDeckTests/Wave3DomainCoreTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.AttentionQueueHotkeysAndActionsIntegrationTests/testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/AttentionQueueHotkeysAndActionsIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of Wave3DomainCoreTests.testHostActionCoordinatorDraftConfirmDispatchRoutingAndCallbacks in L2 (AgentDeckIntegrationTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -8506,22 +8179,12 @@
         },
         {
           "scenarioId": "wave3uiviewstests-testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): CommandConfirmationPanelController and CommandGateSlice were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear",
           "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.QuickSwitcherAndPanelControllersComponentTests/testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/QuickSwitcherAndPanelControllersComponentTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of Wave3UIViewsTests.testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear in L3 (AgentDeckComponentTests)"
-              ]
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -8587,19 +8250,15 @@
         {
           "scenarioId": "wave3uiviewstests-testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#127/#129/#130, ADR-0011): removed deleted CommandGateSlice and CommandsView while preserving preferencesSlice and feedbackBannerSlice silence across live monitor ticks.",
           "legacyCaseId": "swift:AgentDeckTests.Wave3UIViewsTests/testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks",
           "legacySource": "Tests/AgentDeckTests/Wave3UIViewsTests.swift",
           "newCases": [
             {
-              "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks",
+              "id": "swift:AgentDeckIntegrationTests.DeckStoreWorkflowIntegrationTests/testSettingsSlicesStaySilentAcrossMonitorSnapshotTicks",
               "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/DeckStoreWorkflowIntegrationTests.swift",
-              "verifies": [
-                "Preserves full regression coverage of Wave3UIViewsTests.testSettingsAndCommandsSlicesStaySilentAcrossMonitorSnapshotTicks in L2 (AgentDeckIntegrationTests)"
-              ]
+              "target": "AgentDeckIntegrationTests"
             }
           ],
           "unexpectedSkips": 0
@@ -8834,16 +8493,15 @@
         {
           "scenarioId": "batch-84-AccessibilityContrastBaselineTests-testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#126/#130, ADR-0011): removed deleted QuickCommandDrawerView send hit-target check while preserving the MenuBarPopoverView update-strip 24x24 hit-target check.",
           "legacyCaseId": "swift:AgentDeckTests.AccessibilityContrastBaselineTests/testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets",
           "legacySource": "Tests/AgentDeckTests/AccessibilityContrastBaselineTests.swift:757",
           "newCases": [
             {
-              "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets",
+              "id": "swift:AgentDeckComponentTests.AccessibilityComponentTests/testPopoverUpdateDismissMeets24x24HitTarget",
               "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/AccessibilityComponentTests.swift"
+              "target": "AgentDeckComponentTests"
             }
           ],
           "unexpectedSkips": 0
@@ -9156,19 +8814,12 @@
         },
         {
           "scenarioId": "batch-84-CodeReviewFixesTests-testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): t3HostCommand shortcut dispatch and CommandConfirmationPanelController were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.CodeReviewFixesTests/testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside",
           "legacySource": "Tests/AgentDeckTests/CodeReviewFixesTests.swift:805",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testHostCommandShortcutRejectsStaleRePresentationAndConfirmationPanelHandlesEscCmdReturnAndClickOutside",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -10296,16 +9947,15 @@
         {
           "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#127, ADR-0011): Settings restructured from 4 groups / 8 panes (Cmd+1..8) to 3 groups / 7 panes (Cmd+1..7) after removing the Quick Commands pane.",
           "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections",
           "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:36",
           "newCases": [
             {
-              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections",
+              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testSidebarGroupsAndWindowShortcutsSelectTheSameSevenPagesRegardlessOfConnections",
               "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+              "target": "AgentDeckComponentTests"
             }
           ],
           "unexpectedSkips": 0
@@ -10397,36 +10047,22 @@
         },
         {
           "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127, ADR-0011): SettingsPane.commands and quick-command search entries were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3",
           "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:305",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testNumberedCommandSearchRevealsTheRequestedCardOrRecorder",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#127, ADR-0011): C1-C7 numbered command search expansion and CommandsView were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testNumberedCommandSearchRevealsTheRequestedCardOrRecorder",
           "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:386",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testNumberedCommandSearchRevealsTheRequestedCardOrRecorder",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -10465,19 +10101,12 @@
         },
         {
           "scenarioId": "batch-84-SettingsConsolidationAndFocusTests-testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#125/#127, ADR-0011): Dashboard HostActionDeck edit buttons, message drafts, and CommandsView were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.SettingsConsolidationAndFocusTests/testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft",
           "legacySource": "Tests/AgentDeckTests/SettingsConsolidationAndFocusTests.swift:537",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testDashboardCommandEditButtonsReuseSettingsAndPreserveSessionFilterAndDraft",
-              "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -10789,35 +10418,27 @@
         {
           "scenarioId": "batch-84-SettingsInteractionTests-testFocusingCommandTextOrSearchReturnsDeleteToTheEditor",
           "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L3 (AgentDeckComponentTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "disposition": "renamed",
+          "rationale": "Renamed in Spec #124 (#127, ADR-0011): removed deleted CommandsView text editor assertions while preserving Delete key routing to the focused Settings search field during hotkey recording.",
           "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testFocusingCommandTextOrSearchReturnsDeleteToTheEditor",
           "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:11",
           "newCases": [
             {
-              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testFocusingCommandTextOrSearchReturnsDeleteToTheEditor",
+              "id": "swift:AgentDeckComponentTests.SettingsWindowComponentTests/testFocusingSearchReturnsDeleteToTheEditor",
               "layer": "L3",
-              "target": "AgentDeckComponentTests",
-              "file": "Tests/AgentDeckComponentTests/SettingsWindowComponentTests.swift"
+              "target": "AgentDeckComponentTests"
             }
           ],
           "unexpectedSkips": 0
         },
         {
           "scenarioId": "batch-84-SettingsInteractionTests-testRetryingRejectedCommandClearsOnlyItsOwnBanner",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L2 (AgentDeckIntegrationTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): DeckPreferencesSlice.unsavedCommands and retryCommandEdit were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.SettingsInteractionTests/testRetryingRejectedCommandClearsOnlyItsOwnBanner",
           "legacySource": "Tests/AgentDeckTests/SettingsInteractionTests.swift:62",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckIntegrationTests.SettingsAndCoreRuntimeIntegrationTests/testRetryingRejectedCommandClearsOnlyItsOwnBanner",
-              "layer": "L2",
-              "target": "AgentDeckIntegrationTests",
-              "file": "Tests/AgentDeckIntegrationTests/SettingsAndCoreRuntimeIntegrationTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         },
         {
@@ -11111,19 +10732,12 @@
         },
         {
           "scenarioId": "batch-84-Wave1CoreHardeningTests-testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans",
-          "status": "migrated",
-          "disposition": "kept",
-          "rationale": "Preserved 1:1 in L1 (AgentDeckUnitTests) with isolated test doubles and zero desktop/hardware side effects.",
+          "status": "removed",
+          "disposition": "removed",
+          "rationale": "Removed under Spec #124 (#129, ADR-0011): hotkeyBindings.t3Commands and DeckCommand were physically deleted.",
           "legacyCaseId": "swift:AgentDeckTests.Wave1CoreHardeningTests/testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans",
           "legacySource": "Tests/AgentDeckTests/Wave1CoreHardeningTests.swift:484",
-          "newCases": [
-            {
-              "id": "swift:AgentDeckUnitTests.SettingsSearchAndPreferencesUnitTests/testConfiguredShortcutsIncludesBoundT3CommandsAndOmitsOrphans",
-              "layer": "L1",
-              "target": "AgentDeckUnitTests",
-              "file": "Tests/AgentDeckUnitTests/SettingsSearchAndPreferencesUnitTests.swift"
-            }
-          ],
+          "newCases": [],
           "unexpectedSkips": 0
         }
       ]
