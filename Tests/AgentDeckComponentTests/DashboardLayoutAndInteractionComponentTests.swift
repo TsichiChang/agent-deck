@@ -544,56 +544,6 @@ final class DashboardLayoutAndInteractionComponentTests: XCTestCase {
         }
     }
 
-    func testCommandsShowSevenEditableCardsInOneColumnWithoutSendActions() throws {
-        let store = makeStore()
-        let backend = FakeHotkeyPlatformBackend()
-        let center = HotkeyCenter(store: store, backend: backend)
-        XCTAssertTrue(store.edit(.hotkeys(true)))
-        let c1 = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
-        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        XCTAssertEqual(center.bind(f14, to: c1), .bound(f14))
-        let f16 = try XCTUnwrap(HotkeyShortcut.functionKey(16))
-        backend.stubStatus(-9878, for: f16.combo)
-        _ = center.bind(f16, to: c1)
-        let host = OffscreenViewHost(
-            rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) },
-            size: NSSize(width: 475, height: 500)
-        )
-        defer { host.teardown() }
-
-        XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "预览发送").isEmpty)
-        let recorders = host.findAccessibilityElements(role: .button, labelContains: "录制「C")
-        XCTAssertEqual(recorders.count, 7)
-        let clear = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "解除「C1 ·").first)
-        let record = try XCTUnwrap(recorders.first { $0.accessibilityLabel()?.contains("C1 ·") == true })
-        let failure = try XCTUnwrap(host.findAccessibilityElements(role: .staticText, labelContains: "F14 仍生效").first)
-        XCTAssertTrue(failure.accessibilityLabel()?.contains("其他应用正在使用 F16") == true)
-        for item in [clear, record, failure] {
-            XCTAssertFalse(item.accessibilityFrame().isEmpty)
-            XCTAssertTrue(host.window.frame.contains(item.accessibilityFrame()))
-        }
-        XCTAssertLessThanOrEqual(failure.accessibilityFrame().maxX, record.accessibilityFrame().minX)
-        XCTAssertLessThanOrEqual(record.accessibilityFrame().maxX, clear.accessibilityFrame().minX)
-        let fields = host.findAccessibilityElements()
-        var previousBody: NSRect?
-        for position in 1...7 {
-            let title = try XCTUnwrap(fields.first {
-                $0.accessibilityRole() == .textField && $0.accessibilityLabel() == "C\(position) 命令名称"
-            }).accessibilityFrame()
-            let body = try XCTUnwrap(fields.first {
-                $0.accessibilityRole() == .textArea && $0.accessibilityLabel() == "C\(position) 命令正文"
-            }).accessibilityFrame()
-            XCTAssertGreaterThan(title.width, 350)
-            XCTAssertLessThan(body.maxY, title.minY)
-            if let previousBody {
-                XCTAssertEqual(body.minX, previousBody.minX, accuracy: 1)
-                XCTAssertLessThan(title.maxY, previousBody.minY)
-            }
-            previousBody = body
-        }
-        XCTAssertNil(store.commandGateSlice.intent)
-    }
-
     // MARK: - OpenClaw Preview Sheet Component Check (from OpenClawLocalTuiSeamsTests step 5)
 
     func testOpenClawPreviewSheetDistinguishesBlockingInvalidConfigFromMixedBatch() {

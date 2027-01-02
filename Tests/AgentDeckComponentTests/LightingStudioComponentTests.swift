@@ -669,7 +669,6 @@ final class LightingStudioComponentTests: XCTestCase {
             store: store,
             screenInventory: MacLightDisplayFixture.Screens().makeInventory()
         )
-        _ = CommandsView(store: store, hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()))
 
         let draft = DebouncedPreferenceDraft(
             initialValue: AmbientLightingConfig.standard,

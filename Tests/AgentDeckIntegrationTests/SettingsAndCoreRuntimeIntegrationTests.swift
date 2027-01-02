@@ -616,7 +616,7 @@ final class SettingsAndCoreRuntimeIntegrationTests: XCTestCase {
         let trigger = fixture.navigation.focusSearchTrigger
         controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
         XCTAssertTrue(backend.simulatePress(paneKey))
-        XCTAssertEqual(controller.currentPane, .made90)
+        XCTAssertEqual(controller.currentPane, .profiles)
         XCTAssertTrue(backend.simulatePress(searchKey))
         XCTAssertNotEqual(fixture.navigation.focusSearchTrigger, trigger)
         XCTAssertEqual(dispatches, 0)

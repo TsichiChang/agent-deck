@@ -143,18 +143,112 @@ final class SettingsWindowComponentTests: XCTestCase {
 
     // MARK: - Settings Navigation, Focus, Search & Hotkey Recording
 
-    func testSidebarGroupsAndWindowShortcutsSelectTheSameEightPagesRegardlessOfConnections() throws {
+    func testHarnessesPaneT3CopyDescribesReadOnlyObservationAndHostRoutingOnly() throws {
+        var prefs = DeckPreferences(projects: [])
+        prefs.t3IntegrationEnabled = false
+        let fixture = MacMenuBarSettingsFixture(persistence: InMemoryPreferenceStore(initial: prefs))
+        fixture.navigation.navigate(to: .harnesses, highlight: SettingsSearchID.t3HostIntegration)
+        let host = fixture.host(size: NSSize(width: 820, height: 640))
+        defer { host.teardown() }
+        host.pumpLayout(duration: 0.25)
+
+        let texts = host.findAccessibilityElements(role: .staticText).compactMap { $0.accessibilityLabel() }
+        let toggle = try XCTUnwrap(host.findControl(exactLabel: "启用 T3 集成", subrole: .switch))
+        let disabledHelp = try XCTUnwrap(toggle.accessibilityHelp())
+
+        for forbidden in ["发送指令", "新建会话", "发送和新建会话"] {
+            XCTAssertFalse(
+                texts.contains { $0.contains(forbidden) },
+                "Harnesses T3 card must not contain '\(forbidden)': \(texts)"
+            )
+            XCTAssertFalse(
+                disabledHelp.contains(forbidden),
+                "Disabled T3 toggle help must not contain '\(forbidden)': \(disabledHelp)"
+            )
+        }
+        XCTAssertTrue(
+            texts.contains { $0.contains("只读") && $0.contains("已读回执") && $0.contains("深链") && $0.contains("⌘1–9") },
+            "Harnesses T3 card must describe read-only observation, read receipts, deep-link routing, and optional ⌘1–9 sidebar quick-switch: \(texts)"
+        )
+        XCTAssertTrue(disabledHelp.contains("已手动关闭"))
+    }
+
+    func testProfilesPaneCopyAndSummaryRowReflectColorAndLightingOnly() throws {
+        var prefs = DeckPreferences(projects: [])
+        prefs.lighting.brightness = 0.85
+        let fixture = MacMenuBarSettingsFixture(persistence: InMemoryPreferenceStore(initial: prefs))
+        XCTAssertTrue(fixture.store.edit(.saveProfile("专注灯效")))
+        fixture.navigation.navigate(to: .profiles)
+        let host = fixture.host(size: NSSize(width: 820, height: 640))
+        defer { host.teardown() }
+
+        let texts = host.findAccessibilityElements(role: .staticText).compactMap { $0.accessibilityLabel() }
+        XCTAssertTrue(texts.contains { $0.contains("配色和灯效") }, "Expected pure color & lighting subtitle: \(texts)")
+        XCTAssertTrue(texts.contains("亮度 85%"), "Expected brightness-only profile summary row: \(texts)")
+        XCTAssertFalse(
+            texts.contains { $0.contains("命令") },
+            "Profiles pane must not mention commands anywhere: \(texts)"
+        )
+    }
+
+    func testWorkspacesHotkeysPaneHidesCommandEntryAndPreservesNavigationAndT3SidebarControls() throws {
+        var prefs = DeckPreferences(projects: [])
+        prefs.t3IntegrationEnabled = false
+        prefs.globalHotkeys = false
+        let legacyCommandID = prefs.commands[0].id
+        prefs.hotkeyBindings.t3Commands[legacyCommandID] = .functionKey(14)
+
+        let fixture = MacMenuBarSettingsFixture(
+            persistence: InMemoryPreferenceStore(initial: prefs),
+            backend: FakeHotkeyPlatformBackend()
+        )
+        fixture.navigation.navigate(to: .workspaces)
+        let host = fixture.host(size: NSSize(width: 820, height: 640))
+        defer { host.teardown() }
+
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "前往快捷命令", role: .button))
+        XCTAssertTrue(host.findAccessibilityElements(role: .staticText, labelContains: "C1–C7").isEmpty)
+
+        let toggle = try XCTUnwrap(host.findControl(exactLabel: "启用全局快捷键", subrole: .switch))
+        let toggleHelp = try XCTUnwrap(toggle.accessibilityHelp())
+        XCTAssertFalse(
+            toggleHelp.contains("开启 T3"),
+            "Global hotkeys toggle subtitle must not surface legacy pendingCommandMessage: \(toggleHelp)"
+        )
+
+        for label in ["下一条待处理", "搜索会话", "控制台"] {
+            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "录制「\(label)」快捷键", role: .button), label)
+        }
+        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "快捷入口", role: .staticText))
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "录制「T3 侧边栏 ⌘1」快捷键", role: .button))
+
+        XCTAssertTrue(fixture.store.edit(.t3IntegrationEnabled(true)))
+        fixture.navigation.navigate(to: .workspaces, highlight: SettingsSearchID.t3SidebarHotkeys)
+        host.pumpLayout(duration: 0.25)
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "前往快捷命令", role: .button))
+        XCTAssertTrue(host.findAccessibilityElements(role: .staticText, labelContains: "C1–C7").isEmpty)
+        for digit in 1...9 {
+            XCTAssertNotNil(
+                host.findAccessibilityElement(exactLabel: "录制「T3 侧边栏 ⌘\(digit)」快捷键", role: .button),
+                "Expected T3 sidebar ⌘\(digit) recorder"
+            )
+        }
+    }
+
+    func testSidebarGroupsAndWindowShortcutsSelectTheSameSevenPagesRegardlessOfConnections() throws {
         let fixture = MacMenuBarSettingsFixture()
         let host = fixture.host()
         defer { host.teardown() }
         let dashboard = OffscreenViewHost(rootView: DeckView(store: fixture.store, permissions: fixture.permissions))
         defer { dashboard.teardown() }
         let rows: [(String?, String, Int)] = [
-            ("常规与接入", "通用与更新", kVK_ANSI_1), (nil, "接入 Agent", kVK_ANSI_2),
-            ("工作区与命令", "工作区与快捷键", kVK_ANSI_3), (nil, "快捷命令", kVK_ANSI_4),
-            ("灯光", "Mac 顶部灯带", kVK_ANSI_5), (nil, "MADE90 键盘", kVK_ANSI_6),
-            ("系统", "配置方案", kVK_ANSI_7), (nil, "权限与安全", kVK_ANSI_8)
+            ("常规与导航", "通用与更新", kVK_ANSI_1), (nil, "接入 Agent", kVK_ANSI_2), (nil, "工作区与快捷键", kVK_ANSI_3),
+            ("灯光", "Mac 顶部灯带", kVK_ANSI_4), (nil, "MADE90 键盘", kVK_ANSI_5),
+            ("系统", "配置方案", kVK_ANSI_6), (nil, "权限与安全", kVK_ANSI_7)
         ]
+
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "快捷命令", role: .button))
+        XCTAssertNil(host.findAccessibilityElement(exactLabel: "工作区与命令", role: .staticText))
 
         var previousY = host.window.frame.maxY
         for (group, title, _) in rows {
@@ -188,7 +282,11 @@ final class SettingsWindowComponentTests: XCTestCase {
                 XCTAssertFalse(fixture.navigation.isSearchFocused)
                 let hint = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "⌘" + key, role: .staticText), row.1)
                 XCTAssertTrue(host.window.frame.contains(hint.accessibilityFrame()))
+                XCTAssertEqual(hint.accessibilityHelp(), "在设置窗口中按 ⌘1–⌘7 切换页面")
             }
+            let cmd8 = try commandKey("8", code: kVK_ANSI_8, in: host.window)
+            XCTAssertFalse(host.window.performKeyEquivalent(with: cmd8))
+            XCTAssertEqual(fixture.navigation.selectedPane, .permissions)
         }
     }
 
@@ -209,7 +307,7 @@ final class SettingsWindowComponentTests: XCTestCase {
             XCTAssertTrue(host.window.performKeyEquivalent(with: event))
         }
         host.pumpLayout()
-        XCTAssertEqual(fixture.navigation.selectedPane, .made90)
+        XCTAssertEqual(fixture.navigation.selectedPane, .profiles)
         XCTAssertNil(fixture.hotkeys.activeRecordingTarget)
         XCTAssertFalse(backend.sendKeyDown(HotkeyRecordedKeyEvent(keyCode: UInt16(kVK_F14))))
         XCTAssertNil(fixture.hotkeys.currentShortcut(for: .quickSwitcher))
@@ -233,108 +331,6 @@ final class SettingsWindowComponentTests: XCTestCase {
             fixture.hotkeys.currentShortcut(for: .quickSwitcher),
             HotkeyShortcut(keyCode: UInt16(kVK_ANSI_Keypad6), modifiers: .command)
         )
-    }
-
-    func testCommandSettingsOpenFromSidebarAndSearchWithOrWithoutT3() throws {
-        let dir = try makeTempDir(prefix: "settings-commands")
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [])),
-            defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore(),
-            made90PresenceProbe: .constant(false)
-        )
-        let navigation = SettingsNavigationState()
-        let host = settingsHost(store: store, in: dir, navigation: navigation)
-        defer { host.teardown() }
-
-        XCTAssertTrue(store.edit(.setHotkey(.t3HostCommand(store.preferences.commands[0].id), .functionKey(14))))
-        for enabled in [false, true] {
-            XCTAssertTrue(store.edit(.t3IntegrationEnabled(enabled)))
-            navigation.searchQuery = ""
-            navigation.navigate(to: .general)
-            host.pumpLayout()
-            let sidebar = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "快捷命令", role: .button))
-            XCTAssertTrue(sidebar.accessibilityPerformPress())
-            host.pumpLayout(duration: 0.2)
-            let recorder = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制「C1 ·").first)
-            XCTAssertEqual(recorder.accessibilityValue() as? String, "F14")
-            XCTAssertEqual(navigation.selectedPane.shortcutNumber, 4)
-            XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "C7 命令正文", role: .textArea))
-
-            navigation.navigate(to: .general)
-            navigation.searchQuery = "快捷命令"
-            host.pumpLayout()
-            let result = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "快捷命令").first)
-            XCTAssertTrue(result.accessibilityPerformPress())
-            host.pumpLayout(duration: 0.25)
-            XCTAssertEqual(navigation.selectedPane.title, "快捷命令")
-            XCTAssertEqual(navigation.highlightedEntryID, "quick-commands")
-            let first = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "C1 命令正文", role: .textArea))
-            XCTAssertTrue(host.window.convertToScreen(host.window.contentLayoutRect).contains(first.accessibilityFrame()))
-
-            navigation.searchQuery = ""
-            navigation.navigate(to: .workspaces, highlight: enabled ? "t3-sidebar-hotkeys" : "global-hotkeys")
-            host.pumpLayout(duration: 0.25)
-            XCTAssertTrue(host.findAccessibilityElements(role: .button, labelContains: "录制「C").isEmpty)
-            for label in ["下一条待处理", "搜索会话", "控制台"] {
-                XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "录制「\(label)」快捷键", role: .button))
-            }
-            let sidebarRecorder = host.findAccessibilityElement(exactLabel: "录制「T3 侧边栏 ⌘1」快捷键", role: .button)
-            XCTAssertEqual(sidebarRecorder != nil, enabled)
-            let link = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "前往快捷命令", role: .button))
-            XCTAssertTrue(link.accessibilityPerformPress())
-            host.pumpLayout(duration: 0.25)
-            XCTAssertEqual(navigation.selectedPane, .commands)
-            XCTAssertEqual(navigation.highlightedEntryID, "command-hotkeys")
-            let linked = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制「C1 ·").first)
-            XCTAssertTrue(host.window.convertToScreen(host.window.contentLayoutRect).contains(linked.accessibilityFrame()))
-        }
-
-        for size in [NSSize(width: 740, height: 560), NSSize(width: 820, height: 640), NSSize(width: 960, height: 720)] {
-            host.window.setContentSize(size)
-            navigation.navigate(to: .general)
-            navigation.searchQuery = "更新"
-            host.pumpLayout()
-            let shortcut = try commandKey("4", code: kVK_ANSI_4, in: host.window)
-            XCTAssertTrue(host.window.performKeyEquivalent(with: shortcut))
-            host.pumpLayout()
-            XCTAssertEqual(navigation.selectedPane, .commands)
-            XCTAssertTrue(navigation.searchQuery.isEmpty)
-
-            let detail = try host.commandScrollView(for: store.preferences.commands[6])
-            let document = try XCTUnwrap(detail.documentView)
-            XCTAssertLessThanOrEqual(document.frame.width, detail.contentSize.width + 1)
-            let bottom = document.isFlipped ? document.bounds.maxY - detail.contentSize.height : 0
-            document.scroll(NSPoint(x: 0, y: bottom))
-            host.pumpLayout()
-            let viewport = host.window.convertToScreen(detail.convert(detail.bounds, to: nil))
-            let last = try XCTUnwrap(host.findAccessibilityElement(exactLabel: "C7 命令正文", role: .textArea))
-            XCTAssertTrue(viewport.contains(last.accessibilityFrame()), "C7 正文需完整可见，窗口大小 \(size)")
-        }
-    }
-
-    func testNumberedCommandSearchRevealsTheRequestedCardOrRecorder() throws {
-        let fixture = MacMenuBarSettingsFixture()
-        let host = fixture.host()
-        defer { host.teardown() }
-        for (query, resultTitle, expectedHighlight, control) in [
-            ("C7", "快捷命令", "quick-commands-c7", "C7 命令正文"),
-            ("c3 录制", "录制命令快捷键", "command-hotkeys-c3", "录制「C3 ·"),
-            ("C7 录制", "录制命令快捷键", "command-hotkeys-c7", "录制「C7 ·"),
-            ("快捷命令", "快捷命令", "quick-commands", "C1 命令正文")
-        ] {
-            fixture.navigation.searchQuery = query
-            host.pumpLayout()
-            let button = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: resultTitle).first, query)
-            XCTAssertTrue(button.accessibilityPerformPress())
-            host.pumpLayout(duration: 0.3)
-            XCTAssertEqual(fixture.navigation.highlightedEntryID, expectedHighlight)
-            let target = try XCTUnwrap(host.findAccessibilityElements(labelContains: control).first, query)
-            XCTAssertFalse(target.accessibilityFrame().isEmpty)
-            XCTAssertTrue(host.window.frame.contains(target.accessibilityFrame()), "\(query) 未定位到 \(control)")
-        }
     }
 
     func testNativeSettingsWindowUsesTheNewDefaultAndKeepsItsSizeAndSelectionOnReopen() throws {
@@ -387,7 +383,10 @@ final class SettingsWindowComponentTests: XCTestCase {
         XCTAssertEqual(restored.alphaValue, 0)
         XCTAssertEqual(restored.frame.size, NSSize(width: 820, height: 640))
         let pages: [(String, Int, SettingsPane)] = [
-            ("4", kVK_ANSI_4, .commands), ("5", kVK_ANSI_5, .macMenuBar), ("6", kVK_ANSI_6, .made90)
+            ("4", kVK_ANSI_4, .macMenuBar),
+            ("5", kVK_ANSI_5, .made90),
+            ("6", kVK_ANSI_6, .profiles),
+            ("7", kVK_ANSI_7, .permissions)
         ]
         for size in [MacMenuBarSettingsFixture.standard, MacMenuBarSettingsFixture.legacy, MacMenuBarSettingsFixture.minimum] {
             restored.setContentSize(size)
@@ -968,9 +967,10 @@ final class SettingsWindowComponentTests: XCTestCase {
             let target = try XCTUnwrap(host.findControl(exactLabel: label, subrole: .switch))
             XCTAssertTrue(viewport.contains(target.accessibilityFrame()), query)
         }
-        let shortcut = try commandKey("5", code: kVK_ANSI_5, in: host.window)
+        let shortcut = try commandKey("4", code: kVK_ANSI_4, in: host.window)
         XCTAssertTrue(host.window.performKeyEquivalent(with: shortcut))
         host.pumpLayout()
+        XCTAssertEqual(navigation.selectedPane, .macMenuBar)
         XCTAssertNil(navigation.highlightedEntryID, "Switching panes must discard the old search highlight")
     }
 
@@ -1145,7 +1145,6 @@ final class SettingsWindowComponentTests: XCTestCase {
             switch navigation.selectedPane {
             case .general: scrollView = try host.detailScrollView(containing: "自动检查更新")
             case .workspaces: scrollView = try host.detailScrollView(containing: "启用全局快捷键")
-            case .commands: scrollView = try host.commandScrollView(for: store.preferences.commands[0])
             default:
                 XCTFail("未预期的设置页")
                 return .nan
@@ -1196,17 +1195,9 @@ final class SettingsWindowComponentTests: XCTestCase {
         XCTAssertNotEqual(t3HotkeysY, workspacesTopY)
 
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        for query in ["命令录制", "录制命令快捷键", "快捷命令快捷键", "command hotkey"] {
-            XCTAssertEqual(SettingsSearchIndex.search(query, includeT3: false).first?.pane, .commands, query)
+        for query in ["命令录制", "录制命令快捷键", "快捷命令快捷键", "command hotkey", "快捷命令"] {
+            XCTAssertTrue(SettingsSearchIndex.search(query, includeT3: false).isEmpty, query)
         }
-        navigation.searchQuery = "命令录制"
-        host.pumpLayout()
-        let record = try XCTUnwrap(host.findAccessibilityElements(role: .button, labelContains: "录制命令快捷键").first)
-        XCTAssertTrue(record.accessibilityPerformPress())
-        host.pumpLayout(duration: 0.28)
-        XCTAssertEqual(navigation.selectedPane, .commands)
-        XCTAssertEqual(navigation.highlightedEntryID, "command-hotkeys")
-        _ = try detailScrollOffset(showing: "录制「C1 ·")
 
         XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
         navigation.searchQuery = "T3 侧边栏导航"
@@ -1437,56 +1428,31 @@ final class SettingsWindowComponentTests: XCTestCase {
 
     // MARK: - Settings Interaction, Editor Focus, Rejected Save Retry & Preview
 
-    func testFocusingCommandTextOrSearchReturnsDeleteToTheEditor() throws {
+    func testFocusingSearchReturnsDeleteToTheEditor() throws {
         let backend = FakeHotkeyPlatformBackend()
         let fixture = MacMenuBarSettingsFixture(backend: backend)
         let center = fixture.hotkeys
         let store = fixture.store
         store.preferencesChanged = { [weak center] in center?.sync() }
-        let c1 = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
+        let target = DeckHotkeyTarget.quickSwitcher
         let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        XCTAssertEqual(center.bind(f14, to: c1), .bound(f14))
-        fixture.navigation.navigate(to: .commands)
+        XCTAssertEqual(center.bind(f14, to: target), .bound(f14))
+        fixture.navigation.navigate(to: .workspaces, highlight: SettingsSearchID.quickSwitcher)
         let host = fixture.host(size: MacMenuBarSettingsFixture.standard)
         defer { host.teardown() }
+        host.pumpLayout(duration: 0.25)
         let button = try XCTUnwrap(
-            host.findAccessibilityElements(role: .button, labelContains: "录制「C1 ·").first
+            host.findAccessibilityElement(exactLabel: "录制「搜索会话」快捷键", role: .button)
         )
+        let search = try XCTUnwrap(host.allViews().compactMap { $0 as? NonAutoFocusingSearchTextField }.first)
         XCTAssertTrue(button.accessibilityPerformPress())
         host.pumpLayout()
-        XCTAssertEqual(center.activeRecordingTarget, c1)
-        let editor = try XCTUnwrap(
-            host.allViews().compactMap { $0 as? NSTextView }.first {
-                $0.string == store.preferences.commands[1].prompt
-            }
-        )
-        XCTAssertTrue(host.makeFirstResponder(editor))
+        XCTAssertEqual(center.activeRecordingTarget, target)
+        search.focusExplicitly()
         host.pumpLayout()
-        XCTAssertTrue(host.window.firstResponder === editor)
         XCTAssertNil(center.activeRecordingTarget)
-        let consumed = backend.sendKeyDown(HotkeyRecordedKeyEvent(keyCode: UInt16(kVK_Delete)))
-        host.pumpLayout()
-        XCTAssertFalse(consumed, "Delete was consumed by recorder even after C2 received text focus")
-        XCTAssertEqual(center.currentShortcut(for: c1), f14)
-
-        let title = try XCTUnwrap(host.allViews().compactMap { $0 as? NSTextField }.first {
-            $0.stringValue == store.preferences.commands[1].title
-        })
-        let search = try XCTUnwrap(host.allViews().compactMap { $0 as? NonAutoFocusingSearchTextField }.first)
-        for field in [title, search] {
-            XCTAssertTrue(button.accessibilityPerformPress())
-            host.pumpLayout()
-            XCTAssertEqual(center.activeRecordingTarget, c1)
-            if field === search {
-                search.focusExplicitly()
-            } else {
-                XCTAssertTrue(host.makeFirstResponder(field))
-            }
-            host.pumpLayout()
-            XCTAssertNil(center.activeRecordingTarget)
-            XCTAssertFalse(backend.sendKeyDown(HotkeyRecordedKeyEvent(keyCode: UInt16(kVK_Delete))))
-            XCTAssertEqual(center.currentShortcut(for: c1), f14)
-        }
+        XCTAssertFalse(backend.sendKeyDown(HotkeyRecordedKeyEvent(keyCode: UInt16(kVK_Delete))))
+        XCTAssertEqual(center.currentShortcut(for: target), f14)
     }
 
     func testRejectedLightChangesRestoreBothSlidersAndShowTheError() throws {

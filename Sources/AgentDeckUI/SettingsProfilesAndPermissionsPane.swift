@@ -43,7 +43,7 @@ struct SettingsProfilesPane: View {
     var body: some View {
         StudioSectionCard(
             "保存当前设置",
-            subtitle: "方案包含命令、配色和灯效，可从菜单栏切换。",
+            subtitle: "方案包含配色和灯效，可从菜单栏切换。",
             icon: "tray.full.fill"
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -105,7 +105,7 @@ struct SettingsProfilesPane: View {
                                             QuietStatusLabel(title: "使用中", dotColor: DeckPalette.accent, textColor: DeckPalette.textSecondary)
                                         }
                                     }
-                                    Text("\(profile.commands.count) 个命令 · 亮度 \(Int((cfg.brightness * 100).rounded()))%")
+                                    Text("亮度 \(Int((cfg.brightness * 100).rounded()))%")
                                         .font(.system(size: DeckTypography.minimumMetadataSize, design: .monospaced))
                                         .foregroundStyle(DeckPalette.textTertiary)
                                 }
