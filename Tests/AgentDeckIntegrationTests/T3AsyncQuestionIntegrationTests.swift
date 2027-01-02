@@ -39,7 +39,7 @@ final class T3AsyncQuestionIntegrationTests: XCTestCase {
         XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
         let db = try XCTUnwrap(handle)
         defer { sqlite3_close(db) }
-        func execute(_ sql: String) {
+        let execute: @MainActor (String) -> Void = { sql in
             XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK, String(cString: sqlite3_errmsg(db)))
         }
         execute("""
