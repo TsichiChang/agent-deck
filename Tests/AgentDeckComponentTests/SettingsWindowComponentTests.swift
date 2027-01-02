@@ -218,6 +218,15 @@ final class SettingsWindowComponentTests: XCTestCase {
             XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "录制「\(label)」快捷键", role: .button), label)
         }
         XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "快捷入口", role: .staticText))
+        let workspaceTexts = host.findAccessibilityElements(role: .staticText).compactMap { $0.accessibilityLabel() }
+        XCTAssertTrue(
+            workspaceTexts.contains("优先打开待处理会话。没有活跃会话时，在所选应用中打开工作区。"),
+            "Anchor studio subtitle must describe opening workspace in selected host instead of legacy new-session composer: \(workspaceTexts)"
+        )
+        XCTAssertFalse(
+            workspaceTexts.contains { $0.contains("新建会话") },
+            "Workspaces pane must not reference removed new-session composer: \(workspaceTexts)"
+        )
         XCTAssertNil(host.findAccessibilityElement(exactLabel: "录制「T3 侧边栏 ⌘1」快捷键", role: .button))
 
         XCTAssertTrue(fixture.store.edit(.t3IntegrationEnabled(true)))

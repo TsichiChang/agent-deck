@@ -327,7 +327,6 @@ package final class RecordingSilentHostRouter: HostRouting {
     }
 
     package private(set) var jumpedSessionIDs: [String] = []
-    package private(set) var jumpedT3ThreadIDs: [String] = []
     package private(set) var openedWorkspaces: [OpenedWorkspace] = []
     package var jumpResult: ((DeckSession) async -> HostJumpOutcome)?
 
@@ -340,17 +339,6 @@ package final class RecordingSilentHostRouter: HostRouting {
         jumpedSessionIDs.append(session.id)
         if let jumpResult { return await jumpResult(session) }
         return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
-    }
-
-    package func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        guard t3Enabled else { return .failed(host: .t3, message: "T3 disabled") }
-        jumpedT3ThreadIDs.append(threadId)
-        return .jumped(host: .t3, detail: threadId)
     }
 
     package func openNewSessionInHost(
@@ -643,15 +631,6 @@ package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Send
         }
     }
 
-    package func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        .jumped(host: .t3, detail: threadId)
-    }
-
     package func openNewSessionInHost(
         workspacePath: String,
         preferredHost: DeckHostKind,
@@ -737,18 +716,6 @@ package final class MutableT3SystemBackend: T3SystemBackend, @unchecked Sendable
         lock.withLock { appBundleURL }
     }
 
-    package func isExecutableFile(atPath path: String) -> Bool { false }
-
-    package func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data(), stderr: Data(), timedOut: false)
-    }
-
     @MainActor package func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
     @MainActor package func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
     @MainActor package func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool { true }
@@ -764,17 +731,6 @@ package final class RecordingT3SystemBackend: T3SystemBackend, @unchecked Sendab
     package init() {}
 
     nonisolated package func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? { nil }
-    nonisolated package func isExecutableFile(atPath path: String) -> Bool { true }
-
-    nonisolated package func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data("{}".utf8))
-    }
 
     package func activateT3App(fallbackAppURL: URL?) async -> Bool {
         activateCount += 1

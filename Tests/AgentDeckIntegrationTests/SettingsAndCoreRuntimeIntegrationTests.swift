@@ -115,6 +115,14 @@ final class SettingsAndCoreRuntimeIntegrationTests: XCTestCase {
                 "working": "3B82F6",
                 "waiting_input": "F59E0B"
               },
+              "lighting": {
+                "brightness": 0.72,
+                "keyMatrixEnabled": true,
+                "keyMatrixBackgroundColor": "101828"
+              },
+              "menuBarLighting": {
+                "brightness": 0.90
+              },
               "commands": [
                 {"id": "\(cmdID)", "title": "旧指令", "prompt": "Old prompt"}
               ]
@@ -137,11 +145,39 @@ final class SettingsAndCoreRuntimeIntegrationTests: XCTestCase {
         XCTAssertEqual(loaded.value.hotkeyBindings.attentionQueue?.keyCode, 105)
         XCTAssertEqual(loaded.value.profiles.map(\.name), ["Focus"])
 
-        // Subsequent save must NOT trigger corrupt-file write protection.
-        let updated = try store.apply(.nativeAmbient(true), to: loaded.value)
+        let legacyProfile = try XCTUnwrap(loaded.value.profiles.first)
+
+        // Mutate colors, ambientEnabled, keyboard lighting, and menuBarLighting away from the legacy profile,
+        // then apply the legacy-decoded profile and verify every surface setting restores and persists cleanly.
+        var mutated = try store.apply(.nativeAmbient(true), to: loaded.value)
+        mutated = try store.apply(.color(.working, "#000000"), to: mutated)
+        mutated = try store.apply(.ambientEnabled(false), to: mutated)
+        var alteredLighting = mutated.lighting
+        alteredLighting.brightness = 0.25
+        alteredLighting.keyMatrixEnabled = false
+        mutated = try store.apply(.updateLighting(alteredLighting), to: mutated)
+        var alteredMenuBarLighting = mutated.menuBarLighting
+        alteredMenuBarLighting.brightness = 0.30
+        mutated = try store.apply(.updateMenuBarLighting(alteredMenuBarLighting), to: mutated)
+        XCTAssertFalse(legacyProfile.matches(mutated))
+
+        let updated = try store.apply(.applyProfile(legacyProfile.id), to: mutated)
         XCTAssertTrue(updated.nativeAmbient)
         XCTAssertEqual(updated.favorites, ["sess-99"])
         XCTAssertEqual(updated.profiles.map(\.name), ["Focus"])
+        XCTAssertEqual(updated.colors[DeckState.working.rawValue], "3B82F6")
+        XCTAssertEqual(updated.colors[DeckState.waitingInput.rawValue], "F59E0B")
+        XCTAssertTrue(updated.ambientEnabled)
+        XCTAssertEqual(updated.lighting.brightness, 0.72, accuracy: 0.001)
+        XCTAssertTrue(updated.lighting.keyMatrixEnabled)
+        XCTAssertEqual(updated.lighting.keyMatrixBackgroundColor, "101828")
+        XCTAssertEqual(updated.menuBarLighting.brightness, 0.90, accuracy: 0.001)
+        XCTAssertTrue(legacyProfile.matches(updated))
+
+        let reloaded = store.load(defaultProject: nil)
+        XCTAssertNil(reloaded.warning)
+        XCTAssertEqual(reloaded.value.menuBarLighting.brightness, 0.90, accuracy: 0.001)
+        XCTAssertEqual(reloaded.value.lighting.brightness, 0.72, accuracy: 0.001)
 
         let rawSaved = try Data(contentsOf: prefsURL)
         let savedObject = try XCTUnwrap(JSONSerialization.jsonObject(with: rawSaved) as? [String: Any])

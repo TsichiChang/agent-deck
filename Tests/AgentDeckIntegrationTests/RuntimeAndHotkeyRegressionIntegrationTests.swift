@@ -1328,11 +1328,6 @@ private final class FakeCRSilentRouter: HostRouting {
         return .jumped(host: session.host.kind, detail: session.id)
     }
 
-    func jumpToT3Thread(threadId: String, environmentId: String?, fallbackWorkspacePath: String?, t3Enabled: Bool) async -> HostJumpOutcome {
-        jumpCount += 1
-        return .jumped(host: .t3, detail: threadId)
-    }
-
     func openNewSessionInHost(workspacePath: String, preferredHost: DeckHostKind, t3Enabled: Bool) async -> HostJumpOutcome {
         jumpCount += 1
         return .jumped(host: preferredHost, detail: workspacePath)

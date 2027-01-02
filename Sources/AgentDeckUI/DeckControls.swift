@@ -376,7 +376,7 @@ struct StatusLEDOrb: View {
     }
 }
 
-/// Miniature sculpted hardware keycap legend pill (e.g. A1, C1, ⌘1, ⌃⌥⌘Q).
+/// Miniature sculpted hardware keycap legend pill (e.g. A1, ⌘1, ⌃⌥⌘Q).
 struct KeycapBadge: View {
     @Environment(\.colorScheme) private var scheme
     let text: String

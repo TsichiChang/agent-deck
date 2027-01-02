@@ -103,7 +103,6 @@ struct TestAppLaunchConfig: Codable, Sendable {
         var sessionID: String?
         var hostKind: String?
         var workspacePath: String?
-        var prompt: String?
         var outcome: String?
         var detail: String?
         var turnGeneration: Int?
@@ -180,7 +179,6 @@ final class TestRequestRecorder: @unchecked Sendable {
         sessionID: String? = nil,
         hostKind: String? = nil,
         workspacePath: String? = nil,
-        prompt: String? = nil,
         outcome: String? = nil,
         detail: String? = nil,
         turnGeneration: Int? = nil,
@@ -194,7 +192,6 @@ final class TestRequestRecorder: @unchecked Sendable {
             sessionID: sessionID,
             hostKind: hostKind,
             workspacePath: workspacePath,
-            prompt: prompt,
             outcome: outcome,
             detail: detail,
             turnGeneration: turnGeneration,

@@ -185,7 +185,6 @@ struct L4RecordedRequest: Decodable, Equatable {
     var sessionID: String?
     var hostKind: String?
     var workspacePath: String?
-    var prompt: String?
     var outcome: String?
     var detail: String?
     var turnGeneration: Int?

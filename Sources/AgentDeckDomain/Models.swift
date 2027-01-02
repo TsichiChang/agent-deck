@@ -359,7 +359,7 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         guard !monitorDisconnected, !isOwnerProxy, isAlive, !isStale, reason != "exited" else { return false }
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
-        // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
+        // An owner proxy is backed only by its workers; monitoring is only available while the root owner itself is alive.
         return (root.sessionId == id || host.ownerThreadGroupKey == id)
             && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
     }

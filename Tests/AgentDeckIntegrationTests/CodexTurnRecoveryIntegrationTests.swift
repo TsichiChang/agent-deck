@@ -343,7 +343,6 @@ final class CodexTurnRecoveryIntegrationTests: XCTestCase {
         XCTAssertEqual(store.selection?.state, .working)
         XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
         XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
-        XCTAssertTrue(router.jumpedT3ThreadIDs.isEmpty)
         XCTAssertTrue(router.openedWorkspaces.isEmpty)
     }
 

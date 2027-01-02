@@ -103,15 +103,6 @@ public enum HotkeyBindOutcome: Equatable, Sendable {
     case rejected(HotkeyConflictKind)
 }
 
-/// Summary of active configured global hotkey bindings.
-public struct HotkeyBindingSummary: Equatable, Sendable {
-    public let configuredCount: Int
-
-    public init(preferences: DeckPreferences, isT3Enabled: Bool) {
-        configuredCount = preferences.configuredShortcuts(includeT3: isT3Enabled).count
-    }
-}
-
 /// Unified platform port owned by `HotkeyCenter` covering:
 /// 1. Global Carbon hotkey registration & press dispatch (`RegisterEventHotKey`, zero-TCC)
 /// 2. Reading macOS system symbolic hotkey conflicts (`CopySymbolicHotKeys`)
@@ -472,8 +463,8 @@ public final class HotkeyCenter: ObservableObject {
         return rejection.message
     }
 
-    public var bindingSummary: HotkeyBindingSummary {
-        HotkeyBindingSummary(preferences: store.preferences, isT3Enabled: store.isT3Enabled)
+    public var configuredBindingCount: Int {
+        store.preferences.configuredShortcuts(includeT3: store.isT3Enabled).count
     }
 
     public func noticeMessage(
@@ -603,7 +594,7 @@ public final class HotkeyCenter: ObservableObject {
         }
 
         guard restoreRegistrations, wasSuspended else { return }
-        let existingIssues = issuesToRestoreAfterRecording
+        let existingIssues = issuesByTarget
         sync()
         if !existingIssues.isEmpty {
             var merged = issuesByTarget
@@ -612,10 +603,6 @@ public final class HotkeyCenter: ObservableObject {
             }
             issuesByTarget = merged
         }
-    }
-
-    private var issuesToRestoreAfterRecording: [DeckHotkeyTarget: HotkeyConflictKind] {
-        issuesByTarget
     }
 
     private func handleRecordedKeyEvent(
@@ -644,7 +631,7 @@ public final class HotkeyCenter: ObservableObject {
 
     private func commitRecordedShortcut(_ shortcut: HotkeyShortcut?, for target: DeckHotkeyTarget) {
         let onCommit = activeRecordingCommitHandler
-        let previousOtherIssues = issuesToRestoreAfterRecording.filter { $0.key != target }
+        let previousOtherIssues = issuesByTarget.filter { $0.key != target }
 
         tearDownRecordingSession(restoreRegistrations: false)
 
@@ -903,7 +890,6 @@ public final class HotkeyCenter: ObservableObject {
     }
 
     private func updateSummaryMessage() {
-        let summary = bindingSummary
         let failure = registrationFailures.values.first?.message
         if store.feedbackBannerSlice.hotkeyRegistrationFailure != failure {
             store.feedbackBannerSlice.hotkeyRegistrationFailure = failure
@@ -913,7 +899,7 @@ public final class HotkeyCenter: ObservableObject {
         } else {
             store.hotkeyMessage = Self.statusMessage(
                 globalHotkeysEnabled: store.preferences.globalHotkeys,
-                configuredBindingCount: summary.configuredCount,
+                configuredBindingCount: configuredBindingCount,
                 activeCount: activeTargetsByToken.count
             )
         }

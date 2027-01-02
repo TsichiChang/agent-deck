@@ -361,6 +361,29 @@ final class SettingsSearchAndPreferencesUnitTests: XCTestCase {
         changedMacTopLight.menuBarLighting.brightness = 0.2
         XCTAssertFalse(profile.matches(changedMacTopLight))
 
+        // Applying a legacy-decoded DeckProfile restores colors, ambientEnabled, keyboard lighting,
+        // and menuBarLighting cleanly via the public PreferenceStoring seam.
+        var diverged = decoded
+        diverged.colors[DeckState.working.rawValue] = "000000"
+        diverged.colors[DeckState.waitingInput.rawValue] = "FFFFFF"
+        diverged.ambientEnabled = false
+        diverged.lighting.brightness = 0.2
+        diverged.lighting.keyMatrixEnabled = false
+        diverged.lighting.keyMatrixBackgroundColor = "ABCDEF"
+        diverged.menuBarLighting.brightness = 0.25
+        XCTAssertFalse(profile.matches(diverged))
+
+        let prefStore = InMemoryPreferenceStore(initial: diverged)
+        let applied = try prefStore.apply(.applyProfile(profile.id), to: diverged)
+        XCTAssertEqual(applied.colors[DeckState.working.rawValue], "112233")
+        XCTAssertEqual(applied.colors[DeckState.waitingInput.rawValue], "445566")
+        XCTAssertTrue(applied.ambientEnabled)
+        XCTAssertEqual(applied.lighting.brightness, 0.65, accuracy: 0.001)
+        XCTAssertTrue(applied.lighting.keyMatrixEnabled)
+        XCTAssertEqual(applied.lighting.keyMatrixBackgroundColor, "101828")
+        XCTAssertEqual(applied.menuBarLighting.brightness, 0.85, accuracy: 0.001)
+        XCTAssertTrue(profile.matches(applied))
+
         // Re-encoding strips retired command keys everywhere.
         let reencoded = try JSONEncoder().encode(decoded)
         let root = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])

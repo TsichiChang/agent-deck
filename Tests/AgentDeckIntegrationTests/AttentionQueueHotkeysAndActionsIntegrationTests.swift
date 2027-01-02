@@ -1064,30 +1064,6 @@ final class AttentionQueueHotkeysAndActionsIntegrationTests: XCTestCase {
     }
 }
 
-private final class RecordingT3JumpRouter: HostRouting, @unchecked Sendable {
-    struct T3Jump: Equatable, Sendable {
-        let threadId: String
-        let environmentId: String?
-        let fallbackWorkspacePath: String?
-    }
-    private let lock = NSLock()
-    private var recordedT3Jumps: [T3Jump] = []
-    var t3Jumps: [T3Jump] { lock.withLock { recordedT3Jumps } }
-
-    @MainActor func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
-        .jumped(host: session.host.kind, detail: session.id)
-    }
-
-    @MainActor func jumpToT3Thread(threadId: String, environmentId: String?, fallbackWorkspacePath: String?, t3Enabled: Bool) async -> HostJumpOutcome {
-        lock.withLock { recordedT3Jumps.append(T3Jump(threadId: threadId, environmentId: environmentId, fallbackWorkspacePath: fallbackWorkspacePath)) }
-        return .jumped(host: .t3, detail: threadId)
-    }
-
-    @MainActor func openNewSessionInHost(workspacePath: String, preferredHost: DeckHostKind, t3Enabled: Bool) async -> HostJumpOutcome {
-        .jumped(host: preferredHost, detail: workspacePath)
-    }
-}
-
 private final class LockedClosureQueue<Arg>: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [@Sendable (Arg) -> Void] = []
