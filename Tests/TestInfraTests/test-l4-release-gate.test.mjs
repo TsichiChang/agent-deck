@@ -95,10 +95,9 @@ function makeRunReport({
   }
 }
 
-const ALL_4_P0_PASSING = [
+const ALL_3_P0_PASSING = [
   makeCase({ container: 'FirstLaunchOnboardingUITests', name: 'testFirstLaunchSkipWelcomeAndPerformDashboardOperation' }),
   makeCase({ container: 'QuickSwitcherKeyboardUITests', name: 'testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn' }),
-  makeCase({ container: 'DraftsAndSendUITests', name: 'testCrossSessionDraftPreservationCancelAndRapidDoubleConfirmProducesSingleDelivery' }),
   makeCase({ container: 'SettingsModifyRestartUITests', name: 'testSettingsSearchModifyAndPersistAcrossRestart' }),
 ]
 
@@ -110,13 +109,12 @@ const SAMPLE_ENV = {
   repeatRuns: 1,
 }
 
-test('separates exact 4 mandatory P0 workflows from 2 non-mandatory P1 workflows; P1 failure/omission never blocks P0 gate', () => {
+test('separates exact 3 mandatory P0 workflows from 2 non-mandatory P1 workflows; P1 failure/omission never blocks P0 gate', () => {
   assert.deepEqual(
     REQUIRED_P0_WORKFLOWS.map(w => w.container),
     [
       'FirstLaunchOnboardingUITests',
       'QuickSwitcherKeyboardUITests',
-      'DraftsAndSendUITests',
       'SettingsModifyRestartUITests',
     ],
   )
@@ -139,22 +137,23 @@ test('separates exact 4 mandatory P0 workflows from 2 non-mandatory P1 workflows
     false,
   )
 
-  // 1. All 4 P0 passed, P1 completely omitted -> canPassReleaseGate = true
+  // 1. All 3 P0 passed, P1 completely omitted -> canPassReleaseGate = true
   const p1Omitted = evaluateL4ReleaseGate({
-    runs: [makeRunReport({ cases: ALL_4_P0_PASSING })],
+    runs: [makeRunReport({ cases: ALL_3_P0_PASSING })],
     environment: SAMPLE_ENV,
   })
   assert.equal(p1Omitted.canPassReleaseGate, true)
   assert.equal(p1Omitted.overallStatus, 'passed')
-  assert.equal(p1Omitted.requiredP0Workflows.length, 4)
+  assert.equal(p1Omitted.requiredP0Workflows.length, 3)
   assert.equal(p1Omitted.requiredP0Workflows.every(w => w.status === 'passed'), true)
+  assert.equal('windowSwitchingAndSend' in p1Omitted.environmentProbe.capabilities, false)
   assert.equal(p1Omitted.optionalP1Workflows.length, 2)
   assert.equal(p1Omitted.optionalP1Workflows.every(w => w.status === 'not_run' && w.mandatory === false), true)
   assert.equal(p1Omitted.fallback.personalMacPersistentRunnerRequired, false)
 
-  // 2. All 4 P0 passed, BOTH P1 workflows failed -> STILL passes P0 release gate!
+  // 2. All 3 P0 passed, BOTH P1 workflows failed -> STILL passes P0 release gate!
   const p1FailedRun = {
-    ...makeRunReport({ cases: ALL_4_P0_PASSING }),
+    ...makeRunReport({ cases: ALL_3_P0_PASSING }),
     p1Report: {
       overallStatus: 'failed',
       suites: [{ id: 'xcuitest:AgentDeckUITests', status: 'failed', xcresultPaths: ['.build/test-results/xcresults/p1.xcresult'] }],
@@ -188,9 +187,9 @@ test('separates exact 4 mandatory P0 workflows from 2 non-mandatory P1 workflows
 })
 
 test('missing, failed, flaky, skipped, or environment_error P0 ALWAYS blocks release gate', () => {
-  // Missing 1 P0 workflow (only 3 of 4 present)
+  // Missing 1 P0 workflow (only 2 of 3 present)
   const missingP0 = evaluateL4ReleaseGate({
-    runs: [makeRunReport({ cases: ALL_4_P0_PASSING.slice(0, 3) })],
+    runs: [makeRunReport({ cases: ALL_3_P0_PASSING.slice(0, 2) })],
     environment: SAMPLE_ENV,
   })
   assert.equal(missingP0.canPassReleaseGate, false)
@@ -202,7 +201,7 @@ test('missing, failed, flaky, skipped, or environment_error P0 ALWAYS blocks rel
 
   // Flaky P0 workflow (UI timeout retried once and passed) -> blocks release gate!
   const flakyCases = [
-    ...ALL_4_P0_PASSING.slice(0, 1),
+    ...ALL_3_P0_PASSING.slice(0, 1),
     makeCase({
       container: 'QuickSwitcherKeyboardUITests',
       name: 'testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn',
@@ -216,7 +215,7 @@ test('missing, failed, flaky, skipped, or environment_error P0 ALWAYS blocks rel
         { attempt: 2, status: 'passed', failureKind: null, step: 'retry-2' },
       ],
     }),
-    ...ALL_4_P0_PASSING.slice(2),
+    ...ALL_3_P0_PASSING.slice(2),
   ]
   const flakyGate = evaluateL4ReleaseGate({
     runs: [makeRunReport({ cases: flakyCases })],
@@ -231,17 +230,16 @@ test('missing, failed, flaky, skipped, or environment_error P0 ALWAYS blocks rel
 
   // Business assertion failure -> failed (separate from flaky & environment_error)
   const failedCases = [
-    ...ALL_4_P0_PASSING.slice(0, 2),
+    ...ALL_3_P0_PASSING.slice(0, 2),
     makeCase({
-      container: 'DraftsAndSendUITests',
-      name: 'testCrossSessionDraftPreservationCancelAndRapidDoubleConfirmProducesSingleDelivery',
+      container: 'SettingsModifyRestartUITests',
+      name: 'testSettingsSearchModifyAndPersistAcrossRestart',
       status: 'failed',
       failureKind: 'assertion',
-      step: 'verify-dedup-delivery-count',
+      step: 'verify-persisted-setting-after-restart',
       expected: '1',
       actual: '2',
     }),
-    ...ALL_4_P0_PASSING.slice(3),
   ]
   const failedGate = evaluateL4ReleaseGate({
     runs: [makeRunReport({ cases: failedCases })],
@@ -250,14 +248,14 @@ test('missing, failed, flaky, skipped, or environment_error P0 ALWAYS blocks rel
   assert.equal(failedGate.canPassReleaseGate, false)
   assert.equal(failedGate.overallStatus, 'failed')
   assert.equal(failedGate.failures.length, 1)
-  assert.equal(failedGate.failures[0].step, 'verify-dedup-delivery-count')
+  assert.equal(failedGate.failures[0].step, 'verify-persisted-setting-after-restart')
   assert.equal(failedGate.failures[0].expected, '1')
   assert.equal(failedGate.failures[0].actual, '2')
   assert.equal(failedGate.environmentErrors.length, 0)
 
   // Skipped P0 -> blocks release gate
   const skippedCases = [
-    ...ALL_4_P0_PASSING.slice(0, 3),
+    ...ALL_3_P0_PASSING.slice(0, 2),
     makeCase({
       container: 'SettingsModifyRestartUITests',
       name: 'testSettingsSearchModifyAndPersistAcrossRestart',
@@ -290,7 +288,7 @@ test('missing, failed, flaky, skipped, or environment_error P0 ALWAYS blocks rel
 })
 
 test('repeat-run stability aggregation tracks per-run results and blocks gate if any repeat run is flaky or env-blocked', () => {
-  const casesWithXcresult = xcresultPath => ALL_4_P0_PASSING.map(c => ({
+  const casesWithXcresult = xcresultPath => ALL_3_P0_PASSING.map(c => ({
     ...c,
     xcresultPath,
     attempts: c.attempts.map(a => ({ ...a, xcresultPath })),
@@ -314,7 +312,7 @@ test('repeat-run stability aggregation tracks per-run results and blocks gate if
 
   // Run 1 passes, Run 2 has a flaky P0, Run 3 passes -> blocks gate & recommends dedicated-mac fallback on github-hosted
   const flakyRun2Cases = [
-    ...ALL_4_P0_PASSING.slice(0, 1),
+    ...ALL_3_P0_PASSING.slice(0, 1),
     makeCase({
       container: 'QuickSwitcherKeyboardUITests',
       name: 'testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn',
@@ -323,13 +321,13 @@ test('repeat-run stability aggregation tracks per-run results and blocks gate if
       step: 'press-return-retry',
       sanitizedLog: 'UI_TIMEOUT at /Users/alice-secret/private ghp_abcdef1234567890abcdef123456',
     }),
-    ...ALL_4_P0_PASSING.slice(2),
+    ...ALL_3_P0_PASSING.slice(2),
   ]
   const unstableReport = evaluateL4ReleaseGate({
     runs: [
-      makeRunReport({ cases: ALL_4_P0_PASSING, runIndex: 1 }),
+      makeRunReport({ cases: ALL_3_P0_PASSING, runIndex: 1 }),
       makeRunReport({ cases: flakyRun2Cases, runIndex: 2 }),
-      makeRunReport({ cases: ALL_4_P0_PASSING, runIndex: 3 }),
+      makeRunReport({ cases: ALL_3_P0_PASSING, runIndex: 3 }),
     ],
     environment: { ...SAMPLE_ENV, runnerKind: 'github-hosted', repeatRuns: 3 },
   })
@@ -352,6 +350,7 @@ test('repeat-run stability aggregation tracks per-run results and blocks gate if
   const html = renderL4ReleaseGateHtml(unstableReport)
   assert.equal(html.includes('/Users/alice-secret'), false)
   assert.equal(html.includes('ghp_abcdef1234567890abcdef123456'), false)
+  assert.match(html, /Required P0 Release Gates \(3\)/)
   assert.match(html, /FirstLaunchOnboardingUITests/)
   assert.match(html, /MenuBarPopoverToDashboardUITests/)
   assert.match(html, /dedicated-mac/)
@@ -359,6 +358,7 @@ test('repeat-run stability aggregation tracks per-run results and blocks gate if
 
   const text = formatL4ReleaseGateText(unstableReport)
   assert.equal(text.includes('/Users/alice-secret'), false)
+  assert.match(text, /Required P0 Release Gates \(3\):/)
   assert.match(text, /canPassReleaseGate:\s*false/)
   assert.match(text, /dedicated-mac/)
 })
@@ -405,7 +405,6 @@ async function createFullL4Workspace(dir, { fakeXcodebuildBody, includeP1Files =
   const p0Fixtures = [
     ['FirstLaunchOnboardingUITests', 'testFirstLaunchSkipWelcomeAndPerformDashboardOperation'],
     ['QuickSwitcherKeyboardUITests', 'testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn'],
-    ['DraftsAndSendUITests', 'testCrossSessionDraftPreservationCancelAndRapidDoubleConfirmProducesSingleDelivery'],
     ['SettingsModifyRestartUITests', 'testSettingsSearchModifyAndPersistAcrossRestart'],
   ]
   const p1Fixtures = [
@@ -521,7 +520,7 @@ process.exit(anyFailed ? 1 : 0)
     commit: 'abc1234',
   })
 
-  // Even though MenuBarPopoverToDashboardUITests (P1 env probe) failed, ALL 4 P0 passed across 2 repeats!
+  // Even though MenuBarPopoverToDashboardUITests (P1 env probe) failed, ALL 3 P0 passed across 2 repeats!
   assert.equal(res.exitCode, 0)
   assert.equal(res.report.canPassReleaseGate, true)
   assert.equal(res.report.overallStatus, 'passed')
@@ -530,7 +529,7 @@ process.exit(anyFailed ? 1 : 0)
   assert.equal(res.report.environmentProbe.menuBarPopover.status, 'failed')
   assert.equal(res.report.optionalP1Workflows.find(w => w.container === 'LightingPresetRestoreUITests').status, 'not_run')
   assert.ok(res.report.artifacts.xcresultPaths.length >= 2)
-  assert.ok(res.report.artifacts.screenshots.length >= 4)
+  assert.ok(res.report.artifacts.screenshots.length >= 3)
 
   // Verify EVERY xcodebuild invocation enforced AGENTDECK_DISALLOW_REAL_MODELS=1
   const auditLines = (await readFile(envAuditPath, 'utf8')).trim().split('\n').map(l => JSON.parse(l))
@@ -768,13 +767,13 @@ for (const ident of selected) {
     suite: 'xcuitest:AgentDeckUITests', target: 'AgentDeckUITests', container, name, xcuitestIdentifier: ident,
     step: 'window-capture', path: shot, scope: 'test_window_only',
   }) + '\\n')
-  if (container === 'DraftsAndSendUITests') {
+  if (container === 'SettingsModifyRestartUITests') {
     anyFailed = true
     const issue = {
       type: 'case_issue', timestamp: new Date().toISOString(),
       suite: 'xcuitest:AgentDeckUITests', target: 'AgentDeckUITests', container, name, xcuitestIdentifier: ident,
       issueType: 'assertionFailure', isFailure: true,
-      compactDescription: '[step: confirm-dedup-send] XCTAssertEqual failed: ("2") is not equal to ("1")',
+      compactDescription: '[step: verify-persisted-setting-after-restart] XCTAssertEqual failed: ("2") is not equal to ("1")',
     }
     appendFileSync(eventsPath, JSON.stringify(issue) + '\\n')
     appendFileSync(eventsPath, JSON.stringify({
@@ -821,17 +820,17 @@ process.exit(anyFailed ? 1 : 0)
   assert.equal(parsed.overallStatus, 'failed')
   assert.equal(parsed.canPassReleaseGate, false)
   assert.equal(parsed.failures.length, 1)
-  assert.equal(parsed.failures[0].step, 'confirm-dedup-send')
+  assert.equal(parsed.failures[0].step, 'verify-persisted-setting-after-restart')
   assert.equal(parsed.failures[0].expected, '1')
   assert.equal(parsed.failures[0].actual, '2')
   assert.equal(parsed.flakyCases.length, 0)
   assert.equal(parsed.environmentErrors.length, 0)
 
   const counts = JSON.parse(await readFile(counterPath, 'utf8'))
-  const draftId = 'AgentDeckUITests/DraftsAndSendUITests/testCrossSessionDraftPreservationCancelAndRapidDoubleConfirmProducesSingleDelivery'
-  assert.equal(counts[draftId], 1, 'Business assertion failure must NEVER be retried')
+  const settingsId = 'AgentDeckUITests/SettingsModifyRestartUITests/testSettingsSearchModifyAndPersistAcrossRestart'
+  assert.equal(counts[settingsId], 1, 'Business assertion failure must NEVER be retried')
 
-  // Verify CLI exit code 0 (all 4 P0 pass) and exit code 5 (environment_error)
+  // Verify CLI exit code 0 (all 3 P0 pass) and exit code 5 (environment_error)
   const passXcodebuild = await createFullL4Workspace(dir, {
     includeP1Files: false,
     fakeXcodebuildBody: `
@@ -951,6 +950,8 @@ test('.github/workflows/l4-ui-automation.yml defines reusable GitHub-hosted maco
   assert.match(yml, /AGENTDECK_DISALLOW_REAL_MODELS:\s*['"]?1['"]?/)
   assert.match(yml, /scripts\/testing\/run-l4-release-gate\.mjs/)
   assert.match(yml, /--max-ui-retries\s+1/)
+  assert.match(yml, /all 3 required P0 workflows stable/)
+  assert.doesNotMatch(yml, /all 4 (?:mandatory|required) P0/)
 
   // P1 probes configurable and NOT promoted to mandatory by default
   assert.match(yml, /probe_menubar:/)

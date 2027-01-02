@@ -8,52 +8,6 @@ public enum DeckWindowLayout {
     public static let minimumContentSize = NSSize(width: 900, height: 620)
 }
 
-// Observable UI state also works with standalone Command Line Tools SDKs without SwiftUI macros.
-@MainActor
-package final class DeckViewState: ObservableObject {
-    enum DraftTarget: Hashable {
-        case session(String)
-        case newSession(UUID)
-    }
-
-    @Published private var drafts: [DraftTarget: String] = [:]
-    @Published package var newMode = false
-    @Published package var newProject: UUID?
-    @Published package var isHostActionDeckExpanded = false
-
-    package init() {}
-
-    // Capture the target at render time so late TextEditor updates stay with the old session.
-    func draft(for target: DraftTarget?) -> Binding<String> {
-        guard let target else { return .constant("") }
-        return Binding(
-            get: { self.drafts[target] ?? "" },
-            set: { self.drafts[target] = $0.isEmpty ? nil : $0 }
-        )
-    }
-
-    func clearMatchingDraft(for delivered: ActionIntent, sessions: [DeckSession]) {
-        switch delivered.target {
-        case .existing(let targetSessionID, _, let project):
-            for session in sessions where
-                session.host.kind == delivered.hostKind
-                && session.host.hostActionTargetID == targetSessionID
-                && session.project.id == project.id
-            {
-                let key = DraftTarget.session(session.id)
-                if drafts[key] == delivered.prompt {
-                    drafts.removeValue(forKey: key)
-                }
-            }
-        case .new(let project):
-            let key = DraftTarget.newSession(project.id)
-            if drafts[key] == delivered.prompt {
-                drafts.removeValue(forKey: key)
-            }
-        }
-    }
-}
-
 private struct DeckOnboardingContent<Content: View>: View {
     @ObservedObject var coordinator: OnboardingCoordinator
     @ViewBuilder let workspace: (Bool) -> Content
@@ -73,8 +27,6 @@ package struct DeckView: View {
     let store: DeckStore
     let onboarding: OnboardingCoordinator?
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
-    @ObservedObject private var commandGateSlice: CommandGateSlice
-    @ObservedObject var ui: DeckViewState
     @ObservedObject var visibility: DeckWindowVisibility
     @ObservedObject var permissions: DeckPermissionsMonitor
     let onOpenQuickSwitcher: () -> Void
@@ -84,7 +36,6 @@ package struct DeckView: View {
     @MainActor package init(
         store: DeckStore,
         onboarding: OnboardingCoordinator? = nil,
-        ui: DeckViewState? = nil,
         visibility: DeckWindowVisibility? = nil,
         permissions: DeckPermissionsMonitor? = nil,
         onOpenQuickSwitcher: @escaping () -> Void = {},
@@ -93,8 +44,6 @@ package struct DeckView: View {
         self.store = store
         self.onboarding = onboarding
         self.preferencesSlice = store.preferencesSlice
-        self.commandGateSlice = store.commandGateSlice
-        self.ui = ui ?? DeckViewState()
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
         self.visibility = visibility ?? DeckWindowVisibility()
         self.permissions = permissions ?? DeckPermissionsMonitor()
@@ -131,20 +80,6 @@ package struct DeckView: View {
         )
         .environment(\.deckWindowVisible, visibility.isVisible)
         .preferredColorScheme(appearance.colorScheme)
-        .sheet(item: Binding(get: { commandGateSlice.intent }, set: { if $0 == nil { store.cancelIntent() } })) { intent in
-            ConfirmationSheet(intent: intent, onCancel: { store.cancelIntent() }, onConfirm: { store.confirm(intent) })
-                .preferredColorScheme(appearance.colorScheme)
-        }
-        .onChange(of: preferencesSlice.isT3Enabled) { _, enabled in
-            if !enabled {
-                ui.newMode = false
-            }
-        }
-        .onChange(of: commandGateSlice.lastDeliveredAction?.id) { _, _ in
-            if let delivered = commandGateSlice.lastDeliveredAction {
-                ui.clearMatchingDraft(for: delivered, sessions: store.sessions)
-            }
-        }
     }
 
     private func workspace(monitorReady: Bool) -> some View {
@@ -157,8 +92,6 @@ package struct DeckView: View {
             ZStack(alignment: .bottom) {
                 DashboardView(
                     store: store,
-                    ui: ui,
-                    editCommands: {},
                     openWorkspacesSettings: { onOpenSettings(.workspaces) },
                     openHarnessesSettings: { onOpenSettings(.harnesses) },
                     onboarding: onboarding,
@@ -171,7 +104,6 @@ package struct DeckView: View {
                     feedbackBannerSlice: store.feedbackBannerSlice,
                     monitorStatusSlice: store.monitorStatusSlice,
                     onRetryJump: store.retryFailedJump,
-                    onRetryAction: store.retryFailedAction,
                     onDismissMessage: { store.message = nil }
                 )
             }
@@ -208,19 +140,13 @@ package struct DeckView: View {
             DeckTopBarTelemetry(
                 surface: store.dashboardSurface,
                 onSelectError: {
-                    if store.selectNextSession(matching: \.hasUnseenError) != nil {
-                        ui.newMode = false
-                    }
+                    _ = store.selectNextSession(matching: \.hasUnseenError)
                 },
                 onSelectPending: {
-                    if store.selectNextSession(matching: { $0.displayState == .waitingInput }) != nil {
-                        ui.newMode = false
-                    }
+                    _ = store.selectNextSession(matching: { $0.displayState == .waitingInput })
                 },
                 onSelectRunning: {
-                    if store.selectNextSession(matching: { $0.displayState == .working }) != nil {
-                        ui.newMode = false
-                    }
+                    _ = store.selectNextSession(matching: { $0.displayState == .working })
                 }
             )
 
@@ -450,7 +376,6 @@ private struct DeckToastOverlay: View {
     @ObservedObject var feedbackBannerSlice: FeedbackBannerSlice
     @ObservedObject var monitorStatusSlice: MonitorStatusSlice
     let onRetryJump: () -> Void
-    let onRetryAction: () -> Void
     let onDismissMessage: () -> Void
 
     var body: some View {
@@ -471,10 +396,6 @@ private struct DeckToastOverlay: View {
                             Spacer(minLength: 8)
                             if feedbackBannerSlice.retrySessionID != nil {
                                 Button("重试", action: onRetryJump)
-                                    .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-                                    .accessibilityIdentifier(DeckAccessibilityID.dashboardToastRetryButton)
-                            } else if feedbackBannerSlice.retryActionIntent != nil {
-                                Button("重试", action: onRetryAction)
                                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                                     .accessibilityIdentifier(DeckAccessibilityID.dashboardToastRetryButton)
                             }

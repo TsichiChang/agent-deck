@@ -482,13 +482,11 @@ final class SettingsWindowComponentTests: XCTestCase {
         XCTAssertEqual(summary.missingCount, 1, "Precondition: 1 missing permission must be active")
 
         let visibility = DeckWindowVisibility(isVisible: true)
-        let ui = DeckViewState()
         var deckOpenedPanes: [SettingsPane?] = []
 
         let deckHost = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: ui,
                 visibility: visibility,
                 permissions: permissions,
                 onOpenSettings: { pane in deckOpenedPanes.append(pane) }
@@ -666,7 +664,6 @@ final class SettingsWindowComponentTests: XCTestCase {
         let dashboard = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: DeckViewState(),
                 visibility: visibility,
                 permissions: permissions,
                 onOpenSettings: { controller.open(pane: $0) }

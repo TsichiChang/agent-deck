@@ -328,12 +328,11 @@ test('beta boundary regression check', (t) => {
     ],
   }, null, 2), 'utf8')
 
-  // Minimal valid L4 XCUITest project + all 4 P0 workflow declarations
+  // Minimal valid L4 XCUITest project + all 3 P0 workflow declarations
   await writeFile(join(dir, 'UITests/AgentDeckUITests.xcodeproj/project.pbxproj'), '// mini pbxproj\n', 'utf8')
   const p0Stubs = [
     ['FirstLaunchOnboardingUITests.swift', 'FirstLaunchOnboardingUITests', 'testFirstLaunch'],
     ['QuickSwitcherKeyboardUITests.swift', 'QuickSwitcherKeyboardUITests', 'testQuickSwitcher'],
-    ['DraftsAndSendUITests.swift', 'DraftsAndSendUITests', 'testDraftsAndSend'],
     ['SettingsModifyRestartUITests.swift', 'SettingsModifyRestartUITests', 'testSettingsRestart'],
   ]
   for (const [fileName, cls, fn] of p0Stubs) {
@@ -361,26 +360,25 @@ test('beta boundary regression check', (t) => {
   }
 }
 
-test('P0 interactive workflow checklist verifies all 4 P0 L4 workflows statically without launching L4 or real models', async t => {
+test('P0 interactive workflow checklist verifies all 3 P0 L4 workflows statically without launching L4 or real models', async t => {
   const realChecklist = await verifyP0InteractiveChecklist({ cwd: repoRoot })
 
   assert.equal(realChecklist.ok, true)
   assert.equal(realChecklist.status, 'passed')
-  assert.equal(realChecklist.total, 4)
-  assert.equal(realChecklist.covered, 4)
+  assert.equal(realChecklist.total, 3)
+  assert.equal(realChecklist.covered, 3)
   assert.equal(realChecklist.coveragePct, 100)
   // PR gate NEVER runs L4 desktop app or real models — passedInRun stays 0 with explicit not_run_in_pr status
   assert.equal(realChecklist.passedInRun, 0)
   assert.equal(realChecklist.executedInPr, false)
   assert.equal(realChecklist.desktopAppLaunched, false)
   assert.equal(realChecklist.realModelsInvoked, false)
-  assert.equal(CANONICAL_P0_L4_WORKFLOWS.length, 4)
+  assert.equal(CANONICAL_P0_L4_WORKFLOWS.length, 3)
 
   const workflowIds = realChecklist.workflows.map(w => w.id)
   assert.deepEqual(workflowIds, [
     'first-launch-onboarding',
     'quick-switcher-jump-retry',
-    'command-draft-confirm-cancel',
     'settings-modify-restart',
   ])
   for (const wf of realChecklist.workflows) {
@@ -395,20 +393,20 @@ test('P0 interactive workflow checklist verifies all 4 P0 L4 workflows staticall
   t.after(() => rm(dir, { recursive: true, force: true }))
   await cp(join(repoRoot, 'UITests/AgentDeckUITests.xcodeproj'), join(dir, 'UITests/AgentDeckUITests.xcodeproj'), { recursive: true })
   await cp(join(repoRoot, 'UITests/AgentDeckUITests'), join(dir, 'UITests/AgentDeckUITests'), { recursive: true })
-  await rm(join(dir, 'UITests/AgentDeckUITests/DraftsAndSendUITests.swift'))
+  await rm(join(dir, 'UITests/AgentDeckUITests/QuickSwitcherKeyboardUITests.swift'))
 
   const missingChecklist = await verifyP0InteractiveChecklist({ cwd: dir })
   assert.equal(missingChecklist.ok, false)
   assert.equal(missingChecklist.status, 'failed')
-  assert.equal(missingChecklist.total, 4)
-  assert.equal(missingChecklist.covered, 3)
-  assert.equal(missingChecklist.coveragePct, 75)
+  assert.equal(missingChecklist.total, 3)
+  assert.equal(missingChecklist.covered, 2)
+  assert.equal(missingChecklist.coveragePct, 66.67)
   assert.equal(missingChecklist.desktopAppLaunched, false)
   assert.ok(
     missingChecklist.failures.some(
-      f => f.code === 'p0_workflow_missing' && f.workflowId === 'command-draft-confirm-cancel',
+      f => f.code === 'p0_workflow_missing' && f.workflowId === 'quick-switcher-jump-retry',
     ),
-    'expected failure specifically naming missing command-draft-confirm-cancel P0 workflow',
+    'expected failure specifically naming missing quick-switcher-jump-retry P0 workflow',
   )
 })
 
@@ -522,8 +520,8 @@ test('clean PR gate passes all 5 coverage categories separately (covered vs pass
   assert.equal(cats.independentMonitoringEntries.covered, 2)
   assert.equal(cats.independentMonitoringEntries.passedInRun, 2)
   // 4. P0 interactive workflows (statically verified, NOT run in PR!)
-  assert.equal(cats.p0InteractiveWorkflows.total, 4)
-  assert.equal(cats.p0InteractiveWorkflows.covered, 4)
+  assert.equal(cats.p0InteractiveWorkflows.total, 3)
+  assert.equal(cats.p0InteractiveWorkflows.covered, 3)
   assert.equal(cats.p0InteractiveWorkflows.passedInRun, 0)
   assert.equal(cats.p0InteractiveWorkflows.executedInPr, false)
   assert.equal(cats.p0InteractiveWorkflows.desktopAppLaunched, false)

@@ -46,15 +46,6 @@ export const REQUIRED_P0_WORKFLOWS = Object.freeze([
     capabilities: Object.freeze(['keyboard_input_without_click', 'window_switching', 'screenshot']),
   }),
   Object.freeze({
-    id: 'drafts-and-send',
-    container: 'DraftsAndSendUITests',
-    title: 'Cross-session drafts, cancel, dedup confirm and fail retry',
-    priority: 'P0',
-    mandatory: true,
-    environmentProbe: false,
-    capabilities: Object.freeze(['keyboard_input', 'window_switching', 'screenshot']),
-  }),
-  Object.freeze({
     id: 'settings-modify-restart',
     container: 'SettingsModifyRestartUITests',
     title: 'Settings search, modify and restart persistence',
@@ -556,8 +547,8 @@ export function evaluateL4ReleaseGate({
     w => w.status === 'failed' || w.status === 'missing' || w.status === 'incomplete' || w.status === 'skipped',
   )
   const p0HasFlaky = requiredP0Workflows.some(w => w.status === 'flaky')
-  const all4P0Passed = normalizedRuns.length > 0
-    && requiredP0Workflows.length === 4
+  const allP0Passed = normalizedRuns.length > 0
+    && requiredP0Workflows.length === REQUIRED_P0_WORKFLOWS.length
     && requiredP0Workflows.every(w => w.status === 'passed' && w.stable === true)
     && failures.length === 0
     && flakyCases.length === 0
@@ -571,13 +562,13 @@ export function evaluateL4ReleaseGate({
     overallStatus = 'failed'
   } else if (p0HasFlaky) {
     overallStatus = 'flaky'
-  } else if (all4P0Passed) {
+  } else if (allP0Passed) {
     overallStatus = 'passed'
   } else {
     overallStatus = 'failed'
   }
 
-  const canPassReleaseGate = overallStatus === 'passed' && all4P0Passed
+  const canPassReleaseGate = overallStatus === 'passed' && allP0Passed
   const exitCode = overallStatus === 'passed'
     ? L4_GATE_EXIT_CODES.PASSED
     : overallStatus === 'environment_error'
@@ -599,7 +590,6 @@ export function evaluateL4ReleaseGate({
     capabilities: {
       cleanLaunchAndWindowActivation: requiredP0Workflows.find(w => w.id === 'first-launch-onboarding')?.status ?? 'missing',
       keyboardInputWithoutClick: requiredP0Workflows.find(w => w.id === 'quick-switcher-keyboard')?.status ?? 'missing',
-      windowSwitchingAndSend: requiredP0Workflows.find(w => w.id === 'drafts-and-send')?.status ?? 'missing',
       settingsRestartPersistence: requiredP0Workflows.find(w => w.id === 'settings-modify-restart')?.status ?? 'missing',
       menuBarPopover: menuBarProbe.status,
       windowScreenshots: allScreenshots.length > 0 ? 'captured' : 'none',
@@ -868,12 +858,12 @@ export function renderL4ReleaseGateHtml(report, options = {}) {
     <div class="card"><div class="muted">Model Isolation</div><strong>${escapeHtml(safe.isolation.disallowRealModelsEnv)}</strong></div>
   </div>
   ${fallbackHtml}
-  <h2>Required P0 Release Gates (4)</h2>
+  <h2>Required P0 Release Gates (${safe.requiredP0Workflows.length})</h2>
   <table>
     <thead><tr><th>Priority</th><th>Workflow</th><th>Status</th><th>Passed Runs</th><th>.xcresult</th><th>Window Screenshots</th></tr></thead>
     <tbody>${renderWorkflowRows(safe.requiredP0Workflows)}</tbody>
   </table>
-  <h2>Optional P1 &amp; Environment Probe Workflows (2 — Never Mandatory)</h2>
+  <h2>Optional P1 &amp; Environment Probe Workflows (${safe.optionalP1Workflows.length} — Never Mandatory)</h2>
   <table>
     <thead><tr><th>Priority</th><th>Workflow</th><th>Status</th><th>Passed Runs</th><th>.xcresult</th><th>Window Screenshots</th></tr></thead>
     <tbody>${renderWorkflowRows(safe.optionalP1Workflows)}</tbody>
@@ -901,12 +891,12 @@ export function formatL4ReleaseGateText(report, options = {}) {
     `repeatRuns: ${safe.stability.completedRepeats}/${safe.stability.requestedRepeats} (allRepeatsPassed=${safe.stability.allRepeatsPassed})`,
     `isolation: ${safe.isolation.disallowRealModelsEnv}, personalSessions=false, realModels=false`,
     '',
-    'Required P0 Release Gates (4):',
+    `Required P0 Release Gates (${safe.requiredP0Workflows.length}):`,
     ...safe.requiredP0Workflows.map(
       w => `  - [P0 REQUIRED] ${w.container}: ${w.status} (${w.counts.passedRuns}/${w.counts.totalRuns} runs)`,
     ),
     '',
-    'Optional P1 & Environment Probe Workflows (2, non-mandatory):',
+    `Optional P1 & Environment Probe Workflows (${safe.optionalP1Workflows.length}, non-mandatory):`,
     ...safe.optionalP1Workflows.map(
       w => `  - [P1 ${w.environmentProbe ? 'ENV PROBE' : 'OPTIONAL'}] ${w.container}: ${w.status} (${w.counts.passedRuns}/${w.counts.totalRuns} runs)`,
     ),

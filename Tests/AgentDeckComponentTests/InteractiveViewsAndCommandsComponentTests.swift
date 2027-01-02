@@ -94,7 +94,6 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             defaultProject: nil, hostResolver: resolver, readStateStore: InMemorySessionReadStateStore()
         )
 
-        let ui = DeckViewState()
         let visibility = DeckWindowVisibility(isVisible: true)
         let permissions = DeckPermissionsMonitor(
             initialSnapshot: DeckPermissionSnapshot(accessibility: .denied, notifications: .notDetermined),
@@ -110,7 +109,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         store.registerSurface(popoverInteraction)
         let switcherModel = QuickSwitcherModel(store: store)
 
-        let deckHost = OffscreenViewHost(rootView: DeckView(store: store, ui: ui, visibility: visibility, permissions: permissions))
+        let deckHost = OffscreenViewHost(rootView: DeckView(store: store, visibility: visibility, permissions: permissions))
         defer { deckHost.teardown() }
 
         store.ingestSnapshot(MonitorSnapshot(
@@ -139,10 +138,9 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             XCTAssertEqual(store.selectedID, enabled ? "t3:t3-codex:ui-2" : "codex:ui-2")
         }
 
-        let dashHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
+        let dashHost = OffscreenViewHost(rootView: DashboardView(store: store))
         defer { dashHost.teardown() }
-        ui.newMode = true; dashHost.pumpLayout()
-        ui.newMode = false; dashHost.pumpLayout()
+        dashHost.pumpLayout()
 
         let lightingHost = OffscreenViewHost(rootView: Made90LightingEditor(store: store))
         defer { lightingHost.teardown() }
@@ -202,9 +200,8 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
             persistence: InMemoryPreferenceStore(initial: prefs),
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
         )
-        let ui = DeckViewState()
         let size = NSSize(width: 960, height: 640)
-        let liveHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}).environment(\.deckWindowVisible, false), size: size)
+        let liveHost = OffscreenViewHost(rootView: DashboardView(store: store).environment(\.deckWindowVisible, false), size: size)
         defer { liveHost.teardown() }
 
         let before = liveHost.renderSnapshotData()
@@ -216,7 +213,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         ))
 
         let afterLive = liveHost.renderSnapshotData()
-        let freshHost = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}).environment(\.deckWindowVisible, false), size: size)
+        let freshHost = OffscreenViewHost(rootView: DashboardView(store: store).environment(\.deckWindowVisible, false), size: size)
         defer { freshHost.teardown() }
         let expectedFresh = freshHost.renderSnapshotData()
 
@@ -835,27 +832,7 @@ final class InteractiveViewsAndCommandsComponentTests: XCTestCase {
         XCTAssertEqual(backend.totalActiveCount, 0)
     }
 
-    // MARK: - 3. Command Targets, Confirmation Sheets & Command Settings Editing (10 tests)
-
-    func testDashboardCommandRejectsTheOldButtonAfterSelectionFallsBack() throws {
-        let dir = try makeTempDir(prefix: "dashboard-missing-target")
-        let performer = RecordingHostActionPerformer()
-        let store = commandStore(in: dir, performer: performer)
-        let ui = DeckViewState()
-        ui.isHostActionDeckExpanded = true
-        let dashboard = OffscreenViewHost(rootView: DashboardView(store: store, ui: ui, editCommands: {}))
-        defer { dashboard.teardown() }
-        XCTAssertEqual(store.selection?.id, "t3:thread-A")
-        let oldButton = try XCTUnwrap(dashboard.findControl(exactLabel: "快捷命令 C1：代码审查", role: .button))
-        store.ingestSnapshot(MonitorSnapshot(capturedAt: "2026-12-25T12:11:00.000Z", sessions: [
-            DashboardHostTestHelpers.aggregate(id: "codex:beta", harness: TestHarnessFixtures.codex, state: .working, cwd: dir.path, title: "Beta")
-        ]))
-        XCTAssertEqual(store.selection?.id, "t3:thread-B")
-        XCTAssertTrue(oldButton.accessibilityPerformPress())
-        XCTAssertNil(store.intent)
-        XCTAssertEqual(store.selection?.id, "t3:thread-B")
-        XCTAssertTrue(performer.snapshotPerformedIntents().isEmpty)
-    }
+    // MARK: - 3. Command Targets, Confirmation Sheets & Command Settings Editing
 
     func testMenuCommandDoesNotFallBackToSelectedSessionWhenItsTargetDisappears() throws {
         let dir = try makeTempDir(prefix: "command-missing-target")

@@ -1520,7 +1520,6 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
             defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
         )
 
-        let ui = DeckViewState()
         let visibility = DeckWindowVisibility(isVisible: true)
         let permissions = DeckPermissionsMonitor(
             initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),
@@ -1533,8 +1532,8 @@ final class DeckStoreWorkflowIntegrationTests: XCTestCase {
         let updater = AppUpdater.live(onTerminateForInstall: {})
         let popoverInteraction = PopoverInteractionModel()
 
-        _ = DeckView(store: store, ui: ui, visibility: visibility, permissions: permissions)
-        _ = DashboardView(store: store, ui: ui, editCommands: {})
+        _ = DeckView(store: store, visibility: visibility, permissions: permissions)
+        _ = DashboardView(store: store)
         _ = Made90LightingEditor(store: store)
         _ = MenuBarPopoverView(
             store: store, visibility: visibility, permissions: permissions,

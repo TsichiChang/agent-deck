@@ -303,9 +303,8 @@ final class MenuBarPopoverToDashboardSeamTests: XCTestCase {
 
         // Dashboard card & inspector leaf IDs reflect exact canonical selection (Twin B).
         store.selectSession(sameTitleBID, acknowledge: false)
-        let ui = DeckViewState()
         let dashboardHost = OffscreenViewHost(
-            rootView: DashboardView(store: store, ui: ui, editCommands: {}),
+            rootView: DashboardView(store: store),
             size: DeckWindowLayout.defaultContentSize
         )
         defer { dashboardHost.teardown() }
@@ -461,8 +460,6 @@ final class MenuBarPopoverToDashboardSeamTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(store.sessions.first(where: { $0.id == untouchedPendingID })).hasUnseenFinished)
         XCTAssertFalse(try XCTUnwrap(store.sessions.first(where: { $0.id == untouchedReadID })).hasUnseenFinished)
 
-        let ui = DeckViewState()
-        ui.newMode = true
         var plainOpenDashboardCount = 0
         var inspectedSessionIDs: [String] = []
 
@@ -479,7 +476,6 @@ final class MenuBarPopoverToDashboardSeamTests: XCTestCase {
                 inspectSession: { target in
                     inspectedSessionIDs.append(target.id)
                     store.selectSession(target.id, acknowledge: false)
-                    ui.newMode = false
                 },
                 prepareCommand: { _, _ in },
                 openSettings: { _, _ in },
@@ -519,11 +515,10 @@ final class MenuBarPopoverToDashboardSeamTests: XCTestCase {
         XCTAssertEqual(inspectedSessionIDs, [sameTitleBID], "Popover -> Dashboard must route exact canonical Twin B ID")
         XCTAssertEqual(plainOpenDashboardCount, 0)
         XCTAssertEqual(store.selectedID, sameTitleBID)
-        XCTAssertFalse(ui.newMode)
 
         // Render Dashboard offscreen and verify Twin B card + Inspector details.
         let dashboardHost = OffscreenViewHost(
-            rootView: DashboardView(store: store, ui: ui, editCommands: {}),
+            rootView: DashboardView(store: store),
             size: DeckWindowLayout.defaultContentSize
         )
         defer { dashboardHost.teardown() }

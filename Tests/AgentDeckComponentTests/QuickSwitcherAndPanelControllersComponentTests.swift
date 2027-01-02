@@ -602,7 +602,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
 
         let customSurface = DashboardSurfaceModel()
         customSurface.render(board: SessionStateEngine.boardState(from: syntheticSnapshot), snapshot: syntheticSnapshot)
-        let dashboardView = DashboardView(store: emptyPrefsStore, surface: customSurface, ui: DeckViewState(), editCommands: {})
+        let dashboardView = DashboardView(store: emptyPrefsStore, surface: customSurface)
 
         let resolvedSelected = try XCTUnwrap(dashboardView.selectedItem)
         XCTAssertEqual(resolvedSelected.id, "claude:synthetic")
