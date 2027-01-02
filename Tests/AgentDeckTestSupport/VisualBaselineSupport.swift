@@ -437,7 +437,10 @@ package enum VisualImageCodec {
                         diffBytes[outIdx + 3] = 255
                     } else {
                         // Dimmed grayscale context of unchanged baseline pixel
-                        let lum = UInt8((Int(base.bytes[bIdx]) * 77 + Int(base.bytes[bIdx + 1]) * 150 + Int(base.bytes[bIdx + 2]) * 29) >> 8)
+                        let rWeight: Int = Int(base.bytes[bIdx]) * 77
+                        let gWeight: Int = Int(base.bytes[bIdx + 1]) * 150
+                        let bWeight: Int = Int(base.bytes[bIdx + 2]) * 29
+                        let lum = UInt8((rWeight + gWeight + bWeight) >> 8)
                         let dimmed = UInt8(min(255, (Int(lum) / 2) + 28))
                         diffBytes[outIdx] = dimmed
                         diffBytes[outIdx + 1] = dimmed
