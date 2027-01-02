@@ -10,6 +10,7 @@ import {
   createConfirmedDefectRecord,
   extractHandoffRecordsFromComments,
   mergeDefectLedger,
+  parsePaginatedGhJson,
   verifyCandidateManifestIntegrity,
 } from './github-release-acceptance.mjs'
 
@@ -989,7 +990,7 @@ function appendGithubSummary(lines) {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n', 'utf8')
 }
 
-function fetchWorkflowRunApprovalsViaGh({ runId, repo = null, ghBin = 'gh' }) {
+export function fetchWorkflowRunApprovalsViaGh({ runId, repo = null, ghBin = 'gh' }) {
   if (!runId) {
     throw new Error('Cannot fetch GitHub deployment approvals without a workflow run ID.')
   }
@@ -997,16 +998,13 @@ function fetchWorkflowRunApprovalsViaGh({ runId, repo = null, ghBin = 'gh' }) {
   const apiPath = targetRepo
     ? `repos/${targetRepo}/actions/runs/${runId}/approvals`
     : `repos/{owner}/{repo}/actions/runs/${runId}/approvals`
-  const res = spawnSync(ghBin, ['api', '--paginate', apiPath], { encoding: 'utf8' })
+  const res = spawnSync(ghBin, ['api', '--paginate', '--slurp', apiPath], { encoding: 'utf8' })
   if (res.status !== 0) {
     throw new Error(
       `Failed to fetch GitHub workflow run approvals via gh api (${res.status}): ${(res.stderr || res.stdout || '').trim()}`,
     )
   }
-  const stdout = (res.stdout || '').trim()
-  if (!stdout) return []
-  const parsed = JSON.parse(stdout)
-  return Array.isArray(parsed) ? parsed : []
+  return parsePaginatedGhJson(res.stdout)
 }
 
 function fetchIssueCommentsViaGh({ issueNumber, repo = null, ghBin = 'gh' }) {
@@ -1015,16 +1013,13 @@ function fetchIssueCommentsViaGh({ issueNumber, repo = null, ghBin = 'gh' }) {
   const apiPath = targetRepo
     ? `repos/${targetRepo}/issues/${issueNumber}/comments`
     : `repos/{owner}/{repo}/issues/${issueNumber}/comments`
-  const res = spawnSync(ghBin, ['api', '--paginate', apiPath], { encoding: 'utf8' })
+  const res = spawnSync(ghBin, ['api', '--paginate', '--slurp', apiPath], { encoding: 'utf8' })
   if (res.status !== 0) {
     throw new Error(
       `Failed to fetch handoff issue #${issueNumber} comments via gh api (${res.status}): ${(res.stderr || res.stdout || '').trim()}`,
     )
   }
-  const stdout = (res.stdout || '').trim()
-  if (!stdout) return []
-  const parsed = JSON.parse(stdout)
-  return Array.isArray(parsed) ? parsed : []
+  return parsePaginatedGhJson(res.stdout)
 }
 
 function printCliHelp() {

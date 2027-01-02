@@ -348,6 +348,42 @@ function activationPolicyToApplicationType(policy) {
   return null
 }
 
+function parseJxaJsonOutput(stdout, stderr) {
+  const candidates = []
+  const out = String(stdout ?? '').trim()
+  const err = String(stderr ?? '').trim()
+  if (out) candidates.push(out)
+  if (err) candidates.push(err)
+
+  for (const text of candidates) {
+    try {
+      return { ok: true, value: JSON.parse(text), error: null }
+    } catch {
+      // Fall through to line-by-line scan in case macOS frameworks emitted warning lines to stderr.
+    }
+  }
+
+  for (const text of candidates) {
+    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i]
+      if (!line.startsWith('{') && !line.startsWith('[')) continue
+      try {
+        return { ok: true, value: JSON.parse(line), error: null }
+      } catch {
+        // Keep scanning upward for the JSON payload line.
+      }
+    }
+  }
+
+  const rawSample = (err || out || '').slice(0, 200)
+  return {
+    ok: false,
+    value: null,
+    error: rawSample ? `Failed to parse CGWindowList output: ${rawSample}` : 'Empty CGWindowList output',
+  }
+}
+
 export async function inspectLiveAppUI({ pid, appPath, exec }) {
   const cleanEnv = buildIsolatedAppEnv(process.env)
   const lsRes = exec('/usr/bin/lsappinfo', ['info', '-only', 'pid,bundlepath,name,ApplicationType', '-app', String(pid)], {
@@ -395,18 +431,16 @@ console.log(JSON.stringify({ windows: owned, app: appInfo }));
   if (cgRes.error || cgRes.status !== 0) {
     cgError = cgRes.error?.message || cgText || `osascript exit ${cgRes.status}`
   } else {
-    try {
-      const parsed = JSON.parse(cgText)
-      if (Array.isArray(parsed)) {
-        ownedWindows = parsed
-      } else if (parsed && typeof parsed === 'object' && Array.isArray(parsed.windows)) {
-        ownedWindows = parsed.windows
-        jxaApp = parsed.app && typeof parsed.app === 'object' ? parsed.app : null
-      } else {
-        cgError = 'Unexpected CGWindowList output shape'
-      }
-    } catch (error) {
-      cgError = `Failed to parse CGWindowList output: ${error.message}`
+    const parsedRes = parseJxaJsonOutput(cgRes.stdout, cgRes.stderr)
+    if (!parsedRes.ok) {
+      cgError = parsedRes.error
+    } else if (Array.isArray(parsedRes.value)) {
+      ownedWindows = parsedRes.value
+    } else if (parsedRes.value && typeof parsedRes.value === 'object' && Array.isArray(parsedRes.value.windows)) {
+      ownedWindows = parsedRes.value.windows
+      jxaApp = parsedRes.value.app && typeof parsedRes.value.app === 'object' ? parsedRes.value.app : null
+    } else {
+      cgError = 'Unexpected CGWindowList output shape'
     }
   }
 
@@ -1777,7 +1811,7 @@ export async function verifyReleasePackage(options = {}, deps = {}) {
       const exitedInTime = await waitForChildExit(appChild, appExitState, shutdownTimeoutMs)
 
       // Allow brief kernel/FS settle for child teardown.
-      const settleDeadline = Date.now() + 800
+      const settleDeadline = Date.now() + Math.min(shutdownTimeoutMs, 2500)
       while (Date.now() < settleDeadline) {
         const childGone = !monitorPid || !isProcessAlive(monitorPid)
         const sockGone = !(await pathExists(socketPath))

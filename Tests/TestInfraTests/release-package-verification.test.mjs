@@ -1299,3 +1299,45 @@ test('inspectLiveAppUI still rejects mismatched bundle paths from lsappinfo or N
   assert.equal(res2.ok, false)
   assert.match(res2.reason, /does not match/)
 })
+
+test('inspectLiveAppUI tolerates macOS framework warning lines on osascript stderr alongside JSON output', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'ad-ui-probe-stderr-noise-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const appPath = join(dir, 'AgentDeck.app')
+  await mkdir(join(appPath, 'Contents/MacOS'), { recursive: true })
+
+  const payload = JSON.stringify({
+    windows: [{ layer: 0, name: 'AgentDeck', onscreen: true, width: 1024, height: 686 }],
+    app: {
+      bundlePath: appPath,
+      executablePath: join(appPath, 'Contents/MacOS/AgentDeck'),
+      activationPolicy: 1,
+    },
+  })
+
+  const exec = (cmd) => {
+    if (cmd === '/usr/bin/lsappinfo') {
+      return { status: 0, stdout: '', stderr: '' }
+    }
+    if (cmd === '/usr/bin/osascript') {
+      return {
+        status: 0,
+        stdout: '',
+        stderr: `objc[6285]: Class Foo is implemented in both /System/Library/A and /System/Library/B.\n${payload}\n`,
+      }
+    }
+    if (cmd === '/usr/bin/python3') {
+      return {
+        status: 0,
+        stdout: JSON.stringify({ trusted: true, extraMenuBarItemCount: 1, axWindowCount: 1 }),
+        stderr: '',
+      }
+    }
+    return { status: 1, stdout: '', stderr: '' }
+  }
+
+  const result = await inspectLiveAppUI({ pid: 6285, appPath, exec })
+  assert.equal(result.ok, true, result.reason ?? '')
+  assert.equal(result.bundleSource, 'NSRunningApplication')
+  assert.equal(result.hasDashboardWindow, true)
+})
