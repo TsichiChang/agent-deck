@@ -189,6 +189,25 @@ test('discoverSwiftSuites distinguishes build/list failure from empty Swift test
   assert.match(buildFailed.suites[0].reason, /cannot compile Foo\.swift/)
   assert.equal(buildFailed.cases.length, 0)
 
+  const buildFailedWithSplitStreams = discoverSwiftSuites({
+    cwd: repoRoot,
+    exec: (cmd, args) => {
+      if (args[0] === 'build') {
+        return {
+          status: 1,
+          signal: null,
+          stdout: 'Tests/AgentDeckTestSupport/XCTestEventObserver.swift:112:32: error: value of type \'XCTIssue\' has no member \'isFailure\'\n',
+          stderr: 'Fetching https://github.com/example/pkg.git\nWorking copy resolved at 1.0.0\n',
+          error: null,
+        }
+      }
+      throw new Error('should not list when build fails')
+    },
+  })
+  assert.equal(buildFailedWithSplitStreams.suites.length, 1)
+  assert.equal(buildFailedWithSplitStreams.suites[0].status, 'discovery_failure')
+  assert.match(buildFailedWithSplitStreams.suites[0].reason, /value of type 'XCTIssue' has no member 'isFailure'/)
+
   const emptyList = discoverSwiftSuites({
     cwd: repoRoot,
     skipBuild: true,

@@ -266,9 +266,13 @@ export function discoverSwiftSuites({
     }
     const buildRun = exec(swiftBin, buildArgs, { cwd })
     if (buildRun.error || buildRun.status !== 0) {
+      const combinedOutput = [buildRun.stdout, buildRun.stderr]
+        .map(part => (part || '').trim())
+        .filter(Boolean)
+        .join('\n')
       const detail = buildRun.error
         ? buildRun.error.message
-        : (buildRun.stderr || buildRun.stdout || `exit code ${buildRun.status ?? 'null'}`).trim()
+        : (combinedOutput || `exit code ${buildRun.status ?? 'null'}`).trim()
       return {
         suites: [{
           id: 'swift',
@@ -286,9 +290,13 @@ export function discoverSwiftSuites({
 
   const listRun = exec(swiftBin, ['test', 'list', '--skip-build'], { cwd })
   if (listRun.error || listRun.status !== 0) {
+    const combinedOutput = [listRun.stderr, listRun.stdout]
+      .map(part => (part || '').trim())
+      .filter(Boolean)
+      .join('\n')
     const detail = listRun.error
       ? listRun.error.message
-      : (listRun.stderr || listRun.stdout || `exit code ${listRun.status ?? 'null'}`).trim()
+      : (combinedOutput || `exit code ${listRun.status ?? 'null'}`).trim()
     return {
       suites: [{
         id: 'swift',

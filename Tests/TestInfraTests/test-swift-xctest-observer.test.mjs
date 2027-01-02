@@ -217,4 +217,17 @@ final class SampleCrashTests: XCTestCase {
   assert.equal(crashReport.summary.passed, 0)
   assert.equal(crashReport.summary.interrupted, 1)
   assert.equal(crashReport.summary.not_started, 1)
+
+  const assertionIssue = outcomeEvents.find(e => e.type === 'case_issue' && e.name === 'testAssertionFailure')
+  assert.ok(assertionIssue, 'expected case_issue event for testAssertionFailure')
+  assert.equal(assertionIssue.isFailure, true)
+})
+
+test('XCTestEventObserver avoids Xcode-26-only XCTIssue.isFailure property so Xcode 16 / macOS 15 builds succeed', async () => {
+  const source = await readFile(observerSwiftPath, 'utf8')
+  assert.doesNotMatch(
+    source,
+    /\bissue\.isFailure\b/,
+    'XCTestEventObserver.swift must not access Xcode-26-only XCTIssue.isFailure directly; resolve via ObjC selector or fallback for Xcode 16 compatibility',
+  )
 })

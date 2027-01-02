@@ -108,3 +108,4 @@ jobs:
             .build/test-results/pr-gate/unified-report.html
             .build/test-results/pr-gate/swift-coverage.json
             .build/test-results/pr-gate/node-coverage.json
+            .build/test-results/visual-diffs/

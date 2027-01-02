@@ -109,7 +109,7 @@ package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked
             "name": ident.methodName,
             "swiftIdentifier": ident.swiftIdentifier,
             "issueType": issueTypeName(issue.type),
-            "isFailure": issue.isFailure,
+            "isFailure": issueIsFailure(issue),
             "compactDescription": issue.compactDescription,
         ]
         if let detailed = issue.detailedDescription {
@@ -292,6 +292,15 @@ package final class XCTestEventObserver: NSObject, XCTestObservation, @unchecked
         // for the skip message, so the runner enriches skipReason from XCTest output when nil.
         _ = (testCase, run)
         return nil
+    }
+
+    private func issueIsFailure(_ issue: XCTIssue) -> Bool {
+        let bridged = issue as AnyObject
+        let selector = NSSelectorFromString("isFailure")
+        if let object = bridged as? NSObject, object.responds(to: selector) {
+            return (object.value(forKey: "isFailure") as? Bool) ?? true
+        }
+        return true
     }
 
     private func issueTypeName(_ type: XCTIssue.IssueType) -> String {
