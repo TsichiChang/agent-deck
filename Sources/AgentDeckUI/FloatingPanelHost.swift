@@ -47,9 +47,9 @@ public struct FloatingPanelConfiguration: Equatable, Sendable {
     )
 }
 
-/// Shared borderless non-activating floating `NSPanel` for MenuBarPopover, QuickSwitcher,
-/// and CommandConfirmation panels. Accepts key events (`canBecomeKey == true`) without
-/// stealing active-application focus (`canBecomeMain == false`).
+/// Shared borderless non-activating floating `NSPanel` for MenuBarPopover and QuickSwitcher
+/// panels. Accepts key events (`canBecomeKey == true`) without stealing active-application
+/// focus (`canBecomeMain == false`).
 public final class NonActivatingFloatingPanel: NSPanel {
     public let configuration: FloatingPanelConfiguration
 
@@ -77,6 +77,8 @@ public final class NonActivatingFloatingPanel: NSPanel {
         hidesOnDeactivate = configuration.hidesOnDeactivate
         isMovableByWindowBackground = configuration.isMovableByWindowBackground
         animationBehavior = configuration.animationBehavior
+        setAccessibilityRole(.window)
+        setAccessibilitySubrole(.floatingWindow)
     }
 }
 

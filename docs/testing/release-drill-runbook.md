@@ -51,7 +51,7 @@ node scripts/testing/run-release-drill.mjs \
    - Supported harness normal states (`scripts/testing/check-scenario-coverage.mjs`)
    - Declared key boundaries & unobservable signals (`scripts/testing/check-scenario-coverage.mjs`)
    - Independent monitoring entry points (`scripts/testing/check-scenario-coverage.mjs`)
-   - Four P0 interactive desktop workflows (`scripts/testing/l4-discovery.mjs` / `pr-gate.mjs`)
+   - Three P0 interactive desktop workflows (`scripts/testing/l4-discovery.mjs` / `pr-gate.mjs`)
    - Fixed-defect & migrated legacy regressions (`scripts/testing/verify-migration-ledger.mjs`)
 3. **Separate Swift & Node Business Line Coverage**:
    - Reported separately against `90%` core business and `85%` new business targets, explicitly listing any uncollected modules/files (e.g., `AgentDeck` startup entry points when SwiftPM unit tests do not execute `AgentDeckMain.swift` / `AppRuntime.swift`).

@@ -18,7 +18,6 @@ private struct DSHScenarioSessionExpectation: Codable, Equatable, Sendable {
     var pendingBlockerCount: Int?
     var hostKind: String?
     var supportsJump: Bool?
-    var supportsHostActions: Bool?
 }
 
 private struct DSHScenarioStoreExpectation: Codable, Equatable, Sendable {
@@ -42,7 +41,6 @@ private struct DSHScenarioStoreExpectation: Codable, Equatable, Sendable {
     var pendingBlockerCount: Int?
     var hostKind: String?
     var supportsJump: Bool?
-    var supportsHostActions: Bool?
     // Multi-session assertions
     var sessions: [DSHScenarioSessionExpectation]?
 }
@@ -459,7 +457,6 @@ final class DSHReplayIntegrationTests: XCTestCase {
             check("\(prefix).pendingBlockerCount", expected: sessionExpect.pendingBlockerCount, actual: session.pendingBlockers.count)
             check("\(prefix).hostKind", expected: sessionExpect.hostKind, actual: session.host.kind.rawValue)
             check("\(prefix).supportsJump", expected: sessionExpect.supportsJump, actual: session.host.supportsJump)
-            check("\(prefix).supportsHostActions", expected: sessionExpect.supportsHostActions, actual: session.host.supportsHostActions)
         }
 
         if let sessionID = expect.sessionId {
@@ -474,8 +471,7 @@ final class DSHReplayIntegrationTests: XCTestCase {
                     inAttentionQueue: expect.inAttentionQueue,
                     pendingBlockerCount: expect.pendingBlockerCount,
                     hostKind: expect.hostKind,
-                    supportsJump: expect.supportsJump,
-                    supportsHostActions: expect.supportsHostActions
+                    supportsJump: expect.supportsJump
                 )
             )
         }

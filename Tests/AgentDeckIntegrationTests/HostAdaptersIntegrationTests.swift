@@ -189,7 +189,7 @@ final class HostAdaptersIntegrationTests: XCTestCase {
         XCTAssertEqual(T3SQLiteStore.disabled.readProjects(), [])
     }
 
-    // MARK: - 4. T3AvailabilityProbe, T3ActionClient & T3ShortcutForwarder
+    // MARK: - 4. T3AvailabilityProbe & T3ShortcutForwarder
 
     func testT3AvailabilityProbeDetectsSandboxedInstallationFootprintCleanly() throws {
         let sandbox = FileManager.default.temporaryDirectory
@@ -243,23 +243,8 @@ final class HostAdaptersIntegrationTests: XCTestCase {
         XCTAssertEqual(populatedProbe.sandboxFallbackAppBundleURL()?.path, T3Paths.normalizePath(fakeApp.path))
     }
 
-    func testT3ActionClientAndShortcutForwarderComponents() async throws {
+    func testT3ShortcutForwarderComponent() async throws {
         let backend = Wave3RecordingT3SystemBackend()
-        let client = T3ActionClient(
-            executableProvider: { "/mock/t3" },
-            availabilityProvider: { true },
-            system: backend
-        )
-        XCTAssertEqual(client.hostKind, .t3)
-        XCTAssertTrue(client.isActionAvailable)
-
-        let project = DeckProject(id: UUID(), path: "/tmp/proj")
-        let receipt = try await client.performAction(
-            ActionIntent(target: .new(project: project), prompt: "hello world")
-        )
-        XCTAssertEqual(receipt, HostActionReceipt(hostKind: .t3, targetSessionId: "thr-new-1", delivery: "queued"))
-        XCTAssertEqual(backend.lastCLIArgs, ["thread", "start", "--json", "/tmp/proj", "-"])
-
         let forwarder = T3ShortcutForwarder(system: backend)
         XCTAssertEqual(T3ShortcutForwarder.keyCode(forSidebarDigit: 5), CGKeyCode(kVK_ANSI_5))
         XCTAssertEqual(T3HostAdapter.keyCode(forSidebarDigit: 5), CGKeyCode(kVK_ANSI_5))
@@ -462,29 +447,7 @@ private final class Wave3CountingWorkspaceHostProbe: WorkspaceHostProbing, @unch
 }
 
 private final class Wave3RecordingT3SystemBackend: T3SystemBackend, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _lastCLIArgs: [String] = []
     @MainActor var postedKeyCodes: [CGKeyCode] = []
-
-    var lastCLIArgs: [String] {
-        lock.withLock { _lastCLIArgs }
-    }
-
-    func isExecutableFile(atPath path: String) -> Bool { true }
-
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        lock.withLock { _lastCLIArgs = arguments }
-        return SubprocessOutput(
-            exitCode: 0,
-            stdout: Data(#"{"threadId":"thr-new-1","delivery":"queued"}"#.utf8)
-        )
-    }
 
     @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
     @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }

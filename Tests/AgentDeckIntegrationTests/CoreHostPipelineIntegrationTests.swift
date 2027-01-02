@@ -428,7 +428,6 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
         try FileManager.default.createDirectory(at: ws, withIntermediateDirectories: true)
 
         let streamControl = ControlledMonitorStream()
-        let performer = RecordingHostActionPerformer(hostKind: .t3, isActionAvailable: true)
         let store = DeckStore(
             monitor: streamControl,
             t3Host: .noop(availability: .available()),
@@ -436,23 +435,19 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
             defaultProject: ws.path,
             hostResolver: StaticSliceHostResolver(hosts: [
                 "claude:t3-1": .t3(.init(threadId: "thr-slice-1", workspaceRoot: ws.path, environmentId: "env-slice"))
-            ]),
-            actionPerformers: [performer]
+            ])
         )
 
         var prefCount = 0
-        var gateCount = 0
         var feedbackCount = 0
         var monitorCount = 0
         let c1 = store.preferencesSlice.objectWillChange.sink { _ in prefCount += 1 }
-        let c2 = store.commandGateSlice.objectWillChange.sink { _ in gateCount += 1 }
         let c3 = store.feedbackBannerSlice.objectWillChange.sink { _ in feedbackCount += 1 }
         let c4 = store.monitorStatusSlice.objectWillChange.sink { _ in monitorCount += 1 }
-        defer { c1.cancel(); c2.cancel(); c3.cancel(); c4.cancel() }
+        defer { c1.cancel(); c3.cancel(); c4.cancel() }
 
         func resetCounts() {
             prefCount = 0
-            gateCount = 0
             feedbackCount = 0
             monitorCount = 0
         }
@@ -464,7 +459,6 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
         store.ambientMessage = "Ambient ready"
         XCTAssertEqual(feedbackCount, 3)
         XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(gateCount, 0)
         XCTAssertEqual(monitorCount, 0)
         XCTAssertEqual(store.feedbackBannerSlice.message, "Hello banner")
         XCTAssertEqual(store.feedbackBannerSlice.hotkeyMessage, "Hotkey ready")
@@ -474,13 +468,11 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
         resetCounts()
         XCTAssertTrue(store.edit(.menuBarStyle(.statusDot)))
         XCTAssertEqual(prefCount, 1)
-        XCTAssertEqual(gateCount, 0)
         XCTAssertEqual(feedbackCount, 0)
         XCTAssertEqual(monitorCount, 0)
         XCTAssertEqual(store.preferencesSlice.preferences.menuBarStyle, .statusDot)
 
-        // 3. Ingesting first snapshot updates monitorStatusSlice (lastRefresh) and commandGateSlice (selection now supports action),
-        //    while repeated identical heartbeat snapshots emit ZERO notifications on ALL 4 slices!
+        // 3. Repeated identical heartbeat snapshots emit ZERO notifications on ALL surviving slices!
         let snap = MonitorSnapshot(
             capturedAt: "2026-12-25T05:42:00.000Z",
             sessions: [makeAggregate(id: "claude:t3-1", state: .working, cwd: ws.path)]
@@ -491,36 +483,16 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
             store.ingestSnapshot(snap)
         }
         XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(gateCount, 0)
         XCTAssertEqual(feedbackCount, 0)
         XCTAssertEqual(monitorCount, 0)
 
-        // 4. CommandGate prepare/cancel notifies ONLY commandGateSlice.
-        resetCounts()
-        store.prepareSend("Run unit tests")
-        XCTAssertEqual(gateCount, 1)
-        XCTAssertNotNil(store.commandGateSlice.intent)
-        XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(feedbackCount, 0)
-        XCTAssertEqual(monitorCount, 0)
-
-        resetCounts()
-        store.cancelIntent()
-        XCTAssertEqual(gateCount, 1)
-        XCTAssertNil(store.commandGateSlice.intent)
-        XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(feedbackCount, 0)
-        XCTAssertEqual(monitorCount, 0)
-
-        // 5. Connecting only changes the monitor status. Losing the stream also
-        // withdraws the selected session's command eligibility exactly once.
+        // 4. Connecting and disconnecting change ONLY monitorStatusSlice.
         resetCounts()
         store.startMonitoring()
         defer { store.stopMonitoring(synchronously: false) }
         XCTAssertEqual(store.monitorStatusSlice.connectionState, .connecting)
         XCTAssertEqual(monitorCount, 1)
         XCTAssertEqual(prefCount, 0)
-        XCTAssertEqual(gateCount, 0)
         XCTAssertEqual(feedbackCount, 0)
 
         resetCounts()
@@ -530,13 +502,11 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
         }
         XCTAssertEqual(store.monitorStatusSlice.monitorError, "daemon offline")
         XCTAssertEqual(prefCount, 0)
-        XCTAssertFalse(store.commandGateSlice.canUseQuickCommandsOnSelection)
-        XCTAssertEqual(gateCount, 1)
         XCTAssertEqual(feedbackCount, 0)
         store.stopMonitoring(synchronously: false)
     }
 
-    // MARK: - 5. HostReadStateProvider & HostActionPerforming Protocol Seams
+    // MARK: - 5. HostReadStateProvider Protocol Seam
 
     @MainActor
     func testCustomHostReadStateProviderDrivesHostResolverAndDeckStoreVisitMonitoringWithoutHardcoding() async throws {
@@ -593,61 +563,6 @@ final class CoreHostPipelineIntegrationTests: XCTestCase {
         XCTAssertTrue(composedResolver.hasVisitChanges)
         customProvider.setHasChanges(false)
         XCTAssertFalse(composedResolver.hasVisitChanges)
-    }
-
-    @MainActor
-    func testHostActionPerformingProtocolSeamDecouplesDeckStoreFromConcreteT3HostAdapter() async throws {
-        let dir = try makeTempDir()
-        let ws = dir.appendingPathComponent("repo-action", isDirectory: true)
-        try FileManager.default.createDirectory(at: ws, withIntermediateDirectories: true)
-
-        // 1. Verify NoopHostActionPerformer conformance
-        let noop: any HostActionPerforming = NoopHostActionPerformer(hostKind: .t3, isActionAvailable: true, defaultTargetSessionId: "noop-thr-1")
-        let noopReceipt = try await noop.performAction(ActionIntent(
-            hostKind: .t3,
-            target: .new(project: DeckProject(path: ws.path)),
-            prompt: "hello"
-        ))
-        XCTAssertEqual(noopReceipt.targetSessionId, "noop-thr-1")
-        XCTAssertEqual(noopReceipt.delivery, "noop")
-
-        // 2. Wire a mock HostActionPerforming into DeckStore with T3HostAdapter.unavailable()!
-        let mockPerformer = RecordingHostActionPerformer(
-            hostKind: .t3,
-            isActionAvailable: true,
-            returnedTargetSessionId: "mock-thr-42"
-        )
-        let router = RecordingJumpRouter()
-        let store = DeckStore(
-            t3Host: .unavailable(),
-            persistence: InMemoryPreferenceStore(),
-            defaultProject: ws.path,
-            hostResolver: StaticSliceHostResolver(hosts: [
-                "claude:act-1": .t3(.init(threadId: "existing-thr-1", workspaceRoot: ws.path, environmentId: "env-mock"))
-            ]),
-            hostRouter: router,
-            actionPerformers: [mockPerformer]
-        )
-
-        XCTAssertEqual(store.enabledActionHosts, [.t3], "enabledActionHosts must honor injected HostActionPerforming")
-        XCTAssertTrue(store.commandGateSlice.enabledActionHosts.contains(.t3))
-
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T05:50:00.000Z",
-            sessions: [makeAggregate(id: "claude:act-1", state: .working, cwd: ws.path)]
-        ))
-        store.prepareSend("Explain architecture")
-        let intent = try XCTUnwrap(store.commandGateSlice.intent)
-        store.confirm(intent)
-
-        await SessionMonitorTestSupport.waitUntil(timeout: .seconds(2)) {
-            !store.commandGateSlice.isSending && mockPerformer.performedIntents.count == 1
-        }
-        XCTAssertEqual(mockPerformer.performedIntents.first?.prompt, "Explain architecture")
-        XCTAssertEqual(store.commandGateSlice.recentActions.count, 1)
-        XCTAssertEqual(store.commandGateSlice.recentActions.first?.succeeded, true)
-        XCTAssertEqual(store.commandGateSlice.recentActions.first?.hostKind, .t3)
-        XCTAssertEqual(router.t3Jumps.last?.threadId, "mock-thr-42")
     }
 
     // MARK: - 6. HostRouter.jumpToTmux Single-Client Selection, Batching & T3 CLI Override
@@ -876,18 +791,6 @@ private final class ThreadCheckingT3Backend: T3SystemBackend, @unchecked Sendabl
         }
     }
 
-    func isExecutableFile(atPath path: String) -> Bool { true }
-
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data("{}".utf8))
-    }
-
     @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
     @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
     @MainActor func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool { true }
@@ -995,64 +898,6 @@ private final class CustomReadStateHostResolver: SessionHostResolving, @unchecke
             hostsBySessionID: hosts,
             lastVisitedAtBySessionID: currentVisits
         )
-    }
-}
-
-private final class RecordingHostActionPerformer: HostActionPerforming, @unchecked Sendable {
-    let hostKind: DeckHostKind
-    let isActionAvailable: Bool
-    private let returnedTargetSessionId: String?
-    private let lock = NSLock()
-    private var _performed: [ActionIntent] = []
-
-    init(
-        hostKind: DeckHostKind,
-        isActionAvailable: Bool,
-        returnedTargetSessionId: String? = nil
-    ) {
-        self.hostKind = hostKind
-        self.isActionAvailable = isActionAvailable
-        self.returnedTargetSessionId = returnedTargetSessionId
-    }
-
-    var performedIntents: [ActionIntent] { lock.withLock { _performed } }
-
-    func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt {
-        lock.withLock { _performed.append(intent) }
-        return HostActionReceipt(
-            hostKind: hostKind,
-            targetSessionId: returnedTargetSessionId,
-            delivery: "mock-sent"
-        )
-    }
-}
-
-private final class RecordingJumpRouter: HostRouting, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _t3Jumps: [(threadId: String, environmentId: String?)] = []
-
-    var t3Jumps: [(threadId: String, environmentId: String?)] { lock.withLock { _t3Jumps } }
-
-    @MainActor func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
-        .jumped(host: session.host.kind, detail: session.id)
-    }
-
-    @MainActor func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        lock.withLock { _t3Jumps.append((threadId, environmentId)) }
-        return .jumped(host: .t3, detail: threadId)
-    }
-
-    @MainActor func openNewSessionInHost(
-        workspacePath: String,
-        preferredHost: DeckHostKind,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        .jumped(host: preferredHost, detail: workspacePath)
     }
 }
 

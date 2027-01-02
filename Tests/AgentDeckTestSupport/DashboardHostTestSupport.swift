@@ -225,10 +225,6 @@ package final class FakeHotkeyPlatformBackend: HotkeyPlatformBackend {
         stubbedStatuses[combo] = status
     }
 
-    package func clearStubbedStatuses() {
-        stubbedStatuses.removeAll()
-    }
-
     package func registerHotKey(token: HotkeyRegistrationToken, keyCode: UInt16, carbonModifiers: UInt32) -> OSStatus {
         let combo = HotkeyKeyCombo(keyCode: keyCode, carbonModifiers: carbonModifiers)
         if let stubbed = stubbedStatuses[combo], stubbed != noErr {
@@ -331,7 +327,6 @@ package final class RecordingSilentHostRouter: HostRouting {
     }
 
     package private(set) var jumpedSessionIDs: [String] = []
-    package private(set) var jumpedT3ThreadIDs: [String] = []
     package private(set) var openedWorkspaces: [OpenedWorkspace] = []
     package var jumpResult: ((DeckSession) async -> HostJumpOutcome)?
 
@@ -344,17 +339,6 @@ package final class RecordingSilentHostRouter: HostRouting {
         jumpedSessionIDs.append(session.id)
         if let jumpResult { return await jumpResult(session) }
         return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
-    }
-
-    package func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        guard t3Enabled else { return .failed(host: .t3, message: "T3 disabled") }
-        jumpedT3ThreadIDs.append(threadId)
-        return .jumped(host: .t3, detail: threadId)
     }
 
     package func openNewSessionInHost(
@@ -622,13 +606,12 @@ package final class InteractiveDismissBackend: DismissMonitorBackend, @unchecked
     }
 }
 
-// MARK: - Additional #83 Shared Doubles (Interactive Host, Action Performer, Monitor, T3, MADE90)
+// MARK: - Additional #83 Shared Doubles (Interactive Host, Monitor, T3, MADE90)
 
 package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Sendable {
     private let lock = NSLock()
     private var failNextJump = false
     private var jumpedSessionIDs: [String] = []
-    private var jumpedT3Threads: [String] = []
     private var openedWorkspaces: [(path: String, host: DeckHostKind)] = []
 
     package init() {}
@@ -648,16 +631,6 @@ package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Send
         }
     }
 
-    package func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        lock.withLock { jumpedT3Threads.append(threadId) }
-        return .jumped(host: .t3, detail: threadId)
-    }
-
     package func openNewSessionInHost(
         workspacePath: String,
         preferredHost: DeckHostKind,
@@ -668,42 +641,7 @@ package final class RecordingInteractiveHostRouter: HostRouting, @unchecked Send
     }
 
     package func snapshotJumpedSessionIDs() -> [String] { lock.withLock { jumpedSessionIDs } }
-    package func snapshotJumpedT3Threads() -> [String] { lock.withLock { jumpedT3Threads } }
     package func snapshotOpenedWorkspaces() -> [(path: String, host: DeckHostKind)] { lock.withLock { openedWorkspaces } }
-}
-
-package final class RecordingHostActionPerformer: HostActionPerforming, @unchecked Sendable {
-    package let hostKind: DeckHostKind
-    private let lock = NSLock()
-    private var _isAvailable: Bool
-    private var performedIntents: [ActionIntent] = []
-
-    package init(hostKind: DeckHostKind = .t3, isAvailable: Bool = true) {
-        self.hostKind = hostKind
-        self._isAvailable = isAvailable
-    }
-
-    package var isActionAvailable: Bool {
-        lock.withLock { _isAvailable }
-    }
-
-    package func setAvailable(_ value: Bool) {
-        lock.withLock { _isAvailable = value }
-    }
-
-    package func snapshotPerformedIntents() -> [ActionIntent] {
-        lock.withLock { performedIntents }
-    }
-
-    package func performAction(_ intent: ActionIntent) async throws -> HostActionReceipt {
-        lock.withLock { performedIntents.append(intent) }
-        let targetID: String?
-        switch intent.target {
-        case .existing(let sessionID, _, _): targetID = sessionID
-        case .new: targetID = "t3-created-\(intent.id.uuidString.prefix(6))"
-        }
-        return HostActionReceipt(hostKind: hostKind, targetSessionId: targetID, delivery: "dispatched")
-    }
 }
 
 package final class RecordingMonitorStream: AgentMonitorStreaming, @unchecked Sendable {
@@ -774,24 +712,8 @@ package final class MutableT3SystemBackend: T3SystemBackend, @unchecked Sendable
         self.appBundleURL = appBundleURL
     }
 
-    package func setAppBundleURL(_ url: URL?) {
-        lock.withLock { appBundleURL = url }
-    }
-
     package func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? {
         lock.withLock { appBundleURL }
-    }
-
-    package func isExecutableFile(atPath path: String) -> Bool { false }
-
-    package func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data(), stderr: Data(), timedOut: false)
     }
 
     @MainActor package func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
@@ -809,17 +731,6 @@ package final class RecordingT3SystemBackend: T3SystemBackend, @unchecked Sendab
     package init() {}
 
     nonisolated package func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? { nil }
-    nonisolated package func isExecutableFile(atPath path: String) -> Bool { true }
-
-    nonisolated package func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data("{}".utf8))
-    }
 
     package func activateT3App(fallbackAppURL: URL?) async -> Bool {
         activateCount += 1
@@ -1053,7 +964,7 @@ package func makeDashboardPopoverHost(
                 signingStatus: .adHoc
             ),
             interaction: interaction, updater: AppUpdater.live(onTerminateForInstall: {}),
-            onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+            onOpenDashboard: {}, onInspectSession: { _ in },
             onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
         )
         .frame(width: size.width, height: size.height)

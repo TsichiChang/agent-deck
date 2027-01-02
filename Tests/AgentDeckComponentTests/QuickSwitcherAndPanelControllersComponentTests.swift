@@ -54,7 +54,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         )
     }
 
-    // MARK: - Quick Switcher & Hotkey UX Components (from QuickSwitcherAndHotkeyUXTests, 8 tests)
+    // MARK: - Quick Switcher & Hotkey UX Components (from QuickSwitcherAndHotkeyUXTests, 5 tests)
 
     func testQuickSwitcherAdaptiveHeightStaysCompactForOneToThreeSessionsAndCapsAt428() throws {
         ensureHeadlessTestAppPolicy()
@@ -204,96 +204,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertFalse(host.renderSnapshotData().isEmpty)
     }
 
-    func testRejectedPreferenceWritesCannotReportCommandBindingOrRemovalSuccess() throws {
-        let dir = try makeTempDir()
-        let persistence = PreferenceStore(url: dir.appendingPathComponent("preferences.json"), writeMode: .asynchronous)
-        var prefs = DeckPreferences(projects: [])
-        prefs.t3IntegrationEnabled = false
-        let target = DeckHotkeyTarget.t3HostCommand(prefs.commands[1].id)
-        let f14 = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        prefs.hotkeyBindings.t3Commands[prefs.commands[1].id] = f14
-        try persistence.saveSynchronously(prefs)
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()), persistence: persistence,
-            defaultProject: nil, readStateStore: InMemorySessionReadStateStore(),
-            made90PresenceProbe: .constant(false)
-        )
-        let backend = FakeHotkeyPlatformBackend()
-        let center = HotkeyCenter(store: store, backend: backend)
-        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
-        defer { cards.teardown() }
-        let damaged = Data("{bad json".utf8)
-        try damaged.write(to: persistence.url)
-        for replacement in [HotkeyShortcut.functionKey(16), nil] {
-            let result = center.bind(replacement, to: target)
-            if case .rejected = result {} else { XCTFail("写入失败却报告 \(result)") }
-            XCTAssertTrue(center.latestNoticeMessage(for: result, target: target).contains("未保存"))
-            XCTAssertTrue(store.hotkeyMessage?.contains("未保存") == true)
-            cards.pumpLayout()
-            let warning = try XCTUnwrap(cards.findAccessibilityElements(role: .staticText, labelContains: "未保存").first?.accessibilityLabel())
-            XCTAssertTrue(warning.contains("原快捷键 F14 仍保留"), warning)
-            XCTAssertTrue(warning.contains("开启 T3 和全局快捷键后生效"), warning)
-            XCTAssertFalse(warning.contains("已保存"), warning)
-            XCTAssertEqual(store.preferences.shortcut(for: target), f14)
-            XCTAssertTrue(backend.registeredCombos.isEmpty)
-            XCTAssertFalse(store.preferences.globalHotkeys)
-            store.flushPersistence()
-            XCTAssertEqual(try Data(contentsOf: persistence.url), damaged)
-        }
-        try FileManager.default.removeItem(at: persistence.url)
-        XCTAssertEqual(center.bind(f14, to: target), .bound(f14))
-        XCTAssertNil(store.feedbackBannerSlice.message)
-        store.flushPersistence()
-    }
-
-    func testCommandCardAndGlobalStatusExplainMissingSwitchesAndRegistrationFailure() throws {
-        var preferences = DeckPreferences(projects: [])
-        preferences.t3IntegrationEnabled = false
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: preferences),
-            defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
-        )
-        let backend = FakeHotkeyPlatformBackend()
-        let center = HotkeyCenter(store: store, backend: backend)
-        store.preferencesChanged = { [weak center] in center?.sync() }
-        center.sync()
-        let host = OffscreenViewHost(
-            rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) },
-            size: NSSize(width: 475, height: 500)
-        )
-        defer { host.teardown() }
-        func check(_ text: String, active: Bool = false) {
-            host.pumpLayout()
-            let status = host.findAccessibilityElements(role: .staticText, labelContains: text)
-            XCTAssertFalse(status.isEmpty, "卡片应显示「\(text)」")
-            XCTAssertEqual(host.findAccessibilityElement(exactLabel: "已生效") != nil, active)
-            XCTAssertEqual(!backend.registeredCombos.isEmpty, active)
-            if !active {
-                XCTAssertTrue(store.hotkeyMessage?.contains(text) == true, store.hotkeyMessage ?? "缺少状态")
-            }
-        }
-        XCTAssertNotNil(host.findAccessibilityElement(exactLabel: "未录制快捷键"))
-        let key = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
-        XCTAssertEqual(center.bind(key, to: target), .bound(key))
-        check("已保存，开启 T3 和全局快捷键后生效")
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
-        check("已保存，开启全局快捷键后生效")
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(false)))
-        XCTAssertTrue(store.edit(.hotkeys(true)))
-        check("已保存，开启 T3 后生效")
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: key.combo)
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
-        check("其他应用正在使用 F14，请换一个快捷键")
-        XCTAssertEqual(store.preferences.shortcut(for: target), key)
-        center.beginRecording(for: .t3HostCommand(store.preferences.commands[1].id))
-        backend.clearStubbedStatuses()
-        XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: UInt16(kVK_Escape))))
-        check("已生效", active: true)
-        XCTAssertTrue(host.findAccessibilityElements(labelContains: "其他应用正在使用 F14").isEmpty)
-    }
-
     func testHotkeySettingsCountOnlyRegistrationsWhenRuntimeMessageIsMissing() throws {
         var prefs = DeckPreferences(projects: [])
         prefs.globalHotkeys = true
@@ -383,79 +293,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertFalse(clearedMsg.contains("原有绑定已保留"))
     }
 
-    func testPopoverShowsSavedCommandUntilRegistrationSucceedsAndReportsFailedKey() throws {
-        var preferences = DeckPreferences(projects: [])
-        preferences.t3IntegrationEnabled = false
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: preferences), defaultProject: nil,
-            readStateStore: InMemorySessionReadStateStore()
-        )
-        let backend = FakeHotkeyPlatformBackend()
-        let center = HotkeyCenter(store: store, backend: backend)
-        store.preferencesChanged = { [weak center] in center?.sync() }
-        let host = OffscreenViewHost(
-            rootView: MenuBarPopoverView(
-                store: store, visibility: DeckWindowVisibility(isVisible: true),
-                permissions: DeckPermissionsMonitor(initialSnapshot: .init(accessibility: .granted, notifications: .granted), signingStatus: .adHoc),
-                interaction: PopoverInteractionModel(), updater: AppUpdater.live(onTerminateForInstall: {}),
-                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
-                onOpenSettings: { _, _ in }, onDismissIfUnpinned: {}, onQuit: {}
-            ),
-            size: NSSize(width: 376, height: 520)
-        )
-        defer { host.teardown() }
-        func check(_ expected: String) {
-            host.pumpLayout()
-            let labels = host.findAccessibilityElements(role: .button, labelContains: "快捷键，").compactMap { $0.accessibilityLabel() }
-            XCTAssertTrue(labels.contains { $0.contains(expected) }, "应显示「\(expected)」，实际为 \(labels)")
-        }
-        check("尚未录制")
-        let key = try XCTUnwrap(HotkeyShortcut.functionKey(14))
-        let target = DeckHotkeyTarget.t3HostCommand(store.preferences.commands[0].id)
-        XCTAssertEqual(center.bind(key, to: target), .bound(key))
-        check("已保存，开启 T3 和全局快捷键后生效")
-        XCTAssertTrue(store.edit(.hotkeys(true)))
-        check("已保存，开启 T3 后生效")
-        backend.symbolicHotKeys = [.init(keyCode: key.keyCode, carbonModifiers: 0)]
-        XCTAssertTrue(store.edit(.t3IntegrationEnabled(true)))
-        check("注册失败，该快捷键（F14）已被 macOS 系统快捷键占用")
-        XCTAssertTrue(backend.registeredCombos.isEmpty)
-        backend.symbolicHotKeys = []
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: key.combo)
-        center.sync()
-        check("注册失败，其他应用正在使用 F14，请换一个快捷键")
-        backend.clearStubbedStatuses()
-        center.sync()
-        check("已开启，共 1 条绑定")
-
-        let cards = OffscreenViewHost(rootView: ScrollView { CommandsView(store: store, hotkeyCenter: center) })
-        defer { cards.teardown() }
-        let replacement = try XCTUnwrap(HotkeyShortcut.functionKey(16))
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: replacement.combo)
-        func replaceKey() {
-            center.beginRecording(for: target)
-            XCTAssertTrue(backend.simulateKeyDown(.init(keyCode: replacement.keyCode)))
-            cards.pumpLayout()
-            XCTAssertEqual(store.preferences.shortcut(for: target), key)
-            XCTAssertFalse(cards.findAccessibilityElements(labelContains: "其他应用正在使用 F16").isEmpty)
-        }
-        replaceKey()
-        XCTAssertEqual(backend.registeredCombos, [key.combo])
-        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "F14 仍生效").isEmpty)
-        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "注册失败").isEmpty)
-        check("已开启，共 1 条绑定")
-
-        backend.stubStatus(OSStatus(eventHotKeyExistsErr), for: key.combo)
-        replaceKey()
-        XCTAssertTrue(backend.registeredCombos.isEmpty)
-        XCTAssertFalse(cards.findAccessibilityElements(labelContains: "注册失败，其他应用正在使用 F14").isEmpty)
-        XCTAssertTrue(cards.findAccessibilityElements(labelContains: "仍生效").isEmpty)
-        check("注册失败，其他应用正在使用 F14")
-        XCTAssertEqual(center.bind(nil, to: target), .unbound)
-        check("尚未录制")
-    }
-
     func testMenuBarPopoverHotkeysTileRoutesToWorkspacesSettingsWhenZeroBindingsAndTogglesWhenBound() throws {
         var prefs = DeckPreferences(projects: [])
         prefs.globalHotkeys = false
@@ -472,6 +309,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(zeroOn.tapAction, .openHotkeySettings)
 
         let f13 = try XCTUnwrap(HotkeyShortcut.functionKey(13))
+
         prefs.hotkeyBindings.t3Sidebar[1] = f13
         let t3OnlyDisabled = PopoverHotkeysTilePresentation(preferences: prefs, isT3Enabled: false)
         XCTAssertEqual(t3OnlyDisabled.configuredBindingCount, 0)
@@ -481,6 +319,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(t3OnlyEnabled.configuredBindingCount, 1)
         XCTAssertTrue(t3OnlyEnabled.isActive)
         XCTAssertEqual(t3OnlyEnabled.subtitle, "已开启")
+        XCTAssertEqual(t3OnlyEnabled.accessibilityLabel, "快捷键，已开启，共 1 条绑定")
         XCTAssertEqual(t3OnlyEnabled.tapAction, .toggleGlobalHotkeys(nextEnabled: false))
 
         prefs.globalHotkeys = false
@@ -509,7 +348,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
             rootView: MenuBarPopoverView(
                 store: store, visibility: visibility, permissions: permissions,
                 interaction: interaction, updater: updater,
-                onOpenDashboard: {}, onInspectSession: { _ in }, onPrepareCommand: { _, _ in },
+                onOpenDashboard: {}, onInspectSession: { _ in },
                 onOpenSettings: { pane, entryID in openedEntries.append((pane, entryID)) },
                 onDismissIfUnpinned: {}, onQuit: {}
             ),
@@ -538,7 +377,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(openedEntries.count, 1)
     }
 
-    // MARK: - Panel Host & Controllers (from Wave2UIPanelsTests, 4 tests)
+    // MARK: - Panel Host & Controllers (from Wave2UIPanelsTests, 3 tests)
 
     func testFloatingPanelHostNonActivatingInvariantsAndVisibilityTracking() {
         ensureHeadlessTestAppPolicy()
@@ -557,6 +396,8 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(menuBarPanel.level, .popUpMenu)
         XCTAssertEqual(menuBarPanel.collectionBehavior, [.canJoinAllSpaces, .fullScreenAuxiliary, .transient])
         XCTAssertEqual(menuBarPanel.animationBehavior, .none)
+        XCTAssertEqual(menuBarPanel.accessibilityRole(), .window)
+        XCTAssertEqual(menuBarPanel.accessibilitySubrole(), .floatingWindow)
 
         let spotlightPanel = NonActivatingFloatingPanel(contentRect: NSRect(x: 0, y: 0, width: 596, height: 428), configuration: .spotlightUtility)
         XCTAssertTrue(spotlightPanel.canBecomeKey)
@@ -564,6 +405,8 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(spotlightPanel.level, .floating)
         XCTAssertEqual(spotlightPanel.collectionBehavior, [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle])
         XCTAssertEqual(spotlightPanel.animationBehavior, .utilityWindow)
+        XCTAssertEqual(spotlightPanel.accessibilityRole(), .window)
+        XCTAssertEqual(spotlightPanel.accessibilitySubrole(), .floatingWindow)
 
         let backend = InteractiveDismissBackend()
         let host = FloatingPanelHost<NSViewController>(configuration: .spotlightUtility, monitorBackend: backend)
@@ -597,63 +440,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
 
         host.close()
         XCTAssertEqual(visibilityHistory, [true, false])
-    }
-
-    func testCommandConfirmationPanelDismissesAndCancelsIntentOnOtherAppActivation() async throws {
-        ensureHeadlessTestAppPolicy()
-        let dir = try makeTempDir()
-        let repo = dir.appendingPathComponent("confirm-repo", isDirectory: true)
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-
-        let project = DeckProject(path: repo.path)
-        let t3Host = T3HostAdapter.noop(availability: .available())
-        let store = try makeStore(projects: [project], t3Host: t3Host)
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T10:00:00.000Z",
-            sessions: [DashboardHostTestHelpers.aggregate(id: "claude:t3-confirm", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: repo.path, title: "Confirm Target")]
-        ))
-        store.prepareNew(project: project, prompt: "Run full build")
-        let intent = try XCTUnwrap(store.intent)
-
-        let backend = InteractiveDismissBackend()
-        let ownPID: pid_t = 5150
-        var visibilityEvents: [Bool] = []
-
-        do {
-            let controller = CommandConfirmationPanelController(store: store, monitorBackend: backend, currentProcessIdentifier: { ownPID })
-            controller.onVisibilityChanged = { visibilityEvents.append($0) }
-
-            XCTAssertFalse(controller.hasActiveStoreSubscription)
-            XCTAssertFalse(controller.hasActiveDismissMonitors)
-
-            controller.present(intent: intent)
-            XCTAssertTrue(controller.visibility.isVisible)
-            XCTAssertTrue(controller.hasActiveStoreSubscription)
-            XCTAssertTrue(controller.hasActiveDismissMonitors)
-            XCTAssertEqual(backend.activeWorkspaceCount, 1)
-            XCTAssertEqual(visibilityEvents, [true])
-
-            backend.fireWorkspaceActivation(pid: ownPID)
-            await Task.yield()
-            XCTAssertNotNil(store.intent)
-            XCTAssertTrue(controller.visibility.isVisible)
-
-            backend.fireWorkspaceActivation(pid: 9001)
-            await Task.yield()
-            XCTAssertNil(store.intent)
-            XCTAssertFalse(controller.visibility.isVisible)
-            XCTAssertFalse(controller.hasActiveStoreSubscription)
-            XCTAssertFalse(controller.hasActiveDismissMonitors)
-            XCTAssertEqual(backend.totalActiveCount, 0)
-            XCTAssertEqual(visibilityEvents, [true, false])
-
-            store.prepareNew(project: project, prompt: "Second prompt")
-            let secondIntent = try XCTUnwrap(store.intent)
-            controller.present(intent: secondIntent)
-            XCTAssertEqual(backend.totalActiveCount, 3)
-        }
-
-        XCTAssertEqual(backend.totalActiveCount, 0)
     }
 
     func testQuickSwitcherModelHasNoRetainCycleAndSurvivesStoreScopeExit() async throws {
@@ -765,7 +551,7 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
 
         let customSurface = DashboardSurfaceModel()
         customSurface.render(board: SessionStateEngine.boardState(from: syntheticSnapshot), snapshot: syntheticSnapshot)
-        let dashboardView = DashboardView(store: emptyPrefsStore, surface: customSurface, ui: DeckViewState(), editCommands: {})
+        let dashboardView = DashboardView(store: emptyPrefsStore, surface: customSurface)
 
         let resolvedSelected = try XCTUnwrap(dashboardView.selectedItem)
         XCTAssertEqual(resolvedSelected.id, "claude:synthetic")
@@ -778,54 +564,5 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
         XCTAssertEqual(standaloneAttention.count, 1)
         XCTAssertEqual(standaloneAttention.first?.anchorLabels, ["InjectedAnchor"])
         XCTAssertEqual(standaloneAttention.first?.isFavorite, true)
-    }
-
-    // MARK: - CommandConfirmationPanelController Narrow Slice Subscription (from Wave3UIViewsTests)
-
-    func testCommandConfirmationPanelControllerIgnoresUnrelatedMonitorTicksAndReactsToIntentClear() throws {
-        ensureHeadlessTestAppPolicy()
-        let project = DeckProject(path: "/tmp/wave3-confirm")
-        let store = DeckStore(
-            t3Host: .noop(availability: .available()),
-            persistence: InMemoryPreferenceStore(initial: DeckPreferences(projects: [project])),
-            defaultProject: nil, readStateStore: InMemorySessionReadStateStore()
-        )
-        store.prepareNew(project: project, prompt: "Ship Wave 3A")
-        let intent = try XCTUnwrap(store.commandGateSlice.intent)
-
-        let backend = InteractiveDismissBackend()
-        let controller = CommandConfirmationPanelController(store: store, monitorBackend: backend)
-
-        XCTAssertFalse(controller.hasActiveStoreSubscription)
-        controller.present(intent: intent)
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertTrue(controller.hasActiveStoreSubscription)
-        XCTAssertEqual(controller.intentSignalCount, 0)
-
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:01:00.000Z",
-            sessions: [DashboardHostTestHelpers.aggregate(id: "claude:tick-1", harness: TestHarnessFixtures.claude, state: .working, cwd: project.path, title: "Tick 1")]
-        ))
-        store.ingestSnapshot(MonitorSnapshot(
-            capturedAt: "2026-12-25T12:02:00.000Z",
-            sessions: [
-                DashboardHostTestHelpers.aggregate(id: "claude:tick-1", harness: TestHarnessFixtures.claude, state: .waitingInput, cwd: project.path, title: "Tick 1"),
-                DashboardHostTestHelpers.aggregate(id: "codex:tick-2", harness: TestHarnessFixtures.codex, state: .working, cwd: project.path, title: "Tick 2")
-            ]
-        ))
-        store.message = "Background sync info"
-        store.ambientMessage = "灯带运行中"
-        _ = store.edit(.notifications(true))
-
-        XCTAssertEqual(controller.intentSignalCount, 0)
-        XCTAssertTrue(controller.isVisible)
-        XCTAssertTrue(controller.hasActiveStoreSubscription)
-        XCTAssertNotNil(store.commandGateSlice.intent)
-
-        store.cancelIntent()
-        XCTAssertEqual(controller.intentSignalCount, 1)
-        XCTAssertFalse(controller.isVisible)
-        XCTAssertFalse(controller.hasActiveStoreSubscription)
-        XCTAssertEqual(backend.totalActiveCount, 0)
     }
 }

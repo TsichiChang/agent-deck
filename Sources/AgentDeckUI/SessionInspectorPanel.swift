@@ -2,7 +2,7 @@ import AgentDeckDomain
 import AgentDeckRuntime
 import SwiftUI
 
-// MARK: - Right Session Inspector & Bottom-Pinned Prompt Composer
+// MARK: - Right Session Inspector & Bottom-Pinned Action Dock
 
 package struct SessionInspectorSourceMetadata: Equatable, Sendable {
     package let workspaceLabel: String
@@ -32,27 +32,12 @@ package struct SessionInspectorRenderedMetadataKey: PreferenceKey {
     }
 }
 
-/// Ensures single-primary-button discipline inside the right inspector across all session modes.
+/// Ensures single-primary-button discipline inside the right inspector.
 package enum SessionInspectorPrimaryAction: Equatable, Sendable {
     case openInHost
-    case sendPrompt
-    case createSession
     case none
 
-    package static func resolve(
-        newMode: Bool,
-        canCreateNewT3Session: Bool,
-        selectedSession: DeckSession?,
-        canUseQuickCommandsOnSelectedSession: Bool,
-        prompt: String
-    ) -> SessionInspectorPrimaryAction {
-        if newMode && canCreateNewT3Session {
-            return .createSession
-        }
-        let hasDraftPrompt = !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if canUseQuickCommandsOnSelectedSession && hasDraftPrompt {
-            return .sendPrompt
-        }
+    package static func resolve(selectedSession: DeckSession?) -> SessionInspectorPrimaryAction {
         if let session = selectedSession, session.host.supportsJump {
             return .openInHost
         }
@@ -62,20 +47,11 @@ package enum SessionInspectorPrimaryAction: Equatable, Sendable {
 
 struct SessionInspectorPanel: View {
     @Environment(\.colorScheme) private var scheme
-    @ObservedObject var ui: DeckViewState
     let selectedItem: DeckSurfaceSessionItem?
     let hasVisibleItems: Bool
-    let projectFilter: UUID?
-    let allProjects: [DeckProject]
-    let canCreateNewT3Session: Bool
-    let canUseQuickCommandsOnSelectedSession: Bool
-    let isSending: Bool
     let onToggleFavorite: (DeckSession) -> Void
     let onOpenSelection: () -> Void
     var onAcknowledge: (DeckSession) -> Void = { _ in }
-    let onOpenNewSessionInHost: (String) -> Void
-    let onPrepareNew: (DeckProject, String) -> Void
-    let onPrepareSend: (String, String) -> Void
 
     package static let errorCalloutTitle = "异常"
 
@@ -85,59 +61,11 @@ struct SessionInspectorPanel: View {
         return nil
     }
 
-    private var selectedSession: DeckSession? {
-        selectedItem?.session
-    }
-
-    private var draftTarget: DeckViewState.DraftTarget? {
-        if newMode { return newProject.map(DeckViewState.DraftTarget.newSession) }
-        return selectedSession.map { .session($0.id) }
-    }
-
-    private var newMode: Bool {
-        get { ui.newMode }
-        nonmutating set { ui.newMode = newValue }
-    }
-
-    private var newProject: UUID? {
-        get { ui.newProject }
-        nonmutating set { ui.newProject = newValue }
-    }
-
-    private var showsComposer: Bool {
-        (newMode && canCreateNewT3Session)
-            || (!newMode && canUseQuickCommandsOnSelectedSession)
-    }
-
-    private var showsPinnedFooter: Bool {
-        showsComposer || (!newMode && selectedItem != nil)
-    }
-
-    private var primaryAction: SessionInspectorPrimaryAction {
-        SessionInspectorPrimaryAction.resolve(
-            newMode: newMode,
-            canCreateNewT3Session: canCreateNewT3Session,
-            selectedSession: selectedSession,
-            canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
-            prompt: ui.draft(for: draftTarget).wrappedValue
-        )
-    }
-
     var body: some View {
         VStack(spacing: 0) {
-            if canCreateNewT3Session {
-                inspectorModeBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
-                StudioDivider()
-            }
-
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if newMode && canCreateNewT3Session {
-                        newSessionCard
-                    } else if let item = selectedItem {
+                    if let item = selectedItem {
                         selectedSessionDetails(item)
                     } else if hasVisibleItems {
                         noSelectionCard
@@ -150,9 +78,9 @@ struct SessionInspectorPanel: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if showsPinnedFooter {
+            if let item = selectedItem {
                 StudioDivider()
-                pinnedFooterDock
+                pinnedFooterDock(item)
                     .background(
                         GeometryReader { proxy in
                             var metrics = DashboardLayoutMetrics()
@@ -163,53 +91,6 @@ struct SessionInspectorPanel: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    // MARK: - Top Mode Bar
-
-    private var inspectorModeBar: some View {
-        SegmentedPillBar(style: .recessed, spacing: 3, padding: 3, cornerRadius: 10.5) {
-            inspectorModePill(title: "当前会话", icon: "cpu", active: !newMode) {
-                withAnimation(.easeInOut(duration: 0.16)) { newMode = false }
-            }
-            inspectorModePill(title: "新建会话", icon: "plus.circle", active: newMode) {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    newMode = true
-                    if newProject == nil {
-                        newProject = selectedSession?.project.id ?? projectFilter ?? allProjects.first?.id
-                    }
-                }
-            }
-            .keyboardShortcut("n", modifiers: .command)
-            .help("新建 T3 会话（⌘N）")
-        }
-    }
-
-    private func inspectorModePill(title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 12, weight: active ? .semibold : .medium))
-            }
-            .foregroundStyle(active ? DeckPalette.accent : DeckPalette.textSecondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background {
-                if active {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(DeckPalette.surfaceElevated)
-                        RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                            .fill(DeckPalette.surfaceSheen(for: scheme, elevated: true))
-                    }
-                    .overlay(SpecularRimBorder(cornerRadius: 7.5, lineWidth: 0.85, emphasis: 1.2))
-                    .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.55), radius: 1.2, x: 0, y: 1)
-                }
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Scrollable Middle Details
@@ -342,36 +223,24 @@ struct SessionInspectorPanel: View {
         }
     }
 
-    // MARK: - Solidly Bottom-Pinned Action & Quick-Send Dock
+    // MARK: - Solidly Bottom-Pinned Action Dock
 
-    private var pinnedFooterDock: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !newMode, let item = selectedItem {
-                sessionFooterActions(item)
-            }
-
-            if showsComposer {
-                composerCard
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DeckPalette.inspector)
+    private func pinnedFooterDock(_ item: DeckSurfaceSessionItem) -> some View {
+        sessionFooterActions(item)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(DeckPalette.inspector)
     }
 
     @ViewBuilder
     private func sessionFooterActions(_ item: DeckSurfaceSessionItem) -> some View {
         let session = item.session
         let acknowledgeTitle = Self.explicitAcknowledgeTitle(for: session)
-        let openIsPrimary = primaryAction == .openInHost
 
-        if session.host.supportsJump {
+        if SessionInspectorPrimaryAction.resolve(selectedSession: session) == .openInHost {
             HStack(spacing: 8) {
-                openHostButton(
-                    shortLabel: session.host.shortLabel,
-                    prominent: openIsPrimary
-                )
+                openHostButton(shortLabel: session.host.shortLabel)
 
                 if let acknowledgeTitle {
                     acknowledgeButton(
@@ -405,27 +274,17 @@ struct SessionInspectorPanel: View {
         }
     }
 
-    @ViewBuilder
-    private func openHostButton(shortLabel: String, prominent: Bool) -> some View {
-        let label = HStack(spacing: 6) {
-            Image(systemName: prominent ? "arrow.up.right.square.fill" : "arrow.up.right.square")
-                .font(.system(size: 12))
-            Text("在 \(shortLabel) 中打开")
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-
-        if prominent {
-            Button(action: onOpenSelection) {
-                label
+    private func openHostButton(shortLabel: String) -> some View {
+        Button(action: onOpenSelection) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up.right.square.fill")
+                    .font(.system(size: 12))
+                Text("在 \(shortLabel) 中打开")
+                    .lineLimit(1)
             }
-            .buttonStyle(DeckProminentButtonStyle(fullWidth: true, compact: true))
-        } else {
-            Button(action: onOpenSelection) {
-                label
-            }
-            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(DeckProminentButtonStyle(fullWidth: true, compact: true))
     }
 
     private func acknowledgeButton(
@@ -533,73 +392,6 @@ struct SessionInspectorPanel: View {
         .shadow(color: DeckPalette.contactShadow(for: scheme).opacity(0.45), radius: 1.5, x: 0, y: 1)
     }
 
-    private var newSessionCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("目标工作区")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(DeckPalette.textSecondary)
-
-            Menu {
-                Button("选择工作区") { ui.newProject = nil }
-                if !allProjects.isEmpty {
-                    Divider()
-                    ForEach(allProjects) { project in
-                        Button {
-                            ui.newProject = project.id
-                        } label: {
-                            HStack {
-                                Text(project.name)
-                                if ui.newProject == project.id { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(DeckPalette.accent)
-                    Text(allProjects.first(where: { $0.id == ui.newProject })?.name ?? "选择 T3 工作区…")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(ui.newProject == nil ? DeckPalette.textTertiary : DeckPalette.textPrimary)
-                        .lineLimit(1)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(DeckPalette.textTertiary)
-                }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 9)
-                .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DeckPalette.borderStrong, lineWidth: 1))
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-
-            if let selectedProject = allProjects.first(where: { $0.id == ui.newProject }) {
-                Button {
-                    onOpenNewSessionInHost(selectedProject.path)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 11.5))
-                        Text("在 T3 中打开工作区")
-                    }
-                }
-                .buttonStyle(DeckSecondaryButtonStyle(compact: true))
-            }
-
-            Text("创建前需确认工作区和指令。")
-                .font(.system(size: 11.5))
-                .foregroundStyle(DeckPalette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 1))
-    }
-
     private var noSelectionCard: some View {
         VStack(spacing: 8) {
             Image(systemName: "square.grid.2x2")
@@ -636,116 +428,5 @@ struct SessionInspectorPanel: View {
         .frame(maxWidth: .infinity)
         .background(DeckPalette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(DeckPalette.border, lineWidth: 1))
-    }
-
-    private var composerCard: some View {
-        let target = draftTarget
-        let draft = ui.draft(for: target)
-        let prompt = draft.wrappedValue
-        let canSend = !isSending
-            && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (newMode
-                ? allProjects.contains(where: { $0.id == newProject })
-                : selectedSession?.isMonitoringAvailable == true)
-
-        return VStack(alignment: .leading, spacing: 8) {
-            if !prompt.isEmpty, !newMode, let session = selectedSession {
-                Text("将发送到 \(session.project.name) · \(session.title)")
-                    .font(.system(size: DeckTypography.minimumMetadataSize, weight: .medium))
-                    .foregroundStyle(DeckPalette.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help("\(session.project.path) · \(session.title)")
-                    .accessibilityIdentifier(DeckAccessibilityID.inspectorDraftTargetHint)
-            }
-            ZStack(alignment: .topLeading) {
-                if prompt.isEmpty {
-                    Text(target == nil ? "请先选择工作区" : (newMode ? "描述要完成的任务…" : "输入指令…"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(DeckPalette.textTertiary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 9)
-                        .allowsHitTesting(false)
-                }
-                TextEditor(text: draft)
-                    .id(target)
-                    .disabled(target == nil)
-                    .accessibilityLabel(newMode ? "初始指令" : "发送指令")
-                    .accessibilityIdentifier(DeckAccessibilityID.inspectorDraftEditor)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(DeckPalette.textPrimary)
-                    .scrollContentBackground(.hidden)
-                    .padding(6)
-                    .frame(minHeight: 80, maxHeight: 116)
-            }
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10.5, style: .continuous)
-                        .fill(DeckPalette.inputWell)
-                    RoundedRectangle(cornerRadius: 10.5, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.black.opacity(scheme == .dark ? 0.22 : 0.035), Color.clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            )
-                        )
-                }
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10.5, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: scheme == .dark
-                                ? [Color.black.opacity(0.32), Color.white.opacity(0.11)]
-                                : [Color.black.opacity(0.13), Color.black.opacity(0.06)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.95
-                    )
-            )
-
-            HStack(spacing: 10) {
-                if !prompt.isEmpty {
-                    Button("清空") { draft.wrappedValue = "" }
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(DeckPalette.textSecondary)
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier(DeckAccessibilityID.inspectorClearDraftButton)
-                }
-                Button {
-                    guard target == draftTarget else { return }
-                    switch target {
-                    case .newSession(let id):
-                        if let project = allProjects.first(where: { $0.id == id }) {
-                            onPrepareNew(project, draft.wrappedValue)
-                        }
-                    case .session(let id):
-                        onPrepareSend(id, draft.wrappedValue)
-                    case nil:
-                        break
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: newMode ? "sparkles" : "paperplane.fill")
-                            .font(.system(size: 11.5))
-                        Text(newMode ? "创建会话…" : "发送指令…")
-                        Spacer(minLength: 4)
-                        Text("⌘↩")
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .opacity(0.75)
-                    }
-                }
-                .buttonStyle(DeckProminentButtonStyle(
-                    tint: DeckPalette.accentFill,
-                    fullWidth: true,
-                    compact: true
-                ))
-                .disabled(!canSend)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityIdentifier(DeckAccessibilityID.inspectorSendButton)
-            }
-        }
     }
 }

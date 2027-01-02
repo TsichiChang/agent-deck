@@ -80,12 +80,6 @@ struct AgentDeckTestAppMain {
             recorder: recorder,
             monitorStream: monitorStream
         )
-        let actionPerformer = RecordingHostActionPerformer(
-            hostKind: .t3,
-            isActionAvailable: config.t3Available,
-            rules: config.actionRules,
-            recorder: recorder
-        )
         let ambientController = RecordingAmbientController(recorder: recorder)
         let preferenceStore = PreferenceStore(url: preferencesURL, writeMode: .synchronous)
 
@@ -104,7 +98,6 @@ struct AgentDeckTestAppMain {
             t3Host: .noop(),
             hostResolver: hostResolver,
             hostRouter: hostRouter,
-            actionPerformers: [actionPerformer],
             preferenceStore: preferenceStore,
             harnessCatalog: .bundledDefault,
             harnessCatalogProvider: nil,

@@ -14,11 +14,9 @@ final class DashboardStatusSummaryComponentTests: XCTestCase {
         let (store, router) = scenario.makeIngestedStore()
         store.selectSession(scenario.errorCanonicalSessionID, acknowledge: false)
 
-        let ui = DeckViewState()
         let host = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: ui,
                 visibility: DeckWindowVisibility(isVisible: true),
                 permissions: DeckPermissionsMonitor(
                     initialSnapshot: DeckPermissionSnapshot(accessibility: .granted, notifications: .granted),

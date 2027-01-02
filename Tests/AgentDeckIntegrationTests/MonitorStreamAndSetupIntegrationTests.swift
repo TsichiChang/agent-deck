@@ -254,7 +254,7 @@ final class MonitorStreamAndSetupIntegrationTests: XCTestCase {
     // MARK: - Seam 2: Canonical 6-State DeckStore Stream, Ordered Attention Queue & Seen-State Clearing
 
     @MainActor
-    func testDisconnectedStreamKeepsAcceptedResultButNeedsFreshObservationBeforeSending() async throws {
+    func testDisconnectedStreamKeepsAcceptedResultAndRestoresMonitoringOnFreshSnapshot() async throws {
         let stream = ControlledMonitorStream()
         let id = "codex:result"
         let store = DeckStore(
@@ -272,20 +272,18 @@ final class MonitorStreamAndSetupIntegrationTests: XCTestCase {
         stream.emit(.snapshot(snapshot))
         await SessionMonitorTestSupport.waitUntil { store.sessions.count == 2 }
         store.selectSession("t3:thread", acknowledge: true)
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, true)
         stream.emit(.disconnected(reason: "offline"))
         await SessionMonitorTestSupport.waitUntil { !store.isMonitorConnected }
         XCTAssertEqual(store.selection?.displayState, .finished)
         XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 1)
         XCTAssertTrue(store.attentionQueue.isEmpty)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
         stream.emit(.connected)
         await SessionMonitorTestSupport.waitUntil { store.isMonitorConnected }
-        store.input(.command(0))
-        XCTAssertNil(store.intent)
         stream.emit(.snapshot(snapshot))
-        await SessionMonitorTestSupport.waitUntil { store.runningCount == 1 && store.canUseQuickCommandsOnSelection }
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        await SessionMonitorTestSupport.waitUntil { store.runningCount == 1 && store.selection?.isMonitoringAvailable == true }
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, true)
         XCTAssertEqual(store.runningCount, 1)
         XCTAssertTrue(store.attentionQueue.isEmpty)
     }

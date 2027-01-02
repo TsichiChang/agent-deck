@@ -7,6 +7,8 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runUnifiedTests } from '../../scripts/testing/runner.mjs'
 import { buildManifest } from '../../scripts/testing/inventory.mjs'
+import { parseXcresultTestResults, runL4Suite } from '../../scripts/testing/l4-runner.mjs'
+import { reconcileRun } from '../../scripts/testing/reconcile.mjs'
 
 const cliPath = fileURLToPath(new URL('../../scripts/testing/test-cli.mjs', import.meta.url))
 
@@ -468,4 +470,239 @@ process.exit(0)
   assert.deepEqual(onlyTestingArgs, [
     '-only-testing:AgentDeckUITests/FirstLaunchOnboardingUITests/testFirstLaunchSkipWelcomeAndPerformDashboardOperation',
   ])
+})
+
+test('parseXcresultTestResults converts xcresulttool test-results JSON into L4 case events with accurate outcomes and failure types', () => {
+  const sampleXcresultJson = {
+    testNodes: [
+      {
+        name: 'AgentDeckUITests',
+        nodeType: 'Test Plan',
+        result: 'Failed',
+        children: [
+          {
+            name: 'AgentDeckUITests',
+            nodeType: 'UI test bundle',
+            result: 'Failed',
+            children: [
+              {
+                name: 'FirstLaunchOnboardingUITests',
+                nodeType: 'Test Suite',
+                result: 'Passed',
+                children: [
+                  {
+                    name: 'testFirstLaunchSkipWelcomeAndPerformDashboardOperation()',
+                    nodeIdentifier: 'FirstLaunchOnboardingUITests/testFirstLaunchSkipWelcomeAndPerformDashboardOperation()',
+                    nodeType: 'Test Case',
+                    result: 'Passed',
+                    durationInSeconds: 12.345,
+                  },
+                ],
+              },
+              {
+                name: 'QuickSwitcherKeyboardUITests',
+                nodeType: 'Test Suite',
+                result: 'Failed',
+                children: [
+                  {
+                    name: 'testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn()',
+                    nodeIdentifier: 'QuickSwitcherKeyboardUITests/testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn()',
+                    nodeType: 'Test Case',
+                    result: 'Failed',
+                    durationInSeconds: 24.2,
+                    children: [
+                      {
+                        name: 'failed - [scenario: quick-switcher-keyboard-fail-then-retry] [step: wait-quickswitcher-panel-open] UI_TIMEOUT: Timed out waiting 10.0s.',
+                        nodeType: 'Failure Message',
+                        sourceLocation: {
+                          filePath: '/repo/UITests/AgentDeckUITests/QuickSwitcherKeyboardUITests.swift',
+                          lineNumber: 194,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+              {
+                name: 'SettingsModifyRestartUITests',
+                nodeType: 'Test Suite',
+                result: 'Failed',
+                children: [
+                  {
+                    name: 'testSettingsSearchModifyAndPersistAcrossRestart()',
+                    nodeIdentifier: 'SettingsModifyRestartUITests/testSettingsSearchModifyAndPersistAcrossRestart()',
+                    nodeType: 'Test Case',
+                    result: 'Failed',
+                    durationInSeconds: 5.5,
+                    children: [
+                      {
+                        name: 'XCTAssertEqual failed: ("false") is not equal to ("true")',
+                        nodeType: 'Failure Message',
+                        sourceLocation: {
+                          filePath: '/repo/UITests/AgentDeckUITests/SettingsModifyRestartUITests.swift',
+                          lineNumber: 120,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+
+  const events = parseXcresultTestResults(sampleXcresultJson)
+  const finishes = events.filter(e => e.type === 'case_finish')
+  assert.equal(finishes.length, 3)
+
+  const passed = finishes.find(e => e.name === 'testFirstLaunchSkipWelcomeAndPerformDashboardOperation')
+  assert.equal(passed.outcome, 'passed')
+  assert.equal(passed.durationMs, 12345)
+  assert.equal(
+    passed.xcuitestIdentifier,
+    'AgentDeckUITests/FirstLaunchOnboardingUITests/testFirstLaunchSkipWelcomeAndPerformDashboardOperation',
+  )
+
+  const uiTimeout = finishes.find(e => e.name === 'testQuickSwitcherKeyboardFilterArrowSelectFailThenRetryClearsOnlyTargetTurn')
+  assert.equal(uiTimeout.outcome, 'failed')
+  assert.equal(uiTimeout.issues.length, 1)
+  assert.equal(uiTimeout.issues[0].issueType, 'uiTimeout')
+  assert.equal(uiTimeout.issues[0].line, 194)
+
+  const assertion = finishes.find(e => e.name === 'testSettingsSearchModifyAndPersistAcrossRestart')
+  assert.equal(assertion.outcome, 'failed')
+  assert.equal(assertion.issues[0].issueType, 'assertionFailure')
+})
+
+test('runL4Suite falls back to xcresulttool when macOS xcodebuild strips NDJSON event env vars and preserves passed/flaky/failed outcomes', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentdeck-l4-xcresult-fallback-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+
+  const fakeXcodebuild = await createMinimalL4Fixture(dir, {
+    // Deliberately does NOT write to eventsPath (simulating macOS xcodebuild stripping TEST_RUNNER_* env vars).
+    fakeXcodebuildBody: `
+import { mkdirSync, writeFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const rbIdx = args.indexOf('-resultBundlePath')
+const rbPath = rbIdx >= 0 ? args[rbIdx + 1] : null
+const onlyTesting = args.filter(a => a.startsWith('-only-testing:')).map(a => a.slice('-only-testing:'.length))
+if (rbPath) {
+  mkdirSync(rbPath, { recursive: true })
+  writeFileSync(rbPath + '/Info.plist', '<plist/>')
+  const isRetry = onlyTesting.length === 1 && onlyTesting[0].endsWith('testControlledTimeoutDiagnostic')
+  const payload = isRetry
+    ? {
+        testNodes: [{
+          name: 'AgentDeckUITests',
+          nodeType: 'UI test bundle',
+          children: [{
+            name: 'FirstLaunchOnboardingUITests',
+            nodeType: 'Test Suite',
+            children: [{
+              name: 'testControlledTimeoutDiagnostic()',
+              nodeIdentifier: 'FirstLaunchOnboardingUITests/testControlledTimeoutDiagnostic()',
+              nodeType: 'Test Case',
+              result: 'Passed',
+              durationInSeconds: 1.5,
+            }],
+          }],
+        }],
+      }
+    : {
+        testNodes: [{
+          name: 'AgentDeckUITests',
+          nodeType: 'UI test bundle',
+          children: [{
+            name: 'FirstLaunchOnboardingUITests',
+            nodeType: 'Test Suite',
+            children: [
+              {
+                name: 'testFirstLaunchSkipWelcomeAndPerformDashboardOperation()',
+                nodeIdentifier: 'FirstLaunchOnboardingUITests/testFirstLaunchSkipWelcomeAndPerformDashboardOperation()',
+                nodeType: 'Test Case',
+                result: 'Passed',
+                durationInSeconds: 2.0,
+              },
+              {
+                name: 'testControlledTimeoutDiagnostic()',
+                nodeIdentifier: 'FirstLaunchOnboardingUITests/testControlledTimeoutDiagnostic()',
+                nodeType: 'Test Case',
+                result: 'Failed',
+                durationInSeconds: 10.0,
+                children: [{
+                  name: 'failed - [scenario: timeout-test] [step: wait-panel] UI_TIMEOUT: Timed out waiting 10.0s.',
+                  nodeType: 'Failure Message',
+                }],
+              },
+              {
+                name: 'testBusinessAssertionFailure()',
+                nodeIdentifier: 'FirstLaunchOnboardingUITests/testBusinessAssertionFailure()',
+                nodeType: 'Test Case',
+                result: 'Failed',
+                durationInSeconds: 0.4,
+                children: [{
+                  name: 'XCTAssertEqual failed: ("A") is not equal to ("B")',
+                  nodeType: 'Failure Message',
+                }],
+              },
+            ],
+          }],
+        }],
+      }
+  writeFileSync(rbPath + '/mock-tests.json', JSON.stringify(payload))
+  process.exit(isRetry ? 0 : 65)
+}
+process.exit(65)
+`,
+  })
+
+  const fakeXcrun = join(dir, 'fake-xcrun.mjs')
+  await writeFile(fakeXcrun, `#!/usr/bin/env node
+import { readFileSync } from 'node:fs'
+const args = process.argv.slice(2)
+const pathIdx = args.indexOf('--path')
+const rbPath = pathIdx >= 0 ? args[pathIdx + 1] : null
+if (args[0] === 'xcresulttool' && args[1] === 'get' && args[2] === 'test-results' && args[3] === 'tests' && rbPath) {
+  process.stdout.write(readFileSync(rbPath + '/mock-tests.json', 'utf8'))
+  process.exit(0)
+}
+process.exit(1)
+`, 'utf8')
+  await chmod(fakeXcrun, 0o755)
+
+  const manifest = await buildManifest({
+    cwd: dir,
+    layers: ['L4'],
+    includeL4: true,
+    nodeSuites: [],
+    commit: 'l4-xcresult-fallback',
+  })
+  const l4Suite = manifest.suites.find(s => s.runner === 'xcuitest')
+  assert.ok(l4Suite)
+
+  const eventsDir = join(dir, 'events')
+  await mkdir(eventsDir, { recursive: true })
+  const suiteExec = await runL4Suite({
+    suite: l4Suite,
+    manifest,
+    cwd: dir,
+    xcodebuildBin: fakeXcodebuild,
+    xcrunBin: fakeXcrun,
+    quiet: true,
+    maxUiRetries: 1,
+    xcresultDir: join(dir, 'xcresults'),
+    l4ArtifactsDir: join(dir, 'l4-artifacts'),
+    derivedDataDir: join(dir, 'derived'),
+    eventsDir,
+  })
+
+  const report = reconcileRun({ manifest, suiteExecutions: [suiteExec] })
+  const byName = new Map(report.cases.map(c => [c.name, c]))
+  assert.equal(byName.get('testFirstLaunchSkipWelcomeAndPerformDashboardOperation')?.status, 'passed')
+  assert.equal(byName.get('testControlledTimeoutDiagnostic')?.status, 'flaky')
+  assert.equal(byName.get('testBusinessAssertionFailure')?.status, 'failed')
+  assert.equal(byName.get('testBusinessAssertionFailure')?.attempts?.[0]?.failureKind, 'assertion')
 })

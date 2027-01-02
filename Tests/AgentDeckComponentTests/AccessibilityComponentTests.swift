@@ -100,7 +100,8 @@ final class AccessibilityComponentTests: XCTestCase {
                     StudioToggleRow(
                         title: "启用 Mac 顶部灯带",
                         subtitle: "在屏幕顶部展示当前最高优会话状态。",
-                        isOn: $box.enabled
+                        isOn: $box.enabled,
+                        accessibilityIdentifier: "test.studioToggleRow.active"
                     )
                     StudioToggleRow(
                         title: "禁用态开关行",
@@ -126,6 +127,23 @@ final class AccessibilityComponentTests: XCTestCase {
             host.findControl(exactLabel: "启用 Mac 顶部灯带", role: .checkBox, subrole: .switch),
             "StudioToggleRow must expose an AppKit switch element with role .checkBox and subrole .switch"
         )
+        let activeAccessibilityNodes = host.findAccessibilityElements(
+            role: .checkBox,
+            labelContains: "启用 Mac 顶部灯带"
+        )
+        XCTAssertFalse(activeAccessibilityNodes.isEmpty)
+        for node in activeAccessibilityNodes {
+            XCTAssertLessThanOrEqual(
+                node.accessibilityFrame().width,
+                60,
+                "StudioToggleRow AXCheckBox must wrap only the compact switch pill (not the full 420pt row) so XCUIAutomation center-clicks hit StudioSwitchControl"
+            )
+        }
+        let identifiedSwitch = try XCTUnwrap(
+            host.findAccessibilityElement(identifier: "test.studioToggleRow.active", role: .checkBox),
+            "StudioToggleRow must expose its accessibilityIdentifier on the compact AXCheckBox switch element"
+        )
+        XCTAssertLessThanOrEqual(identifiedSwitch.accessibilityFrame().width, 60)
         XCTAssertEqual(activeControl.accessibilityTitle(), "启用 Mac 顶部灯带")
         XCTAssertEqual(activeControl.accessibilityLabel(), "启用 Mac 顶部灯带")
         XCTAssertEqual(activeControl.accessibilityHelp(), "在屏幕顶部展示当前最高优会话状态。")
@@ -379,16 +397,13 @@ final class AccessibilityComponentTests: XCTestCase {
         XCTAssertEqual(cardOpened, 1)
         XCTAssertEqual(cardSelected, 0)
 
-        var toggledQuickCmd = 0
+        var rowOpened = 0
         let rowHost = OffscreenViewHost(
             rootView: PopoverSessionRow(
                 item: item,
                 emphasized: true,
                 focused: true,
-                drawerOpen: false,
-                canSendCommand: true,
-                onOpenSession: {},
-                onToggleQuickCommands: { toggledQuickCmd += 1 },
+                onOpenSession: { rowOpened += 1 },
                 onInspect: {},
                 onToggleFavorite: {}
             )
@@ -399,13 +414,14 @@ final class AccessibilityComponentTests: XCTestCase {
         )
         defer { rowHost.teardown() }
 
-        let quickCmdBtn = try XCTUnwrap(
-            rowHost.findControl(exactLabel: "向「验证热区与标签」发送快捷命令", role: .button)
+        XCTAssertTrue(rowHost.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
+        let rowBtn = try XCTUnwrap(
+            rowHost.findAccessibilityElement(identifier: DeckAccessibilityID.popoverSessionRow(session.id), role: .button)
         )
-        XCTAssertGreaterThanOrEqual(quickCmdBtn.bounds.width, DeckHitTarget.minimumSize)
-        XCTAssertGreaterThanOrEqual(quickCmdBtn.bounds.height, DeckHitTarget.minimumSize)
-        XCTAssertTrue(quickCmdBtn.accessibilityPerformPress())
-        XCTAssertEqual(toggledQuickCmd, 1)
+        XCTAssertGreaterThanOrEqual(rowBtn.accessibilityFrame().width, DeckHitTarget.minimumSize)
+        XCTAssertGreaterThanOrEqual(rowBtn.accessibilityFrame().height, DeckHitTarget.minimumSize)
+        XCTAssertTrue(rowBtn.accessibilityPerformPress())
+        XCTAssertEqual(rowOpened, 1)
     }
 
     func testToastSearchAndQuickSwitcherCloseButtonsMeet24x24HitTargets() throws {
@@ -416,7 +432,6 @@ final class AccessibilityComponentTests: XCTestCase {
             readStateStore: InMemorySessionReadStateStore(),
             made90PresenceProbe: .constant(false)
         )
-        let ui = DeckViewState()
         let visibility = DeckWindowVisibility(isVisible: true)
         let permissions = DeckPermissionsMonitor(
             initialSnapshot: DeckPermissionSnapshot(accessibility: .denied, notifications: .notDetermined),
@@ -431,7 +446,6 @@ final class AccessibilityComponentTests: XCTestCase {
         let deckHost = OffscreenViewHost(
             rootView: DeckView(
                 store: store,
-                ui: ui,
                 visibility: visibility,
                 permissions: permissions
             ),
@@ -516,7 +530,7 @@ final class AccessibilityComponentTests: XCTestCase {
         XCTAssertNil(navigation.inlineNotice)
     }
 
-    func testPopoverUpdateDismissAndQuickCommandSendMeet24x24HitTargets() async throws {
+    func testPopoverUpdateDismissMeets24x24HitTarget() async throws {
         final class FakeUpdateTransport: AppUpdateTransport, @unchecked Sendable {
             let releaseJSON: Data
             init(releaseJSON: Data) { self.releaseJSON = releaseJSON }
@@ -592,7 +606,6 @@ final class AccessibilityComponentTests: XCTestCase {
                 updater: updater,
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
@@ -611,56 +624,5 @@ final class AccessibilityComponentTests: XCTestCase {
         XCTAssertTrue(dismissBtn.accessibilityPerformPress())
         popoverHost.pumpLayout()
         XCTAssertFalse(updater.hasUnignoredUpdate)
-
-        @MainActor final class PromptBox: ObservableObject {
-            @Published var text = "继续执行测试"
-        }
-        struct DrawerHarness: View {
-            @ObservedObject var box: PromptBox
-            let session: DeckSession
-            let onSend: (String) -> Void
-            var body: some View {
-                QuickCommandDrawerView(
-                    session: session,
-                    commands: { DeckCommand.defaults },
-                    promptText: $box.text,
-                    disabled: false,
-                    onSelectCommand: onSend,
-                    onInspectInDeck: {}
-                )
-                .padding(12)
-                .frame(width: 350)
-            }
-        }
-
-        let project = DeckProject(path: "/Users/dev/agent-deck")
-        let session = DeckSession(
-            sessionId: "claude:drawer-1",
-            harness: .claude,
-            state: .working,
-            reason: "running",
-            title: "测试抽屉发送",
-            cwd: project.path,
-            workspaceRoot: project.path,
-            project: project,
-            updatedAt: "2026-12-21T07:00:00.000Z",
-            host: .t3(T3ThreadIdentity(threadId: "t3-drawer-1", projectId: "proj-1", workspaceRoot: project.path))
-        )
-        var sentPrompt: String?
-        let promptBox = PromptBox()
-        let drawerHost = OffscreenViewHost(
-            rootView: DrawerHarness(box: promptBox, session: session, onSend: { sentPrompt = $0 }),
-            size: NSSize(width: 380, height: 150),
-            appearance: .darkAqua
-        )
-        defer { drawerHost.teardown() }
-
-        let sendBtn = try XCTUnwrap(
-            drawerHost.findControl(exactLabel: "发送自定义指令", role: .button)
-        )
-        XCTAssertGreaterThanOrEqual(sendBtn.bounds.width, DeckHitTarget.minimumSize)
-        XCTAssertGreaterThanOrEqual(sendBtn.bounds.height, DeckHitTarget.minimumSize)
-        XCTAssertTrue(sendBtn.accessibilityPerformPress())
-        XCTAssertEqual(sentPrompt, "继续执行测试")
     }
 }

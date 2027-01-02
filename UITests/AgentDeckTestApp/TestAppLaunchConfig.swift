@@ -4,7 +4,7 @@ import Darwin
 import Foundation
 
 /// One-shot launch configuration passed to `AgentDeckTestApp` via `AGENTDECK_TEST_CONFIG_PATH`.
-/// Supports isolated temporary preferences, preset sessions, mock host routing/actions, and mock device recording
+/// Supports isolated temporary preferences, preset sessions, mock host routing, and mock device recording
 /// without leaking any test-only entrypoints into the formal `AgentDeck` release binary.
 struct TestAppLaunchConfig: Codable, Sendable {
     struct MockHostSpec: Codable, Sendable {
@@ -97,36 +97,12 @@ struct TestAppLaunchConfig: Codable, Sendable {
         }
     }
 
-    struct MockHostActionRule: Codable, Sendable {
-        /// Supported values: "sendPrompt", "newSession", "any"
-        var kind: String
-        var sessionID: String?
-        var shouldFail: Bool
-        var errorMessage: String?
-        var delayMilliseconds: Int?
-
-        init(
-            kind: String = "any",
-            sessionID: String? = nil,
-            shouldFail: Bool = false,
-            errorMessage: String? = nil,
-            delayMilliseconds: Int? = nil
-        ) {
-            self.kind = kind
-            self.sessionID = sessionID
-            self.shouldFail = shouldFail
-            self.errorMessage = errorMessage
-            self.delayMilliseconds = delayMilliseconds
-        }
-    }
-
     struct RecordedRequest: Codable, Sendable {
         var kind: String
         var timestamp: String
         var sessionID: String?
         var hostKind: String?
         var workspacePath: String?
-        var prompt: String?
         var outcome: String?
         var detail: String?
         var turnGeneration: Int?
@@ -143,7 +119,6 @@ struct TestAppLaunchConfig: Codable, Sendable {
     var made90Detected: Bool
     var detectedHarnesses: [HarnessInspection]
     var jumpRules: [MockHostJumpRule]
-    var actionRules: [MockHostActionRule]
     var initialPreferences: DeckPreferences?
 
     init(
@@ -157,7 +132,6 @@ struct TestAppLaunchConfig: Codable, Sendable {
         made90Detected: Bool = false,
         detectedHarnesses: [HarnessInspection] = [],
         jumpRules: [MockHostJumpRule] = [],
-        actionRules: [MockHostActionRule] = [],
         initialPreferences: DeckPreferences? = nil
     ) {
         self.runID = runID
@@ -170,7 +144,6 @@ struct TestAppLaunchConfig: Codable, Sendable {
         self.made90Detected = made90Detected
         self.detectedHarnesses = detectedHarnesses
         self.jumpRules = jumpRules
-        self.actionRules = actionRules
         self.initialPreferences = initialPreferences
     }
 
@@ -206,7 +179,6 @@ final class TestRequestRecorder: @unchecked Sendable {
         sessionID: String? = nil,
         hostKind: String? = nil,
         workspacePath: String? = nil,
-        prompt: String? = nil,
         outcome: String? = nil,
         detail: String? = nil,
         turnGeneration: Int? = nil,
@@ -220,7 +192,6 @@ final class TestRequestRecorder: @unchecked Sendable {
             sessionID: sessionID,
             hostKind: hostKind,
             workspacePath: workspacePath,
-            prompt: prompt,
             outcome: outcome,
             detail: detail,
             turnGeneration: turnGeneration,

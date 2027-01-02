@@ -6,9 +6,9 @@
 
 `Package.swift` 将源码按严格单向依赖拆分为 4 个 Swift 6 Target（禁止添加 SPM `.process`/`.copy` 资源以兼容 `build.sh` `.app` 组装）：
 
-- **`AgentDeckDomain`**（[`Sources/AgentDeckDomain/`](../Sources/AgentDeckDomain/)）：纯 `Foundation`（+ `CryptoKit`）领域层，零 `AppKit` / `SwiftUI` / `Made90Lighting` / `Carbon` / `SQLite3` 依赖。涵盖 `DomainPrimitives`、`DeckKeyCode`、`Models`、`MonitorModels`、`DeckHarness`、`HostModels`、`AttentionQueueNavigator`、`SessionStateEngine`、`CommandGate`、`Preferences`、`LightingConfig`、`AmbientActivity`、`HotkeyModels`、`DisplaySurface`。
+- **`AgentDeckDomain`**（[`Sources/AgentDeckDomain/`](../Sources/AgentDeckDomain/)）：纯 `Foundation`（+ `CryptoKit`）领域层，零 `AppKit` / `SwiftUI` / `Made90Lighting` / `Carbon` / `SQLite3` 依赖。涵盖 `DomainPrimitives`、`DeckKeyCode`、`Models`、`MonitorModels`、`DeckHarness`、`HostModels`、`AttentionQueueNavigator`、`SessionStateEngine`、`Preferences`、`LightingConfig`、`AmbientActivity`、`HotkeyModels`、`DisplaySurface`。
 - **`AgentDeckRuntime`**（[`Sources/AgentDeckRuntime/`](../Sources/AgentDeckRuntime/)）：依赖 `AgentDeckDomain` + `Made90Lighting`，零 `SwiftUI` / `AgentDeckUI` 依赖。负责内置 `agent-monitor` 守护与安装、宿主识别与路由（T3 / Codex Desktop / 终端 / 编辑器）、MADE90 `0xFF60` 灯效适配器与桥接、全局热键注册、权限与通知、自动更新、`StoreSlices`、`DashboardSurfaceModel` 及 `DeckStore`。
-- **`AgentDeckUI`**（[`Sources/AgentDeckUI/`](../Sources/AgentDeckUI/)）：依赖 `AgentDeckDomain` + `AgentDeckRuntime`（零 `Made90Lighting` 直接依赖）。包含 SwiftUI/AppKit 控制台、菜单栏浮窗与顶部灯带、Quick Switcher、命令确认浮窗、灯光工作室及设置面板。
+- **`AgentDeckUI`**（[`Sources/AgentDeckUI/`](../Sources/AgentDeckUI/)）：依赖 `AgentDeckDomain` + `AgentDeckRuntime`（零 `Made90Lighting` 直接依赖）。包含 SwiftUI/AppKit 控制台、菜单栏浮窗与顶部灯带、Quick Switcher、灯光工作室及设置面板。
 - **`AgentDeck`**（[`Sources/AgentDeck/`](../Sources/AgentDeck/)）：可执行入口与装配层（`AgentDeckMain.swift`、`AppRuntime.swift`），组合 `AgentDeckDomain`、`AgentDeckRuntime` 与 `AgentDeckUI`。
 
 ## 本地构建与运行

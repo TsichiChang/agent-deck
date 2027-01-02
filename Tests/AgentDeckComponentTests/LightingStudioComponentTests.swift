@@ -461,7 +461,6 @@ final class LightingStudioComponentTests: XCTestCase {
                 updater: updater,
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}
@@ -670,7 +669,6 @@ final class LightingStudioComponentTests: XCTestCase {
             store: store,
             screenInventory: MacLightDisplayFixture.Screens().makeInventory()
         )
-        _ = CommandsView(store: store, hotkeyCenter: HotkeyCenter(store: store, backend: NoopHotkeyPlatformBackend()))
 
         let draft = DebouncedPreferenceDraft(
             initialValue: AmbientLightingConfig.standard,

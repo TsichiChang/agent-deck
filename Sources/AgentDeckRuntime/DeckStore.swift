@@ -65,7 +65,6 @@ public final class DeckStore: ObservableObject {
     @Published public private(set) var surfaceSnapshot: DeckSurfaceSnapshot = .empty
     public let dashboardSurface = DashboardSurfaceModel()
     public let preferencesSlice: DeckPreferencesSlice
-    public let commandGateSlice: CommandGateSlice
     public let feedbackBannerSlice: FeedbackBannerSlice
     public let monitorStatusSlice: MonitorStatusSlice
     public let onboardingSlice = HarnessOnboardingSlice()
@@ -100,8 +99,6 @@ public final class DeckStore: ObservableObject {
     public var selectedID: String? { boardState.selectedSessionID }
     public var sessions: [DeckSession] { boardState.sessions }
     @Published public private(set) var isMonitorConnected = false
-    public var isSending: Bool { hostActionCoordinator.isSending }
-    public var intent: ActionIntent? { hostActionCoordinator.intent }
     @Published public private(set) var errors: [String] = []
     @Published public private(set) var lastRefresh: Date?
     @Published public var message: String? {
@@ -130,8 +127,6 @@ public final class DeckStore: ObservableObject {
     private var probedMade90Detected: Bool
     private var controllerMade90Conflict = false
     private let anchorCoordinator = AnchorCoordinator()
-    private let hostActionCoordinator: HostActionCoordinator
-    private var lastDeliveredAction: ActionIntent?
     private var attentionNavigator = AttentionQueueNavigator()
     private var engine: SessionStateEngine
     package var reminderClock: any ReminderClock = SystemReminderClock()
@@ -184,18 +179,11 @@ public final class DeckStore: ObservableObject {
         hostRouter: any HostRouting = NoopHostRouter(),
         readStateStore: (any SessionReadStateStoring)? = nil,
         harnessCatalog: HarnessCatalog = .bundledDefault,
-        actionPerformers: [any HostActionPerforming]? = nil,
         harnessCatalogProvider: (@Sendable () -> HarnessCatalog)? = nil,
         made90PresenceProbe: Made90PresenceProbe = .constant(false)
     ) {
         self.monitor = monitor
         self.t3Host = t3Host
-        let performers = actionPerformers ?? [t3Host]
-        self.hostActionCoordinator = HostActionCoordinator(
-            actionPerformers: performers,
-            hostRouter: hostRouter,
-            t3Host: t3Host
-        )
         self.persistence = persistence
         self.hostResolver = hostResolver
         self.hostRouter = hostRouter
@@ -225,7 +213,6 @@ public final class DeckStore: ObservableObject {
             made90Detected: initialMade90Detected
         )
         self.preferencesSlice.made90Conflict = candidateCount > 1
-        self.commandGateSlice = CommandGateSlice()
         self.feedbackBannerSlice = FeedbackBannerSlice(
             message: loaded.warning,
             hotkeyMessage: nil,
@@ -241,13 +228,6 @@ public final class DeckStore: ObservableObject {
             harnessCatalog: harnessCatalog
         )
         self.boardState = engine.state
-        hostActionCoordinator.onWillChange = { [weak self] in
-            self?.objectWillChange.send()
-        }
-        hostActionCoordinator.onDidChange = { [weak self] in
-            self?.syncCommandGateSlice()
-        }
-        syncCommandGateSlice()
         surfaceSnapshot = buildSurfaceSnapshot(ambientHardwareActive: false)
         syncOnboardingProjection()
         dashboardSurface.render(board: boardState, snapshot: surfaceSnapshot)
@@ -306,17 +286,6 @@ public final class DeckStore: ObservableObject {
         )
     }
 
-    private func syncCommandGateSlice() {
-        commandGateSlice.update(
-            intent: hostActionCoordinator.intent,
-            isSending: hostActionCoordinator.isSending,
-            enabledActionHosts: enabledActionHosts,
-            canUseQuickCommandsOnSelection: canUseQuickCommandsOnSelection,
-            recentActions: hostActionCoordinator.recentActions,
-            lastDeliveredAction: lastDeliveredAction
-        )
-    }
-
     private func syncMonitorStatusSlice() {
         let state: MonitorConnectionState
         if isMonitorConnected {
@@ -356,9 +325,7 @@ public final class DeckStore: ObservableObject {
         }
         clearBackgroundFailure()
         switch preferenceBanner {
-        case .command(let id) where preferencesSlice.unsavedCommands[id] == nil:
-            message = nil
-        case .resetCommands, .editor, .hotkey:
+        case .editor, .hotkey:
             if preferenceBanner == source { message = nil }
         default: break
         }
@@ -380,7 +347,7 @@ public final class DeckStore: ObservableObject {
     package func retryPreferenceWrite() {
         guard preferencesSlice.backgroundWriteFailure != nil else { return }
         do {
-            // Retry the latest accepted preferences, never an earlier snapshot of the command list.
+            // Retry the latest accepted preferences, never an earlier snapshot.
             try persistence.saveSynchronously(preferences)
             clearBackgroundFailure()
         } catch {
@@ -552,26 +519,6 @@ public final class DeckStore: ObservableObject {
         preferences.isT3Enabled(detectedAvailable: t3Availability.isAvailable)
     }
 
-    public var enabledActionHosts: Set<DeckHostKind> {
-        hostActionCoordinator.enabledActionHosts(preferences: preferences, isT3Enabled: isT3Enabled)
-    }
-
-    public var canCreateNewT3Session: Bool {
-        enabledActionHosts.contains(.t3)
-    }
-
-    public func canSendHostAction(to session: DeckSession?) -> Bool {
-        hostActionCoordinator.canSendHostAction(
-            to: session,
-            preferences: preferences,
-            isT3Enabled: isT3Enabled
-        )
-    }
-
-    public var canUseQuickCommandsOnSelection: Bool {
-        canSendHostAction(to: selection)
-    }
-
     /// Re-probes read-only MADE90 HID presence off `@MainActor` without opening any HID device.
     public func refreshMade90Detection() {
         made90DetectionTask?.cancel()
@@ -682,9 +629,6 @@ public final class DeckStore: ObservableObject {
         let previousEnabled = isT3Enabled
         t3Availability = next
         let currentEnabled = isT3Enabled
-        if !currentEnabled {
-            hostActionCoordinator.cancel()
-        }
         if resolvedHosts != nil {
             cancelPendingScans()
             contextReapplyTask?.cancel()
@@ -692,7 +636,6 @@ public final class DeckStore: ObservableObject {
             hostResolutionGeneration &+= 1
         }
         syncPreferencesSlice()
-        syncCommandGateSlice()
 
         let update = engine.reapplyContext(
             hosts: resolvedHosts,
@@ -727,7 +670,6 @@ public final class DeckStore: ObservableObject {
     private func publishBoardUpdate() {
         scheduleReminderExpiry()
         updateHostMonitoring()
-        syncCommandGateSlice()
         let snapshotChanged = updateSurfaceSnapshot()
         dashboardSurface.render(board: boardState, snapshot: surfaceSnapshot)
         if snapshotChanged {
@@ -1019,7 +961,7 @@ public final class DeckStore: ObservableObject {
         pendingScans.append(PendingScan(snapshot: snapshot, resolution: resolution, generation: generation))
         hostResolutionTask = Task { [weak self] in
             // Resolve concurrently, then consume the batch without yielding between
-            // snapshots. Late resolvers cannot restore an older board or enable sends.
+            // snapshots. Late resolvers cannot restore an older board.
             var resolved: [(PendingScan, ResolvedSnapshotHosts)] = []
             for scan in self?.pendingScans ?? [] {
                 let hosts = await scan.resolution.value
@@ -1243,7 +1185,6 @@ public final class DeckStore: ObservableObject {
         scheduleWatermarkPersistenceIfNeeded(update)
         guard update.boardChanged else { return }
         boardState = update.state
-        syncCommandGateSlice()
         if boardState.sessionsRevision != 0 && boardState.sessionsRevision == surfaceSnapshot.sourceSessionsRevision {
             dashboardSurface.render(board: boardState, snapshot: nil)
             didUpdate?()
@@ -1331,19 +1272,14 @@ public final class DeckStore: ObservableObject {
         selectSession(target.id, acknowledge: false)
     }
 
-    public func input(_ input: DeckInput) {
-        switch input {
-        case .command(let index):
-            prepareCommand(at: index, for: selection)
-        case .refresh:
-            onSetupRefreshRequested?()
-            refreshT3Availability()
-            refreshMade90Detection()
-            if !errors.isEmpty || (monitoringRequested && (!isMonitorConnected || monitorTask == nil)) {
-                restartMonitoring()
-            } else {
-                scheduleRefreshDiscoveredProjects()
-            }
+    public func refresh() {
+        onSetupRefreshRequested?()
+        refreshT3Availability()
+        refreshMade90Detection()
+        if !errors.isEmpty || (monitoringRequested && (!isMonitorConnected || monitorTask == nil)) {
+            restartMonitoring()
+        } else {
+            scheduleRefreshDiscoveredProjects()
         }
     }
 
@@ -1376,12 +1312,6 @@ public final class DeckStore: ObservableObject {
     public func addProject(_ path: String) -> Bool { edit(.addProject(path)) }
     public func removeProject(_ id: UUID) { edit(.removeProject(id)) }
 
-    package func retryCommandEdit(_ id: UUID) {
-        guard let draft = preferencesSlice.unsavedCommands[id] else { return }
-        if let title = draft.title { edit(.commandTitle(id, title)) }
-        if let prompt = draft.prompt { edit(.commandPrompt(id, prompt)) }
-    }
-
     @discardableResult
     public func edit(_ edit: PreferenceEdit) -> Bool {
         let previous = preferences
@@ -1396,11 +1326,7 @@ public final class DeckStore: ObservableObject {
         let removed = Set(previous.projects.map(\.id)).subtracting(activeIDs)
         let previousT3Enabled = previous.isT3Enabled(detectedAvailable: t3Availability.isAvailable)
         let currentT3Enabled = isT3Enabled
-        if !currentT3Enabled {
-            hostActionCoordinator.cancel()
-        }
         syncPreferencesSlice()
-        syncCommandGateSlice()
 
         var engineChanged = false
         let needsContextReapply = !removed.isEmpty
@@ -1451,133 +1377,6 @@ public final class DeckStore: ObservableObject {
         }
         preferencesChanged?()
         return true
-    }
-
-    // The dashboard may still display the previous selection while a snapshot is being rendered.
-    package func prepareCommand(at index: Int, for displayedSession: DeckSession?) {
-        guard let displayedSession, displayedSession.id == selectedID,
-              canUseQuickCommandsOnSelection, preferences.commands.indices.contains(index) else { return }
-        prepareSend(to: displayedSession, prompt: preferences.commands[index].prompt)
-    }
-
-    /// A menu row can outlive its session. If selection failed or the host remapped
-    /// the session, never prepare the command for the fallback selection.
-    public func prepareSend(to target: DeckSession, prompt: String) {
-        if selectedID != target.id {
-            selectSession(target.id, acknowledge: false)
-        }
-        guard let selection, selection.id == target.id,
-              selection.project.id == target.project.id,
-              selection.host.kind == target.host.kind,
-              selection.host.hostActionTargetID == target.host.hostActionTargetID else {
-            message = "目标会话已不可用，未发送。"
-            return
-        }
-        prepareSend(prompt)
-    }
-
-    public func prepareSend(_ prompt: String) {
-        do {
-            try hostActionCoordinator.prepareSend(
-                selection: selection,
-                prompt: prompt,
-                enabledActionHosts: enabledActionHosts
-            )
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    public func prepareNew(project: DeckProject, prompt: String, hostKind: DeckHostKind = .t3) {
-        do {
-            try hostActionCoordinator.prepareNew(
-                project: project,
-                prompt: prompt,
-                projects: allProjects,
-                hostKind: hostKind,
-                enabledActionHosts: enabledActionHosts
-            )
-        } catch {
-            message = error.localizedDescription
-        }
-    }
-
-    public func cancelIntent() {
-        hostActionCoordinator.cancel()
-    }
-
-    public func confirm(_ pending: ActionIntent) {
-        hostActionCoordinator.confirm(
-            pending,
-            contextProvider: { [weak self] in
-                guard let self else {
-                    return HostActionCoordinator.ExecutionContext(
-                        sessions: [],
-                        allProjects: [],
-                        preferences: DeckPreferences(projects: []),
-                        t3Availability: .unavailable,
-                        isT3Enabled: false
-                    )
-                }
-                return HostActionCoordinator.ExecutionContext(
-                    sessions: self.sessions,
-                    allProjects: self.allProjects,
-                    preferences: self.preferences,
-                    t3Availability: self.t3Availability,
-                    isT3Enabled: self.isT3Enabled
-                )
-            },
-            onMessage: { [weak self] nextMessage in
-                self?.message = nextMessage
-            },
-            onOutcome: { [weak self] deliveredIntent, succeeded in
-                guard let self else { return }
-                if succeeded {
-                    self.lastDeliveredAction = deliveredIntent
-                    self.syncCommandGateSlice()
-                } else {
-                    self.feedbackBannerSlice.retryActionIntent = deliveredIntent
-                }
-            }
-        )
-    }
-
-    public func retryFailedAction() {
-        guard let failed = feedbackBannerSlice.retryActionIntent, !isSending, intent == nil else { return }
-        feedbackBannerSlice.retryActionIntent = nil
-        do {
-            switch failed.target {
-            case .existing(let targetSessionID, _, let project):
-                guard let targetSession = sessions.first(where: {
-                    $0.host.kind == failed.hostKind
-                        && $0.host.hostActionTargetID == targetSessionID
-                        && $0.project.id == project.id
-                        && $0.isMonitoringAvailable
-                }) else {
-                    message = "目标会话已不可用，未发送。"
-                    return
-                }
-                try hostActionCoordinator.prepareSend(
-                    selection: targetSession,
-                    prompt: failed.prompt,
-                    enabledActionHosts: enabledActionHosts
-                )
-            case .new(let project):
-                try hostActionCoordinator.prepareNew(
-                    project: project,
-                    prompt: failed.prompt,
-                    projects: allProjects,
-                    hostKind: failed.hostKind,
-                    enabledActionHosts: enabledActionHosts
-                )
-            }
-        } catch {
-            message = error.localizedDescription
-            return
-        }
-        if let retryIntent = intent {
-            confirm(retryIntent)
-        }
     }
 
     // MARK: - Variable 0…N Spatial Anchors & T3 Shortcuts
@@ -1634,34 +1433,6 @@ public final class DeckStore: ObservableObject {
                 message = nil
             }
         }
-    }
-
-    @discardableResult
-    public func triggerT3HostCommandShortcut(id: UUID) -> Bool {
-        guard isT3Enabled,
-              let command = preferences.commands.first(where: { $0.id == id }) else {
-            return false
-        }
-        if intent != nil || isSending {
-            message = "请先完成或取消当前指令。"
-            return false
-        }
-        guard let targetSession = hostActionCoordinator.resolveShortcutTarget(
-            selection: selection,
-            attentionQueue: attentionQueue,
-            sessions: sessions,
-            preferences: preferences,
-            isT3Enabled: isT3Enabled
-        ) else {
-            message = "没有可接收命令的 T3 会话。"
-            return false
-        }
-        let previousIntentID = intent?.id
-        prepareSend(to: targetSession, prompt: command.prompt)
-        guard let activeIntent = intent, activeIntent.id != previousIntentID else {
-            return false
-        }
-        return true
     }
 
     /// Confirmation-free workspace opener for empty-workspace new-session launch (Ticket #5 & Ticket #6 Anchors).

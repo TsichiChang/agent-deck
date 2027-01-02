@@ -105,7 +105,6 @@
           "displayState": "idle",
           "hostKind": "observer",
           "supportsJump": false,
-          "supportsHostActions": false,
           "inAttentionQueue": false,
           "attentionQueueCount": 0
         }

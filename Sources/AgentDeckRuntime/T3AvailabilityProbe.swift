@@ -171,20 +171,12 @@ public struct T3AvailabilitySnapshot: Equatable, Sendable {
 
 // MARK: - Thin External OS Port for T3HostAdapter
 
-/// Thin OS/AppKit/HID/CLI boundary port for `T3HostAdapter`.
+/// Thin OS/AppKit/HID boundary port for `T3HostAdapter`.
 /// Local filesystem probing and strictly read-only `statev2.sqlite` snapshot reading stay concrete
 /// inside `T3AvailabilityProbe` and `T3SQLiteStore` so tests substitute real temporary directories
 /// and SQLite databases.
 public protocol T3SystemBackend: Sendable {
     func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL?
-    func isExecutableFile(atPath path: String) -> Bool
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput
     @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool
     @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool
     @MainActor func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool
@@ -192,9 +184,6 @@ public protocol T3SystemBackend: Sendable {
 
 public extension T3SystemBackend {
     func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? { nil }
-    func isExecutableFile(atPath path: String) -> Bool {
-        FileManager.default.isExecutableFile(atPath: path)
-    }
 }
 
 /// Live macOS system backend delegating shared `NSWorkspace` lookup and activation to `MacAppActivation`.
@@ -207,22 +196,6 @@ public struct MacT3SystemBackend: T3SystemBackend {
 
     public func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? {
         MacAppActivation.resolveSystemInstalledAppURL(bundleIdentifiers: bundleIdentifiers)
-    }
-
-    public func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        try await SubprocessRunner.runAsync(
-            executable: executable,
-            arguments: arguments,
-            stdinData: stdinData,
-            timeout: timeout,
-            gracePeriod: gracePeriod
-        )
     }
 
     @MainActor
@@ -262,24 +235,12 @@ public struct MacT3SystemBackend: T3SystemBackend {
     }
 }
 
-/// Pure no-op OS backend for isolated unit tests that must never touch `NSWorkspace`, spawn `t3`,
+/// Pure no-op OS backend for isolated unit tests that must never touch `NSWorkspace`,
 /// check real Accessibility state, or synthesize `CGEvent` keyboard shortcuts.
 public struct NoopT3SystemBackend: T3SystemBackend {
     public init() {}
 
     public func resolveInstalledAppURL(bundleIdentifiers: [String]) -> URL? { nil }
-    public func isExecutableFile(atPath path: String) -> Bool { true }
-
-    public func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data("{}".utf8))
-    }
-
     @MainActor public func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
     @MainActor public func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
     @MainActor public func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool { true }

@@ -60,7 +60,7 @@ final class SessionReminderIntegrationTests: XCTestCase {
         store.ingestSnapshot(.init(capturedAt: clock.now.ISO8601Format(), sessions: rows))
     }
 
-    func testOnlyDelegatedWorkersCannotAuthorizeSendingToTheirAbsentParent() throws {
+    func testOnlyDelegatedWorkersDoNotRestoreMonitoringAvailabilityForAbsentParent() throws {
         let hosts = Hosts(hosts: [
             completion.sessionId: .t3(.init(threadId: "owner", environmentId: "local")),
             "agy:worker": .t3(.init(threadId: "owner", sourceThreadId: "worker", environmentId: "local"))
@@ -69,23 +69,16 @@ final class SessionReminderIntegrationTests: XCTestCase {
         let worker = SessionMonitorTestSupport.aggregate(id: "agy:worker", harness: .agy, state: .working,
                                            cwd: "/tmp/project", title: "worker")
         report([completion, worker], to: store)
-        store.prepareSend("parent command")
-        let draft = try XCTUnwrap(store.intent)
         let lost = SessionMonitorTestSupport.aggregate(id: completion.sessionId, harness: .codex, state: .stale,
                                          reason: "process_lost", cwd: "/tmp/project", title: "owner")
         report([lost, worker], to: store)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
         report([worker], to: store)
         let proxy = try XCTUnwrap(store.selection)
         XCTAssertEqual(proxy.externalLink, "t3code://threads/local/owner")
         XCTAssertFalse(proxy.isMonitoringAvailable)
-        XCTAssertFalse(store.canSendHostAction(to: proxy))
-        store.confirm(draft)
-        XCTAssertFalse(store.isSending)
-        store.prepareSend(to: proxy, prompt: "another command")
-        XCTAssertNil(store.intent)
         report([completion, worker], to: store)
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, true)
     }
 
     func testT3WorkerQuestionsFollowTheirOwnerOrForkExactlyOnce() {
@@ -577,7 +570,7 @@ final class SessionReminderIntegrationTests: XCTestCase {
         XCTAssertEqual(notifications, ["t3:branch"])
     }
 
-    func testProcessingRemovesOnlyTheMatchingCardImmediatelyAndNeverEnablesSending() async throws {
+    func testProcessingRemovesOnlyTheMatchingCardImmediately() async throws {
         let local = fileStore()
         let router = SessionMonitorSilentHostRouter()
         let hosts = Hosts(hosts: [
@@ -586,20 +579,10 @@ final class SessionReminderIntegrationTests: XCTestCase {
         ])
         let store = makeStore(local, hosts: hosts, router: router)
         report([completion, failure], to: store)
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
-        store.prepareSend("old command")
-        let draft = try XCTUnwrap(store.intent)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, true)
         report([], to: store)
         let branch = try XCTUnwrap(store.attentionQueue.first)
-        XCTAssertFalse(store.canSendHostAction(to: branch))
-        store.confirm(draft)
-        XCTAssertFalse(store.isSending)
-        store.prepareSend(to: branch, prompt: "new command")
-        store.input(.command(0))
-        let command = try XCTUnwrap(store.preferences.commands.first)
-        XCTAssertFalse(store.triggerT3HostCommandShortcut(id: command.id))
-        XCTAssertNil(store.intent)
-        XCTAssertFalse(store.isSending)
+        XCTAssertFalse(branch.isMonitoringAvailable)
 
         router.jumpResult = { _ in .jumped(host: .t3, detail: "opened", destination: .application()) }
         await store.jumpSilently(to: branch)
@@ -625,7 +608,7 @@ final class SessionReminderIntegrationTests: XCTestCase {
         report([completion, failure], to: restarted)
         XCTAssertEqual(restarted.sessions.count, 2)
         XCTAssertTrue(restarted.attentionQueue.isEmpty)
-        XCTAssertTrue(restarted.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(restarted.selection?.isMonitoringAvailable, true)
     }
 
     func testDeadlinesFireWithoutSnapshotsFromOriginalTimesAndNeverReadOrHideLiveResults() throws {
@@ -992,7 +975,7 @@ extension SessionReminderIntegrationTests {
         let store = makeStore(hosts: Hosts(hosts: [row.sessionId: .t3(.init(threadId: "owner", environmentId: "local"))]))
         report([row], to: store)
         XCTAssertEqual(store.selection?.displayState, .idle)
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, true)
     }
 
     func testPendingHostQuestionSurvivesDelegateCompletion() {

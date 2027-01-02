@@ -19,7 +19,7 @@ function printHelp() {
 Execute and evaluate the AgentDeck L4 UI automation release gate against the isolated
 AgentDeckTestApp.app (enforcing AGENTDECK_DISALLOW_REAL_MODELS=1).
 
-Separates the 4 mandatory P0 release-gate workflows from the 2 non-blocking P1 workflows
+Separates the 3 mandatory P0 release-gate workflows from the 2 non-blocking P1 workflows
 (MenuBarPopoverToDashboardUITests environment probe and LightingPresetRestoreUITests).
 A controlled UI timeout may retry AT MOST ONCE for diagnostics and marks the case flaky,
 which still blocks canPassReleaseGate.
@@ -45,7 +45,7 @@ Options:
   -h, --help                      Show this help message
 
 Exit codes:
-  0  passed (all 4 required P0 workflows passed across all repeat runs; canPassReleaseGate=true)
+  0  passed (all 3 required P0 workflows passed across all repeat runs; canPassReleaseGate=true)
   1  failed or flaky (P0 failure, missing/skipped P0, or flaky retry; canPassReleaseGate=false)
   2  invalid CLI usage or arguments
   5  environment_error (macOS UI testing / Automation Mode / host blocked; canPassReleaseGate=false)

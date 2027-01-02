@@ -315,7 +315,7 @@ final class CodexTurnRecoveryIntegrationTests: XCTestCase {
         }
     }
 
-    func testDisconnectedStreamConfirmsResultWithoutRestoringMonitoringOrSendingCommands() async throws {
+    func testDisconnectedStreamConfirmsResultWithoutRestoringMonitoring() async throws {
         struct Stream: AgentMonitorStreaming {
             let channel = AsyncStream<AgentMonitorStreamEvent>.makeStream()
             func events() -> AsyncStream<AgentMonitorStreamEvent> { channel.stream }
@@ -334,18 +334,15 @@ final class CodexTurnRecoveryIntegrationTests: XCTestCase {
         store.startMonitoring()
         defer { store.stopMonitoring() }
         stream.channel.continuation.yield(.snapshot(.init(capturedAt: finish, sessions: [row])))
-        await SessionMonitorTestSupport.waitUntil { store.canUseQuickCommandsOnSelection }
-        XCTAssertTrue(store.canUseQuickCommandsOnSelection)
+        await SessionMonitorTestSupport.waitUntil { store.selection?.isMonitoringAvailable == true }
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, true)
         stream.channel.continuation.yield(.disconnected(reason: "offline"))
         await SessionMonitorTestSupport.waitUntil { store.finishedCount == 1 }
         XCTAssertEqual(reader.queriedThreads, ["original"])
         XCTAssertEqual(store.attentionQueue.first?.stateSince, finish)
         XCTAssertEqual(store.selection?.state, .working)
-        XCTAssertFalse(store.canUseQuickCommandsOnSelection)
-        store.input(.command(0))
-        XCTAssertNil(store.intent)
+        XCTAssertEqual(store.selection?.isMonitoringAvailable, false)
         XCTAssertTrue(router.jumpedSessionIDs.isEmpty)
-        XCTAssertTrue(router.jumpedT3ThreadIDs.isEmpty)
         XCTAssertTrue(router.openedWorkspaces.isEmpty)
     }
 

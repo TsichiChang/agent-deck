@@ -190,17 +190,16 @@ final class QuickSwitcherKeyboardUITests: L4UITestCase {
         step: String,
         reproduce: String
     ) -> XCUIElement {
-        let panel = app.windows[quickSwitcherPanelID]
         waitForCondition(
             scenario: scenario,
             step: step,
             expected: "Quick Switcher floating panel '\(quickSwitcherPanelID)' opens and becomes visible",
             reproduceCommand: reproduce,
-            describeActual: { "windows=\(app.windows.allElementsBoundByIndex.map(\.identifier))" }
+            describeActual: { self.describeTopLevelSurfaces(in: app) }
         ) {
-            panel.exists
+            self.floatingPanelElement(in: app, identifier: self.quickSwitcherPanelID).exists
         }
-        return panel
+        return floatingPanelElement(in: app, identifier: quickSwitcherPanelID)
     }
 
     // MARK: - P0 Workflow: Keyboard Filter -> Arrow Select -> Failed Jump Preserves State -> Retry Clears Only Target Turn

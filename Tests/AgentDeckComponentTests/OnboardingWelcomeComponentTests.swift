@@ -985,14 +985,11 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
         store.attachHarnessOnboarding(onboarding)
         await onboarding.refresh()
 
-        let ui = DeckViewState()
         let navigation = SettingsNavigationState()
 
         let dashHost = OffscreenViewHost(
             rootView: DashboardView(
                 store: store,
-                ui: ui,
-                editCommands: {},
                 openHarnessesSettings: {}
             ),
             size: NSSize(width: 1040, height: 740)
@@ -1012,8 +1009,6 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
         let suppressedDashHost = OffscreenViewHost(
             rootView: DashboardView(
                 store: store,
-                ui: ui,
-                editCommands: {},
                 openHarnessesSettings: {},
                 isExternalOnboardingCardPresented: true
             ),
@@ -1064,7 +1059,6 @@ final class OnboardingWelcomeComponentTests: XCTestCase {
                 updater: OnboardingSettingsTestFactories.makeInertUpdater(),
                 onOpenDashboard: {},
                 onInspectSession: { _ in },
-                onPrepareCommand: { _, _ in },
                 onOpenSettings: { _, _ in },
                 onDismissIfUnpinned: {},
                 onQuit: {}

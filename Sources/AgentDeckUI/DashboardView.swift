@@ -14,7 +14,6 @@ package struct DashboardLayoutMetrics: Equatable, Sendable {
     package var dashboardBounds: CGRect = .zero
     package var toolbarFrame: CGRect = .zero
     package var sessionStageFrame: CGRect = .zero
-    package var hostActionDeckFrame: CGRect = .zero
     package var inspectorFooterFrame: CGRect = .zero
 
     package init() {}
@@ -28,7 +27,6 @@ package struct DashboardLayoutMetricsKey: PreferenceKey {
         if next.dashboardBounds != .zero { value.dashboardBounds = next.dashboardBounds }
         if next.toolbarFrame != .zero { value.toolbarFrame = next.toolbarFrame }
         if next.sessionStageFrame != .zero { value.sessionStageFrame = next.sessionStageFrame }
-        if next.hostActionDeckFrame != .zero { value.hostActionDeckFrame = next.hostActionDeckFrame }
         if next.inspectorFooterFrame != .zero { value.inspectorFooterFrame = next.inspectorFooterFrame }
     }
 }
@@ -37,12 +35,9 @@ struct DashboardView: View {
     @Environment(\.colorScheme) private var scheme
     let store: DeckStore
     @ObservedObject var surface: DashboardSurfaceModel
-    @ObservedObject var ui: DeckViewState
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
-    @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject private var monitorStatusSlice: MonitorStatusSlice
     @ObservedObject private var onboardingSlice: HarnessOnboardingSlice
-    let editCommands: () -> Void
     var openWorkspacesSettings: () -> Void = {}
     var openHarnessesSettings: () -> Void = {}
     private let onboarding: OnboardingCoordinator?
@@ -54,8 +49,6 @@ struct DashboardView: View {
     init(
         store: DeckStore,
         surface: DashboardSurfaceModel? = nil,
-        ui: DeckViewState,
-        editCommands: @escaping () -> Void,
         openWorkspacesSettings: @escaping () -> Void = {},
         openHarnessesSettings: @escaping () -> Void = {},
         onboarding: OnboardingCoordinator? = nil,
@@ -64,12 +57,9 @@ struct DashboardView: View {
     ) {
         self.store = store
         self.surface = surface ?? store.dashboardSurface
-        self.ui = ui
         self.preferencesSlice = store.preferencesSlice
-        self.commandGateSlice = store.commandGateSlice
         self.monitorStatusSlice = store.monitorStatusSlice
         self.onboardingSlice = store.onboardingSlice
-        self.editCommands = editCommands
         self.openWorkspacesSettings = openWorkspacesSettings
         self.openHarnessesSettings = openHarnessesSettings
         self.onboarding = onboarding
@@ -103,18 +93,6 @@ struct DashboardView: View {
         return surface.board.selection.map { surface.snapshot.projectedItem(for: $0) }
     }
 
-    private var selectedSession: DeckSession? {
-        selectedItem?.session ?? surface.board.selection
-    }
-
-    private var canCreateNewT3Session: Bool {
-        commandGateSlice.enabledActionHosts.contains(.t3)
-    }
-
-    private var canUseQuickCommandsOnSelectedSession: Bool {
-        selectedSession?.canReceiveCommands(enabledActionHosts: commandGateSlice.enabledActionHosts) == true
-    }
-
     private let sessionColumns = Array(repeating: GridItem(.flexible(), spacing: 11), count: 3)
 
     private var showsEmptySessionsBanner: Bool {
@@ -138,16 +116,6 @@ struct DashboardView: View {
         )
     }
 
-    private var hostActionDeckMode: HostActionDeckPresentationMode {
-        HostActionDeckPresentationMode.resolve(
-            canCreateNewT3Session: canCreateNewT3Session,
-            isNewMode: ui.newMode,
-            selectedSession: selectedSession,
-            canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
-            isExpanded: ui.isHostActionDeckExpanded
-        )
-    }
-
     private func emitMetric(_ keyPath: WritableKeyPath<DashboardLayoutMetrics, CGRect>) -> some View {
         GeometryReader { proxy in
             var metrics = DashboardLayoutMetrics()
@@ -167,46 +135,24 @@ struct DashboardView: View {
 
     private var dashboard: some View {
         HStack(spacing: 0) {
-            // Left Unbounded Active Session Stage + Bottom-Pinned Collapsible Host Action Dock
-            VStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 13) {
-                        toolbarRow
-                            .background(emitMetric(\.toolbarFrame))
-                        if !surface.snapshot.sessions.isEmpty || SimulatedLightBarVisibility.shouldShowInDashboard(snapshot: surface.snapshot) {
-                            activeSessionStage
-                                .background(emitMetric(\.sessionStageFrame))
-                        }
-                        if onboardingBannerMode == .lightweightPrompt,
-                           let prompt = DashboardOnboardingPromptPresentation.make(from: onboardingSlice.projection) {
-                            lightweightOnboardingPrompt(prompt)
-                        }
-                        if showsEmptySessionsBanner {
-                            emptySessionsBanner
-                        }
+            // Left Unbounded Active Session Stage
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    toolbarRow
+                        .background(emitMetric(\.toolbarFrame))
+                    if !surface.snapshot.sessions.isEmpty || SimulatedLightBarVisibility.shouldShowInDashboard(snapshot: surface.snapshot) {
+                        activeSessionStage
+                            .background(emitMetric(\.sessionStageFrame))
                     }
-                    .padding(16)
+                    if onboardingBannerMode == .lightweightPrompt,
+                       let prompt = DashboardOnboardingPromptPresentation.make(from: onboardingSlice.projection) {
+                        lightweightOnboardingPrompt(prompt)
+                    }
+                    if showsEmptySessionsBanner {
+                        emptySessionsBanner
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                if hostActionDeckMode.isVisible {
-                    StudioDivider()
-                    HostActionDeckView(
-                        mode: hostActionDeckMode,
-                        commands: preferences.commands,
-                        commandHotkeys: preferences.hotkeyBindings.t3Commands,
-                        showHotkeys: preferences.globalHotkeys,
-                        disabled: !canUseQuickCommandsOnSelectedSession || commandGateSlice.isSending,
-                        onToggleExpanded: {
-                            ui.isHostActionDeckExpanded.toggle()
-                        },
-                        onTriggerCommand: { [selectedSession] index in
-                            store.prepareCommand(at: index, for: selectedSession)
-                        },
-                        onEditCommands: editCommands
-                    )
-                    .background(emitMetric(\.hostActionDeckFrame))
-                }
+                .padding(16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -214,31 +160,13 @@ struct DashboardView: View {
                 .fill(DeckPalette.border)
                 .frame(width: 1)
 
-            // Right Session Inspector & Bottom-Pinned Action / Composer Dock
+            // Right Session Inspector & Bottom-Pinned Action Dock
             SessionInspectorPanel(
-                ui: ui,
                 selectedItem: selectedItem,
                 hasVisibleItems: !surface.items.isEmpty,
-                projectFilter: surface.projectFilter,
-                allProjects: allProjects,
-                canCreateNewT3Session: canCreateNewT3Session,
-                canUseQuickCommandsOnSelectedSession: canUseQuickCommandsOnSelectedSession,
-                isSending: commandGateSlice.isSending,
                 onToggleFavorite: { store.toggleFavorite($0) },
                 onOpenSelection: { store.openSelection() },
-                onAcknowledge: { store.acknowledgeSession($0) },
-                onOpenNewSessionInHost: { path in
-                    Task {
-                        await store.openNewSessionInHost(workspacePath: path, preferredHost: .t3)
-                    }
-                },
-                onPrepareNew: { project, prompt in
-                    store.prepareNew(project: project, prompt: prompt)
-                },
-                onPrepareSend: { sessionID, prompt in
-                    guard store.selectedID == sessionID else { return }
-                    store.prepareSend(prompt)
-                }
+                onAcknowledge: { store.acknowledgeSession($0) }
             )
             .frame(width: 332)
             .frame(maxHeight: .infinity)
@@ -445,7 +373,6 @@ struct DashboardView: View {
             }
             if jumpCount > 0 {
                 Button {
-                    ui.newMode = false
                     _ = store.activateNextAttentionSession()
                 } label: {
                     HStack(spacing: 5) {
@@ -464,7 +391,6 @@ struct DashboardView: View {
             }
             if inspectCount > 0 {
                 Button("仅查看 (\(inspectCount))") {
-                    ui.newMode = false
                     store.inspectNextReadOnlyAttentionSession()
                 }
                 .buttonStyle(DeckSecondaryButtonStyle(compact: true))
@@ -563,11 +489,9 @@ struct DashboardView: View {
                             item: item,
                             selected: selected,
                             onSelect: {
-                                ui.newMode = false
                                 store.selectSession(item.id, acknowledge: false)
                             },
                             onOpenHost: {
-                                ui.newMode = false
                                 store.selectSession(item.id, acknowledge: false)
                                 store.openSession(item.session)
                             }
@@ -661,7 +585,7 @@ struct DashboardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 400)
             HStack(spacing: 8) {
-                Button("刷新") { store.input(.refresh) }
+                Button("刷新") { store.refresh() }
                     .buttonStyle(DeckSecondaryButtonStyle())
                 if showSetup {
                     Button(presentation.primaryButtonTitle, action: openHarnessesSettings)

@@ -184,14 +184,7 @@ final class HostAdapterRulesUnitTests: XCTestCase {
     }
 
 
-    // MARK: - 3. T3SQLiteStore Single Shared WAL Cache & ADR-0002
-
-
-    // MARK: - 4. T3AvailabilityProbe, T3ActionClient & T3ShortcutForwarder
-
-
-
-    // MARK: - 5. HostResolver processCache TTL & LRU Eviction Hygiene
+    // MARK: - 3. HostResolver processCache TTL & LRU Eviction Hygiene
 
     func testHostResolverProcessCachePrunesExpiredInactiveEntriesAndEnforcesLRUCapacity() throws {
         final class ClockBox: @unchecked Sendable {
@@ -430,38 +423,5 @@ private final class Wave3CountingWorkspaceHostProbe: WorkspaceHostProbing, @unch
     func resolveHost(forWorkspacePath workspacePath: String) -> DeckHost? {
         lock.withLock { calls += 1 }
         return host
-    }
-}
-
-private final class Wave3RecordingT3SystemBackend: T3SystemBackend, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _lastCLIArgs: [String] = []
-    @MainActor var postedKeyCodes: [CGKeyCode] = []
-
-    var lastCLIArgs: [String] {
-        lock.withLock { _lastCLIArgs }
-    }
-
-    func isExecutableFile(atPath path: String) -> Bool { true }
-
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        lock.withLock { _lastCLIArgs = arguments }
-        return SubprocessOutput(
-            exitCode: 0,
-            stdout: Data(#"{"threadId":"thr-new-1","delivery":"queued"}"#.utf8)
-        )
-    }
-
-    @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
-    @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
-    @MainActor func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool {
-        postedKeyCodes.append(keyCode)
-        return true
     }
 }

@@ -20,13 +20,6 @@
       "command": "./test.sh --layer L4 --filter QuickSwitcher",
       "filter": "QuickSwitcher"
     },
-    "command-draft-confirm-cancel": {
-      "id": "command-draft-confirm-cancel",
-      "priority": "P0",
-      "title": "Cross-session command draft persistence and confirm/cancel send",
-      "command": "./test.sh --layer L4 --filter DraftsAndSendUITests",
-      "filter": "DraftsAndSendUITests"
-    },
     "settings-modify-restart": {
       "id": "settings-modify-restart",
       "priority": "P0",
@@ -99,7 +92,6 @@
       "recommendedL4": [
         "first-launch-onboarding",
         "quick-switcher-jump-retry",
-        "command-draft-confirm-cancel",
         "settings-modify-restart"
       ]
     }
@@ -160,17 +152,14 @@
       "recommendedL4": []
     },
     {
-      "id": "host-routing-and-actions",
-      "description": "Host routing, adapters, attention queue, anchors, and command gate",
+      "id": "host-routing-and-navigation",
+      "description": "Host routing, adapters, attention queue, and anchors",
       "patterns": [
         "Sources/AgentDeckDomain/HostModels.swift",
-        "Sources/AgentDeckDomain/CommandGate.swift",
         "Sources/AgentDeckDomain/AttentionQueueNavigator.swift",
         "Sources/AgentDeckRuntime/HostRouter.swift",
         "Sources/AgentDeckRuntime/HostResolver.swift",
-        "Sources/AgentDeckRuntime/HostActionCoordinator.swift",
         "Sources/AgentDeckRuntime/T3HostAdapter.swift",
-        "Sources/AgentDeckRuntime/T3ActionClient.swift",
         "Sources/AgentDeckRuntime/T3AvailabilityProbe.swift",
         "Sources/AgentDeckRuntime/T3ShortcutForwarder.swift",
         "Sources/AgentDeckRuntime/CodexDesktopHostAdapter.swift",
@@ -182,14 +171,14 @@
       "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
-          "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"]
+          "regexes": ["Host|Attention|Anchor|Jump|DashboardStatusSummary"]
         },
         "swift:AgentDeckIntegrationTests": {
-          "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"],
+          "regexes": ["Host|Attention|Anchor|Jump|DashboardStatusSummary"],
           "fallbackToFullSuite": true
         }
       },
-      "recommendedL4": ["quick-switcher-jump-retry", "command-draft-confirm-cancel"]
+      "recommendedL4": ["quick-switcher-jump-retry"]
     },
     {
       "id": "settings-ui",
@@ -285,27 +274,6 @@
         }
       },
       "recommendedL4": ["quick-switcher-jump-retry"]
-    },
-    {
-      "id": "commands-and-confirmation",
-      "description": "Quick command drawer, command confirmation panel, and host action deck",
-      "patterns": [
-        "Sources/AgentDeckUI/CommandsView.swift",
-        "Sources/AgentDeckUI/CommandConfirmationPanelController.swift",
-        "Sources/AgentDeckUI/QuickCommandDrawerView.swift",
-        "Sources/AgentDeckUI/HostActionDeckView.swift"
-      ],
-      "layers": ["L2", "L3"],
-      "suites": ["swift:AgentDeckIntegrationTests", "swift:AgentDeckComponentTests"],
-      "suiteFilters": {
-        "swift:AgentDeckIntegrationTests": {
-          "regexes": ["Command|HostAction|Interactive"]
-        },
-        "swift:AgentDeckComponentTests": {
-          "regexes": ["Command|HostAction"]
-        }
-      },
-      "recommendedL4": ["command-draft-confirm-cancel"]
     },
     {
       "id": "onboarding-ui",
@@ -443,7 +411,6 @@
       "recommendedL4": [
         "first-launch-onboarding",
         "quick-switcher-jump-retry",
-        "command-draft-confirm-cancel",
         "settings-modify-restart",
         "menubar-popover-to-dashboard",
         "lighting-preset-switch-restore"

@@ -416,7 +416,6 @@ final class T3AsyncQuestionIntegrationTests: XCTestCase {
             XCTAssertTrue(store.attentionQueue.isEmpty)
             XCTAssertEqual(store.sessions.first?.displayState, .finished)
             XCTAssertEqual(MenuBarStatusSignature(snapshot: store.surfaceSnapshot).unknown, 0)
-            XCTAssertFalse(store.canUseQuickCommandsOnSelection)
         }
     }
 

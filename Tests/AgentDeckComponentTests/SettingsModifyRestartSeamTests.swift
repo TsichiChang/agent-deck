@@ -461,4 +461,80 @@ final class SettingsModifyRestartSeamTests: XCTestCase {
         XCTAssertEqual(settingsWindow.accessibilityIdentifier(), DeckAccessibilityID.settingsWindow)
         XCTAssertFalse(settingsWindow.isVisible, "Preparing settings window offscreen must not show or activate it")
     }
+
+    func testHighlightedSettingsSearchToggleReceivesWindowHitTestedClick() throws {
+        let profileDir = try makeIsolatedTempDirectory(prefix: "agentdeck-settings-highlight-hit")
+        let prefsURL = profileDir.appendingPathComponent("preferences.json")
+        let defaults = try makeIsolatedDefaults()
+        let persistence = PreferenceStore(url: prefsURL, writeMode: .synchronous)
+        let harness = SettingsHarness.make(persistence: persistence, defaults: defaults)
+        defer { harness.host.teardown() }
+
+        harness.navigation.searchQuery = "fullscreen"
+        harness.host.pumpLayout(duration: 0.1)
+
+        let resultButton = try XCTUnwrap(
+            harness.host.findAccessibilityElement(
+                identifier: DeckAccessibilityID.settingsMenuBarLightFullScreenSearchResult,
+                role: .button
+            )
+        )
+        XCTAssertTrue(resultButton.accessibilityPerformPress())
+        harness.host.pumpLayout(duration: 0.2)
+
+        XCTAssertEqual(
+            harness.navigation.highlightedEntryID,
+            SettingsSearchID.menuBarLightFullScreen,
+            "Search highlight must still be active when testing immediate click on highlighted toggle"
+        )
+
+        let nativeSwitch = try XCTUnwrap(
+            harness.host.findControls(role: .checkBox, subrole: .switch).first {
+                $0.accessibilityIdentifier() == DeckAccessibilityID.settingsMenuBarLightHideInFullScreenToggle
+            }
+        )
+        let centerInControl = NSPoint(x: nativeSwitch.bounds.midX, y: nativeSwitch.bounds.midY)
+        let locationInWindow = nativeSwitch.convert(centerInControl, to: nil)
+        let hitView = harness.host.window.contentView?.hitTest(locationInWindow)
+        XCTAssertTrue(
+            hitView === nativeSwitch,
+            "Window hitTest at highlighted switch center must resolve to StudioSwitchControl (not a search highlight overlay); got \(String(describing: hitView))"
+        )
+
+        guard let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: locationInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: harness.host.window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 1
+        ),
+        let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: locationInWindow,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime + 0.01,
+            windowNumber: harness.host.window.windowNumber,
+            context: nil,
+            eventNumber: 2,
+            clickCount: 1,
+            pressure: 0
+        ) else {
+            XCTFail("Failed to construct synthetic window mouse events")
+            return
+        }
+
+        hitView?.mouseDown(with: down)
+        hitView?.mouseUp(with: up)
+        harness.host.pumpLayout(duration: 0.1)
+
+        XCTAssertEqual(
+            harness.store.preferences.menuBarLightHideInFullScreen,
+            true,
+            "Immediate window hit-tested click on highlighted hide-in-fullscreen switch must toggle preference ON"
+        )
+    }
 }

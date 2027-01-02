@@ -41,20 +41,6 @@ final class DualKeyFallbackMatchingUnitTests: XCTestCase {
         }
 
         @MainActor
-        func jumpToT3Thread(
-            threadId: String,
-            environmentId: String?,
-            fallbackWorkspacePath: String?,
-            t3Enabled: Bool
-        ) async -> HostJumpOutcome {
-            .jumped(
-                host: .t3,
-                detail: threadId,
-                destination: .session(.t3(.init(threadId: threadId, environmentId: environmentId)))
-            )
-        }
-
-        @MainActor
         func openNewSessionInHost(
             workspacePath: String,
             preferredHost: DeckHostKind,

@@ -167,14 +167,6 @@ struct L4LaunchConfigPayload: Encodable {
         var delayMilliseconds: Int? = nil
     }
 
-    struct MockHostActionRule: Encodable {
-        var kind: String
-        var sessionID: String?
-        var shouldFail: Bool
-        var errorMessage: String?
-        var delayMilliseconds: Int? = nil
-    }
-
     var runID: String
     var profileDirectory: String
     var recordedRequestsPath: String
@@ -185,7 +177,6 @@ struct L4LaunchConfigPayload: Encodable {
     var made90Detected: Bool
     var detectedHarnesses: [String] = []
     var jumpRules: [MockHostJumpRule] = []
-    var actionRules: [MockHostActionRule] = []
 }
 
 struct L4RecordedRequest: Decodable, Equatable {
@@ -194,7 +185,6 @@ struct L4RecordedRequest: Decodable, Equatable {
     var sessionID: String?
     var hostKind: String?
     var workspacePath: String?
-    var prompt: String?
     var outcome: String?
     var detail: String?
     var turnGeneration: Int?
@@ -230,7 +220,7 @@ class L4UITestCase: XCTestCase {
                 if settingsWin.exists {
                     _ = captureTestWindowScreenshot(app: active.app, step: "failure-state-settings", window: settingsWin)
                 }
-                let quickSwitcherPanel = active.app.windows["quickSwitcher.panel"]
+                let quickSwitcherPanel = floatingPanelElement(in: active.app, identifier: "quickSwitcher.panel")
                 if quickSwitcherPanel.exists {
                     _ = captureTestWindowScreenshot(app: active.app, step: "failure-state-quickswitcher", window: quickSwitcherPanel)
                 }
@@ -252,7 +242,6 @@ class L4UITestCase: XCTestCase {
         presetSnapshot: L4MonitorSnapshotPayload? = nil,
         presetHosts: [String: L4LaunchConfigPayload.MockHostSpec]? = nil,
         jumpRules: [L4LaunchConfigPayload.MockHostJumpRule] = [],
-        actionRules: [L4LaunchConfigPayload.MockHostActionRule] = [],
         initialPreferencesJSON: Data? = nil
     ) throws -> L4IsolatedRun {
         let runID = "l4-\(UUID().uuidString.lowercased().prefix(12))"
@@ -281,8 +270,7 @@ class L4UITestCase: XCTestCase {
             presetHosts: presetHosts,
             t3Available: t3Available,
             made90Detected: made90Detected,
-            jumpRules: jumpRules,
-            actionRules: actionRules
+            jumpRules: jumpRules
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -383,6 +371,27 @@ class L4UITestCase: XCTestCase {
     }
 
     // MARK: - Explicit Condition Waiters (Zero Blind Sleeps)
+
+    /// Resolves a floating `NSPanel` across both `.window` (`AXFloatingWindow`) and `.dialog`
+    /// (`AXDialog`/`AXSystemDialog`) XCUI element types so macOS version differences never hide
+    /// an open floating panel.
+    func floatingPanelElement(in app: XCUIApplication, identifier: String) -> XCUIElement {
+        let windowMatch = app.windows[identifier]
+        if windowMatch.exists {
+            return windowMatch
+        }
+        let dialogMatch = app.dialogs[identifier]
+        if dialogMatch.exists {
+            return dialogMatch
+        }
+        return windowMatch
+    }
+
+    func describeTopLevelSurfaces(in app: XCUIApplication) -> String {
+        let windows = app.windows.allElementsBoundByIndex.map(\.identifier)
+        let dialogs = app.dialogs.allElementsBoundByIndex.map(\.identifier)
+        return "windows=\(windows), dialogs=\(dialogs)"
+    }
 
     @discardableResult
     func waitForElement(

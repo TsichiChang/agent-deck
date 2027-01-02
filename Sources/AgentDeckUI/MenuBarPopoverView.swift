@@ -21,8 +21,7 @@ public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
     public let tapAction: TapAction
 
     public init(preferences: DeckPreferences, isT3Enabled: Bool, registrationFailure: String? = nil) {
-        let summary = HotkeyBindingSummary(preferences: preferences, isT3Enabled: isT3Enabled)
-        let count = summary.configuredCount
+        let count = preferences.configuredShortcuts(includeT3: isT3Enabled).count
         self.configuredBindingCount = count
         self.tapAction = count == 0 ? .openHotkeySettings : .toggleGlobalHotkeys(nextEnabled: !preferences.globalHotkeys)
         let action = preferences.globalHotkeys ? "关闭全局快捷键" : "开启全局快捷键"
@@ -36,12 +35,6 @@ public struct PopoverHotkeysTilePresentation: Equatable, Sendable {
             self.subtitle = "未录制"
             self.accessibilityLabel = "快捷键，尚未录制，前往录制首个快捷键"
             self.helpText = "尚未录制快捷键，点击前往「工作区与快捷键」录制首个快捷键"
-        } else if let pending = summary.pendingCommandMessage {
-            let partiallyActive = preferences.globalHotkeys && count > summary.pendingCommandCount
-            self.isActive = partiallyActive
-            self.subtitle = partiallyActive ? "部分生效" : "已保存"
-            self.accessibilityLabel = "快捷键，\(summary.pendingCommandCount) 个命令快捷键\(pending)"
-            self.helpText = "\(summary.pendingCommandCount) 个命令快捷键\(pending)。点击\(action)"
         } else if preferences.globalHotkeys {
             self.isActive = true
             self.subtitle = "已开启"
@@ -66,7 +59,6 @@ struct MenuBarPopoverView: View {
     @ObservedObject var updater: AppUpdater
     @ObservedObject private var preferencesSlice: DeckPreferencesSlice
     @ObservedObject private var feedbackBannerSlice: FeedbackBannerSlice
-    @ObservedObject private var commandGateSlice: CommandGateSlice
     @ObservedObject private var monitorStatusSlice: MonitorStatusSlice
     @ObservedObject private var onboardingSlice: HarnessOnboardingSlice
     @AppStorage(DeckAppearance.storageKey) private var appearanceRaw = DeckAppearance.system.rawValue
@@ -74,7 +66,6 @@ struct MenuBarPopoverView: View {
     let onOpenDashboard: () -> Void
     let onOpenQuickSwitcher: () -> Void
     let onInspectSession: (DeckSession) -> Void
-    let onPrepareCommand: (DeckSession, String) -> Void
     let onOpenSettings: (SettingsPane?, String?) -> Void
     let onOpenUpdates: (Bool) -> Void
     let onDismissIfUnpinned: () -> Void
@@ -90,7 +81,6 @@ struct MenuBarPopoverView: View {
         onOpenDashboard: @escaping () -> Void,
         onOpenQuickSwitcher: @escaping () -> Void = {},
         onInspectSession: @escaping (DeckSession) -> Void,
-        onPrepareCommand: @escaping (DeckSession, String) -> Void,
         onOpenSettings: @escaping (SettingsPane?, String?) -> Void,
         onOpenUpdates: @escaping (Bool) -> Void = { _ in },
         onDismissIfUnpinned: @escaping () -> Void,
@@ -103,13 +93,11 @@ struct MenuBarPopoverView: View {
         self.updater = updater
         self.preferencesSlice = store.preferencesSlice
         self.feedbackBannerSlice = store.feedbackBannerSlice
-        self.commandGateSlice = store.commandGateSlice
         self.monitorStatusSlice = store.monitorStatusSlice
         self.onboardingSlice = store.onboardingSlice
         self.onOpenDashboard = onOpenDashboard
         self.onOpenQuickSwitcher = onOpenQuickSwitcher
         self.onInspectSession = onInspectSession
-        self.onPrepareCommand = onPrepareCommand
         self.onOpenSettings = onOpenSettings
         self.onOpenUpdates = onOpenUpdates
         self.onDismissIfUnpinned = onDismissIfUnpinned
@@ -210,10 +198,6 @@ struct MenuBarPopoverView: View {
             return "立即刷新（⌘R）· 上次同步 \(last.formatted(date: .omitted, time: .shortened))"
         }
         return "刷新会话和工作区（⌘R）"
-    }
-
-    private func canSendHostAction(to session: DeckSession) -> Bool {
-        session.canReceiveCommands(enabledActionHosts: commandGateSlice.enabledActionHosts)
     }
 
     var body: some View {
@@ -328,7 +312,7 @@ struct MenuBarPopoverView: View {
                     icon: "arrow.clockwise",
                     help: refreshTooltip
                 ) {
-                    store.input(.refresh)
+                    store.refresh()
                 }
             }
         }
@@ -374,7 +358,6 @@ struct MenuBarPopoverView: View {
                     ) {
                         withAnimation(.easeInOut(duration: 0.14)) {
                             interaction.filter = .all
-                            interaction.quickCommandSessionID = nil
                         }
                     }
 
@@ -552,7 +535,7 @@ struct MenuBarPopoverView: View {
                         .foregroundStyle(DeckPalette.textSecondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    Button("重试") { store.input(.refresh) }
+                    Button("重试") { store.refresh() }
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(DeckPalette.accent)
                         .buttonStyle(.plain)
@@ -625,7 +608,7 @@ struct MenuBarPopoverView: View {
                         if !attention.isEmpty {
                             VStack(spacing: rowSpacing) {
                                 ForEach(attention) { item in
-                                    sessionItemWithDrawer(item: item, emphasized: true, harnessLabelWidth: harnessLabelWidth)
+                                    sessionRow(item: item, emphasized: true, harnessLabelWidth: harnessLabelWidth)
                                 }
                             }
                             .accessibilityElement(children: .contain)
@@ -635,7 +618,7 @@ struct MenuBarPopoverView: View {
                         if !secondary.isEmpty {
                             VStack(spacing: rowSpacing) {
                                 ForEach(secondary) { item in
-                                    sessionItemWithDrawer(item: item, emphasized: false, harnessLabelWidth: harnessLabelWidth)
+                                    sessionRow(item: item, emphasized: false, harnessLabelWidth: harnessLabelWidth)
                                 }
                             }
                             .accessibilityElement(children: .contain)
@@ -652,11 +635,8 @@ struct MenuBarPopoverView: View {
                     popoverDivider
                         .opacity(0.6)
                     HStack(spacing: 10) {
-                        if let focused = interaction.focusedSession(in: store), interaction.focusedSessionID != nil {
-                            let hint = canSendHostAction(to: focused)
-                                ? "↩ 打开会话 · ⌘K 指令 · Esc 返回"
-                                : "↩ 打开会话 · Esc 返回"
-                            Text(hint)
+                        if interaction.focusedSession(in: store) != nil, interaction.focusedSessionID != nil {
+                            Text("↩ 打开会话 · Esc 返回")
                                 .font(.system(size: DeckTypography.minimumMetadataSize))
                                 .foregroundStyle(DeckPalette.textTertiary)
                                 .accessibilityIdentifier(DeckAccessibilityID.popoverFocusHint)
@@ -682,63 +662,32 @@ struct MenuBarPopoverView: View {
         }
     }
 
-    private func sessionItemWithDrawer(item: DeckSurfaceSessionItem, emphasized: Bool, harnessLabelWidth: CGFloat) -> some View {
+    private func sessionRow(item: DeckSurfaceSessionItem, emphasized: Bool, harnessLabelWidth: CGFloat) -> some View {
         let session = item.session
         let isFocused = interaction.focusedSessionID == session.id
-        let canSend = canSendHostAction(to: session)
-        let isExpanded = canSend && interaction.quickCommandSessionID == session.id
 
-        return VStack(spacing: 0) {
-            PopoverSessionRow(
-                item: item,
-                harnessLabelWidth: harnessLabelWidth,
-                emphasized: emphasized,
-                focused: isFocused,
-                drawerOpen: isExpanded,
-                canSendCommand: canSend,
-                onOpenSession: {
-                    interaction.focusedSessionID = session.id
-                    store.openSession(session)
-                    if session.host.supportsJump {
-                        onDismissIfUnpinned()
-                    }
-                },
-                onToggleQuickCommands: {
-                    guard canSend else { return }
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
-                        interaction.toggleQuickCommands(for: session.id)
-                    }
-                },
-                onInspect: { onInspectSession(session) },
-                onToggleFavorite: { store.toggleFavorite(session) },
-                onPinSessionAnchor: {
-                    let anchor = DeckAnchor(
-                        label: session.title,
-                        target: .session(sessionId: session.id, titleHint: session.title)
-                    )
-                    _ = store.edit(.upsertAnchor(anchor))
+        return PopoverSessionRow(
+            item: item,
+            harnessLabelWidth: harnessLabelWidth,
+            emphasized: emphasized,
+            focused: isFocused,
+            onOpenSession: {
+                interaction.focusedSessionID = session.id
+                store.openSession(session)
+                if session.host.supportsJump {
+                    onDismissIfUnpinned()
                 }
-            )
-
-            if isExpanded {
-                QuickCommandDrawerView(
-                    session: session,
-                    commands: { preferences.commands },
-                    promptText: $interaction.quickPromptText,
-                    disabled: !canSendHostAction(to: session) || commandGateSlice.isSending,
-                    onSelectCommand: { prompt in
-                        interaction.quickCommandSessionID = nil
-                        interaction.quickPromptText = ""
-                        onPrepareCommand(session, prompt)
-                    },
-                    onInspectInDeck: {
-                        interaction.quickCommandSessionID = nil
-                        onInspectSession(session)
-                    }
+            },
+            onInspect: { onInspectSession(session) },
+            onToggleFavorite: { store.toggleFavorite(session) },
+            onPinSessionAnchor: {
+                let anchor = DeckAnchor(
+                    label: session.title,
+                    target: .session(sessionId: session.id, titleHint: session.title)
                 )
-                .transition(.opacity.combined(with: .move(edge: .top)))
+                _ = store.edit(.upsertAnchor(anchor))
             }
-        }
+        )
     }
 
     private var filteredEmptyState: some View {
@@ -777,7 +726,7 @@ struct MenuBarPopoverView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 7) {
-                Button("刷新") { store.input(.refresh) }
+                Button("刷新") { store.refresh() }
                     .buttonStyle(DeckSecondaryButtonStyle(compact: true))
                 Button(presentation.primaryButtonTitle) { onOpenSettings(presentation.primaryButtonTarget, nil) }
                     .buttonStyle(DeckProminentButtonStyle(compact: true))

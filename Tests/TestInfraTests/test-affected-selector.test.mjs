@@ -662,8 +662,25 @@ test('every recommendedL4 workflow filter in docs/testing/affected-map.json matc
   assert.equal(discovery.suite.status, 'ok', `L4 discovery failed: ${discovery.suite.reason}`)
   assert.ok(discovery.cases.length > 0, 'Expected discovered L4 cases in UITests/AgentDeckUITests')
 
+  const discoveredContainers = new Set(discovery.cases.map(c => c.container))
+  assert.equal(discoveredContainers.has('DraftsAndSendUITests'), false, 'DraftsAndSendUITests must be removed from L4 suite')
+
   const workflows = Object.values(affectedMap.l4Workflows ?? {})
   assert.ok(workflows.length > 0, 'Expected l4Workflows in affected-map.json')
+  assert.equal('command-draft-confirm-cancel' in (affectedMap.l4Workflows ?? {}), false, 'removed command-draft-confirm-cancel must not remain in l4Workflows')
+  assert.equal(
+    (affectedMap.rules ?? []).some(r => r.id === 'commands-and-confirmation'),
+    false,
+    'removed commands-and-confirmation rule must not remain in affected-map.json',
+  )
+  for (const rule of [...(affectedMap.fallbackRules ?? []), ...(affectedMap.rules ?? [])]) {
+    for (const refId of rule.recommendedL4 ?? []) {
+      assert.ok(
+        refId in (affectedMap.l4Workflows ?? {}),
+        `Rule '${rule.id}' references unknown recommendedL4 '${refId}'`,
+      )
+    }
+  }
 
   for (const workflow of workflows) {
     assert.ok(workflow.filter, `l4Workflow ${workflow.id} missing filter`)
@@ -673,7 +690,7 @@ test('every recommendedL4 workflow filter in docs/testing/affected-map.json matc
     )
     assert.ok(
       matched.length >= 1,
-      `l4Workflow '${workflow.id}' filter '${workflow.filter}' matched 0 discovered L4 cases (available containers: ${[...new Set(discovery.cases.map(c => c.container))].join(', ')})`,
+      `l4Workflow '${workflow.id}' filter '${workflow.filter}' matched 0 discovered L4 cases (available containers: ${[...discoveredContainers].join(', ')})`,
     )
     assert.ok(
       workflow.command.includes(`--filter ${workflow.filter}`),

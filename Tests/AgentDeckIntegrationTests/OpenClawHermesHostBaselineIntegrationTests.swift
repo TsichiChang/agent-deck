@@ -337,7 +337,6 @@ final class OpenClawHermesHostBaselineIntegrationTests: XCTestCase {
             let session = try XCTUnwrap(byID[sessionID], "Missing session \(sessionID)")
             XCTAssertEqual(session.host, expectedHost, "Host mismatch for \(sessionID)")
             XCTAssertTrue(session.host.supportsJump, "\(sessionID) must support jump")
-            XCTAssertFalse(session.host.supportsHostActions, "\(sessionID) must remain read-only for Host Actions")
             XCTAssertNil(session.host.t3ThreadId, "\(sessionID) must not hijack T3 thread")
 
             backend.reset()
@@ -364,7 +363,6 @@ final class OpenClawHermesHostBaselineIntegrationTests: XCTestCase {
             let session = try XCTUnwrap(byID[sessionID], "Missing session \(sessionID)")
             XCTAssertEqual(session.host.kind, expectedKind, "Expected \(expectedKind) for \(sessionID)")
             XCTAssertFalse(session.host.supportsJump, "\(sessionID) must remain status-only")
-            XCTAssertFalse(session.host.supportsHostActions)
 
             backend.reset()
             let outcome = await router.jump(to: session, t3Enabled: true)
@@ -554,7 +552,6 @@ final class OpenClawHermesHostBaselineIntegrationTests: XCTestCase {
                 let host = try XCTUnwrap(resolved.hostsBySessionID[aggregate.sessionId])
                 XCTAssertEqual(host, .statusOnly(kind: .observer), "Degraded session \(aggregate.sessionId) must downgrade to observer")
                 XCTAssertFalse(host.supportsJump)
-                XCTAssertFalse(host.supportsHostActions)
                 XCTAssertNil(host.t3ThreadId)
             }
         }
@@ -568,8 +565,6 @@ final class OpenClawHermesHostBaselineIntegrationTests: XCTestCase {
         for session in store.sessions {
             XCTAssertEqual(session.host, .statusOnly(kind: .observer), "Unexpected host for \(session.id)")
             XCTAssertFalse(session.host.supportsJump)
-            XCTAssertFalse(session.host.supportsHostActions)
-            XCTAssertFalse(store.canSendHostAction(to: session))
             XCTAssertFalse(session.hasPersistentHostEntry)
 
             backend.reset()

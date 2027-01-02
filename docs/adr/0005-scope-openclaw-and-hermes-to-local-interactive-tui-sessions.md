@@ -6,7 +6,7 @@
 
 - **将 OpenClaw / Hermes 的常驻 Gateway（IM 频道、WebChat、Cron、Heartbeat）一并纳入看板观测**：放弃。Gateway 24×7 常驻且多会话并发，缺乏终端进程退场边界，需要额外引入活跃窗口退场与定时任务静默策略，且外部 IM 频道缺乏确定性本机直达入口，容易给 **Attention Queue** 与环境灯箱引入高噪音，偏离 AgentDeck 作为桌面交互调度台的定位。
 - **为 OpenClaw 提供默认浏览器 Control UI 跳转或调用 `openclaw://agent` 深链**：放弃。`openclaw://agent` 必须携带 `message` 触发新执行而非纯界面跳转；浏览器打开本机 Control UI URL 无法复用已有标签页且与「排除 Gateway 会话」冲突；终端 TUI 直接复用现有 `tmux` / `cmux` / `WezTerm` / `kitty` 与编辑器公开 CLI 即可实现确定性跳转。
-- **首期支持远端 Gateway 观测或接入审批/消息类 Host Action**：放弃。远端接入会突破当前单机 UDS 观测边界并引入跨机连接、隧道与远端凭据管理；审批代办（如 `exec.approval.resolve`）需要写权限并扩展 **Host Action** 风险面，首期保持只读观测，审批与回复全部留在原终端完成。
+- **首期支持远端 Gateway 观测或接入审批/消息类写动作**：放弃。远端接入会突破当前单机 UDS 观测边界并引入跨机连接、隧道与远端凭据管理；审批代办（如 `exec.approval.resolve`）需要写权限并扩展写控制风险面，首期保持只读观测，审批与回复全部留在原终端完成（后续 [ADR-0011](0011-read-only-observation-and-host-routing-only.md) 进一步将产品边界永久收敛为纯只读观测与 **Host** 路由）。
 - **OpenClaw 仅保留单一观测通道（仅 Gateway WS 放弃 `--local`/`chat`，或仅进程内 Plugin）**：放弃。OpenClaw 本机 TUI 存在两种官方启动形态：`openclaw tui --local`（别名 `openclaw chat`）内嵌运行且不经过 Gateway，无法被 Gateway WS 观测；而默认 `openclaw tui` 仅作为 `mode: "tui"` 客户端连向本机 Gateway，纯进程内 Plugin 无法按 `mode: "tui"` 过滤非 TUI 会话也拿不到 `exec.approval` 权威审批事件。因此采用职责分离双通道。
 - **Hermes 通过改写 `config.yaml` Shell Hooks 或启发式猜测危险命令审批状态**：放弃。目录级托管 Python Plugin（`$HERMES_HOME/plugins/agent-monitor/`，纯标准库）无需触碰用户 `config.yaml` 且避免高频子进程开销；Hermes 上游插件体系目前未暴露危险命令审批弹窗的只读事件，按协议诚实声明 `approval_state` 观测盲区，不以耗时阈值或正则复刻伪造 `waiting_input`。
 - **按运行形态拆分多个 Harness 标识（如 `hermes` / `hermes-gateway`）或批量写入 Hermes 多 Profile 目录**：放弃。保持 `openclaw` 与 `hermes` 两个简洁的 **Harness** 标识，在 `HostResolver` 中以实例级 `process.shared != true` 作为进程祖先推断的防御不变量；Hermes 接入遵循单个 `HERMES_HOME`（默认 `~/.hermes/`），不擅自改动 `~/.hermes/profiles/*`。

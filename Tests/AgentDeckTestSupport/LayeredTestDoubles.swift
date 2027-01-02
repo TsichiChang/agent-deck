@@ -98,15 +98,6 @@ package final class RecordingHostRouter: HostRouting {
         return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
     }
 
-    package func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        .jumped(host: .t3, detail: threadId)
-    }
-
     package func openNewSessionInHost(
         workspacePath: String,
         preferredHost: DeckHostKind,

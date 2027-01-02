@@ -176,7 +176,7 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(lines.filter { abs($0.frame.midY - top) < 3 }.count, 2, "\(lines)")
     }
 
-    /// Preserves all post-action height measurements (after pending, read, focus, expand quick commands, and waitingInput)
+    /// Preserves all post-action height measurements (after pending, read, focus, and waitingInput)
     /// per docs/test-suite-review.md preserved scenario #4.
     func testCompletionAndFocusKeepTheSameHeightAndSessionDetails() throws {
         var task = session("修复测试", workspace: "app", state: .working)
@@ -214,12 +214,12 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
         XCTAssertEqual(try height(status: "已完成（已读）"), workingHeight, accuracy: 0.5)
         interaction.focusedSessionID = task.id
         XCTAssertEqual(try height(status: "已完成（已读）"), workingHeight, accuracy: 0.5)
-        XCTAssertNotNil(host.findControl(exactLabel: "向「修复测试」发送快捷命令", role: .button))
-        interaction.toggleQuickCommands(for: task.id)
-        XCTAssertEqual(try height(status: "已完成（已读）"), workingHeight, accuracy: 0.5)
-        XCTAssertNotNil(host.findControl(exactLabel: "收起「修复测试」快捷命令", role: .button))
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
+        let focusHint = try XCTUnwrap(
+            host.findAccessibilityElement(identifier: DeckAccessibilityID.popoverFocusHint, role: .staticText)
+        )
+        XCTAssertEqual(focusHint.accessibilityLabel(), "↩ 打开会话 · Esc 返回")
 
-        interaction.toggleQuickCommands(for: task.id)
         task.state = .waitingInput
         task.pendingBlockers = [MonitorPendingBlocker(blockerId: "b", kind: "permission_approval", summary: "确认写入文件")]
         render()
@@ -344,7 +344,11 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
 
         interaction.focusedSessionID = "t3:codex"
         try checkRows()
-        XCTAssertFalse(host.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
+        XCTAssertTrue(host.findAccessibilityElements(labelContains: "发送快捷命令").isEmpty)
+        let focusHint = try XCTUnwrap(
+            host.findAccessibilityElement(identifier: DeckAccessibilityID.popoverFocusHint, role: .staticText)
+        )
+        XCTAssertEqual(focusHint.accessibilityLabel(), "↩ 打开会话 · Esc 返回")
     }
 
     func testPopoverQuietRowPrioritizesReadableTitleWidthAt376px() throws {
@@ -379,9 +383,9 @@ final class PopoverSessionRowLayoutComponentTests: XCTestCase {
         let layoutProbe = DashboardPopoverRowLayoutProbe()
         let host = OffscreenViewHost(
             rootView: VStack(spacing: 4) {
-                PopoverSessionRow(item: mediumItem, emphasized: false, focused: false, drawerOpen: false, canSendCommand: true, onOpenSession: {}, onToggleQuickCommands: {}, onInspect: {}, onToggleFavorite: {})
-                PopoverSessionRow(item: veryLongItem, emphasized: false, focused: false, drawerOpen: false, canSendCommand: false, onOpenSession: {}, onToggleQuickCommands: {}, onInspect: {}, onToggleFavorite: {})
-                PopoverSessionRow(item: shortItem, emphasized: false, focused: false, drawerOpen: false, canSendCommand: false, onOpenSession: {}, onToggleQuickCommands: {}, onInspect: {}, onToggleFavorite: {})
+                PopoverSessionRow(item: mediumItem, emphasized: false, focused: false, onOpenSession: {}, onInspect: {}, onToggleFavorite: {})
+                PopoverSessionRow(item: veryLongItem, emphasized: false, focused: false, onOpenSession: {}, onInspect: {}, onToggleFavorite: {})
+                PopoverSessionRow(item: shortItem, emphasized: false, focused: false, onOpenSession: {}, onInspect: {}, onToggleFavorite: {})
             }
             .padding(.horizontal, 12)
             .frame(width: 376)

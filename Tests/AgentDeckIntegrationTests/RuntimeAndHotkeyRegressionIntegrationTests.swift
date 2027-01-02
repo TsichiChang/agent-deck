@@ -304,12 +304,12 @@ final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
             at: AgentMonitorRuntimeSync.defaultBundledRuntimeDirectory(),
             to: brokenSourceDir
         )
-        store.input(.refresh)
+        store.refresh()
 
         await LayeredTestWait.waitUntil(timeout: .seconds(10)) {
             store.isMonitorConnected && store.errors.isEmpty && FileManager.default.fileExists(atPath: socketPath)
         }
-        XCTAssertTrue(store.isMonitorConnected, "store.input(.refresh) must restart a failed SupervisedAgentMonitorService")
+        XCTAssertTrue(store.isMonitorConnected, "store.refresh() must restart a failed SupervisedAgentMonitorService")
         XCTAssertTrue(store.errors.isEmpty)
 
         let hookProc = Process()
@@ -502,14 +502,11 @@ final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
             "Archived T3 thread must not hijack a live session resumed in tmux"
         )
         XCTAssertNil(resumedInTmux.externalLink, "Archived T3 thread must not attach a dead t3code:// externalLink")
-        XCTAssertFalse(store.canSendHostAction(to: resumedInTmux))
 
         await store.refreshDiscoveredProjects()
         XCTAssertEqual(store.discoveredProjects.map(\.path), [T3Paths.normalizePath(projectDir.path)])
         store.hostFilter = .t3
         store.selectSession(activeWinner.id)
-        store.prepareSend("Pending draft before T3 disappears")
-        XCTAssertNotNil(store.intent)
 
         let customT3Backup = sandbox.appendingPathComponent("t3-backup")
         let userdataBackup = sandbox.appendingPathComponent("userdata-backup")
@@ -522,7 +519,6 @@ final class RuntimeAndHotkeyRegressionIntegrationTests: XCTestCase {
 
         XCTAssertFalse(store.isT3Enabled)
         XCTAssertNil(store.hostFilter, "refreshT3Availability() must clear .t3 hostFilter when T3 becomes unavailable")
-        XCTAssertNil(store.intent, "refreshT3Availability() must cancel pending CommandGate draft when T3 becomes unavailable")
         XCTAssertFalse(
             hotkeyBackend.registeredCombos.contains(f19.combo),
             "refreshT3Availability() must invoke preferencesChanged so HotkeyCenter unregisters T3 hotkeys"
@@ -1330,11 +1326,6 @@ private final class FakeCRSilentRouter: HostRouting {
     func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
         jumpCount += 1
         return .jumped(host: session.host.kind, detail: session.id)
-    }
-
-    func jumpToT3Thread(threadId: String, environmentId: String?, fallbackWorkspacePath: String?, t3Enabled: Bool) async -> HostJumpOutcome {
-        jumpCount += 1
-        return .jumped(host: .t3, detail: threadId)
     }
 
     func openNewSessionInHost(workspacePath: String, preferredHost: DeckHostKind, t3Enabled: Bool) async -> HostJumpOutcome {

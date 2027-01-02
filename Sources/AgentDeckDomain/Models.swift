@@ -359,7 +359,7 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
         guard !monitorDisconnected, !isOwnerProxy, isAlive, !isStale, reason != "exited" else { return false }
         guard let rootInstanceId, !instances.isEmpty else { return true }
         guard let root = instances.first(where: { $0.instanceId == rootInstanceId }) else { return false }
-        // An owner proxy is backed only by its workers. They cannot authorize a send to the owner.
+        // An owner proxy is backed only by its workers; monitoring is only available while the root owner itself is alive.
         return (root.sessionId == id || host.ownerThreadGroupKey == id)
             && root.lifecycle == .alive && root.primaryState != .stale && root.reason != "exited"
     }
@@ -429,10 +429,6 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
     package func isFavorite(in favorites: Set<String>) -> Bool {
         guard !favorites.isEmpty else { return false }
         return forEachIdentityKey { favorites.contains($0) }
-    }
-
-    package func canReceiveCommands(enabledActionHosts: Set<DeckHostKind>) -> Bool {
-        isMonitoringAvailable && enabledActionHosts.contains(host.kind) && host.supportsSessionHostAction
     }
 
     static func isCancellationReason(_ reason: String?) -> Bool {
@@ -706,33 +702,5 @@ public struct DeckSession: Identifiable, Hashable, Sendable {
 
     public static func parseISO8601(_ raw: String?) -> Date? {
         RFC3339DateParser.parse(raw)
-    }
-}
-
-public enum DeckInput: Equatable, Sendable {
-    case command(Int), refresh
-}
-
-public struct ActionIntent: Identifiable, Sendable {
-    public enum Target: Sendable {
-        case existing(sessionID: String, title: String, project: DeckProject)
-        case new(project: DeckProject)
-    }
-    public let id = UUID()
-    public let hostKind: DeckHostKind
-    public let target: Target
-    public let prompt: String
-
-    public init(hostKind: DeckHostKind = .t3, target: Target, prompt: String) {
-        self.hostKind = hostKind
-        self.target = target
-        self.prompt = prompt
-    }
-
-    public var title: String {
-        switch target {
-        case let .existing(_, title, _): "发送给：\(title)"
-        case let .new(project): "新建会话：\(project.name)"
-        }
     }
 }
