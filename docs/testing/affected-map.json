@@ -171,10 +171,10 @@
       "suites": ["swift:AgentDeckUnitTests", "swift:AgentDeckIntegrationTests"],
       "suiteFilters": {
         "swift:AgentDeckUnitTests": {
-          "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"]
+          "regexes": ["Host|Attention|Anchor|Jump|DashboardStatusSummary"]
         },
         "swift:AgentDeckIntegrationTests": {
-          "regexes": ["Host|Command|Attention|Anchor|Jump|DashboardStatusSummary"],
+          "regexes": ["Host|Attention|Anchor|Jump|DashboardStatusSummary"],
           "fallbackToFullSuite": true
         }
       },

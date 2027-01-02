@@ -114,12 +114,6 @@ public extension HostExecutionBackend {
 
 public protocol HostRouting: Sendable {
     @MainActor func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome
-    @MainActor func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome
     @MainActor func openNewSessionInHost(
         workspacePath: String,
         preferredHost: DeckHostKind,
@@ -136,19 +130,6 @@ public struct NoopHostRouter: HostRouting {
             return .statusOnly(hostName: session.host.displayName, message: DeckHost.statusOnlyHint)
         }
         return .jumped(host: session.host.kind, detail: "noop")
-    }
-
-    @MainActor
-    public func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        guard t3Enabled else {
-            return .failed(host: .t3, message: "T3 集成未启用。")
-        }
-        return .jumped(host: .t3, detail: threadId)
     }
 
     @MainActor
@@ -272,21 +253,6 @@ public struct HostRouter: HostRouting, Sendable {
                 message: DeckHost.statusOnlyHint
             )
         }
-    }
-
-    @MainActor
-    public func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        let identity = T3ThreadIdentity(
-            threadId: threadId,
-            workspaceRoot: fallbackWorkspacePath,
-            environmentId: environmentId
-        )
-        return await jumpToT3(identity: identity, fallbackWorkspace: fallbackWorkspacePath, t3Enabled: t3Enabled)
     }
 
     /// Confirmation-free workspace opener for empty-workspace new-session launch (used directly by Ticket #5 & Ticket #6 Anchors).

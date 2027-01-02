@@ -61,14 +61,6 @@ struct SessionInspectorPanel: View {
         return nil
     }
 
-    private var selectedSession: DeckSession? {
-        selectedItem?.session
-    }
-
-    private var primaryAction: SessionInspectorPrimaryAction {
-        SessionInspectorPrimaryAction.resolve(selectedSession: selectedSession)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -245,14 +237,10 @@ struct SessionInspectorPanel: View {
     private func sessionFooterActions(_ item: DeckSurfaceSessionItem) -> some View {
         let session = item.session
         let acknowledgeTitle = Self.explicitAcknowledgeTitle(for: session)
-        let openIsPrimary = primaryAction == .openInHost
 
-        if session.host.supportsJump {
+        if SessionInspectorPrimaryAction.resolve(selectedSession: session) == .openInHost {
             HStack(spacing: 8) {
-                openHostButton(
-                    shortLabel: session.host.shortLabel,
-                    prominent: openIsPrimary
-                )
+                openHostButton(shortLabel: session.host.shortLabel)
 
                 if let acknowledgeTitle {
                     acknowledgeButton(
@@ -286,27 +274,17 @@ struct SessionInspectorPanel: View {
         }
     }
 
-    @ViewBuilder
-    private func openHostButton(shortLabel: String, prominent: Bool) -> some View {
-        let label = HStack(spacing: 6) {
-            Image(systemName: prominent ? "arrow.up.right.square.fill" : "arrow.up.right.square")
-                .font(.system(size: 12))
-            Text("在 \(shortLabel) 中打开")
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-
-        if prominent {
-            Button(action: onOpenSelection) {
-                label
+    private func openHostButton(shortLabel: String) -> some View {
+        Button(action: onOpenSelection) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up.right.square.fill")
+                    .font(.system(size: 12))
+                Text("在 \(shortLabel) 中打开")
+                    .lineLimit(1)
             }
-            .buttonStyle(DeckProminentButtonStyle(fullWidth: true, compact: true))
-        } else {
-            Button(action: onOpenSelection) {
-                label
-            }
-            .buttonStyle(DeckSecondaryButtonStyle(compact: true))
+            .frame(maxWidth: .infinity)
         }
+        .buttonStyle(DeckProminentButtonStyle(fullWidth: true, compact: true))
     }
 
     private func acknowledgeButton(

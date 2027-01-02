@@ -296,25 +296,6 @@ final class RecordingHostRouter: HostRouting, @unchecked Sendable {
     }
 
     @MainActor
-    func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        _ = (environmentId, t3Enabled)
-        recorder.record(
-            kind: "jump_t3_thread",
-            sessionID: threadId,
-            hostKind: DeckHostKind.t3.rawValue,
-            workspacePath: fallbackWorkspacePath,
-            outcome: "jumped_session",
-            detail: threadId
-        )
-        return .jumped(host: .t3, detail: threadId)
-    }
-
-    @MainActor
     func openNewSessionInHost(
         workspacePath: String,
         preferredHost: DeckHostKind,

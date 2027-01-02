@@ -237,7 +237,6 @@ package final class SessionMonitorSilentHostRouter: HostRouting {
     }
 
     package private(set) var jumpedSessionIDs: [String] = []
-    package private(set) var jumpedT3ThreadIDs: [String] = []
     package private(set) var openedWorkspaces: [OpenedWorkspace] = []
     package var jumpResult: ((DeckSession) async -> HostJumpOutcome)?
 
@@ -250,17 +249,6 @@ package final class SessionMonitorSilentHostRouter: HostRouting {
         jumpedSessionIDs.append(session.id)
         if let jumpResult { return await jumpResult(session) }
         return .jumped(host: session.host.kind, detail: session.id, destination: .session(session.host))
-    }
-
-    package func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        guard t3Enabled else { return .failed(host: .t3, message: "T3 disabled") }
-        jumpedT3ThreadIDs.append(threadId)
-        return .jumped(host: .t3, detail: threadId)
     }
 
     package func openNewSessionInHost(

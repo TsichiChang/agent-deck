@@ -291,7 +291,7 @@ struct SettingsWorkspacesAndAnchorsPane: View {
     private var anchorStudioSection: some View {
         StudioSectionCard(
             "快捷入口",
-            subtitle: "优先打开待处理会话。没有活跃会话时，打开新建会话界面。",
+            subtitle: "优先打开待处理会话。没有活跃会话时，在所选应用中打开工作区。",
             icon: "pin.square.fill",
             trailing: {
                 HStack(spacing: 6) {

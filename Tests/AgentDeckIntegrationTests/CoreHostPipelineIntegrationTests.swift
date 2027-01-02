@@ -791,18 +791,6 @@ private final class ThreadCheckingT3Backend: T3SystemBackend, @unchecked Sendabl
         }
     }
 
-    func isExecutableFile(atPath path: String) -> Bool { true }
-
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        SubprocessOutput(exitCode: 0, stdout: Data("{}".utf8))
-    }
-
     @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
     @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }
     @MainActor func postCommandKeyShortcut(keyCode: CGKeyCode) async -> Bool { true }
@@ -910,35 +898,6 @@ private final class CustomReadStateHostResolver: SessionHostResolving, @unchecke
             hostsBySessionID: hosts,
             lastVisitedAtBySessionID: currentVisits
         )
-    }
-}
-
-private final class RecordingJumpRouter: HostRouting, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _t3Jumps: [(threadId: String, environmentId: String?)] = []
-
-    var t3Jumps: [(threadId: String, environmentId: String?)] { lock.withLock { _t3Jumps } }
-
-    @MainActor func jump(to session: DeckSession, t3Enabled: Bool) async -> HostJumpOutcome {
-        .jumped(host: session.host.kind, detail: session.id)
-    }
-
-    @MainActor func jumpToT3Thread(
-        threadId: String,
-        environmentId: String?,
-        fallbackWorkspacePath: String?,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        lock.withLock { _t3Jumps.append((threadId, environmentId)) }
-        return .jumped(host: .t3, detail: threadId)
-    }
-
-    @MainActor func openNewSessionInHost(
-        workspacePath: String,
-        preferredHost: DeckHostKind,
-        t3Enabled: Bool
-    ) async -> HostJumpOutcome {
-        .jumped(host: preferredHost, detail: workspacePath)
     }
 }
 

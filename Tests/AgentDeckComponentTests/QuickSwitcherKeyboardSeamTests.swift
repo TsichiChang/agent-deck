@@ -71,16 +71,6 @@ final class QuickSwitcherKeyboardSeamTests: XCTestCase {
             }
         }
 
-        func jumpToT3Thread(
-            threadId: String,
-            environmentId: String?,
-            fallbackWorkspacePath: String?,
-            t3Enabled: Bool
-        ) async -> HostJumpOutcome {
-            _ = (environmentId, fallbackWorkspacePath, t3Enabled)
-            return .jumped(host: .t3, detail: threadId)
-        }
-
         func openNewSessionInHost(
             workspacePath: String,
             preferredHost: DeckHostKind,

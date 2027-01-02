@@ -347,7 +347,7 @@ public final class DeckStore: ObservableObject {
     package func retryPreferenceWrite() {
         guard preferencesSlice.backgroundWriteFailure != nil else { return }
         do {
-            // Retry the latest accepted preferences, never an earlier snapshot of the command list.
+            // Retry the latest accepted preferences, never an earlier snapshot.
             try persistence.saveSynchronously(preferences)
             clearBackgroundFailure()
         } catch {
@@ -961,7 +961,7 @@ public final class DeckStore: ObservableObject {
         pendingScans.append(PendingScan(snapshot: snapshot, resolution: resolution, generation: generation))
         hostResolutionTask = Task { [weak self] in
             // Resolve concurrently, then consume the batch without yielding between
-            // snapshots. Late resolvers cannot restore an older board or enable sends.
+            // snapshots. Late resolvers cannot restore an older board.
             var resolved: [(PendingScan, ResolvedSnapshotHosts)] = []
             for scan in self?.pendingScans ?? [] {
                 let hosts = await scan.resolution.value

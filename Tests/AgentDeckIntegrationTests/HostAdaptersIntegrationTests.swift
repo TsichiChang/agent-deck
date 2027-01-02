@@ -447,29 +447,7 @@ private final class Wave3CountingWorkspaceHostProbe: WorkspaceHostProbing, @unch
 }
 
 private final class Wave3RecordingT3SystemBackend: T3SystemBackend, @unchecked Sendable {
-    private let lock = NSLock()
-    private var _lastCLIArgs: [String] = []
     @MainActor var postedKeyCodes: [CGKeyCode] = []
-
-    var lastCLIArgs: [String] {
-        lock.withLock { _lastCLIArgs }
-    }
-
-    func isExecutableFile(atPath path: String) -> Bool { true }
-
-    func runCLI(
-        executable: String,
-        arguments: [String],
-        stdinData: Data?,
-        timeout: TimeInterval,
-        gracePeriod: TimeInterval
-    ) async throws -> SubprocessOutput {
-        lock.withLock { _lastCLIArgs = arguments }
-        return SubprocessOutput(
-            exitCode: 0,
-            stdout: Data(#"{"threadId":"thr-new-1","delivery":"queued"}"#.utf8)
-        )
-    }
 
     @MainActor func activateT3App(fallbackAppURL: URL?) async -> Bool { true }
     @MainActor func isAccessibilityTrusted(prompt: Bool) -> Bool { true }

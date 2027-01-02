@@ -71,10 +71,9 @@ struct SettingsHotkeysSectionView: View {
     }
 
     private var statusPresentation: GlobalHotkeysStatusPresentation {
-        let summary = hotkeyCenter.bindingSummary
-        return GlobalHotkeysStatusPresentation(
+        GlobalHotkeysStatusPresentation(
             globalHotkeysEnabled: preferences.globalHotkeys,
-            configuredBindingCount: summary.configuredCount,
+            configuredBindingCount: hotkeyCenter.configuredBindingCount,
             registeredBindingCount: hotkeyCenter.activeTargetsByToken.count,
             runtimeMessage: feedbackBannerSlice.hotkeyMessage
         )
