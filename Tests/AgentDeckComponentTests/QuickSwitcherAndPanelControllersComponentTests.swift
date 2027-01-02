@@ -24,7 +24,6 @@ final class QuickSwitcherAndPanelControllersComponentTests: XCTestCase {
     override func tearDown() async throws {
         for dir in tempDirs { try? FileManager.default.removeItem(at: dir) }
         tempDirs.removeAll()
-        try await super.tearDown()
     }
 
     private func makeTempDir() throws -> URL {
